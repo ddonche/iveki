@@ -18,6 +18,14 @@ layouts:
       REPO:
         - "BADGE::REPO"
 
+      # NEW: site-wide Iveki header (partial)
+      SITE_HEADER:
+        - "BRINDLE::SITE_HEADER"
+
+      # NEW: banner slot (temporary)
+      BANNER:
+        - "BRINDLE::BANNER"
+
       # HEADER NAV: use the 'header' menu as DROPDOWN
       HEADER_NAV:
         - "SCOUT::header_DROPDOWN"

@@ -37,6 +37,19 @@ act copy_assets(pre_ctx)
         return pre_ctx
     xx
 
+    /// ----- 0) Copy SITE-wide default.css → dist/public/css/default.css -----
+    site_css_src  | "../site/public/css/default.css"
+    site_css_dest_dir | "../dist/public/css"
+    site_css_dest | "{site_css_dest_dir}/default.css"
+
+    if :file_exists(site_css_src)
+        :create_dir!(site_css_dest_dir)
+        :copy_file!(site_css_src, site_css_dest)
+        :say("STAGEHAND: Copied site default.css → {site_css_dest}")
+    else
+        :say("STAGEHAND: Missing site default.css at {site_css_src}")
+    xx
+
     /// ----- 1) Determine active theme name from config.yall -----
     config_path | "../site/p/{portal}/config.yall"
     theme_name  | "outpost"   /// sensible default

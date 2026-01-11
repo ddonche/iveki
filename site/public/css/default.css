@@ -117,12 +117,15 @@ body {
 
 .header {
   width: 100%;
+  position: sticky;
+  top: 0;
   background-color: var(--header-bg);
   color: var(--header-text);
   border-bottom: 2px solid var(--primary);
   padding: 0.5rem 0;
   display: flex;
   justify-content: center; /* center the whole inner */
+  box-shadow: 0 2px 4px 0 rgba(0,0,0,.2);
 }
 
 .header-inner {
@@ -312,6 +315,34 @@ body {
     flex: 1 1 auto;
     min-width: 0;
   }
+}
+
+/* =======================================================
+   Iveki portal banner (site-wide)
+   ======================================================= */
+
+.iveki-portal-banner {
+  width: 100%;
+  overflow: hidden;
+  /* optional separation line */
+  border-bottom: 1px solid rgba(0,0,0,0.08);
+}
+
+.iveki-portal-banner-img {
+  width: 100%;
+  display: block;
+
+  /* pick ONE of these height strategies */
+
+  /* A) fixed height banner (recommended for now) */
+  height: 220px;
+  object-fit: cover;
+  object-position: center;
+
+  /* B) if you want it to be natural aspect ratio instead:
+     height: auto;
+     object-fit: unset;
+  */
 }
 
 /* === CARDS === */

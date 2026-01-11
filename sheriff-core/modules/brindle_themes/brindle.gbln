@@ -24,16 +24,15 @@ xx
 /// JOB 1: Apply layout
 /// ------------------------------------------------------
 act apply_layout(ctx)
-    
+
     body   | ctx["body"]
-    
     portal | ctx["portal"]
-    
+
     if body.nix?
         :say("body is nil, returning early")
         return ctx
     xx
-    
+
     if portal.nix?
         :say("portal is nil, returning early")
         return ctx
@@ -64,6 +63,7 @@ act apply_layout(ctx)
     xx
 
     layout_html | :read_text(layout_path)
+
     /// ----------------------------------------------
     /// PAGE TITLE / AUTHOR / META
     /// ----------------------------------------------
@@ -75,7 +75,7 @@ act apply_layout(ctx)
     page_author | ""
     if :valtype(fm) == "map" and !fm["author"].nix?
         :update!(page_author, :trim(fm["author"]))
-    else 
+    else
         :update!(page_author, "Unknown")
     xx
 
@@ -99,7 +99,7 @@ act apply_layout(ctx)
     """
 
     register_token("BRINDLE", "SCRIPTS", scripts_html)
-    
+
     /// resolve ONLY PAGE tokens here
     final_html | resolve_token(layout_html)
     :update!(ctx["body"], final_html)
@@ -160,6 +160,51 @@ act build_page_meta(fm)
     xx
 
     return html
+xx
+
+/// ------------------------------------------------------
+/// Helpers: site partial + banner
+/// ------------------------------------------------------
+
+/// Read site-wide partial HTML. Returns "" if missing.
+act read_site_partial(rel_path)
+    full | "../site/partials/{rel_path}"
+    if :file_exists(full) == false
+        return ""
+    xx
+    return :read_text(full)
+xx
+
+/// Strip the debug CSS link from the header partial (if present)
+act strip_header_css(html)
+    if html.nix? => return ""
+    out | "" + html
+
+    /// Exact line you had inside the partial
+    :update_where!(out, "<link rel=\"stylesheet\" href=\"/public/css/default.css\">", "")
+
+    /// Also handle the common spaced variant (just in case)
+    :update_where!(out, "<link rel=\"stylesheet\" href=\"/public/css/default.css\">", "")
+
+    return out
+xx
+
+/// Pick banner.jpg or banner.png based on what's present in SITE tree.
+/// (Public assets get copied later; this is just to pick the right filename.)
+act resolve_banner_href(portal)
+    jpg_site | "../site/p/{portal}/public/images/banner.jpg"
+    png_site | "../site/p/{portal}/public/images/banner.png"
+
+    if :file_exists(jpg_site)
+        return "/p/{portal}/public/images/banner.jpg"
+    xx
+
+    if :file_exists(png_site)
+        return "/p/{portal}/public/images/banner.png"
+    xx
+
+    /// If neither exists, return "" (no banner)
+    return ""
 xx
 
 /// ------------------------------------------------------
@@ -260,26 +305,18 @@ act apply_tokens(ctx)
                 darkIcon.style.display  = 'inline-block';
             }
 
-            try {
-                localStorage.setItem(THEME_KEY, theme);
-            } catch (e) {}
+            try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
         }
 
         var stored = null;
-        try {
-            stored = localStorage.getItem(THEME_KEY);
-        } catch (e) {}
+        try { stored = localStorage.getItem(THEME_KEY); } catch (e) {}
 
         var initial = (stored === 'dark' || stored === 'light') ? stored : 'dark';
         setTheme(initial);
 
         toggle.addEventListener('click', function() {
             var current = null;
-            try {
-                current = localStorage.getItem(THEME_KEY) || 'dark';
-            } catch (e) {
-                current = 'dark';
-            }
+            try { current = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) { current = 'dark'; }
             var next = current === 'dark' ? 'light' : 'dark';
             setTheme(next);
         });
@@ -295,6 +332,26 @@ act apply_tokens(ctx)
     """
 
     /// --------------------------------------------------
+    /// NEW: SITE HEADER + BANNER
+    /// --------------------------------------------------
+
+    site_header_html | read_site_partial("header.html")
+    if site_header_html != ""
+        :update!(site_header_html, strip_header_css(site_header_html))
+    xx
+
+    banner_href | resolve_banner_href(portal)
+
+    banner_html | ""
+    if banner_href != ""
+        :update!(banner_html, """
+        <div class="iveki-portal-banner">
+          <img class="iveki-portal-banner-img" src="{banner_href}" alt="">
+        </div>
+        """)
+    xx
+
+    /// --------------------------------------------------
     /// Register BRINDLE tokens
     /// --------------------------------------------------
     register_token("BRINDLE", "STYLE",           style_html)
@@ -302,6 +359,10 @@ act apply_tokens(ctx)
     register_token("BRINDLE", "BRANDNAME",       brand_html)
     register_token("BRINDLE", "THEMESWITCHER",   theme_switcher_html)
     register_token("BRINDLE", "VERSIONSWITCHER", version_switcher_html)
+
+    /// NEW TOKENS
+    register_token("BRINDLE", "SITE_HEADER",     site_header_html)
+    register_token("BRINDLE", "BANNER",          banner_html)
 
     /// --------------------------------------------------
     /// Resolve *ONLY* BRINDLE tokens
