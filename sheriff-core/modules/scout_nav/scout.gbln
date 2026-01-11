@@ -3,7 +3,7 @@
 /// - Nav menus from nav.yall (portal-scoped)
 
 /// ------------------------------------------------------------------------
-/// Load ../site/portals/{portal}/nav.yall as a map.
+/// Load ../site/p/{portal}/nav.yall as a map.
 /// If missing, return {} so callers don't explode.
 /// ------------------------------------------------------------------------
 act scout_load_nav_config(ctx)
@@ -13,7 +13,7 @@ act scout_load_nav_config(ctx)
         return {}
     xx
 
-    path | "../site/portals/{portal}/nav.yall"
+    path | "../site/p/{portal}/nav.yall"
 
     if :file_exists(path) == false
         return {}
@@ -124,7 +124,7 @@ act build_breadcrumbs(ctx)
         return ""
     xx
 
-    content_root | "../site/portals/{portal}/content"
+    content_root | "../site/p/{portal}/content"
     rel          | :path_relative_to(path, content_root)
 
     /// Root → no breadcrumbs
@@ -639,7 +639,7 @@ xx
 /// Defaults to "outpost" if missing.
 /// ------------------------------------------------------------------------
 act scout_active_theme_name(portal)
-    cfg_path | "../site/portals/{portal}/config.yall"
+    cfg_path | "../site/p/{portal}/config.yall"
     if :file_exists(cfg_path) == false
         return "outpost"
     xx
@@ -660,7 +660,7 @@ xx
 
 /// ------------------------------------------------------------------------
 /// Load theme-specific nav mapping:
-/// - Portal config:  ../site/portals/{portal}/config.yall
+/// - Portal config:  ../site/p/{portal}/config.yall
 ///     theme:
 ///       name: some_theme
 /// - Theme mapping:  ../themes/{theme}/scout_nav.yall
@@ -668,7 +668,7 @@ xx
 /// If any of this is missing, we HARD FAIL on purpose.
 /// ------------------------------------------------------------------------
 act scout_load_theme_nav_mapping(portal)
-    cfg_path | "../site/portals/{portal}/config.yall"
+    cfg_path | "../site/p/{portal}/config.yall"
     if :file_exists(cfg_path) == false
         :say("SCOUT: Missing portal config.yall for portal '{portal}'")
         return nil
@@ -690,7 +690,7 @@ act scout_load_theme_nav_mapping(portal)
     theme_name | "" + name
 
     /// FIXED: theme file must be INSIDE THE PORTAL
-    map_path | "../site/portals/{portal}/themes/{theme_name}/scout_nav.yall"
+    map_path | "../site/p/{portal}/themes/{theme_name}/scout_nav.yall"
 
     if :file_exists(map_path) == false
         :say("SCOUT: Theme '{theme_name}' missing scout_nav.yall at " ++ map_path)
@@ -737,7 +737,7 @@ act publish_nav_tokens(pre_ctx)
         return pre_ctx
     xx
     
-    nav_path | "../site/portals/{portal}/nav.yall"
+    nav_path | "../site/p/{portal}/nav.yall"
     if :file_exists(nav_path) == false
         :say("SCOUT: No nav.yall for portal '{portal}'. Skipping menus.")
         return pre_ctx

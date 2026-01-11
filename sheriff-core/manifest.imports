@@ -6,6 +6,4 @@ import modules/trailboss_wiki/trailboss     as trailboss
 import modules/stagehand/stagehand          as stagehand
 import modules/brindle_themes/brindle       as brindle
 import modules/scout_nav/scout              as scout
-import modules/campfire_blog/campfire       as campfire
 import modules/badge_labels/badge           as badge
-import modules/debug_body/debug_body        as debug

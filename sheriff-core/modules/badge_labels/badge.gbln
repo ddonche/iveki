@@ -1,10 +1,10 @@
 /// modules/badge_labels/badge.gbln
 /// Badge module — publishes BADGE::VERSION and BADGE::REPO
-/// Reads from ../site/portals/{portal}/config.yall ONLY.
+/// Reads from ../site/p/{portal}/config.yall ONLY.
 
 /// Load portal config (or nil if missing)
 act load_cfg(portal)
-    path | "../site/portals/{portal}/config.yall"
+    path | "../site/p/{portal}/config.yall"
     if :file_exists(path) == false
         return nil
     xx
@@ -127,7 +127,7 @@ xx
 
 /// Load widgets config
 act load_widgets_cfg(portal)
-    path | "../site/portals/{portal}/widgets.yall"
+    path | "../site/p/{portal}/widgets.yall"
     if :file_exists(path) == false
         return nil
     xx

@@ -12,7 +12,7 @@
 ///   [[p/{portal}/{slug}]]
 
 act load_cfg(portal)
-    path | "../site/portals/{portal}/config.yall"
+    path | "../site/p/{portal}/config.yall"
     if :file_exists(path) == false
         return nil
     xx
@@ -58,8 +58,8 @@ act build_href(url_root, rel_no_ext)
 xx
 
 act build_routes_json_for_portal(portal)
-    content_root | "../site/portals/{portal}/content"
-    routes_path  | "../site/portals/{portal}/routes.json"
+    content_root | "../site/p/{portal}/content"
+    routes_path  | "../site/p/{portal}/routes.json"
 
     cfg      | load_cfg(portal)
     url_root | get_url_root(cfg)
@@ -74,7 +74,7 @@ act build_routes_json_for_portal(portal)
         :update_where!(slug, " ", "-")
         :update_where!(slug, "_", "-")
 
-        prefix | "../site/portals/{portal}/content/"
+        prefix | "../site/p/{portal}/content/"
         rel    | :keep_after(src, prefix)
         if rel == ""
             rel |= "{stem_name}.md"
@@ -116,7 +116,7 @@ act build_routes_json_for_portal(portal)
 xx
 
 act load_routes_json(portal)
-    routes_path | "../site/portals/{portal}/routes.json"
+    routes_path | "../site/p/{portal}/routes.json"
 
     if :file_exists(routes_path) == false
         return []

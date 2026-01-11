@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Goblin Docs — Welcome to the Horde.</title>
+  <link rel="icon" type="image/x-icon" href="/p/goblin/public/favicon.ico">
+
+  <style>
+    :root {
+      --goblin-bg: #2a2a2e;
+      --goblin-text: #d8d8dc;
+      --goblin-muted: #a0a0a5;
+      --goblin-border: #44444a;
+
+      /* Goblin palette (keep your current values if you like) */
+      --goblin-accent: #3e492e;
+      --goblin-danger: #e85555;
+      --goblin-link: #cec251;
+      --goblin-link-hover: #ce7751;
+
+      --card-bg: #35353a;
+      --code-bg: #1e1e22;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      background: var(--goblin-bg);
+      color: var(--goblin-text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 80rem;
+      margin: 0 auto;
+      padding: 2.5rem 1.75rem;
+      flex: 1;
+    }
+
+    /* Header */
+    header { margin-bottom: 4rem; }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.75rem 0;
+      gap: 1.5rem;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .logo-text {
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-size: 1.05rem;
+      color: var(--goblin-text);
+    }
+
+    .version-badge {
+      font-size: 0.75rem;
+      font-weight: 400;
+      color: var(--goblin-muted);
+      line-height: 1.2;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    nav {
+      display: flex;
+      gap: 1.5rem;
+      font-size: 0.9rem;
+    }
+
+    .goblin-link {
+      color: var(--goblin-link);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .goblin-link:hover { color: var(--goblin-link-hover); }
+
+    .cta-button {
+      padding: 0.5rem 1.25rem;
+      border-radius: 0.5rem;
+      border: none;
+      background: linear-gradient(135deg, var(--goblin-link), var(--goblin-accent));
+      color: var(--goblin-text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .cta-button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(206, 194, 81, 0.25);
+    }
+
+    /* Hero */
+    .hero {
+      text-align: center;
+      padding: 4rem 2rem 6rem 2rem;
+      position: relative;
+    }
+
+    .hero-backdrop {
+      position: absolute;
+      top: 45%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 40rem;
+      height: 40rem;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(206, 194, 81, 0.08), transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .hero-content { position: relative; z-index: 1; }
+
+    .hero-logos {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 3rem;
+    }
+
+    .hero-logos--triple {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 3.5rem;
+      margin-bottom: 3.25rem;
+      flex-wrap: wrap;
+    }
+
+    .hero-logo-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+      text-align: center;
+    }
+
+    .hero-logo-img {
+      width: 240px;
+      height: 240px;
+      object-fit: contain;
+      display: block;
+
+      background: transparent;
+      border: none;
+      border-radius: 0;
+
+      /* FORCE identical shadow for all logos */
+      /* filter: drop-shadow(0 20px 40px rgba(0, 0, 0, 0.9)) */
+    }
+
+    .hero-logo-name {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--goblin-text);
+      line-height: 1.1;
+    }
+
+    .hero-logo-sub {
+      font-size: 0.95rem;
+      color: var(--goblin-muted);
+      line-height: 1.3;
+      margin-top: -0.25rem;
+      max-width: 16rem;
+    }
+
+    .hero-logo-box--primary .hero-logo-name {
+      font-size: 1.7rem;
+      font-weight: 800;
+    }
+
+    .hero-logo-box--primary .hero-logo-img {
+      width: 9.5rem;
+    }
+
+    .hero-logo-icon {
+      width: 10rem;
+      height: 10rem;
+      border-radius: 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.3s ease;
+      background: linear-gradient(135deg, #7c3aed, #ec4899);
+      box-shadow: 0 20px 60px rgba(124, 58, 237, 0.25);
+    }
+
+    .hero-logo-icon:hover { transform: translateY(-8px) scale(1.05); }
+
+    .hero-title {
+      font-size: 4rem;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.1;
+      margin: 0 0 1.25rem 0;
+      background: linear-gradient(135deg, var(--goblin-text), var(--goblin-muted));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero-subtitle {
+      font-size: 1.35rem;
+      color: var(--goblin-muted);
+      line-height: 1.6;
+      max-width: 52rem;
+      margin: 0 auto 2.25rem auto;
+    }
+
+    .hero-requirement {
+      font-size: 0.95rem;
+      color: var(--goblin-muted);
+      margin-top: -1rem;
+      margin-bottom: 2.5rem;
+    }
+
+    .hero-actions {
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .hero-logos--pair { gap: 4rem; }
+    .hero-logo-sub {
+      font-size: 0.85rem;
+      color: var(--goblin-muted);
+      margin-top: -0.75rem;
+    }
+
+    .hero-logo-icon--sheriff {
+      background: linear-gradient(135deg, var(--goblin-link), var(--goblin-accent));
+      box-shadow: 0 20px 60px rgba(206, 194, 81, 0.25);
+    }
+
+    .hero-logo-icon--rust {
+      background: linear-gradient(135deg, #7c3aed, #ec4899);
+      box-shadow: 0 20px 60px rgba(124, 58, 237, 0.25);
+    }
+
+    .primary-button {
+      padding: 0.85rem 2rem;
+      border-radius: 0.5rem;
+      border: none;
+      background: linear-gradient(135deg, var(--goblin-link), var(--goblin-accent));
+      color: var(--goblin-text);
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .primary-button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(206, 194, 81, 0.25);
+    }
+
+    .secondary-button {
+      padding: 0.85rem 2rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--goblin-border);
+      background: transparent;
+      color: var(--goblin-text);
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: all 0.15s ease;
+    }
+
+    .secondary-button:hover {
+      background: var(--card-bg);
+      border-color: var(--goblin-link);
+    }
+
+    /* Stats */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2rem;
+      margin-bottom: 6rem;
+    }
+
+    .stat-card {
+      text-align: center;
+      padding: 2rem;
+      background: var(--card-bg);
+      border: 1px solid var(--goblin-border);
+      border-radius: 0.75rem;
+    }
+
+    .stat-number {
+      font-size: 3rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--goblin-link), var(--goblin-accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 0.5rem;
+    }
+
+    .stat-label {
+      font-size: 0.9rem;
+      color: var(--goblin-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-weight: 600;
+    }
+
+    /* Features */
+    .features { margin-bottom: 6rem; }
+
+    .section-title {
+      font-size: 2.5rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      text-align: center;
+      margin-bottom: 1rem;
+    }
+
+    .section-subtitle {
+      font-size: 1.1rem;
+      color: var(--goblin-muted);
+      text-align: center;
+      margin-bottom: 4rem;
+      max-width: 45rem;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2rem;
+    }
+
+    .feature-card {
+      background: var(--card-bg);
+      border: 1px solid var(--goblin-border);
+      border-radius: 0.75rem;
+      padding: 2rem;
+      transition: all 0.2s ease;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--goblin-link);
+      box-shadow: 0 8px 24px rgba(206, 194, 81, 0.12);
+    }
+
+    .feature-icon {
+      width: 3rem;
+      height: 3rem;
+      border-radius: 0.5rem;
+      background: linear-gradient(135deg, rgba(206, 194, 81, 0.19), rgba(206, 119, 81, 0.19));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .feature-icon svg {
+      width: 1.5rem;
+      height: 1.5rem;
+      color: var(--goblin-link);
+    }
+
+    .feature-title {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin-bottom: 0.75rem;
+    }
+
+    .feature-desc {
+      font-size: 0.95rem;
+      color: var(--goblin-muted);
+      line-height: 1.6;
+    }
+
+    .feature-desc code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      background: var(--code-bg);
+      padding: 0.1rem 0.3rem;
+      border-radius: 0.2rem;
+    }
+
+    .features-footer {
+      font-size: 1.1rem;
+      color: var(--goblin-muted);
+      text-align: center;
+      margin-top: 3rem;
+      max-width: 45rem;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* Quick Start / Blocks */
+    .quick-start {
+      background: var(--card-bg);
+      border: 1px solid var(--goblin-border);
+      border-radius: 0.75rem;
+      padding: 3rem;
+      margin-bottom: 6rem;
+    }
+
+    .quick-start-title {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 2rem;
+      text-align: center;
+    }
+
+    .steps {
+      display: grid;
+      gap: 2rem;
+      max-width: 50rem;
+      margin: 0 auto;
+    }
+
+    .step {
+      display: flex;
+      gap: 1.5rem;
+      align-items: flex-start;
+    }
+
+    .step-number {
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--goblin-link), var(--goblin-accent));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .step-content { flex: 1; }
+
+    .step-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+
+    .step-desc {
+      font-size: 0.95rem;
+      color: var(--goblin-muted);
+      line-height: 1.6;
+    }
+
+    .code-block {
+      background: var(--code-bg);
+      color: var(--goblin-text);
+      border-radius: 0.5rem;
+      padding: 1rem 1.25rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 0.85rem;
+      margin-top: 0.75rem;
+      position: relative;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .code-block code { display: block; }
+
+    .copy-code {
+      position: absolute;
+      top: 0.75rem;
+      right: 0.75rem;
+      background: transparent;
+      border: none;
+      color: var(--goblin-link);
+      cursor: pointer;
+      padding: 0.35rem;
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.75rem;
+      transition: color 0.15s ease;
+    }
+
+    .copy-code:hover { color: var(--goblin-link-hover); }
+
+    .step-note {
+      font-size: 0.95rem;
+      color: var(--goblin-muted);
+      line-height: 1.6;
+      margin-top: 0.75rem;
+      text-align: center;
+    }
+
+    /* CTA Section */
+    .cta-section {
+      text-align: center;
+      padding: 4rem 2rem;
+      background: var(--card-bg);
+      border: 1px solid var(--goblin-border);
+      border-radius: 0.75rem;
+      margin-bottom: 4rem;
+    }
+
+    .cta-title {
+      font-size: 2.5rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 1rem;
+    }
+
+    .cta-subtitle {
+      font-size: 1.1rem;
+      color: var(--goblin-muted);
+      margin-bottom: 2rem;
+    }
+
+    .cta-actions {
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--goblin-border);
+      padding-top: 2rem;
+      padding-bottom: 2rem;
+      font-size: 0.85rem;
+      color: var(--goblin-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .footer-left {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .footer-note {
+      font-size: 0.75rem;
+      color: var(--goblin-muted);
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 2rem;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="shell">
+    <!-- Header -->
+    <header>
+      <div class="header-top">
+        <div class="logo">
+          <img src="/p/goblin/public/logo.png" alt="Goblin" style="height: 2.5rem; width: auto;">
+          <div style="display: flex; align-items: baseline; gap: 0.4rem;">
+            <div class="logo-text">GOBLIN LANG</div>
+            <span class="version-badge">v0.22.2</span>
+          </div>
+        </div>
+
+        <div class="header-right">
+          <nav>
+            <a href="/p/goblin/docs/index.html" class="goblin-link">Docs</a>
+            <a href="/guides" class="goblin-link">Guides</a>
+            <a href="https://github.com/ddonche/goblin-lang" class="goblin-link">GitHub</a>
+          </nav>
+          <a href="/docs/get-started" class="cta-button">Get Started</a>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-backdrop"></div>
+
+      <div class="hero-content">
+        <!-- Big logos: Goblin • Sheriff • Rust -->
+        <div class="hero-logos hero-logos--triple">
+          <div class="hero-logo-box">
+            <img class="hero-logo-img" src="/p/goblin/public/images/goblin.png" alt="Goblin" loading="eager" />
+            <span class="hero-logo-name">Goblin</span>
+            <span class="hero-logo-sub">The language</span>
+          </div>
+
+          <div class="hero-logo-box">
+            <img class="hero-logo-img" src="/p/goblin/public/images/sheriff.png" alt="Sheriff" loading="eager" />
+            <span class="hero-logo-name">Sheriff</span>
+            <span class="hero-logo-sub">Builds these docs</span>
+          </div>
+
+          <div class="hero-logo-box">
+            <img class="hero-logo-img" src="/p/goblin/public/images/rust.png" alt="Rust" loading="eager" />
+            <span class="hero-logo-name">Rust</span>
+            <span class="hero-logo-sub">Implements Goblin</span>
+          </div>
+        </div>
+
+        <h1 class="hero-title">Welcome to the Horde.</h1>
+
+        <p class="hero-subtitle">
+          Goblin is a fast, minimal scripting language built for tooling: build systems, generators, automation, and glue code
+          that doesn’t turn into a framework.
+        </p>
+
+        <p class="hero-requirement">
+          Small surface area. Sharp primitives. Your files stay yours.
+        </p>
+
+        <div class="hero-actions">
+          <a href="/docs/get-started" class="primary-button">
+            Read the Docs
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </a>
+
+          <a href="https://github.com/ddonche/goblin-lang" class="secondary-button">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stats -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="stat-number">⚡</div>
+        <div class="stat-label">Fast</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-number">🪓</div>
+        <div class="stat-label">Minimal</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-number">🧰</div>
+        <div class="stat-label">Tooling-First</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-number">📦</div>
+        <div class="stat-label">Portable</div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="features">
+      <h2 class="section-title">Why Goblin?</h2>
+      <p class="section-subtitle">
+        Goblin is for people who want a scripting language that stays out of the way.
+      </p>
+
+      <div class="feature-grid">
+        <div class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+          </div>
+          <h3 class="feature-title">Built for Build Tools</h3>
+          <p class="feature-desc">
+            A fast, minimal scripting language that’s comfortable in CLIs, scripts, and real projects.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 7h-9"/>
+              <path d="M14 17H5"/>
+              <circle cx="17" cy="17" r="3"/>
+              <circle cx="7" cy="7" r="3"/>
+            </svg>
+          </div>
+          <h3 class="feature-title">Simple, Explicit Semantics</h3>
+          <p class="feature-desc">
+            Clear behavior beats “magic.” If something changes state, it’s obvious.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+              <path d="M2 17l10 5 10-5"/>
+              <path d="M2 12l10 5 10-5"/>
+            </svg>
+          </div>
+          <h3 class="feature-title">Great for Projects</h3>
+          <p class="feature-desc">
+            Keep scripts inside your repo. Run them the same way everywhere.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <path d="M7 7h10"/>
+              <path d="M7 12h10"/>
+              <path d="M7 17h10"/>
+            </svg>
+          </div>
+          <h3 class="feature-title">Readable by Humans</h3>
+          <p class="feature-desc">
+            Code should be legible. You shouldn’t need a PhD in ceremony to edit a script.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 20V10"/>
+              <path d="M18 20V4"/>
+              <path d="M6 20v-6"/>
+            </svg>
+          </div>
+          <h3 class="feature-title">CLI-Friendly</h3>
+          <p class="feature-desc">
+            Made to be run from terminals and CI. Easy to shell out, parse, and orchestrate.
+          </p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            </svg>
+          </div>
+          <h3 class="feature-title">Outputs You Own</h3>
+          <p class="feature-desc">
+            Goblin runs scripts and produces files. No lock-in. No hidden runtimes.
+          </p>
+        </div>
+      </div>
+
+      <p class="features-footer">
+        If you like tools that are fast, blunt, and predictable — you’ll like Goblin.
+      </p>
+    </section>
+
+    <!-- Prerequisites -->
+    <section class="quick-start">
+      <h2 class="quick-start-title">Install</h2>
+      <p class="section-subtitle" style="margin-bottom: 2rem;">
+        Grab Goblin and from Github.
+      </p>
+
+      <div style="max-width: 50rem; margin: 0 auto;">
+        <div class="code-block">
+          <button class="copy-code" aria-label="Copy code">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+          </button>
+          <code>https://github.com/ddonche/goblin-lang/releases</code>
+        </div>
+
+        <p class="step-note">Verify:</p>
+
+        <div class="code-block">
+          <button class="copy-code" aria-label="Copy code">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+          </button>
+          <code>goblin --version</code>
+        </div>
+
+        <p class="step-note">Then jump into the docs.</p>
+      </div>
+    </section>
+
+    <!-- Quick Start -->
+    <section class="quick-start">
+      <h2 class="quick-start-title">Quick Start</h2>
+
+      <div class="steps">
+        <div class="step">
+          <div class="step-number">1</div>
+          <div class="step-content">
+            <h3 class="step-title">Run a file</h3>
+            <p class="step-desc">
+              Save a script as <code>hello.gbln</code>, then run it.
+            </p>
+            <div class="code-block">
+              <button class="copy-code" aria-label="Copy code">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+              </button>
+              <code>goblin run hello.gbln</code>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-number">2</div>
+          <div class="step-content">
+            <h3 class="step-title">See what’s available</h3>
+            <p class="step-desc">
+              Explore commands and flags.
+            </p>
+            <div class="code-block">
+              <button class="copy-code" aria-label="Copy code">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+              </button>
+              <code>goblin --help</code>
+            </div>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-number">3</div>
+          <div class="step-content">
+            <h3 class="step-title">Read the language docs</h3>
+            <p class="step-desc">
+              Start with the basics, then move into modules and real workflows.
+            </p>
+            <p class="step-desc" style="margin-top: 0.75rem;">
+              That’s it. No bundlers. No ecosystems disguised as languages.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="cta-section">
+      <h2 class="cta-title">Ready to Learn Goblin?</h2>
+      <p class="cta-subtitle">Start with the fundamentals. Build real tools.</p>
+      <div class="cta-actions">
+        <a href="/docs/get-started" class="primary-button">Get Started</a>
+        <a href="/docs" class="secondary-button">Browse Documentation</a>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer>
+      <div class="footer-left">
+        <span>Built with Goblin. Files stay yours.</span>
+        <span class="footer-note">
+          Goblin is a lightweight scripting language for build tools and automation.
+        </span>
+      </div>
+      <div class="footer-links">
+        <a href="/docs" class="goblin-link">Documentation</a>
+        <a href="https://github.com" class="goblin-link">GitHub</a>
+        <a href="/community" class="goblin-link">Community</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    // Copy code button functionality (copies the <code> text only)
+    document.querySelectorAll('.copy-code').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const codeEl = button.parentElement.querySelector('code');
+        if (!codeEl) return;
+
+        const code = codeEl.textContent.trim();
+        try {
+          await navigator.clipboard.writeText(code);
+          button.dataset.original = button.dataset.original || button.innerHTML;
+          button.textContent = 'Copied!';
+          setTimeout(() => {
+            button.innerHTML = button.dataset.original;
+          }, 1200);
+        } catch (e) {
+          // ignore
+        }
+      });
+    });
+  </script>
+</body>
+</html>

@@ -5,7 +5,7 @@
 /// - Expands SLOT::* into the layout HTML, leaving module tokens for others
 
 /// Copy ONLY the active theme's CSS + the portal's public/ assets.
-/// Active theme is read from ../site/portals/{portal}/config.yall:
+/// Active theme is read from ../site/p/{portal}/config.yall:
 ///
 /// theme:
 ///   name: outpost
@@ -13,7 +13,7 @@
 /// If missing, defaults to "outpost".
 
 act resolve_theme_name(portal)
-    config_path|"../site/portals/{portal}/config.yall"
+    config_path|"../site/p/{portal}/config.yall"
     theme_name|"outpost"
 
     if :file_exists(config_path)
@@ -38,7 +38,7 @@ act copy_assets(pre_ctx)
     xx
 
     /// ----- 1) Determine active theme name from config.yall -----
-    config_path | "../site/portals/{portal}/config.yall"
+    config_path | "../site/p/{portal}/config.yall"
     theme_name  | "outpost"   /// sensible default
 
     if :file_exists(config_path)
@@ -56,8 +56,8 @@ act copy_assets(pre_ctx)
     :say("STAGEHAND: Active theme for portal '{portal}' is '{theme_name}'")
 
     /// ----- 2) Copy ONLY that theme's CSS into dist/{portal}/public/css -----
-    theme_css_src   | "../site/portals/{portal}/themes/{theme_name}/css"
-    public_css_dest | "../dist/{portal}/public/css"
+    theme_css_src   | "../site/p/{portal}/themes/{theme_name}/css"
+    public_css_dest | "../dist/p/{portal}/public/css"
 
     css_copied | 0
 
@@ -77,8 +77,8 @@ act copy_assets(pre_ctx)
     xx
 
     /// ----- 3) Copy portal public/ → dist/{portal}/public -----
-    public_src  | "../site/portals/{portal}/public"
-    public_dest | "../dist/{portal}/public"
+    public_src  | "../site/p/{portal}/public"
+    public_dest | "../dist/p/{portal}/public"
 
     assets_copied | 0
 
@@ -107,8 +107,8 @@ act copy_assets(pre_ctx)
     xx
 
     /// ----- 4) Copy index.html from content/ to dist root if it exists -----
-    index_src  | "../site/portals/{portal}/content/index.html"
-    index_dest | "../dist/{portal}/index.html"
+    index_src  | "../site/p/{portal}/content/index.html"
+    index_dest | "../dist/p/{portal}/index.html"
 
     if :file_exists(index_src)
         :copy_file!(index_src, index_dest)
@@ -144,7 +144,7 @@ xx
 
 /// ----------------------------------------------------------------------
 /// Wire layout slots → SLOT::* tokens for the current page/layout.
-/// 1. Read ../site/portals/{portal}/templates.yall
+/// 1. Read ../site/p/{portal}/templates.yall
 /// 2. Look up layouts[layout_name].slots
 /// 3. For each slot_name in that map:
 ///      - Build "{{{MOD::TOKEN}}}..." string
@@ -174,7 +174,7 @@ act wire_slots(ctx)
 
     /// 2) Load templates.yall and locate slots for this layout
     theme_name | resolve_theme_name(portal)
-    templates_path | "../site/portals/{portal}/themes/{theme_name}/templates.yall"
+    templates_path | "../site/p/{portal}/themes/{theme_name}/templates.yall"
     if :file_exists(templates_path) == false
         return ctx
     xx

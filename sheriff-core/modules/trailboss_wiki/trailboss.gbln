@@ -31,7 +31,7 @@ xx
 
 /// Load portal config (or nil if missing)
 act load_cfg(portal)
-    path | "../site/portals/{portal}/config.yall"
+    path | "../site/p/{portal}/config.yall"
     if :file_exists(path) == false
         return nil
     xx
@@ -123,14 +123,14 @@ xx
 
 act derive_portal_root_from_ctx(ctx, portal)
     src | ctx["path"]
-    if src.nix? => return "../site/portals/{portal}"
+    if src.nix? => return "../site/p/{portal}"
 
     src_norm | "" + src
     :update_where!(src_norm, "\\", "/")
 
     root | :keep_before(src_norm, "/content/")
     if root.nix? or root == ""
-        root |= "../site/portals/{portal}"
+        root |= "../site/p/{portal}"
     xx
 
     return root

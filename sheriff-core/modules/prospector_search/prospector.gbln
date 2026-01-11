@@ -11,7 +11,7 @@ act init(pre_ctx)
     portal | pre_ctx["portal"]
     if portal.nix? => return pre_ctx
 
-    public_dir | "../dist/{portal}/public"
+    public_dir | "../dist/p/{portal}/public"
     if :file_exists(public_dir) == false
         :create_dir!(public_dir)
     xx
@@ -64,7 +64,7 @@ act index_page(ctx)
     if layout != "docs" => return ctx
 
     /// -------- href from source path --------
-    content_root | "../site/portals/{portal}/content"
+    content_root | "../site/p/{portal}/content"
     rel_path     | :path_relative_to(path, content_root)
 
     rel_no_ext | rel_path
@@ -140,14 +140,14 @@ act index_page(ctx)
     }
 
     /// write JSON safely to temp
-    tmp_path | "../dist/{portal}/.prospector.tmp.json"
+    tmp_path | "../dist/p/{portal}/.prospector.tmp.json"
     :write_json!(tmp_path, entry)
 
     /// read JSON string
     json_text | :read_text(tmp_path)
 
     /// append to NDJSON file
-    index_path | "../dist/{portal}/public/search-index.json"
+    index_path | "../dist/p/{portal}/public/search-index.json"
     :append_file!(index_path, json_text + "\n")
 
     return ctx
