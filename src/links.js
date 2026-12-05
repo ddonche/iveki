@@ -210,3 +210,20 @@ export function infoboxFactParts({ value, href }, split) {
   const parts = split(value)
   return href && !parts.some(part => part.href) ? [{ text: value, href }] : parts
 }
+
+export function plainWikiExcerpt(text, limit = 300) {
+  const cleaned = (text ?? '')
+    .replace(/\[\[([^[\]|\r\n]*)(?:\|([^[\]\r\n]*))?\]\]/gu, (_raw, target, label) => {
+      const alias = label?.trim()
+      if (alias) return alias
+      const dest = target.trim()
+      if (!dest) return ''
+      const wiki = wikiArticleAddress(dest)
+      if (wiki) return wiki.slug.replace(/-/g, ' ')
+      return dest
+    })
+    .replace(/\s+/gu, ' ')
+    .trim()
+  const chars = Array.from(cleaned)
+  return chars.length <= limit ? cleaned : chars.slice(0, limit).join('').trimEnd() + '…'
+}

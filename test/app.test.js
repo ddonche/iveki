@@ -3675,7 +3675,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     const portalArticleRes = await send(portal + '/wiki/new', {
       title: 'Zebra Portal Guide',
-      body: 'Portal handbook explaining uniquezebra architecture.',
+      body: 'Portal handbook by [[Jigoro Kano]] explaining [[p/wiki-feed-portal/wiki/zebra-guide|uniquezebra]] architecture.',
       categoryId: category.id,
       portalCategoryId: localCat.id,
     }, author)
@@ -3707,10 +3707,15 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(discover, /href="\/\?type=wiki">Wiki<\/a>/)
     const wikiTab = await html('/?type=wiki', null)
     assert.match(wikiTab, /Zebra Portal Guide/)
+    assert.match(wikiTab, /Portal handbook by Jigoro Kano explaining uniquezebra architecture\./)
+    assert.doesNotMatch(wikiTab, /\[\[Jigoro Kano\]\]/)
     assert.match(wikiTab, /Standalone Reference Note/)
     assert.doesNotMatch(wikiTab, /Secret uniquezebra draft/)
     assert.match(wikiTab, /Guides/)
     assert.match(wikiTab, /data-copy-reference="\[\[p\/wiki-feed-portal\/wiki\/zebra-portal-guide\]\]"/)
+    const siteWiki = await html('/wiki', null)
+    assert.match(siteWiki, /Portal handbook by Jigoro Kano explaining uniquezebra architecture\./)
+    assert.doesNotMatch(siteWiki, /\[\[Jigoro Kano\]\]/)
 
     // Reader joins portal (not yet following author): Portals & Following show portal article, not standalone
     assert.equal((await send(portal + '/follow', {}, reader)).status, 303)

@@ -1,5 +1,5 @@
 import React from 'react'
-import { articlePatterns, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath } from './links.js'
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon } from './icons.jsx'
 import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
@@ -131,7 +131,7 @@ export function ArticleDirectory({ portal, categories, portalCategories, active,
             {item.category_id && <a href={categoryPath(base, { slug: item.category_slug })}>{item.category_name}</a>}
             <CopyReference href={pathFor(item)} kind="article" />
           </div>
-          <p>{item.excerpt.length < 300 ? item.excerpt : item.excerpt.trimEnd() + '…'}</p>
+          <p>{plainWikiExcerpt(item.excerpt)}</p>
           {portal && canEditCategories && portalCategories.length > 0 && <div>
             <Action href={portalClassificationPath(portal, item)} size="small">Change portal category</Action>
           </div>}

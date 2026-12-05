@@ -72,7 +72,7 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
       COALESCE(t.category_name, article_cat.name) AS category_name,
       t.category_accent,
       local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
-      a.address_scope, a.slug, left(revision.body, 301) AS excerpt,
+      a.address_scope, a.slug, left(revision.body, 600) AS excerpt,
       revision.rich_body AS article_document, revision.infobox,
       COALESCE(portal.wiki_enabled, false) AS portal_wiki_enabled,
       CASE WHEN event.kind = 'article' THEN (

@@ -2,7 +2,7 @@ import React, { createContext, useContext } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiPath } from './links.js'
 import { designations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
@@ -1721,8 +1721,7 @@ function WikiPublicationCard({ item, showPortal, heading = 'h3' }) {
   const image = patternImage ? { href: forumImagePath(patternImage.imageId), alt: patternImage.alt }
     : forumMedia(item.article_document).images[0]
   const created = new Date(item.created_at)
-  const excerpt = Array.from((item.excerpt ?? '').trim())
-  const preview = excerpt.slice(0, 300).join('').trimEnd()
+  const preview = plainWikiExcerpt(item.excerpt)
   const portal = item.portal_id && item.portal_slug && item.portal_wiki_enabled
     ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
     : null
@@ -1754,7 +1753,7 @@ function WikiPublicationCard({ item, showPortal, heading = 'h3' }) {
       </>}
     </div>
     {(preview || image) && <div className="wiki-publication-body">
-      {preview && <p className="forum-topic-excerpt">{preview}{excerpt.length > 300 && '…'}</p>}
+      {preview && <p className="forum-topic-excerpt">{preview}</p>}
       {image && <a className="wiki-publication-thumb" href={href} aria-labelledby={titleId}>
         <img src={image.href} alt={image.alt ?? ''} loading="lazy" />
       </a>}

@@ -648,12 +648,13 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 .wiki-publication-thumb {
-  flex: 0 0 auto; display: block; width: clamp(4.5rem, 20vw, 6.75rem);
+  flex: 0 0 auto; display: block; width: clamp(5.5rem, 22vw, 7.5rem);
+  aspect-ratio: 16 / 10;
   border: 1px solid var(--line); border-radius: var(--ui-control-radius);
   background: var(--ui-surface-raised); overflow: hidden;
 }
 .wiki-publication-thumb img {
-  display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain;
+  display: block; width: 100%; height: 100%; object-fit: cover; object-position: center;
 }
 .wiki-publication-actions {
   display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: auto;

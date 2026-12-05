@@ -339,7 +339,7 @@ export async function listArticles(db, { portal, category, local, before, query 
     UNION ALL
     SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
   )
-  SELECT ${articleColumns}, r.title, left(r.body, 300) AS excerpt,
+  SELECT ${articleColumns}, r.title, left(r.body, 600) AS excerpt,
     local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
   FROM iveki.content c JOIN iveki.wiki_articles a ON a.content_id = c.id
@@ -403,7 +403,7 @@ export async function articleCategoryPaths(db, item) {
 }
 
 const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'article' AS kind,
-  a.address_scope, a.slug, r.title, left(r.body, 301) AS excerpt,
+  a.address_scope, a.slug, r.title, left(r.body, 600) AS excerpt,
   r.rich_body AS article_document, r.infobox,
   cat.slug AS category_slug, cat.name AS category_name,
   local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
