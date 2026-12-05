@@ -55,6 +55,10 @@ export async function wikiStats(db, portal, siteOrigin) {
   const { uncatalogued, ...counts } = totals
   counts.images = BigInt(counts.images)
   counts.videos = BigInt(counts.videos)
+  if (!portal) {
+    const { rows: [{ total }] } = await db.query('SELECT count(*)::int AS total FROM iveki.portals WHERE wiki_enabled')
+    counts.portals = total
+  }
   // Older app instances can still save revisions while Fly rolls out the new image.
   for (const revision of uncatalogued) {
     const media = wikiMediaCounts(revision, siteOrigin)

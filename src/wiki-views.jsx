@@ -3,7 +3,7 @@ import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPa
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon } from './icons.jsx'
 import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
-import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalSettingsShell, ReferenceText } from './views.jsx'
+import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { articleCitations, citationDraft, citationFields, citationKinds, citationStyles, citationTitle, emptyCitations } from './wiki-citations.js'
 import { articlePatternLimit, infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
@@ -43,22 +43,69 @@ function ArticleSource({ item }) {
   </a>
 }
 
-function CategoryTiles({ base, categories, local, label }) {
+const subjectVisuals = {
+  'art-design-and-architecture': { color: '#db2777', paths: <><circle cx="13.5" cy="6.5" r="1" /><circle cx="17.5" cy="10.5" r="1" /><circle cx="8.5" cy="7.5" r="1" /><circle cx="6.5" cy="12.5" r="1" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.7 1.7-1.7h2c3.1 0 5.6-2.5 5.6-5.6C22 6 17.5 2 12 2z" /></> },
+  'computing-and-information': { color: '#2563eb', paths: <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></> },
+  'earth-environment-and-agriculture': { color: '#16a34a', paths: <><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z" /><path d="M2 21c0-3 1.9-5.5 5.1-6.1C9.5 14.4 12 13 13 12" /></> },
+  'economics-business-and-work': { color: '#ca8a04', paths: <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /></> },
+  'education-and-learning': { color: '#7c3aed', paths: <><path d="M22 10 12 5 2 10l10 5 10-5z" /><path d="M6 12v5c3 2 9 2 12 0v-5" /></> },
+  'engineering-industry-and-infrastructure': { color: '#475569', paths: <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" /> },
+  'everyday-life-and-practical-skills': { color: '#ea580c', paths: <><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 22V12h6v10" /></> },
+  'geography-and-places': { color: '#0f766e', paths: <><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></> },
+  'health-medicine-and-psychology': { color: '#dc2626', paths: <><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z" /><path d="M3.2 12h4.3l1.5-3 2 6 1.5-3h8.3" /></> },
+  'history-and-archaeology': { color: '#b45309', paths: <path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l9 5H3z" /> },
+  'language-literature-and-writing': { color: '#9333ea', paths: <><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></> },
+  'life-sciences': { color: '#059669', paths: <><path d="M2 15c6.7-6 13.3 0 20-6M2 9c6.7 6 13.3 0 20 6" /><path d="M5 10.5v3M19 10.5v3" /></> },
+  'mathematics-and-statistics': { color: '#0284c7', paths: <path d="M18 7V4H6l6 8-6 8h12v-3" /> },
+  'music-performance-and-media': { color: '#e11d48', paths: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></> },
+  'philosophy-religion-and-belief': { color: '#6366f1', paths: <><path d="M9 18h6M10 22h4" /><path d="M15.1 14c.2-1 .7-1.7 1.4-2.5A4.6 4.6 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /></> },
+  'physical-and-space-sciences': { color: '#1d4ed8', paths: <><circle cx="12" cy="12" r="1" /><ellipse cx="12" cy="12" rx="10" ry="4.2" /><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)" /><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)" /></> },
+  'politics-law-and-public-affairs': { color: '#334155', paths: <><path d="M12 3v18M7 21h10M5 7h14" /><path d="M5 7l-2 7h4zM19 7l-2 7h4z" /></> },
+  'society-and-culture': { color: '#c2410c', paths: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></> },
+  'sports-games-and-recreation': { color: '#d97706', paths: <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2C7.8 18.8 7 20.2 7 22M14 14.7V17c0 .6.5 1 1 1.2 1.2.6 2 2 2 3.8M18 2H6v7a6 6 0 0 0 12 0z" /> },
+}
+
+function SubjectIcon({ slug, size = 34 }) {
+  const visual = subjectVisuals[slug]
+  const style = visual ? { '--subject-color': visual.color } : undefined
+  return <span className="wiki-subject-icon" style={style} data-size={size} aria-hidden="true">
+    <svg width={Math.round(size * 0.52)} height={Math.round(size * 0.52)} viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {visual ? visual.paths : <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></>}
+    </svg>
+  </span>
+}
+
+function articleCountLabel(total) {
+  return `${count.format(total)} ${total === 1 ? 'article' : 'articles'}`
+}
+
+function CategoryTiles({ base, categories, local, label, counts, icons = false }) {
   return <nav aria-label={label}>
-    <ul className="wiki-category-grid">
-      {categories.map(category => <li key={category.id}>
-        <a href={categoryPath(base, category, local)}>{category.name}<Icon name="chevronRight" size={15} /></a>
-      </li>)}
+    <ul className={icons ? 'wiki-category-grid wiki-subject-grid' : 'wiki-category-grid'}>
+      {categories.map(category => {
+        const total = counts?.get(category.id)
+        return <li key={category.id}>
+          <a href={categoryPath(base, category, local)} className={icons ? 'wiki-subject-tile' : undefined}>
+            {icons && <SubjectIcon slug={category.slug} />}
+            <span className="wiki-category-tile-text">
+              <span className="wiki-category-tile-name">{category.name}</span>
+              {total !== undefined && <small className="wiki-category-tile-count">{articleCountLabel(total)}</small>}
+            </span>
+            <Icon name="chevronRight" size={15} />
+          </a>
+        </li>
+      })}
     </ul>
   </nav>
 }
 
-function CategoryBrowser({ base, categories, local, label, open }) {
+function CategoryBrowser({ base, categories, local, label, open, counts, icons = false }) {
   if (!categories.length) return null
 
-  return <Panel as="details" className="wiki-category-browser" open={open}>
+  return <Panel as="details" className={icons ? 'wiki-category-browser wiki-subject-browser' : 'wiki-category-browser'} open={open}>
     <summary>{label}<Icon name="chevronDown" size={15} /></summary>
-    <CategoryTiles {...{ base, categories, local, label }} />
+    <CategoryTiles {...{ base, categories, local, label, counts, icons }} />
   </Panel>
 }
 
@@ -79,16 +126,60 @@ function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, c
   </>
 }
 
-function WikiTotals({ stats }) {
-  return <dl className="wiki-totals" aria-label="Wiki totals">
-    {['Pages', 'Images', 'Videos', 'Edits'].map(label => <div key={label}>
+function WikiTotals({ stats, className = 'wiki-totals' }) {
+  const entries = [
+    ['Pages', stats.pages],
+    ['Images', stats.images],
+    ['Videos', stats.videos],
+    ['Edits', stats.edits],
+  ]
+  return <dl className={className} aria-label="Wiki totals">
+    {entries.map(([label, value]) => <div key={label}>
       <dt>{label}</dt>
-      <dd>{count.format(stats[label.toLowerCase()])}</dd>
+      <dd>{count.format(value)}</dd>
     </div>)}
   </dl>
 }
 
-export function ArticleDirectory({ portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories, query, stats, showDrafts }) {
+function PortalWikiRailList({ title, id, portals }) {
+  if (!portals?.length) return null
+  return <Panel className="wiki-rail-card" aria-labelledby={id}>
+    <h2 id={id} className="ui-panel-heading">{title}</h2>
+    <ul className="wiki-rail-list">
+      {portals.map(portal => <li key={portal.id}>
+        <a className="wiki-rail-portal" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}>
+          <PortalMark portal={portal} showInitial />
+          <span>
+            <strong>{portal.name}</strong>
+            <small>{portalReference(portal.slug)} · {articleCountLabel(portal.article_count)}</small>
+          </span>
+        </a>
+      </li>)}
+    </ul>
+  </Panel>
+}
+
+function RecentWikiEditsRail({ edits }) {
+  if (!edits?.length) return null
+  return <Panel className="wiki-rail-card" aria-labelledby="wiki-recent-edits-title">
+    <h2 id="wiki-recent-edits-title" className="ui-panel-heading">Recent updates</h2>
+    <ul className="wiki-rail-list">
+      {edits.map(edit => <li key={`${edit.id}-${edit.revision}`}>
+        <a className="wiki-rail-edit" href={wikiArticlePath(edit)}>
+          <strong>{edit.title}</strong>
+          <small>
+            {edit.revision > 1 ? `Rev ${edit.revision}` : 'New'} · {edit.display_name} · {date.format(new Date(edit.created_at))}
+          </small>
+        </a>
+      </li>)}
+    </ul>
+  </Panel>
+}
+
+export function ArticleDirectory({
+  portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
+  query, stats, showDrafts, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount = 0,
+}) {
   const base = wikiPath(portal?.slug)
   const path = active ? categoryPath(base, active, local) : base
   const activeCategories = local ? portalCategories : categories
@@ -102,40 +193,34 @@ export function ArticleDirectory({ portal, categories, portalCategories, active,
   const crumbs = active ? [...wikiBreadcrumbs(portal), ...categoryBreadcrumbs(base, active, activeCategories, local)]
     : portal && [{ label: portalReference(portal.slug), href: portalPath(portal.slug) }, { label: 'Wiki' }]
 
-  const writeArticle = canCreate && <Action href={`${base}/new${newSelection}`} tone="primary">Write article</Action>
-  const draftsLink = showDrafts && <Action href={wikiDraftsPath}>My drafts</Action>
+  const writeArticle = canCreate && <Action href={`${base}/new${newSelection}`} tone="primary" icon="plus">Write article</Action>
+  const draftsLink = showDrafts && <Action href={wikiDraftsPath}>My drafts{draftCount > 0 ? ` (${draftCount})` : ''}</Action>
   const search = <form className="wiki-search" action={path} role="search" aria-label="Wiki search">
-      <label className="visually-hidden" htmlFor="wiki-search">Search article titles</label>
+      <label className="visually-hidden" htmlFor="wiki-search">Search Wiki articles</label>
       <div className="wiki-search-field"><Icon name="search" size={18} />
         <input id="wiki-search" name="q" type="search"
-          placeholder={active ? `Search ${active.name}` : portal ? 'Search this wiki' : 'Search article titles'}
+          placeholder={active ? `Search ${active.name}` : portal ? 'Search this wiki' : 'Search articles, topics, or keywords…'}
           maxLength={150} defaultValue={query} />
       </div>
-      <Action>Search</Action>
+      <Action tone={!portal && !active ? 'primary' : 'secondary'}>Search</Action>
     </form>
+  const rootCategories = categories.filter(category => !category.parent_id)
   const categoryBrowser = !query && <div className="wiki-browse">
-      {!local && children.length > 0 && <CategoryTiles base={base} categories={children} label="Subcategories" />}
-      <CategoryBrowser base={base} categories={categories.filter(category => !category.parent_id)}
-        label={portal ? 'Browse site-wide categories' : 'Browse by subject'} />
+      {!local && children.length > 0 && <CategoryTiles base={base} categories={children} label="Subcategories" counts={categoryCounts} />}
+      <CategoryBrowser base={base} categories={rootCategories}
+        label={portal ? 'Browse site-wide categories' : 'Browse by subject'}
+        counts={categoryCounts} icons={!portal} open={!portal && !active} />
     </div>
   const results = <section className="wiki-results" aria-labelledby="wiki-results-title">
-      <h2 id="wiki-results-title">{query ? 'Search results' : active ? 'Articles in this category' : 'Recent articles'}</h2>
+      <div className="wiki-results-heading">
+        <h2 id="wiki-results-title">{query ? 'Search results' : active ? 'Articles in this category' : 'Recent articles'}</h2>
+        {query && <span className="muted">{articleCountLabel(articles.items.length)}</span>}
+      </div>
       <div className="wiki-articles">
-        {articles.items.map(item => <ContentCard key={item.id} className="ui-panel-inset wiki-article-card">
-          <h3><CardTitleLink href={pathFor(item)}>{item.title}</CardTitleLink></h3>
-          <div className="wiki-byline">
-            <ArticleAuthor item={item} />
-            <time dateTime={new Date(item.created_at).toISOString()}>{date.format(new Date(item.created_at))}</time>
-            {!portal && <ArticleSource item={item} />}
-            {item.local_category_slug && <a href={categoryPath(base, { slug: item.local_category_slug }, true)}>{item.local_category_name}</a>}
-            {item.category_id && <a href={categoryPath(base, { slug: item.category_slug })}>{item.category_name}</a>}
-            <CopyReference href={pathFor(item)} kind="article" />
-          </div>
-          <p>{plainWikiExcerpt(item.excerpt)}</p>
-          {portal && canEditCategories && portalCategories.length > 0 && <div>
+        {articles.items.map(item => <WikiPublicationCard key={item.id} item={item} showPortal={!portal} heading="h3"
+          extra={portal && canEditCategories && portalCategories.length > 0 && (
             <Action href={portalClassificationPath(portal, item)} size="small">Change portal category</Action>
-          </div>}
-        </ContentCard>)}
+          )} />)}
         {!articles.items.length && <Panel as="p" className="empty">{query ? 'No articles match this search.' : 'No articles here yet.'}</Panel>}
         {older && <Action tone="more" href={`${path}?${older}`}>Older articles</Action>}
       </div>
@@ -150,24 +235,75 @@ export function ArticleDirectory({ portal, categories, portalCategories, active,
     </MobileDisclosure>}>
       {search}
       {!query && <CategoryBrowser base={base} categories={localBrowse} local label={active ? 'Subcategories' : 'Portal categories'}
-        open={localBrowse.length <= 4} />}
+        counts={portalCategoryCounts} open={localBrowse.length <= 4} />}
       {results}
     </PageColumns>
   </div>
 
+  if (!active) {
+    const mineIds = new Set(portalWikis?.mine?.map(item => item.id) ?? [])
+    const otherPortals = portalWikis?.active?.filter(item => !mineIds.has(item.id)) ?? []
+    const rail = <div className="wiki-home-rail">
+      <Panel className="wiki-rail-card wiki-contribute-card" aria-labelledby="wiki-contribute-title">
+        <h2 id="wiki-contribute-title" className="ui-panel-heading">Write</h2>
+        <div className="wiki-contribute-actions">
+          {writeArticle}
+          {draftsLink}
+        </div>
+        <div className="wiki-contribute-links">
+          <NavLink href={wikiPatternsPath()}><Icon name="copy" size={15} />Patterns</NavLink>
+          {canEditCategories && <NavLink href={categorySettingsPath(null, editCategory)}><Icon name="plus" size={15} />Add category</NavLink>}
+        </div>
+      </Panel>
+      <PortalWikiRailList title="Your portal wikis" id="wiki-your-portals-title" portals={portalWikis?.mine} />
+      <PortalWikiRailList title={portalWikis?.mine?.length ? 'More portal wikis' : 'Active portal wikis'}
+        id="wiki-active-portals-title" portals={portalWikis?.mine?.length ? otherPortals : portalWikis?.active} />
+      <RecentWikiEditsRail edits={recentEdits} />
+    </div>
+
+    return <div className="wiki-home">
+      <section className="wiki-masthead" aria-labelledby="wiki-masthead-title">
+        <div className="container wiki-masthead-inner">
+          <div className="wiki-masthead-brand">
+            <span className="wiki-masthead-mark" aria-hidden="true" />
+            <h1 id="wiki-masthead-title">Iveki Wiki</h1>
+          </div>
+          <p className="wiki-masthead-tagline">Not one encyclopedia. Many in one.</p>
+          <div className="wiki-masthead-search">{search}</div>
+          {stats && <div className="wiki-masthead-stats">
+            <WikiTotals stats={stats} className="wiki-totals wiki-masthead-totals" />
+            {stats.portals !== undefined && <span className="wiki-masthead-portals">
+              <strong>{count.format(stats.portals)}</strong> {stats.portals === 1 ? 'portal wiki' : 'portal wikis'}
+            </span>}
+          </div>}
+        </div>
+      </section>
+      <div className="container wiki-layout wiki-home-body">
+        {!query && <CategoryBrowser base={base} categories={rootCategories} label="Browse by subject"
+          counts={categoryCounts} icons open />}
+        <PageColumns aside={rail}>
+          {results}
+        </PageColumns>
+      </div>
+      {(articles.items.some(item => item.portal_id) || portalWikis?.active?.length > 0) && <script src="/assets/portal-colors.js" defer />}
+    </div>
+  }
+
+  const rootCategory = categories.find(category => category.id === active.root_id)
   return <div className="container wiki-layout wiki-directory">
     {crumbs && <Breadcrumbs items={crumbs} />}
-    <PageHeading title={heading} description={active?.description} {...headingStats} actions={<div className="wiki-actions">
-      <Action href={wikiPatternsPath()}>Patterns</Action>
-      {canEditCategories && <Action href={categorySettingsPath(null, editCategory)}>
-        {editCategory ? 'Edit category' : 'Add category'}
-      </Action>}
-      {draftsLink}
-      {writeArticle}
-    </div>} />
+    <PageHeading title={heading} description={active.description}
+      mark={rootCategory && <SubjectIcon slug={rootCategory.slug} size={42} />}
+      actions={<div className="wiki-actions">
+        <Action href={wikiPatternsPath()}>Patterns</Action>
+        {canEditCategories && <Action href={categorySettingsPath(null, editCategory)}>Edit category</Action>}
+        {draftsLink}
+        {writeArticle}
+      </div>} />
     {search}
     {categoryBrowser}
     {results}
+    {articles.items.some(item => item.portal_id) && <script src="/assets/portal-colors.js" defer />}
   </div>
 }
 

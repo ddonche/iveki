@@ -13,8 +13,8 @@ import { ArticleDirectory, ArticleForm, ArticlePage, WikiDraftList, CategoryForm
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
-import { deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
-import { articleCategoryPaths, articleContributors, articleHistory, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, portalArticlePlacement, publishArticle, saveWikiCategory, wikiCategories } from './wiki.js'
+import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
+import { articleCategoryPaths, articleContributors, articleHistory, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiPortalSummaries } from './wiki.js'
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -95,18 +95,27 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const active = selected && categoryAt(local ? portalCategories : categories, selected)
     const query = inputText(req.query.q).slice(0, 150)
     const actor = res.locals.actor
-    const [articles, canCreate, canEditCategories, stats] = await Promise.all([
+    const siteHome = !portal && !active && !query && !req.query.before
+    const [articles, canCreate, canEditCategories, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount] = await Promise.all([
       listArticles(db, { portal, category: active, local, query, before: req.query.before }),
       can(db, actor, 'article.create'),
       canManageCategories(actor, portal),
       !active && !query && !req.query.before && wikiStats(db, portal, origin.origin),
+      !portal && !query ? wikiCategoryCounts(db) : null,
+      portal && !query ? wikiCategoryCounts(db, portal) : null,
+      siteHome ? wikiPortalSummaries(db, actor?.id) : null,
+      siteHome ? recentWikiEdits(db) : null,
+      actor && !portal ? countWikiDrafts(db, actor.id) : 0,
     ])
     if (!query && !req.query.before) {
       const base = wikiPath(portal?.slug)
       res.locals.canonicalUrl = new URL(active ? categoryPath(base, active, local) : base, origin).href
     }
-    return wikiPage(res, active?.name ?? (portal ? `${portalReference(portal.slug)} Wiki` : 'Wiki'),
-      <ArticleDirectory {...{ portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories, query, stats }} showDrafts={Boolean(actor)} />)
+    return wikiPage(res, active?.name ?? (portal ? `${portalReference(portal.slug)} Wiki` : 'Iveki Wiki'),
+      <ArticleDirectory {...{
+        portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
+        query, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount,
+      }} showDrafts={Boolean(actor)} />)
   }
 
   async function articleForm(req, res, classification = false) {
@@ -447,7 +456,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const current = inputText(req.query.current)
     const query = inputText(req.query.q).slice(0, 150)
     const item = current && await findArticle(db, current)
-    const articles = current ? (item ? [item] : []) : (await listArticles(db, { query, local: false })).items
+    const articles = current ? (item ? [item] : []) : (await listArticles(db, { query, local: false, titleOnly: true })).items
     res.set('Cache-Control', 'no-store')
     return res.json(articles.map(article => ({
       href: articlePath(article.id),

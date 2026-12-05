@@ -288,9 +288,11 @@ test('local account, authorization, profile and social workflows', async t => {
 
     const wikiHome = await html('/wiki', writer)
     assert.doesNotMatch(wikiHome, /aria-label="Portal sections"/)
-    assert.match(wikiHome, /<h1[^>]*>Wiki<\/h1>/)
+    assert.match(wikiHome, /<h1[^>]*>Iveki Wiki<\/h1>/)
+    assert.match(wikiHome, /Not one encyclopedia\. Many in one\./)
+    assert.match(wikiHome, /wiki-subject-icon/)
     assert.match(wikiHome, /rel="canonical" href="[^"]+\/wiki"/)
-    assert.match(wikiHome, /<details[^>]*class="[^"]*wiki-category-browser"[^>]*><summary>Browse by subject/)
+    assert.match(wikiHome, /<details[^>]*class="[^"]*wiki-category-browser[^"]*"[^>]*><summary>Browse by subject/)
     assert.doesNotMatch(wikiHome, /wiki-category-nav|>Articles<\/h1>/)
     for (const [old, current] of [
       ['/articles', '/wiki'],
@@ -3716,9 +3718,14 @@ test('local account, authorization, profile and social workflows', async t => {
     const siteWiki = await html('/wiki', null)
     assert.match(siteWiki, /Portal handbook by Jigoro Kano explaining uniquezebra architecture\./)
     assert.doesNotMatch(siteWiki, /\[\[Jigoro Kano\]\]/)
+    assert.match(siteWiki, /Wiki Feed Portal/)
+    assert.match(siteWiki, /Recent updates/)
+    assert.match(await html('/wiki?q=uniquezebra', null), /Zebra Portal Guide/)
+    assert.match(await html('/wiki', author), /My drafts \(1\)/)
 
     // Reader joins portal (not yet following author): Portals & Following show portal article, not standalone
     assert.equal((await send(portal + '/follow', {}, reader)).status, 303)
+    assert.match(await html('/wiki', reader), /Your portal wikis/)
     const portalsFeed = await html('/following/portals', reader)
     assert.match(portalsFeed, /Zebra Portal Guide/)
     assert.doesNotMatch(portalsFeed, /Standalone Reference Note/)

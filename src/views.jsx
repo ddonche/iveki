@@ -1625,7 +1625,7 @@ export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
   </section>
 }
 
-function PortalMark({ portal, showInitial }) {
+export function PortalMark({ portal, showInitial }) {
   const custom = customPortalAccent.test(portal.accent)
   const initial = showInitial ? Array.from(portal.name)[0]?.toUpperCase() : undefined
   return <span className={custom ? 'portal-mark' : `portal-mark accent-${portal.accent}`}
@@ -1713,7 +1713,7 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
   </div>
 }
 
-function WikiPublicationCard({ item, showPortal, heading = 'h3' }) {
+export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra }) {
   const Title = heading
   const titleId = 'wiki-publication-' + item.id
   const href = wikiArticlePath(item)
@@ -1769,6 +1769,7 @@ function WikiPublicationCard({ item, showPortal, heading = 'h3' }) {
         </span>
         <time dateTime={created.toISOString()}>{date.format(created)}</time>
         <div className="wiki-publication-actions">
+          {extra}
           <a className="wiki-publication-action" href={wikiDiscussionPath(item)} aria-label={discussionLabel} title={discussionLabel}>
             <Icon name="replies" size={14} />
             {discussions > 0 && <span>{discussions}</span>}

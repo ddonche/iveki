@@ -44,6 +44,12 @@ export async function findWikiDraft(db, ownerId, id) {
   return draft
 }
 
+export async function countWikiDrafts(db, ownerId) {
+  if (!ownerId) return 0
+  const { rows: [{ total }] } = await db.query('SELECT count(*)::int AS total FROM iveki.wiki_drafts WHERE owner_id = $1', [ownerId])
+  return total
+}
+
 export async function listWikiDrafts(db, ownerId, before) {
   const cursor = readActivityCursor(before)
   const { rows } = await db.query(`SELECT d.id, d.article_id, d.updated_at,

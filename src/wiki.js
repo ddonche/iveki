@@ -332,20 +332,27 @@ async function readArticle(db, lookup, values, visibility) {
   return item
 }
 
-export async function listArticles(db, { portal, category, local, before, query }) {
+export async function listArticles(db, { portal, category, local, before, query, titleOnly = false }) {
   const cursor = readActivityCursor(before)
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
     SELECT id FROM iveki.wiki_categories WHERE id = $2
     UNION ALL
     SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
   )
-  SELECT ${articleColumns}, r.title, left(r.body, 600) AS excerpt,
+  SELECT ${articleColumns}, 'article' AS kind, r.title, left(r.body, 600) AS excerpt,
+    r.rich_body AS article_document, r.infobox,
+    p.default_avatar, m.object_id AS avatar_id,
+    CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,
+    origin.owner_id AS creator_id, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
     local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
+    (SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}) AS discussion_count,
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
   FROM iveki.content c JOIN iveki.wiki_articles a ON a.content_id = c.id
   JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
   ${articleJoins}
-  LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+  LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
+  LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
+    AND ($1::uuid IS NOT NULL OR origin.wiki_enabled)
   LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
   WHERE c.kind = 'article' AND ${publicContent('c')}
     AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
@@ -353,10 +360,59 @@ export async function listArticles(db, { portal, category, local, before, query 
       SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
     )))
     AND ($3::timestamptz IS NULL OR (c.created_at, c.id) < ($3, $4::uuid))
-    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0)
-    ORDER BY c.created_at DESC, c.id DESC LIMIT 21`,
-  [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local])
+    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0 OR (NOT $7::boolean AND strpos(lower(r.body), lower($5)) > 0))
+    ORDER BY ($5::text <> '' AND strpos(lower(r.title), lower($5)) > 0) DESC, c.created_at DESC, c.id DESC LIMIT 21`,
+  [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local, titleOnly])
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].cursor : null }
+}
+
+export async function wikiCategoryCounts(db, portal = null) {
+  const scope = portal?.id ?? siteCategoryScope
+  const { rows } = await db.query(`WITH RECURSIVE tree AS (
+    SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
+    UNION ALL
+    SELECT t.ancestor_id, c.id FROM tree t JOIN iveki.wiki_categories c ON c.parent_id = t.descendant_id AND c.scope_id = $1
+  )
+  SELECT t.ancestor_id AS id, count(DISTINCT c.id)::int AS total
+  FROM tree t
+  LEFT JOIN ${portal
+    ? 'iveki.wiki_portal_articles entry ON entry.category_id = t.descendant_id AND entry.portal_id = $2'
+    : 'iveki.wiki_article_categories entry ON entry.category_id = t.descendant_id'}
+  LEFT JOIN iveki.content c ON c.id = entry.content_id AND c.kind = 'article' AND ${publicContent('c')}
+  GROUP BY t.ancestor_id`, portal ? [scope, portal.id] : [scope])
+  return new Map(rows.map(row => [row.id, row.total]))
+}
+
+export async function wikiPortalSummaries(db, actorId = null) {
+  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.image_id, p.accent, p.owner_id,
+    count(c.id)::int AS article_count,
+    ($1::uuid IS NOT NULL AND (p.owner_id = $1 OR EXISTS (
+      SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1
+    ))) AS is_member
+  FROM iveki.portals p
+  LEFT JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = p.id
+  LEFT JOIN iveki.content c ON c.id = wpa.content_id AND c.kind = 'article' AND ${publicContent('c')}
+  WHERE p.wiki_enabled
+  GROUP BY p.id
+  ORDER BY article_count DESC, p.created_at DESC, lower(p.name) ASC`, [actorId])
+  return {
+    mine: rows.filter(row => row.is_member).slice(0, 6),
+    active: rows.slice(0, 8),
+  }
+}
+
+export async function recentWikiEdits(db, limit = 6) {
+  const { rows } = await db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, r.revision, r.title, r.created_at,
+    p.display_name, u.username, r.author_id AS account_id,
+    origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled
+  FROM iveki.wiki_article_revisions r
+  JOIN iveki.wiki_articles a ON a.content_id = r.content_id
+  JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+  JOIN iveki.profiles p ON p.account_id = r.author_id
+  LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
+  LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+  ORDER BY r.created_at DESC, r.revision DESC LIMIT $1`, [limit])
+  return rows
 }
 
 export async function articleHistory(db, id, before) {
