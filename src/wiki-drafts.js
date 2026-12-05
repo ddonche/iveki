@@ -125,3 +125,9 @@ export async function consumeWikiDraft(client, actor, draft, input) {
   if (!removed.rowCount) throw staleDraft()
 }
 
+export async function deleteWikiDraft(db, ownerId, id) {
+  if (!uuidPattern.test(id)) throw fail(404, 'That Wiki draft is unavailable.')
+  const removed = await db.query('DELETE FROM iveki.wiki_drafts WHERE id = $1 AND owner_id = $2', [id, ownerId])
+  if (!removed.rowCount) throw fail(404, 'That Wiki draft is unavailable.')
+}
+

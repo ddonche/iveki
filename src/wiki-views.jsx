@@ -74,7 +74,7 @@ function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, c
     {canEditCategories && <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-settings-title">
       <h2 id="wiki-portal-settings-title" className="ui-panel-heading">Manage Wiki</h2>
       {editCategory && <NavLink href={categorySettingsPath(portal, editCategory)}>Edit category</NavLink>}
-      <NavLink href={portalWikiSettingsPath(portal)}>Wiki settings</NavLink>
+      <NavLink href={portalWikiSettingsPath(portal.slug)}>Wiki settings</NavLink>
     </Panel>}
   </>
 }
@@ -176,13 +176,21 @@ export function WikiDraftList({ drafts }) {
     <Breadcrumbs items={[...wikiBreadcrumbs(), { label: 'My drafts' }]} />
     <PageHeading title="My Wiki drafts" />
     {drafts.items.length ? <div className="wiki-articles">
-      {drafts.items.map(draft => <ContentCard key={draft.id} className="ui-panel-inset wiki-article-card">
-        <h2><CardTitleLink href={wikiDraftPath(draft.id)}>{draft.title || 'Untitled draft'}</CardTitleLink></h2>
-        <p className="wiki-byline">
-          {draft.article_id ? 'Unpublished edit' : draft.portal_slug ? portalReference(draft.portal_slug) + ' Wiki' : 'Site-wide Wiki'}
-          <time dateTime={new Date(draft.updated_at).toISOString()}>Saved {date.format(new Date(draft.updated_at))}</time>
-        </p>
-      </ContentCard>)}
+      {drafts.items.map(draft => {
+        const label = draft.title || 'Untitled draft'
+        return <ContentCard key={draft.id} className="ui-panel-inset wiki-article-card">
+          <div className="wiki-draft-card-header">
+            <h2><CardTitleLink href={wikiDraftPath(draft.id)}>{label}</CardTitleLink></h2>
+            <form method="post" action={wikiDraftPath(draft.id) + '/delete'}>
+              <Action type="submit" size="small" tone="danger" aria-label={`Delete draft ${label}`}>Delete draft</Action>
+            </form>
+          </div>
+          <p className="wiki-byline">
+            {draft.article_id ? 'Unpublished edit' : draft.portal_slug ? portalReference(draft.portal_slug) + ' Wiki' : 'Site-wide Wiki'}
+            <time dateTime={new Date(draft.updated_at).toISOString()}>Saved {date.format(new Date(draft.updated_at))}</time>
+          </p>
+        </ContentCard>
+      })}
       {drafts.before && <Action tone="more" href={wikiDraftsPath + '?' + new URLSearchParams({ before: drafts.before })}>Older drafts</Action>}
     </div> : <Panel as="p" className="empty">You have no saved Wiki drafts.</Panel>}
   </div>
@@ -510,7 +518,10 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
   const errorMessage = error && <p className="form-error" role="alert">{error.message}</p>
   const categoryFields = <CategoryFields categories={categories} selection={draft ?? selection ?? {}} error={error} portal={portal} />
   const actions = <EditorActions>
-    <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : base}>{savedDraft ? 'Back to drafts' : 'Cancel'}</Action>
+    <div className="wiki-actions">
+      <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : base}>{savedDraft ? 'Back to drafts' : 'Cancel'}</Action>
+      {savedDraft && !classification && <Action type="submit" tone="danger" formAction={wikiDraftPath(savedDraft.id) + '/delete'} formNoValidate>Delete draft</Action>}
+    </div>
     {classification ? <Action type="submit" tone="primary">Save changes</Action> : <div className="wiki-actions">
       <Action type="submit" name="wikiAction" value="save-draft" formNoValidate>Save draft</Action>
       <Action type="submit" tone="primary">{item ? savedDraft ? 'Publish changes' : 'Save changes' : 'Publish article'}</Action>
@@ -538,7 +549,7 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
         <PortalCategoryField categories={portalCategories} selected={draft?.portalCategoryId ?? portalCategoryId} error={error} />
         {item && <input type="hidden" name="originalPortalCategoryId" value={draft?.originalPortalCategoryId ?? portalCategoryId} />}
       </>}
-      {canManagePortalCategories && <a href={portalWikiSettingsPath(portal)}>
+      {canManagePortalCategories && <a href={portalCategorySettingsPath(portal.slug)}>
         {portalCategories.length ? 'Manage portal categories' : 'Add portal categories'}
       </a>}
       {categoryFields}

@@ -3592,6 +3592,12 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(created.status, 303)
     const portal = created.headers.get('location')
     assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' }, owner)).status, 303)
+    const portalWikiHtml = await (await request(portal + '/wiki', { cookie: owner.cookie })).text()
+    assert.match(portalWikiHtml, new RegExp(`href="${portal}/settings/wiki">Wiki settings`))
+    assert.doesNotMatch(portalWikiHtml, /\[object Object\]/)
+    const portalEditorHtml = await (await request(portal + '/wiki/new', { cookie: owner.cookie })).text()
+    assert.match(portalEditorHtml, new RegExp(`href="${portal}/settings/wiki/categories">Add portal categories`))
+    assert.doesNotMatch(portalEditorHtml, /\[object Object\]/)
     const fields = { title: 'Portal notes from a draft', body: 'Portal article body.', categoryId: category.id }
     const saved = await send(portal + '/wiki/new', { ...fields, wikiAction: 'save-draft' })
     assert.equal(saved.status, 303)
@@ -3613,6 +3619,42 @@ test('local account, authorization, profile and social workflows', async t => {
     const republished = await send(editDraft.headers.get('location'), { ...updated, draftVersion: '1' })
     assert.equal(republished.headers.get('location'), article)
     assert.match(await (await request(article)).text(), /Revised portal article\./)
+  })
+
+  await t.test('deletes private Wiki drafts without disturbing published articles', async () => {
+    const author = await fixture('draft-deleter', 'Draft Deleter')
+    const other = await fixture('draft-other', 'Draft Other')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const send = (path, form = {}, actor = author) => request(path, { cookie: actor.cookie, form })
+    const html = async (path, actor = author) => (await request(path, { cookie: actor?.cookie })).text()
+    const list = '/wiki/articles/drafts'
+
+    const saved = await send('/wiki/new', { wikiAction: 'save-draft', title: 'Disposable draft', body: 'Scratch notes.' })
+    assert.equal(saved.status, 303)
+    const draftPath = saved.headers.get('location')
+    const deletePath = draftPath + '/delete'
+    assert.match(await html(list), new RegExp(`action="${deletePath}"`))
+    assert.match(await html(draftPath), new RegExp(`formaction="${deletePath}"`, 'i'))
+    assert.equal((await send(deletePath, {}, other)).status, 404)
+    const removed = await send(deletePath)
+    assert.equal(removed.status, 303)
+    assert.equal(removed.headers.get('location'), list)
+    assert.equal((await request(draftPath, { cookie: author.cookie })).status, 404)
+    assert.doesNotMatch(await html(list), /Disposable draft/)
+
+    const fields = { title: 'Stable published article', body: 'Original published text.', categoryId: category.id }
+    const published = await send('/wiki/new', fields)
+    assert.equal(published.status, 303)
+    const articlePath = published.headers.get('location')
+    const id = await wikiId(articlePath)
+    const editDraft = await send(`/wiki/${id}/edit`, { ...fields, revision: '1', body: 'Abandoned edit.', wikiAction: 'save-draft' })
+    assert.equal(editDraft.status, 303)
+    const editDraftPath = editDraft.headers.get('location')
+    assert.equal((await send(editDraftPath + '/delete')).status, 303)
+    assert.equal((await request(editDraftPath, { cookie: author.cookie })).status, 404)
+    const liveHtml = await html(articlePath, null)
+    assert.match(liveHtml, /Original published text\./)
+    assert.doesNotMatch(liveHtml, /Abandoned edit\./)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

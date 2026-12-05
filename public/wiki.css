@@ -38,6 +38,8 @@
 .wiki-article-card { display: grid; gap: .35rem; }
 .wiki-article-card h3 { margin: 0; font-size: 1rem; }
 .wiki-article-card p { overflow-wrap: anywhere; }
+.wiki-draft-card-header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .5rem .75rem; }
+.wiki-draft-card-header h2 { margin: 0; font-size: 1rem; min-width: 0; }
 .wiki-portal-directory .ui-page-heading { padding-block-end: 1rem; border-block-end: 1px solid var(--line); }
 .wiki-portal-directory .wiki-search { margin-block-start: 0; }
 .wiki-portal-directory .wiki-results { margin-block-start: 1rem; }

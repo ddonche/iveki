@@ -13,7 +13,7 @@ import { ArticleDirectory, ArticleForm, ArticlePage, WikiDraftList, CategoryForm
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
-import { findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
+import { deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { articleCategoryPaths, articleContributors, articleHistory, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, portalArticlePlacement, publishArticle, saveWikiCategory, wikiCategories } from './wiki.js'
 
 function revisionNumber(value) {
@@ -437,6 +437,10 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
   const draftForm = wikiDraftPath(':draftId')
   app.get([...articleForms, draftForm], member, (req, res) => articleForm(req, res))
   app.post([...articleForms, ...legacyPaths(siteArticleForms), draftForm], member, (req, res) => articleForm(req, res))
+  app.post(draftForm + '/delete', member, async (req, res) => {
+    await deleteWikiDraft(db, res.locals.actor.id, req.params.draftId)
+    return res.redirect(303, wikiDraftsPath)
+  })
   app.get(classifyPath, member, (req, res) => articleForm(req, res, true))
   app.post([classifyPath, ...legacyPaths([classifyPath])], member, (req, res) => articleForm(req, res, true))
   app.get(`${siteWiki}/articles/link-targets`, member, async (req, res) => {
