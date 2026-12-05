@@ -401,3 +401,49 @@ export async function articleCategoryPaths(db, item) {
     local: rows.filter(category => category.portal_id),
   }
 }
+
+const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'article' AS kind,
+  a.address_scope, a.slug, r.title, left(r.body, 301) AS excerpt,
+  r.rich_body AS article_document, r.infobox,
+  cat.slug AS category_slug, cat.name AS category_name,
+  local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
+  CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,
+  origin.slug AS portal_slug, origin.name AS portal_name, origin.owner_id AS creator_id,
+  origin.image_id AS portal_image_id, origin.accent AS portal_accent,
+  COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled,
+  p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id,
+  (SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}) AS discussion_count,
+  to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS feed_cursor`
+
+const articleCardFrom = `FROM iveki.content c JOIN iveki.wiki_articles a ON a.content_id = c.id
+  JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+  ${articleJoins}
+  LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
+  LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = a.origin_portal_id AND placement.content_id = a.content_id AND origin.wiki_enabled
+  LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id`
+
+export async function getWikiArticleCardsById(db, ids) {
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (!unique.length) return new Map()
+  const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
+    WHERE c.kind = 'article' AND ${publicContent('c')} AND c.id = ANY($1::uuid[])`, [unique])
+  return new Map(rows.map(row => [row.id, row]))
+}
+
+export async function listRecentWikiArticles(db, before) {
+  const cursor = readActivityCursor(before)
+  const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
+    WHERE c.kind = 'article' AND ${publicContent('c')}
+      AND ($1::timestamptz IS NULL OR (c.created_at, c.id) < ($1, $2::uuid))
+    ORDER BY c.created_at DESC, c.id DESC LIMIT 21`, [cursor?.stamp ?? null, cursor?.id ?? null])
+  return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].feed_cursor : null }
+}
+
+export async function searchWikiArticles(db, query) {
+  if (!query) return []
+  const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
+    WHERE c.kind = 'article' AND ${publicContent('c')}
+      AND (strpos(lower(r.title), lower($1)) > 0 OR strpos(lower(r.body), lower($1)) > 0)
+    ORDER BY (strpos(lower(r.title), lower($1)) > 0) DESC, c.created_at DESC, c.id DESC LIMIT 20`, [query])
+  return rows
+}

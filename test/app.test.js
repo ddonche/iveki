@@ -3657,6 +3657,101 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(liveHtml, /Abandoned edit\./)
   })
 
+  await t.test('surfaces published Wiki articles in Following, Portals, Home Wiki filter, and tabbed Global Search', async () => {
+    const author = await fixture('wiki-feed-author', 'Wiki Feed Author')
+    const reader = await fixture('wiki-feed-reader', 'Wiki Feed Reader')
+    const outsider = await fixture('wiki-feed-outsider', 'Wiki Feed Outsider')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const send = (path, form, actor = author) => request(path, { cookie: actor.cookie, form })
+    const html = async (path, actor = reader) => (await request(path, { cookie: actor?.cookie })).text()
+
+    const portalRes = await send('/portals/new', { name: 'Wiki Feed Portal' }, author)
+    assert.equal(portalRes.status, 303)
+    const portal = portalRes.headers.get('location')
+    assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' }, author)).status, 303)
+    assert.equal((await send(portal + '/settings/wiki/categories/new', { name: 'Guides' }, author)).status, 303)
+    const { rows: [localCat] } = await db.query(`SELECT id FROM iveki.wiki_categories
+      WHERE slug = 'guides' AND portal_id = (SELECT id FROM iveki.portals WHERE slug = 'wiki-feed-portal')`)
+
+    const portalArticleRes = await send(portal + '/wiki/new', {
+      title: 'Zebra Portal Guide',
+      body: 'Portal handbook explaining uniquezebra architecture.',
+      categoryId: category.id,
+      portalCategoryId: localCat.id,
+    }, author)
+    assert.equal(portalArticleRes.status, 303)
+    const portalArticle = portalArticleRes.headers.get('location')
+    assert.equal((await send(portalArticle + '/discussion/new', { title: 'Question on Zebra', body: 'Checking details.' }, author)).status, 303)
+
+    const standaloneRes = await send('/wiki/new', {
+      title: 'Standalone Reference Note',
+      body: 'Mentions uniquezebra inside the article body only.',
+      categoryId: category.id,
+    }, author)
+    assert.equal(standaloneRes.status, 303)
+
+    const draftRes = await send('/wiki/new', {
+      wikiAction: 'save-draft',
+      title: 'Secret uniquezebra draft',
+      body: 'Private uniquezebra text.',
+      categoryId: category.id,
+    }, author)
+    assert.equal(draftRes.status, 303)
+
+    const postRes = await send('/posts', { body: 'Quick post about uniquezebra ideas.', designation: 'opinion', source: 'discover' }, author)
+    assert.equal(postRes.status, 303)
+
+    // General Discover excludes regular Wiki articles; Home Wiki filter includes both published articles (not drafts)
+    const discover = await html('/', null)
+    assert.doesNotMatch(discover, /data-wiki-activity="article"/)
+    assert.match(discover, /href="\/\?type=wiki">Wiki<\/a>/)
+    const wikiTab = await html('/?type=wiki', null)
+    assert.match(wikiTab, /Zebra Portal Guide/)
+    assert.match(wikiTab, /Standalone Reference Note/)
+    assert.doesNotMatch(wikiTab, /Secret uniquezebra draft/)
+    assert.match(wikiTab, /Guides/)
+    assert.match(wikiTab, /data-copy-reference="\[\[p\/wiki-feed-portal\/wiki\/zebra-portal-guide\]\]"/)
+
+    // Reader joins portal (not yet following author): Portals & Following show portal article, not standalone
+    assert.equal((await send(portal + '/follow', {}, reader)).status, 303)
+    const portalsFeed = await html('/following/portals', reader)
+    assert.match(portalsFeed, /Zebra Portal Guide/)
+    assert.doesNotMatch(portalsFeed, /Standalone Reference Note/)
+    const followingJoinedOnly = await html('/following', reader)
+    assert.match(followingJoinedOnly, /Zebra Portal Guide/)
+    assert.doesNotMatch(followingJoinedOnly, /Standalone Reference Note/)
+
+    // Reader also follows author: Following shows both without duplicating the portal article
+    assert.equal((await send('/u/wiki-feed-author/follow', {}, reader)).status, 303)
+    const followingBoth = await html('/following', reader)
+    assert.equal([...followingBoth.matchAll(/data-wiki-activity="article"/g)].length, 2)
+    assert.equal([...followingBoth.matchAll(/data-copy-reference="\[\[p\/wiki-feed-portal\/wiki\/zebra-portal-guide\]\]"/g)].length, 1)
+    assert.match(followingBoth, /Standalone Reference Note/)
+    assert.doesNotMatch(await html('/following/portals', outsider), /Zebra Portal Guide/)
+
+    // Tabbed Global Search ranks title matches ahead of body-only matches and hides drafts
+    const searchAll = await html('/search?q=uniquezebra', reader)
+    assert.match(searchAll, /All \(3\)/)
+    assert.match(searchAll, /Wiki \(2\)/)
+    assert.match(searchAll, /Posts \(1\)/)
+    assert.match(searchAll, /People \(0\)/)
+    assert.doesNotMatch(searchAll, /Secret uniquezebra draft/)
+    assert.match(searchAll, /<h2 id="search-wiki">Wiki articles<\/h2>/)
+    assert.match(searchAll, /<h2 id="search-posts">Posts<\/h2>/)
+
+    const searchTitleOrder = await html('/search?q=zebra&tab=wiki', reader)
+    assert.ok(searchTitleOrder.indexOf('Zebra Portal Guide') > -1)
+    assert.ok(searchTitleOrder.indexOf('Standalone Reference Note') > searchTitleOrder.indexOf('Zebra Portal Guide'))
+    assert.doesNotMatch(searchTitleOrder, /<h2 id="search-posts">/)
+
+    const searchPostsOnly = await html('/search?q=uniquezebra&tab=posts', reader)
+    assert.match(searchPostsOnly, /<h2 id="search-posts">Posts<\/h2>/)
+    assert.doesNotMatch(searchPostsOnly, /<h2 id="search-wiki">/)
+
+    const searchPeopleEmpty = await html('/search?q=uniquezebra&tab=people', reader)
+    assert.match(searchPeopleEmpty, /No matching people\./)
+  })
+
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {
     const author = await fixture('legacy-draft-writer', 'Legacy Draft Writer')
     const send = (path, form) => request(path, { cookie: author.cookie, form })

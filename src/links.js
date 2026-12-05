@@ -58,6 +58,7 @@ export function discoverPath(filter) {
   if (filter === 'opinion') return '/?type=opinion'
   if (filter === 'questions') return '/?type=question'
   if (filter === 'unanswered') return '/?type=question&filter=unanswered'
+  if (filter === 'wiki') return '/?type=wiki'
   return filter === 'needs-reply' ? '/?filter=needs-reply' : '/'
 }
 export const forumTopicPath = (portal, category, id) => `${forumCategoryPath(portal, category)}/topic/${id}`

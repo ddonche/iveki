@@ -12,6 +12,7 @@ import { withoutResolution } from './issues.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
 import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
+import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
   p.body, p.designation, p.title, p.rich_body, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
@@ -51,7 +52,7 @@ function portalActivity(mode) {
     following: `WHERE ${joinedPortal} OR portal.owner_id IN (SELECT id FROM accounts)`,
   }
   return `SELECT NULL::uuid AS post_id, portal.id AS feed_id, portal.created_at AS feed_at,
-      NULL::uuid AS reposter_id, portal.id AS portal_id, NULL::uuid AS topic_id
+      NULL::uuid AS reposter_id, portal.id AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id
     FROM iveki.portals portal ${scope[mode] ?? ''}`
 }
 
@@ -72,14 +73,40 @@ function portalDiscussions(mode, filter) {
     following: `AND (${joinedPortal} OR c.author_id IN (SELECT id FROM accounts))`,
     portals: `AND ${joinedPortal}`,
   }
-  return `UNION ALL SELECT NULL::uuid, c.id, c.created_at, NULL::uuid, portal.id, c.id
+  return `UNION ALL SELECT NULL::uuid, c.id, c.created_at, NULL::uuid, portal.id, c.id, NULL::uuid
     FROM iveki.forum_topics t JOIN iveki.content c ON c.id = t.content_id
     JOIN iveki.forum_categories cat ON cat.id = t.category_id
     JOIN iveki.portals portal ON portal.id = cat.portal_id
     WHERE ${publicContent('c')} ${scope[mode] ?? ''} ${discoveryFilter(filter, 't')}
-    UNION ALL SELECT c.id, c.id, c.created_at, NULL::uuid, portal.id, NULL::uuid
+    UNION ALL SELECT c.id, c.id, c.created_at, NULL::uuid, portal.id, NULL::uuid, NULL::uuid
     FROM ${portalWikiTopicRelations}
     WHERE ${publicContent('c')} ${scope[mode] ?? ''} ${discoveryFilter(filter, 'p')}`
+}
+
+function feedWikiArticles(mode) {
+  if (mode === 'portals') {
+    return `UNION ALL SELECT NULL::uuid, c.id, c.created_at, NULL::uuid, portal.id, NULL::uuid, c.id
+      FROM iveki.wiki_articles a
+      JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+      JOIN iveki.portals portal ON portal.id = a.origin_portal_id AND portal.wiki_enabled
+      WHERE ${joinedPortal} AND EXISTS (
+        SELECT 1 FROM iveki.wiki_portal_articles placement
+        WHERE placement.portal_id = portal.id AND placement.content_id = a.content_id
+      )`
+  }
+  if (mode === 'following') {
+    return `UNION ALL SELECT NULL::uuid, c.id, c.created_at, NULL::uuid,
+        CASE WHEN portal.wiki_enabled THEN portal.id ELSE NULL END, NULL::uuid, c.id
+      FROM iveki.wiki_articles a
+      JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+      LEFT JOIN iveki.portals portal ON portal.id = a.origin_portal_id
+      WHERE (portal.id IS NOT NULL AND portal.wiki_enabled AND ${joinedPortal} AND EXISTS (
+          SELECT 1 FROM iveki.wiki_portal_articles placement
+          WHERE placement.portal_id = portal.id AND placement.content_id = a.content_id
+        ))
+        OR (c.author_id IN (SELECT id FROM accounts) AND (a.address_scope = '' OR portal.wiki_enabled))`
+  }
+  return ''
 }
 
 async function getTimeline(db, accountId, before, mode, filter) {
@@ -99,22 +126,23 @@ async function getTimeline(db, accountId, before, mode, filter) {
   let timeline
   if (mode === 'discover') timeline = `WITH feed AS (
     SELECT c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id,
-      NULL::uuid AS portal_id, NULL::uuid AS topic_id
+      NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id
     FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id
     WHERE c.parent_article_id IS NULL AND ${publicContent('c')} ${discoveryFilter(filter, 'p')}
     ${filter ? '' : `UNION ALL ${portalActivity(mode)}`}
     ${portalDiscussions(mode, filter)}
   )`
-  else if (mode === 'portals') timeline = `WITH feed AS (${portalActivity(mode)} ${portalDiscussions(mode)})`
+  else if (mode === 'portals') timeline = `WITH feed AS (${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)})`
   else timeline = `${timelineActivity(mode === 'profile')}, latest AS (
     SELECT DISTINCT ON (post_id) * FROM activity ORDER BY post_id, feed_at DESC, feed_id DESC
   ), feed AS (
-    SELECT latest.*, NULL::uuid AS portal_id, NULL::uuid AS topic_id FROM latest
+    SELECT latest.*, NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id FROM latest
     UNION ALL ${portalActivity(mode)}
     ${portalDiscussions(mode)}
+    ${feedWikiArticles(mode)}
   )`
   const { rows } = await db.query(`${timeline}
-  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.reposter_id,
+  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, event.reposter_id,
     sharer.display_name AS reposter_name, handle.username AS reposter_username,
     portal.id AS portal_id, portal.slug AS portal_slug, portal.name AS portal_name,
     portal.image_id AS portal_image_id, portal.accent AS portal_accent,
@@ -129,11 +157,18 @@ async function getTimeline(db, accountId, before, mode, filter) {
   LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
-  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL) ${older}
+  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL) ${older}
   ORDER BY event.feed_at DESC, event.feed_id DESC LIMIT 21`, values)
   const page = rows.slice(0, 20)
-  const topics = await getForumTopicsById(db, page.flatMap(row => row.topic_id ? [row.topic_id] : []))
+  const [topics, articles] = await Promise.all([
+    getForumTopicsById(db, page.flatMap(row => row.topic_id ? [row.topic_id] : [])),
+    getWikiArticleCardsById(db, page.flatMap(row => row.article_id ? [row.article_id] : [])),
+  ])
   const items = page.flatMap(row => {
+    if (row.article_id) {
+      const article = articles.get(row.article_id)
+      return article ? [{ ...article, feed_cursor: row.feed_cursor }] : []
+    }
     if (!row.topic_id) return [row]
     const topic = topics.get(row.topic_id)
     return topic ? [{ ...row, ...topic }] : []
@@ -142,6 +177,7 @@ async function getTimeline(db, accountId, before, mode, filter) {
 }
 
 export async function getFeed(db, mode, accountId = null, before = null, filter) {
+  if (filter === 'wiki') return listRecentWikiArticles(db, before)
   if (filter !== 'opinion') return getTimeline(db, accountId, before, mode, filter)
   const values = []
   let sql = `${postSelect} AND c.parent_article_id IS NULL AND p.designation = 'opinion'`

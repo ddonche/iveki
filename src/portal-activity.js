@@ -67,9 +67,17 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
     SELECT event.*, t.owner_id, t.parent_article_id, t.wiki_article,
       COALESCE(topic_document.rich_body, wiki_topic_document.rich_body) AS rich_body,
       COALESCE(direct_replies.total, 0) AS direct_replies,
-      COALESCE(t.title, revision.title) AS title, t.tags, t.designation, t.category_slug, t.category_name, t.category_accent,
+      COALESCE(t.title, revision.title) AS title, t.tags, t.designation,
+      COALESCE(t.category_slug, article_cat.slug) AS category_slug,
+      COALESCE(t.category_name, article_cat.name) AS category_name,
+      t.category_accent,
+      local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
       a.address_scope, a.slug, left(revision.body, 301) AS excerpt,
       revision.rich_body AS article_document, revision.infobox,
+      COALESCE(portal.wiki_enabled, false) AS portal_wiki_enabled,
+      CASE WHEN event.kind = 'article' THEN (
+        SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}
+      ) ELSE 0 END AS discussion_count,
       portal.slug AS portal_slug, portal.name AS portal_name, portal.owner_id AS creator_id,
       portal.image_id AS portal_image_id, portal.accent AS portal_accent,
       p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id,
@@ -81,6 +89,10 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
     LEFT JOIN iveki.wiki_articles a ON event.kind = 'article' AND a.content_id = event.id
     LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
     LEFT JOIN iveki.wiki_article_revisions revision ON revision.content_id = a.content_id AND revision.revision = a.current_revision
+    LEFT JOIN iveki.wiki_article_categories article_class ON article_class.content_id = a.content_id AND article_class.is_primary
+    LEFT JOIN iveki.wiki_categories article_cat ON article_cat.id = article_class.category_id
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = a.origin_portal_id AND placement.content_id = a.content_id AND portal.wiki_enabled
+    LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
     LEFT JOIN direct_replies ON direct_replies.parent_id = event.id
     JOIN iveki.profiles p ON p.account_id = event.account_id
     LEFT JOIN iveki.usernames u ON u.account_id = event.account_id AND u.is_current

@@ -27,6 +27,7 @@ import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, ma
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getProfileActivity, isFollowing, listPeople, publishPost, searchPeople, searchPosts, selectDiscussionNeedingReply, suggestMentions } from './social.js'
 import { ContentActionPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, PeopleSearch, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostPage, Profile, QuotePage, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
 import { registerWikiRoutes } from './wiki-routes.jsx'
+import { searchWikiArticles } from './wiki.js'
 
 const authAge = 7 * 24 * 60 * 60 * 1000
 
@@ -38,6 +39,7 @@ function forumPage(res, ...args) {
 function discoveryView({ type, filter }) {
   if (type === 'question') return filter === 'unanswered' ? 'unanswered' : 'questions'
   if (type === 'opinion') return 'opinion'
+  if (type === 'wiki') return 'wiki'
   return filter === 'needs-reply' ? 'needs-reply' : undefined
 }
 
@@ -219,13 +221,13 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const showRecommendations = mode === 'discover' && !filter && !olderPage
     const [feed, canPost, settings, portalCounts, recommendedPortals, canJoinPortals] = await Promise.all([
       getFeed(db, mode, actor?.id, before, filter),
-      mode !== 'portals' && (res.locals.headerCreation?.post ?? can(db, actor, 'post.create')),
+      mode !== 'portals' && filter !== 'wiki' && (res.locals.headerCreation?.post ?? can(db, actor, 'post.create')),
       actor && accountSettings(db, actor),
       actor && portalNavigationCounts(db, actor.id),
       showRecommendations ? recommendPortals(db, actor?.id) : [],
       showRecommendations && can(db, actor, 'portal.follow'),
     ])
-    const posts = feed.items.filter(item => item.id && !item.topic_id)
+    const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article')
     const topics = feed.items.filter(item => item.topic_id)
     const [activity] = await Promise.all([
       posts.length || topics.length ? preparePostList(res, posts, { topics }) : new Map(),
@@ -234,7 +236,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const featured = mode === 'discover' && !filter && !olderPage
       ? selectDiscussionNeedingReply(feed.items.filter(item => item.id), activity) : null
     const title = ({ following: 'Following', portals: 'Portals' })[mode]
-      ?? ({ opinion: 'Opinions', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply' })[filter] ?? 'Discover'
+      ?? ({ opinion: 'Opinions', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply', wiki: 'Wiki articles' })[filter] ?? 'Discover'
     return page(res, title, actor,
       <Home actor={actor} feed={feed} mode={mode} canPost={canPost} filter={filter} title={title}
         featured={featured} reputation={settings?.reputation} portalCounts={portalCounts}
@@ -611,10 +613,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
 
   app.get('/search', async (req, res) => {
     const query = inputText(req.query.q).slice(0, 160)
-    const [posts, people] = await Promise.all([searchPosts(db, query), searchPeople(db, query)])
-    await preparePostList(res, posts)
+    const tab = ['all', 'wiki', 'posts', 'people'].includes(req.query.tab) ? req.query.tab : 'all'
+    const [articles, posts, people] = await Promise.all([
+      searchWikiArticles(db, query), searchPosts(db, query), searchPeople(db, query),
+    ])
+    await Promise.all([
+      posts.length ? preparePostList(res, posts) : null,
+      preparePortalActions(res, articles),
+    ])
     res.locals.searchQuery = query
-    return page(res, 'Search', res.locals.actor, <SearchResults query={query} posts={posts} people={people} />)
+    return page(res, 'Search', res.locals.actor, <SearchResults query={query} tab={tab} articles={articles} posts={posts} people={people} />)
   })
   app.get('/people', async (req, res) => {
     const query = inputText(req.query.q).slice(0, 81)

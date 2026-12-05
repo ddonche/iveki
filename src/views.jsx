@@ -727,21 +727,48 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
   </ContentCard>{!standalone && <RepliesPanel postId={item.id} collapsed />}</div>
 }
 
-export function SearchResults({ query, posts, people }) {
+export function SearchResults({ query, tab = 'all', articles = [], posts = [], people = [] }) {
+  const searchHref = nextTab => {
+    const params = new URLSearchParams({ q: query })
+    if (nextTab !== 'all') params.set('tab', nextTab)
+    return '/search?' + params
+  }
+  const total = articles.length + posts.length + people.length
+  const showWiki = (tab === 'all' || tab === 'wiki') && articles.length > 0
+  const showPosts = (tab === 'all' || tab === 'posts') && posts.length > 0
+  const showPeople = (tab === 'all' || tab === 'people') && people.length > 0
+  const emptyMessage = tab === 'wiki' ? 'No matching Wiki articles.'
+    : tab === 'posts' ? 'No matching posts.'
+    : tab === 'people' ? 'No matching people.'
+    : 'No results found.'
+  const hasVisible = showWiki || showPosts || showPeople
   return <div className="container narrow search-results">
     <div className="feed-heading">
       <h1>Search</h1>
       <p>{query ? <>Results for “{query}”</> : 'Enter a search term.'}</p>
     </div>
-    {query && !posts.length && !people.length && <div className="card empty">No results found.</div>}
-    {posts.length > 0 && <section className="search-section" aria-labelledby="search-posts">
+    {query && <Tabs aria-label="Search filters" scrollable>
+      <a href={searchHref('all')} aria-current={tab === 'all' ? 'page' : undefined}>All ({total})</a>
+      <a href={searchHref('wiki')} aria-current={tab === 'wiki' ? 'page' : undefined}>Wiki ({articles.length})</a>
+      <a href={searchHref('posts')} aria-current={tab === 'posts' ? 'page' : undefined}>Posts ({posts.length})</a>
+      <a href={searchHref('people')} aria-current={tab === 'people' ? 'page' : undefined}>People ({people.length})</a>
+    </Tabs>}
+    {query && !hasVisible && <div className="card empty">{emptyMessage}</div>}
+    {showWiki && <section className="search-section" aria-labelledby="search-wiki">
+      <h2 id="search-wiki">Wiki articles</h2>
+      <div className="activity-list">
+        {articles.map(item => <WikiPublicationCard key={item.id} item={item} showPortal heading="h3" />)}
+      </div>
+    </section>}
+    {showPosts && <section className="search-section" aria-labelledby="search-posts">
       <h2 id="search-posts">Posts</h2>
       {posts.map(item => <Post key={item.id} item={item} />)}
     </section>}
-    {people.length > 0 && <section className="search-section">
+    {showPeople && <section className="search-section">
       <h2>People</h2>
       <PeopleList people={people} label="Matching profiles" />
     </section>}
+    {showWiki && articles.some(item => item.portal_id) && <script src="/assets/portal-colors.js" defer />}
   </div>
 }
 
@@ -1003,7 +1030,8 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
   const path = portals ? '/following/portals' : following ? '/following' : discoverPath(filter)
   const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
     : ({ opinion: 'There are no public opinions yet.', questions: 'There are no public questions yet.',
-      unanswered: 'No unanswered questions.', 'needs-reply': 'No posts or topics need a reply.' })[filter] ?? 'There are no public posts yet.'
+      unanswered: 'No unanswered questions.', 'needs-reply': 'No posts or topics need a reply.',
+      wiki: 'There are no public Wiki articles yet.' })[filter] ?? 'There are no public posts yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label="Explore Iveki">
       <HomeSidebar {...{ actor, portalCounts, recommendedPortals, canJoinPortals }} />
@@ -1024,6 +1052,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
             <a href={discoverPath('questions')} aria-current={filter === 'questions' ? 'page' : undefined}>Questions</a>
             <a href={discoverPath('opinion')} aria-current={filter === 'opinion' ? 'page' : undefined}>Opinions</a>
             <a href={discoverPath('unanswered')} aria-current={filter === 'unanswered' ? 'page' : undefined}>Unanswered</a>
+            <a href={discoverPath('wiki')} aria-current={filter === 'wiki' ? 'page' : undefined}>Wiki</a>
           </Tabs>
           <nav className="home-feed-picks" aria-label="Quick picks">
             <span>Quick picks</span>
@@ -1036,7 +1065,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
         {canPost && <Composer mode={mode} filter={filter} compactTools />}
         {actor && <p className="visually-hidden" role="status" data-portal-follow-status />}
         <ActivityList feed={feed} empty={empty} path={path} featured={featured}
-          moreLabel={mode === 'discover' ? 'Older posts' : 'Older activity'} />
+          moreLabel={filter === 'wiki' ? 'Older articles' : mode === 'discover' ? 'Older posts' : 'Older activity'} />
       </section>
     </PageColumns>
     {recommendedPortals.length > 0 && <script src="/assets/portal-colors.js" defer />}
@@ -1684,40 +1713,77 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
   </div>
 }
 
-function WikiPublicationCard({ item, showPortal }) {
+function WikiPublicationCard({ item, showPortal, heading = 'h3' }) {
+  const Title = heading
   const titleId = 'wiki-publication-' + item.id
   const href = wikiArticlePath(item)
   const patternImage = articlePatterns(item.infobox).find(box => box.imageId)
   const image = patternImage ? { href: forumImagePath(patternImage.imageId), alt: patternImage.alt }
     : forumMedia(item.article_document).images[0]
   const created = new Date(item.created_at)
-  const excerpt = Array.from(item.excerpt.trim())
+  const excerpt = Array.from((item.excerpt ?? '').trim())
   const preview = excerpt.slice(0, 300).join('').trimEnd()
+  const portal = item.portal_id && item.portal_slug && item.portal_wiki_enabled
+    ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
+    : null
+  const categoryHref = portal && item.local_category_slug
+    ? `${wikiPath(portal.slug)}/local/${item.local_category_slug}`
+    : item.category_slug ? `${wikiPath()}/category/${item.category_slug}` : null
+  const categoryName = portal && item.local_category_slug ? item.local_category_name : item.category_name
+  const discussions = item.discussion_count ?? 0
+  const discussionLabel = discussions
+    ? `Discussion (${discussions} ${discussions === 1 ? 'topic' : 'topics'})`
+    : 'Article discussion'
   return <ContentCard className="portal-wiki-publication" data-wiki-activity={item.kind}>
-    <div className="forum-topic-meta">
-      <span className="forum-topic-byline">
-        <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>
-          <Avatar user={item} /><strong>{item.display_name}</strong>
-        </a>
-        <span>published a Wiki article</span>
-        {showPortal && item.portal_slug && <a href={wikiPath(item.portal_slug)}
-          data-portal-preview={item.portal_slug}>{portalReference(item.portal_slug)}</a>}
-      </span>
-      <time dateTime={created.toISOString()}>{date.format(created)}</time>
-    </div>
-    <CardTitleLink href={href} aria-labelledby={titleId}>
-      <div>
-        <h3 id={titleId}>{item.title}</h3>
-        {preview && <p className="forum-topic-excerpt">{preview}{excerpt.length > 300 && '…'}</p>}
+    <header className="forum-topic-heading">
+      <Title id={titleId}><CardTitleLink href={href}>{item.title}</CardTitleLink></Title>
+      <div className="content-header-actions">
+        <Badge tone="info">Wiki</Badge>
       </div>
-      {image && <img src={image.href} alt={image.alt ?? ''} loading="lazy" />}
-    </CardTitleLink>
+    </header>
+    <div className="forum-topic-meta forum-topic-provenance">
+      {showPortal && portal ? <span className="forum-topic-byline">
+        <a className="forum-topic-source" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}>
+          <PortalMark portal={portal} />{portalReference(portal.slug)} Wiki
+        </a>
+        <InlinePortalJoin portal={portal} />
+      </span> : <a className="forum-topic-source" href={portal ? wikiPath(portal.slug) : wikiPath()}>Wiki</a>}
+      {categoryHref && <>
+        <span aria-hidden="true">›</span>
+        <a className="forum-topic-category" href={categoryHref}>{categoryName}</a>
+      </>}
+    </div>
+    {(preview || image) && <div className="wiki-publication-body">
+      {preview && <p className="forum-topic-excerpt">{preview}{excerpt.length > 300 && '…'}</p>}
+      {image && <a className="wiki-publication-thumb" href={href} aria-labelledby={titleId}>
+        <img src={image.href} alt={image.alt ?? ''} loading="lazy" />
+      </a>}
+    </div>}
+    <footer className="forum-topic-footer">
+      <hr />
+      <div className="forum-topic-meta forum-topic-author">
+        <span className="forum-topic-byline">
+          <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>
+            <Avatar user={item} /><strong>{item.display_name}</strong>
+          </a>
+          <span>published a Wiki article</span>
+        </span>
+        <time dateTime={created.toISOString()}>{date.format(created)}</time>
+        <div className="wiki-publication-actions">
+          <a className="wiki-publication-action" href={wikiDiscussionPath(item)} aria-label={discussionLabel} title={discussionLabel}>
+            <Icon name="replies" size={14} />
+            {discussions > 0 && <span>{discussions}</span>}
+          </a>
+          <CopyReference href={href} kind="article" />
+        </div>
+      </div>
+    </footer>
   </ContentCard>
 }
 
 function PortalActivityCard({ item, showPortal = false, heading = 'h2' }) {
   if (item.kind === 'article') {
-    return <WikiPublicationCard item={item} showPortal={showPortal} />
+    return <WikiPublicationCard item={item} showPortal={showPortal} heading={heading} />
   }
   return <ForumTopicCard item={item} showPortal={showPortal} reply={item.kind === 'reply'} heading={heading} />
 }

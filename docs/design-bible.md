@@ -38,7 +38,7 @@ Keep palettes and decorative shell assets in `public/theme-*.css`. Theme files o
 
 Use up to six avatars in participant stacks, then show `+N others`. Use round avatars in posts and replies, rounded squares for profile photos and portal marks.
 
-**Activity** includes portal creation, forum topics and replies, and Wiki article publications. Publication cards can show a thumbnail from the article. Wiki edits belong in article history. Keep this rule on profile, portal, and discovery feeds.
+**Activity** includes portal creation, forum topics and replies, and Wiki article publications. Publication cards can show a thumbnail from the article. Wiki edits belong in article history. Keep this rule on profile, portal, following, portals, and Wiki feeds (keeping regular Wiki articles out of general Discover).
 
 ## Reading and writing
 

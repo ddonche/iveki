@@ -637,24 +637,39 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
 .portal-directory-footer { display: flex; justify-content: space-between; align-items: end; gap: .5rem; margin-top: auto; }
 .portal-directory-stats { display: grid; gap: .2rem; font-size: .8rem; color: var(--muted); }
 .portal-directory-page .ui-tabs + .empty { margin-top: .85rem; }
-.portal-wiki-publication { display: grid; gap: .35rem; padding: .8rem .9rem; }
-.portal-wiki-publication .ui-card-title {
-  display: flex; justify-content: space-between; align-items: start; gap: .7rem; overflow-wrap: anywhere;
+.portal-wiki-publication { display: grid; gap: .35rem; padding: .8rem .9rem; overflow-wrap: anywhere; }
+.portal-wiki-publication :is(h2, h3) { margin: 0; font-size: 1rem; line-height: 1.3; }
+.portal-wiki-publication .ui-card-title { color: var(--ink); }
+.wiki-publication-body {
+  display: flex; justify-content: space-between; align-items: start; gap: .75rem;
 }
-.portal-wiki-publication .ui-card-title:hover { text-decoration: none; }
-.portal-wiki-publication h3 { margin: 0 0 .25rem; font-size: 1rem; }
-.portal-wiki-publication .ui-card-title:is(:hover, :focus-visible) h3 { text-decoration: underline; }
-.portal-wiki-publication .forum-topic-excerpt {
+.wiki-publication-body .forum-topic-excerpt {
+  flex: 1 1 auto; min-width: 0; margin: 0;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
-.portal-wiki-publication .ui-card-title > img {
-  flex: 0 0 auto; width: clamp(4rem, 20vw, 6.25rem); height: auto; aspect-ratio: 4 / 3; object-fit: contain;
-  border: 1px solid var(--line); border-radius: var(--ui-control-radius); background: var(--ui-surface-raised);
+.wiki-publication-thumb {
+  flex: 0 0 auto; display: block; width: clamp(4.5rem, 20vw, 6.75rem);
+  border: 1px solid var(--line); border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-raised); overflow: hidden;
+}
+.wiki-publication-thumb img {
+  display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain;
+}
+.wiki-publication-actions {
+  display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: auto;
+}
+.wiki-publication-action {
+  display: inline-flex; align-items: center; gap: .25rem; min-height: 28px; padding: 0 .35rem;
+  border-radius: var(--ui-control-radius); color: var(--muted); font-size: .78rem;
+}
+.wiki-publication-action:is(:hover, :focus-visible) {
+  background: var(--ui-surface-hover); color: var(--ink); text-decoration: none;
 }
 .people-list { padding: 0 16px; }
 .people-list > :is(.person, p) { display: flex; padding: 12px 0; }
 .people-list > .person ~ .person { border-top: 1px solid var(--line); }
 .search-results { padding-bottom: 36px; }
+.search-results > .ui-tabs { margin-bottom: 16px; }
 .search-section + .search-section { margin-top: 20px; }
 .search-section h2 { margin-bottom: 9px; }
 
