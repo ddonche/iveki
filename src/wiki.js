@@ -1,0 +1,395 @@
+import { randomUUID } from 'node:crypto'
+import { fail, inputText } from './accounts.js'
+import { transaction } from './db.js'
+import { forumLink } from './forum-document.js'
+import { forumWriting } from './forum-writing.js'
+import { articlePatterns, portalSlugPattern, readActivityCursor, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
+import { claimForumImages } from './media.js'
+import { authorizeWrite, hasOwnershipAccess, publicContent } from './policy.js'
+import { captureProfileLinks } from './profile-links.js'
+import { cardParticipantLimit } from './replies.js'
+import { saveWikiBacklinks } from './wiki-backlinks.js'
+import { emptyCitations, readArticleCitations } from './wiki-citations.js'
+import { articlePatternInputs, canUsePattern, findPattern, infoboxLimits, listFields, patternAddress, takeAttachedPattern } from './wiki-patterns.js'
+import { wikiMediaCounts } from './wiki-stats.js'
+
+const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
+
+export async function wikiCategories(db, portal) {
+  const { rows } = await db.query(`WITH RECURSIVE tree AS (
+    SELECT c.*, c.id AS root_id, ARRAY[c.name] AS trail FROM iveki.wiki_categories c
+    WHERE c.parent_id IS NULL AND c.scope_id = $1
+    UNION ALL
+    SELECT c.*, tree.root_id, tree.trail || c.name
+    FROM iveki.wiki_categories c JOIN tree ON c.parent_id = tree.id
+  ) SELECT * FROM tree ORDER BY trail`, [portal?.id ?? siteCategoryScope])
+  return rows
+}
+
+async function requireEnabledWiki(client, portal) {
+  const { rowCount } = await client.query('SELECT id FROM iveki.portals WHERE id = $1 AND wiki_enabled FOR SHARE', [portal.id])
+  if (!rowCount) throw fail(404, 'This portal does not have an active wiki.')
+}
+
+export function saveWikiCategory(db, actor, category, input, portal) {
+  return transaction(db, async client => {
+    const scope = portal?.id ?? siteCategoryScope
+    if (portal) {
+      await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+      await requireEnabledWiki(client, portal)
+    } else {
+      await authorizeWrite(client, actor, 'wiki.category.edit')
+    }
+    const name = inputText(input.name)
+    const description = inputText(input.description)
+    const parent = inputText(input.parentId) || null
+    if (!name || name.length > 80) throw fail(400, 'Enter a category name of up to 80 characters.', 'name')
+    if (description.length > 400) throw fail(400, 'Use up to 400 characters for the description.', 'description')
+    if (parent && !uuidPattern.test(parent)) throw fail(400, 'Choose an available parent category.', 'parentId')
+    await client.query('LOCK TABLE iveki.wiki_categories IN SHARE ROW EXCLUSIVE MODE')
+    if (parent) {
+      const { rows: [check] } = await client.query(`WITH RECURSIVE ancestors AS (
+        SELECT id, parent_id FROM iveki.wiki_categories WHERE id = $1 AND scope_id = $3
+        UNION ALL
+        SELECT c.id, c.parent_id FROM iveki.wiki_categories c JOIN ancestors a ON c.id = a.parent_id
+      ) SELECT count(*)::int AS depth, bool_or(id = $2) AS cycle FROM ancestors`, [parent, category?.id ?? null, scope])
+      if (!check.depth) throw fail(400, 'Choose an available parent category.', 'parentId')
+      if (check.cycle) throw fail(400, 'Choose a parent outside this category and its descendants.', 'parentId')
+    }
+    const duplicate = await client.query(`SELECT 1 FROM iveki.wiki_categories
+      WHERE parent_id IS NOT DISTINCT FROM $1::uuid AND lower(name) = lower($2)
+        AND id IS DISTINCT FROM $3::uuid AND scope_id = $4`, [parent, name, category?.id ?? null, scope])
+    if (duplicate.rowCount) throw fail(409, 'This group already has a category with that name.', 'name')
+    if (category) {
+      const updated = await client.query('UPDATE iveki.wiki_categories SET name = $2, description = $3, parent_id = $4 WHERE id = $1 AND scope_id = $5',
+        [category.id, name, description, parent, scope])
+      if (!updated.rowCount) throw fail(404, 'That article category could not be found.')
+      return category.slug
+    }
+    const id = randomUUID()
+    const base = slugifyWikiTitle(name) || 'category'
+    const occupied = await client.query('SELECT 1 FROM iveki.wiki_categories WHERE scope_id = $1 AND slug = $2', [scope, base])
+    const slug = occupied.rowCount ? `${base.slice(0, 45).replace(/-$/, '')}-${id.replaceAll('-', '')}` : base
+    await client.query('INSERT INTO iveki.wiki_categories (id, slug, name, description, parent_id, portal_id) VALUES ($1, $2, $3, $4, $5, $6)',
+      [id, slug, name, description, parent, portal?.id ?? null])
+    return slug
+  })
+}
+
+async function chooseCategory(client, input) {
+  const main = inputText(input.categoryId)
+  const sub = inputText(input.subcategoryId)
+  if (!uuidPattern.test(main)) throw fail(400, 'Choose a main category.', 'categoryId')
+  if (sub && !uuidPattern.test(sub)) throw fail(400, 'Choose a subcategory from the selected main category.', 'subcategoryId')
+  const { rows: [category] } = await client.query(`WITH RECURSIVE ancestry AS (
+    SELECT id, parent_id FROM iveki.wiki_categories WHERE id = $2 AND scope_id = $3
+    UNION ALL
+    SELECT c.id, c.parent_id FROM iveki.wiki_categories c JOIN ancestry a ON c.id = a.parent_id
+  ) SELECT id FROM ancestry WHERE id = $1 AND parent_id IS NULL`, [main, sub || main, siteCategoryScope])
+  if (!category) throw fail(400, 'Choose a main category and a subcategory within it, or leave the subcategory empty.', sub ? 'subcategoryId' : 'categoryId')
+  return sub || main
+}
+
+async function choosePortalCategory(client, portal, input) {
+  const id = inputText(input.portalCategoryId)
+  if (!id) return null
+  if (uuidPattern.test(id)) {
+    const { rowCount } = await client.query('SELECT 1 FROM iveki.wiki_categories WHERE id = $1 AND scope_id = $2', [id, portal.id])
+    if (rowCount) return id
+  }
+  throw fail(400, 'Choose a category from this portal’s wiki.', 'portalCategoryId')
+}
+
+async function setArticleCategory(client, id, categoryId) {
+  await client.query('DELETE FROM iveki.wiki_article_categories WHERE content_id = $1 AND is_primary AND category_id <> $2', [id, categoryId])
+  await client.query(`INSERT INTO iveki.wiki_article_categories (content_id, category_id, is_primary) VALUES ($1, $2, true)
+    ON CONFLICT (content_id, category_id) DO UPDATE SET is_primary = true`, [id, categoryId])
+}
+
+export function readInfoboxFields(input) {
+  const labels = listFields(input.infoboxLabel)
+  const values = listFields(input.infoboxValue)
+  const facts = Array.from({ length: Math.max(labels.length, values.length) }, (_, index) => ({
+    label: inputText(labels[index]), value: inputText(values[index]),
+  })).filter(({ label, value }) => label || value)
+  const id = inputText(input.infoboxImageId)
+  return { facts, imageId: uuidPattern.test(id) ? id.toLowerCase() : '', alt: inputText(input.infoboxImageAlt) }
+}
+
+async function articleInfobox(client, portalId, input, previous) {
+  // Forms opened before infobox editing was available did not send these fields.
+  const selection = input.infoboxPattern
+  if (selection === undefined && input.infoboxImageId === undefined && input.infoboxLabel === undefined && input.infoboxValue === undefined) return previous
+  if (selection === '') return null
+  let { facts, imageId, alt } = readInfoboxFields(input)
+  if (inputText(input.infoboxImageId) && !imageId) throw fail(400, 'Upload the infobox image again.', 'infoboxImageId')
+  if (imageId && alt.length > infoboxLimits.alt) {
+    throw fail(400, `Use up to ${infoboxLimits.alt} characters for image alt text.`, 'infoboxImageAlt')
+  }
+  let pattern
+  if (selection !== undefined && selection !== 'legacy') {
+    const address = patternAddress(selection)
+    const template = address && await findPattern(client, address.id, address.revision)
+    if (!canUsePattern(template, portalId, previous?.pattern)) {
+      throw fail(400, 'Choose an available infobox pattern.', 'infoboxPattern')
+    }
+    const values = listFields(input.infoboxValue)
+    if (values.length !== template.fields.length || (imageId && !template.has_image)) {
+      throw fail(400, 'The infobox fields must match the selected pattern.', 'infoboxPattern')
+    }
+    facts = template.fields.map((label, index) => ({ label, value: inputText(values[index]), index }))
+      .filter(({ value }) => value)
+    pattern = { ...address, name: template.name, orientation: template.orientation }
+  } else if (selection === 'legacy' && (!previous || previous.pattern)) {
+    throw fail(400, 'Choose an available infobox pattern.', 'infoboxPattern')
+  } else if (previous?.pattern) {
+    // A client without pattern fields can still edit the article body.
+    return previous
+  }
+  if (facts.length > infoboxLimits.facts || facts.some(({ label, value }) =>
+    !label || !value || label.length > infoboxLimits.label || value.length > infoboxLimits.value)) {
+    throw fail(400, `Use up to ${infoboxLimits.facts} facts with a label and value for each.`, 'infoboxFacts')
+  }
+  if (!imageId && !facts.length && !pattern) return null
+  return { facts: facts.map(fact => ({ ...fact, href: forumLink(fact.value) })), ...(pattern && { pattern }),
+    ...(imageId && { imageId, alt }) }
+}
+
+async function saveArticlePatterns(client, portalId, input, previous) {
+  const attached = articlePatterns(previous)
+  if (input.articlePatterns !== 'yes') {
+    const [first, ...rest] = attached
+    const updated = await articleInfobox(client, portalId, input, first ?? null)
+    return rest.length ? { patterns: [updated, ...rest].filter(Boolean) } : updated
+  }
+  const remaining = [...attached]
+  const patterns = []
+  for (const { input: fields } of articlePatternInputs(input, true)) {
+    const selection = inputText(fields.infoboxPattern)
+    const current = takeAttachedPattern(remaining, selection)
+    const box = await articleInfobox(client, portalId, { ...fields, infoboxPattern: selection }, current)
+    if (box) patterns.push(box)
+  }
+  return patterns.length ? { patterns } : null
+}
+
+async function articleDraft(client, portalId, input, previous) {
+  const title = inputText(input.title)
+  if (!title || title.length > 150) throw fail(400, 'Enter an article title of up to 150 characters.', 'title')
+  const writing = forumWriting(input, 'article')
+  let citations
+  try {
+    citations = readArticleCitations(writing.document, input.citations, previous?.citations ?? emptyCitations, previous?.rich_body)
+  } catch (error) {
+    throw fail(400, error.message, 'citations')
+  }
+  return { title, ...writing, citations, infobox: await saveArticlePatterns(client, portalId, input, previous?.infobox) }
+}
+
+async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin) {
+  await claimForumImages(client, actor.id, id, writing.imageIds)
+  const patterns = articlePatterns(writing.infobox)
+  const patternImages = new Set(patterns.map(box => box.imageId).filter(Boolean))
+  for (const image of writing.imageIds) patternImages.delete(image)
+  if (patternImages.size) await claimForumImages(client, actor.id, id, [...patternImages], 'infoboxImageId')
+  const { images, videos } = wikiMediaCounts({ body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
+  await client.query(`INSERT INTO iveki.wiki_article_revisions
+    (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+  [id, revision, actor.id, writing.title, writing.body, writing.document, writing.infobox, writing.citations, images, videos])
+  const linkText = [writing.linkText, ...patterns.flatMap(box => box.facts.map(fact => fact.value))].join('\n')
+  await captureProfileLinks(client, id, linkText, siteOrigin)
+  await saveWikiBacklinks(client, { id, address_scope, body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
+}
+
+export function publishArticle(db, actor, portal, input, siteOrigin) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'article.create')
+    if (portal) await requireEnabledWiki(client, portal)
+    const categoryId = await chooseCategory(client, input)
+    const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
+    const writing = await articleDraft(client, portal?.id, input)
+    const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
+    const address_scope = portal?.slug ?? ''
+    const requested = inputText(input.requestedSlug)
+    if (requested && (!wikiArticleSlugPattern.test(requested) || reservedWikiArticleSlugs.has(requested))) {
+      throw fail(400, 'That Wiki address is invalid.', 'title')
+    }
+    const preferred = requested || wikiTitleSlug(writing.title) || 'article'
+    let slug = preferred
+    for (let copy = 2; ; copy++) {
+      const inserted = await client.query(`INSERT INTO iveki.wiki_articles (content_id, slug, current_revision, origin_portal_id, address_scope)
+        VALUES ($1, $2, 1, $3, $4) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal?.id ?? null, address_scope])
+      if (inserted.rowCount) break
+      if (requested) throw fail(409, 'That Wiki address is already in use.', 'title')
+      const suffix = `-${copy}`
+      slug = preferred.slice(0, 80 - suffix.length).replace(/-$/, '') + suffix
+    }
+    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin)
+    await setArticleCategory(client, id, categoryId)
+    if (portal) await client.query('INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id) VALUES ($1, $2, $3, $4)',
+      [portal.id, id, actor.id, portalCategoryId])
+    return { id, slug, address_scope }
+  })
+}
+
+async function lockArticle(client, id) {
+  const { rows: [article] } = await client.query(`SELECT c.owner_id, a.current_revision
+    FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
+    WHERE c.id = $1 AND ${publicContent('c')} FOR UPDATE OF a, c`, [id])
+  if (!article) throw fail(404, 'That article is unavailable.')
+  return article
+}
+
+export function editArticle(db, actor, item, input, siteOrigin, portal) {
+  return transaction(db, async client => {
+    // Acquire the account lock before the article lock, like other protected writes.
+    await authorizeWrite(client, actor, 'article.edit', { accountId: item.owner_id })
+    const changesPortalCategory = input.portalCategoryId !== undefined && input.portalCategoryId !== input.originalPortalCategoryId
+    if (changesPortalCategory) {
+      if (!portal || portal.id !== item.origin_portal_id) throw fail(403, 'You cannot change this article’s portal category.')
+      await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+      await requireEnabledWiki(client, portal)
+    }
+    const article = await lockArticle(client, item.id)
+    if (!hasOwnershipAccess(actor, article.owner_id)) throw fail(403, 'You do not have permission to edit this article.')
+    if (inputText(input.revision) !== String(article.current_revision)) {
+      throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
+    }
+    const categoryId = await chooseCategory(client, input)
+    if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
+    const writing = await articleDraft(client, item.origin_portal_id, input, item)
+    const revision = article.current_revision + 1
+    await saveRevision(client, actor, item, revision, writing, siteOrigin)
+    await setArticleCategory(client, item.id, categoryId)
+    await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, revision])
+  })
+}
+
+export function classifyArticle(db, actor, id, input) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'wiki.category.edit')
+    await lockArticle(client, id)
+    await setArticleCategory(client, id, await chooseCategory(client, input))
+  })
+}
+
+export async function portalArticlePlacement(db, portal, id) {
+  const { rows: [placement] } = await db.query('SELECT category_id FROM iveki.wiki_portal_articles WHERE portal_id = $1 AND content_id = $2',
+    [portal.id, id])
+  if (!placement) throw fail(404, 'That article is not in this portal’s wiki.')
+  return placement
+}
+
+async function setPortalArticleCategory(client, portal, id, input) {
+  const category = await choosePortalCategory(client, portal, input)
+  const updated = await client.query('UPDATE iveki.wiki_portal_articles SET category_id = $3 WHERE portal_id = $1 AND content_id = $2',
+    [portal.id, id, category])
+  if (!updated.rowCount) throw fail(404, 'That article is not in this portal’s wiki.')
+}
+
+export function classifyPortalArticle(db, actor, portal, id, input) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+    await requireEnabledWiki(client, portal)
+    await lockArticle(client, id)
+    await setPortalArticleCategory(client, portal, id, input)
+  })
+}
+
+const articleJoins = `
+  JOIN iveki.profiles p ON p.account_id = c.author_id
+  LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
+  LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
+  LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+  LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id`
+const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, a.slug, a.address_scope, a.current_revision,
+  p.display_name, u.username, cat.id AS category_id, cat.name AS category_name, cat.slug AS category_slug,
+  a.origin_portal_id, origin.slug AS portal_slug, origin.name AS portal_name, origin.wiki_enabled AS portal_wiki_enabled`
+
+export async function findArticle(db, address, revision = null) {
+  const byId = typeof address === 'string'
+  if (byId && !uuidPattern.test(address)) return null
+  if (!byId && (!wikiArticleSlugPattern.test(address.slug) ||
+      (address.scope && !portalSlugPattern.test(address.scope)))) return null
+  const lookup = byId ? 'c.id = $1' : 'a.slug = $1 AND a.address_scope = $3'
+  const values = byId ? [address, revision] : [address.slug, revision, address.scope]
+  const { rows: [item] } = await db.query(`SELECT ${articleColumns}, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
+    r.title, r.body, r.rich_body, r.infobox, r.citations,
+    r.revision, r.created_at AS revised_at
+    FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE($2, a.current_revision)
+    ${articleJoins}
+    WHERE ${lookup} AND ${publicContent('c')}`, values)
+  return item
+}
+
+export async function listArticles(db, { portal, category, local, before, query }) {
+  const cursor = readActivityCursor(before)
+  const { rows } = await db.query(`WITH RECURSIVE branch AS (
+    SELECT id FROM iveki.wiki_categories WHERE id = $2
+    UNION ALL
+    SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+  )
+  SELECT ${articleColumns}, r.title, left(r.body, 300) AS excerpt,
+    local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
+    to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
+  FROM iveki.content c JOIN iveki.wiki_articles a ON a.content_id = c.id
+  JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+  ${articleJoins}
+  LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+  LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
+  WHERE c.kind = 'article' AND ${publicContent('c')}
+    AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+    AND ($2::uuid IS NULL OR ($6::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $6 AND EXISTS (
+      SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
+    )))
+    AND ($3::timestamptz IS NULL OR (c.created_at, c.id) < ($3, $4::uuid))
+    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0)
+    ORDER BY c.created_at DESC, c.id DESC LIMIT 21`,
+  [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local])
+  return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].cursor : null }
+}
+
+export async function articleHistory(db, id, before) {
+  const { rows } = await db.query(`SELECT r.revision, r.title, r.created_at, p.display_name, u.username, r.author_id AS account_id
+    FROM iveki.wiki_article_revisions r JOIN iveki.content c ON c.id = r.content_id
+    JOIN iveki.profiles p ON p.account_id = r.author_id
+    LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
+    WHERE r.content_id = $1 AND ${publicContent('c')} AND ($2::int IS NULL OR r.revision < $2)
+    ORDER BY r.revision DESC LIMIT 31`, [id, before])
+  return { items: rows.slice(0, 30), before: rows.length > 30 ? rows[29].revision : null }
+}
+
+export async function articleContributors(db, item) {
+  const { rows: people } = await db.query(`
+    SELECT p.account_id, p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id,
+      count(*) OVER ()::int AS total
+    FROM (
+      SELECT author_id, min(revision) AS first_revision
+      FROM iveki.wiki_article_revisions
+      WHERE content_id = $1 AND revision <= $2
+      GROUP BY author_id
+    ) r
+    JOIN iveki.profiles p ON p.account_id = r.author_id
+    LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
+    LEFT JOIN iveki.profile_media m ON m.account_id = p.account_id AND m.slot = 'avatar'
+    ORDER BY r.first_revision LIMIT $3`, [item.id, item.revision, cardParticipantLimit])
+  return { people, total: people[0]?.total ?? 0 }
+}
+
+export async function articleCategoryPaths(db, item) {
+  const { rows } = await db.query(`WITH RECURSIVE ancestry AS (
+    SELECT id, name, slug, parent_id, portal_id, 0 AS distance
+    FROM iveki.wiki_categories
+    WHERE id IN ($1, (SELECT category_id FROM iveki.wiki_portal_articles WHERE content_id = $2 AND portal_id = $3))
+    UNION ALL
+    SELECT c.id, c.name, c.slug, c.parent_id, c.portal_id, a.distance + 1
+    FROM iveki.wiki_categories c JOIN ancestry a ON c.id = a.parent_id
+  ) SELECT name, slug, portal_id FROM ancestry ORDER BY distance DESC`,
+  [item.category_id, item.id, item.portal_wiki_enabled ? item.origin_portal_id : null])
+  return {
+    site: rows.filter(category => !category.portal_id),
+    local: rows.filter(category => category.portal_id),
+  }
+}

@@ -1,0 +1,166 @@
+# Iveki architecture
+
+## Product
+
+Iveki is a unified social network for knowledge, intellectual exploration, education, and rational discussion. The product recognizes well-reasoned, good-faith contributions and encourages unfamiliar topics and opposing perspectives. Discovery starts with chronological public and following feeds. Product policy for ranking and evaluations will be defined separately.
+
+## Application and data
+
+Express owns HTTP and sessions. React renders the shared interface on the server. PostgreSQL owns accounts, profiles, relationships, content and policy history. The storage adapter owns avatar and banner files. Development writes to a local directory. The proposed hosted environment stores images in a private Supabase bucket and serves them through the same application route.
+
+SQL migrations live in `migrations` and run in order under a PostgreSQL advisory lock. Applied migrations have recorded checksums. Use a new migration for schema changes. Use UUIDs for entity identity, foreign keys for references, and transactions for writes affecting multiple records.
+
+Authentication resolves to a permanent Iveki account. Public signup uses Google's sign-in through Sheriff Cloud OIDC. The first verified sign-in provisions a profile with a unique two-word handle. The handle is drawn from a curated word list and claimed in the same database transaction as the account. Members can edit their username in Settings and optionally enter a separate display name. With that field blank, the profile and bylines show the current username. Provider emails and names are outside the public profile data. Repeat sign-in uses the same account by matching the issuer and subject. Local development and existing password accounts use salted hashes. Application sessions are opaque tokens held in HTTP-only cookies and hashed in PostgreSQL. The app validates the origin of same-site write requests.
+
+## Authorization and content access
+
+`can` is the shared authorization entry point. Meaningful write routes authorize on the server inside the transaction that owns the change. Account edits also enforce ownership. Policy definitions can admit members, require configured reputation, or require an explicit grant. An active restriction overrides other ways of earning that permission. Record grants, restrictions, and resets in an append-only decision history. Record reputation changes as idempotent events keyed by contribution or source.
+
+The initial policy enables profile updates, account updates, follows, posts, and replies for members. Replying has its own permission. Evaluation, flagging, and reviewing are named capabilities with requirements pending. No default scoring formula is defined. Assigned roles and paid entitlements remain separate from earned privileges as those features arrive.
+
+The temporary super admin override uses `IVEKI_SUPER_ADMIN_ID` in the Fly application environment. It applies to the authenticated account with that permanent ID and grants implemented privileges across public content and portal management. Article edits credit the signed-in editor in revision history. Remove the setting from `fly.toml` and redeploy to return the account to regular privilege checks.
+
+Content records have stable IDs and explicitly record authorship, ownership, publication, visibility, and moderation. Each content type has a specialized table referencing that identity. The direct post route and all current feeds share the same rule for displaying published, public, visible content.
+
+## Addresses
+
+- Profiles have a permanent `/u/{accountId}` address using the account UUID. It redirects to `/u/{username}` once the member chooses a username. Renaming releases the old handle for reuse.
+- Members can generate and preview an available two-word username in profile settings. Saving the profile claims the selected username.
+- Independent posts use `/post/{id}`. The ID stays the same when the author changes their username.
+- Post replies use `/post/{id}/reply/{replyId}` and open at the referenced reply in its discussion.
+- Posts and replies recognize plain `u/{username}`, `u/{accountId}`, `post/{id}`, and `post/{id}/reply/{replyId}` references, including their relative paths and URLs on the configured Iveki origin. Permanent profile references show `u/{currentUsername}` or the member’s display name when they have no username. Linked content uses the same visibility rules as direct navigation.
+- Publishing a post or reply saves the account behind each typed username reference. Names that are unclaimed at publication stay plain text. Older username references without a saved account still resolve by username.
+- A portal has a stable internal ID and a public `/p/{portal}` address chosen at creation. Features will live below that address at `/p/{portal}/{feature}/{content}/{subcontent}`.
+- Bare Iveki addresses such as `u/{username}`, `post/{id}`, and `p/{portal}` are quiet links.
+- Use the shared CopyReference control to copy a quiet content link as `[[p/programming]]`, `[[u/goblin_king]]`, or `[[p/programming/wiki/ruby-on-rails]]`. Explicit bracketed addresses work in plain and rich content and accept optional labels such as `[[p/programming|Programming]]`. Within a Wiki article, `[[Ruby]]` resolves in the article's own wiki. When new content such as course lessons gets a public route, add that address to the shared reference parser and use the same copy control.
+- Posts and replies support `@{username}` with autocomplete and an in-app mention notification. A mention resolves to a permanent account at publication and displays the current username. Repeated mentions within a post or reply deliver one entry per recipient. A direct reply and mention to the same person share the reply notification. Reserve `@` for person mentions and reuse this behavior as new content types ship.
+
+## Public participation and moderation
+
+Public portal administrators manage organization, enabled features, presentation, and official content. Platform participation rules apply uniformly across public portals. Community flags are educational review requests with a reason and room for the author to participate. Reports of platform rule violations follow a distinct disciplinary process. Significant moderation actions need review and an audit trail.
+
+Public portal creation is a standard member permission. Portal settings require both ownership and the Iveki `portal.update` permission. Each portal appears in the public directory. Owners can set its name, description, accent color, public welcome message, and square image. Image uploads use the same storage as profile images. Confirmed deletion removes the portal from public pages and releases its address. Moderation of other members and their contributions remains subject to separate platform permissions.
+
+Portal creators choose Community for shared topics and organizations or Creator-run for their own work. Owners of existing portals can classify them in settings. Any Creator-run portal can become Community. Community is a permanent choice. Future stewardship and archive rules will protect other members' contributions when a portal changes hands or closes.
+
+Public portal creation appears on the creator's profile and in Discover. Following shows creation activity from followed people and joined portals, once per portal. The Portals tab shows the portals a member has joined. Activity rows show the portal image and offer a Join or Leave control. Joining controls feed delivery. Permissions stay with the relevant actions. As portal forums ship, the feeds will surface topics from the full Saloon-style forums.
+
+The public portal home opens on a mixed activity feed in its center column. Forum topics, replies, and articles published in the portal's enabled Wiki appear newest first. Reply entries link to the exact reply. Wiki entries keep their original publication date and show a summary from the current revision with the infobox image or first inline image when available. The feed applies shared content visibility and the same reachable-ancestor rules as forum threads. Blog posts and shareable course milestones can enter the same stream as those features ship.
+
+The shared portal header shows the portal's address (`p/slug`), image, membership, and enabled sections on portal pages, including forum topics and articles from an enabled portal wiki. The address matches the text people can type to link to the portal. The description is visible on wider screens. Activity also shows the creator and creation date. The Activity sidebar uses the same section list. As more portal modules ship, add their links to that list under their own availability rules.
+
+Community adjudication, appeals, eligibility requirements, and exceptional intervention procedures remain to be defined. Paid portal administration will be scoped to the paid community.
+
+## Interface and roadmap
+
+- [x] **Portal discovery** shows new portals by creation date and highlights active discussions by the number of distinct people who publicly replied to someone else's topic in the past seven days. Readers can join directly from the directory and see which portals they have already joined.
+
+Home and Profile mockups establish the dark navy header, amber primary controls, light cards, layouts, and typography. The render layer shares the header, profile identity, cards, and form fields. Implement new controls as their backed functionality arrives. The first profile supports display name, username, biography, website, avatar and banner.
+
+Iveki's light theme follows the React mockups with a navy header, white cards, subtle gray borders, and blue-toned text. Both themes use the same compact corner radii and the orange from the Iveki logo and default avatar. Dark mode uses the Spur palette. The sun or moon in the header switches appearance. Settings can restore the device preference, which also applies by default. Appearance is saved in the browser and applied before rendering.
+
+Use `ContentCard` for posts, forum topics, and portal cards. Its shared rules in `public/ui.css` highlight the border and shadow on hover or keyboard focus. Use `CardTitleLink` for linked titles.
+
+Links inside authored content and its editor use the existing orange `--ui-accent` token in both themes. They inherit the surrounding font weight and gain an underline on hover or keyboard focus. Missing Wiki pages use the theme's red text color. Navigation and article metadata use their own shared component styles.
+
+Use `Tabs` from `src/ui.jsx` for horizontal navigation and filter tabs. The shared tab styles in `public/ui.css` define their spacing, typography, hover, focus, and selected states. Page styles may position the tab bar within its layout.
+
+Each account receives a randomly assigned built-in avatar. Members can choose another built-in avatar or upload their own photo. Removing an uploaded photo restores the selected built-in avatar.
+
+Build and verify the basic social network in the order recorded in [Iveki development](../AGENTS.md). Registration, profiles, permissions, following, posts, timelines, feeds, and universal linking come ahead of discussions.
+
+Social-post replies adapt Saloon’s parent pointers, inline composer, indentation reset, and branch ordering from `sheriffcloud/src/site/pages/ForumThread.tsx` and its database migrations. Each reply belongs to one discussion and can point to a parent reply in that same discussion. Public discussions retain a placeholder for deleted replies with visible descendants. Private or moderated ancestors still hide their branches. The discussion module is shared infrastructure for future content types. Build portals before adding forums, then reuse the module for forum topics.
+
+See the [Saloon reference for portal forums](saloon-reference.md) for the creator’s category controls, public forum layout, and discussion behavior traced to SheriffCloud source.
+
+Each portal has a public Forum with creator-managed sections and categories. Sections group categories in the public navigation and topic composer. A category has its own color, display order, and stable address within its portal. Deleting a section ungroups its categories. Deleting a populated category moves its topics to another category in the same portal and old topic and reply links resolve to their new location. Members with the platform topic privilege can publish within a category. Topics and social posts share replies, profile references, notifications, likes, and Saved. Topic publication writes the content and category association in one transaction. Portal deletion requires the forum to have no topics until a discussion-preserving closure workflow exists.
+
+Forum topics and replies use the same TipTap controls for formatting, links, code blocks, and inline image uploads. Iveki stores a validated rich document alongside its plain-text preview and renders the document using its own templates. Topic tags are optional and filter the forum list. Images use Iveki media storage and take on the visibility of their published topic or reply. Legacy text remains readable and opens as plain text in the editor.
+
+Readers can fold a reply’s descendants while keeping that reply visible. Deep branches continue at the margin after three visible tiers. The “You are here” trail identifies the current reply and links to its ancestors. Reply permalinks open the path to the target. Inline posting and sorting preserve the reader’s other folds and drafts.
+
+- [ ] **Isolate** keeps the selected post, topic, or reply and its immediate replies visible. It collapses deeper replies and other branches. Exiting Isolate restores the reader’s previous thread view. Focus keeps deeper replies visible and muted.
+
+Signed-in readers can jump to their first unread reply in a post or forum topic, including a reply in a folded continuation. A reply becomes read after its byline stays visible for half a second. Receipts are private to the reading account. The reader’s own replies and replies beyond the thread’s current visibility are outside that account’s unread list.
+
+Social posts and replies support up to four PNG, JPEG, or WebP images with editable alt text. Social and forum composers use the same browser crop dialog for file uploads and pasted images. The author can crop before uploading or use the original. Readers can enlarge images in place in posts, topics, and replies. Attachments use private storage and follow discussion visibility rules. External HTTP and HTTPS links in content are clickable. Social posts and replies can show one optional preview with the external title and thumbnail when available. Recognized YouTube links show a click-to-play inline player in social posts, social replies, and forum discussions. The original link stays available.
+
+Forum topic and portal activity cards show published images and YouTube previews. Social posts, forum topics, quotes, and bookmarks use the same expandable text preview wherever they appear as cards. The preview keeps media outside the text limit and leaves the card's discussion link available.
+
+Members with the applicable privileges can edit or delete their own posts and replies. Editing keeps the permanent content address. Deleting a post removes its discussion from public views. In-app notifications record new follows, replies, and mentions in the same transaction. The inbox and unread badge apply current discussion visibility. Opening a notification marks it read. Members can mark all as read, delete individual notifications, or clear their read notifications.
+
+Posts and replies have public like counts and private bookmarks. A member’s Saved page lists their bookmarks newest first and applies the same visibility rules as the original post or reply.
+
+Following and profile timelines merge original posts and reposts, showing the newest activity for each original. Profile activity also shows public portal forum topics, forum replies, and Wiki publications. Wiki edits appear in article history. A quote is a post with its own content and a live preview of its original. When the original is unavailable, its reposts drop out of timelines and the quote keeps its commentary with an unavailable preview.
+
+The reply UI adapts Saloon’s compact rows, connectors, participant avatars, and branch summaries to Iveki’s visual style. Clicking a reply count opens the thread. Clicking Reply opens the composer below the relevant post or reply. Participant counts use distinct account IDs and the visible discussion. A top-level branch needs a reply when it contains only its author’s replies. Branch prompts invite other participants to respond. Readers can prioritize these branches or sort by the number of people who joined.
+
+The first page of Discover rotates one recent non-question post or forum topic into a **Needs a reply** slot each hour. Candidates come from the past seven days of that page. A public, reachable reply from another account clears that status. The viewer also stops seeing the prompt after submitting their own reply. The rest of the feed stays in chronological order and the cursor uses the original page order. Discover, forum, and category lists offer a **Needs a reply** filter for non-questions. Forum filters combine with tags. Measure the share of discussions receiving a first reply and how many people join those conversations.
+
+**Question** is available alongside **Opinion** and **Claim** in social posts and portal forums. Discover, forum, and category lists have **Questions** and **Unanswered** views. A question remains unanswered until at least one visible, reachable reply is marked correct. Clarification and discussion use the regular reply flow. Members with the platform's `answer.mark` privilege can mark several replies and remove their own marks. A mark stores the current selection only, with one mark per member per reply. All readers see the checkmark and count. Readers who lack the privilege see a disabled checkmark with an explanation. Marks remain attached to their replies when a question changes type and count only while the root is a question. Explicit grants provide initial access while the reputation and privilege criteria are developed.
+
+**Issue** is available in social posts, forum topics, and article discussions. An issue starts open. Its opener can resolve it with an optional note or link and reopen it later. Resolving an issue records the outcome for that thread, keeps replies open, and awards no reputation. Wiki discussion threads live on the article's Discussion page and use the existing post and reply permalinks.
+
+Members with posting permission can create posts from their own profile using the same composer as Discover. Publishing from a profile returns to that member’s timeline.
+
+Structured citations, evaluations, educational review, courses, payments, streaming, and richer discovery are future scope. Use the shared content and identity contracts as those features come into scope.
+
+## Wiki and portal wikis
+
+The site-wide Wiki at `/wiki` includes standalone articles and articles originating in portals. Its landing page starts with title search and recent articles, with a subject grid under Browse by subject. Category pages show breadcrumbs and the current category’s immediate subcategories. Article pages use the Wiki mockup’s breadcrumb and On this page outline, built from the published headings. Wikis are off by default. The portal owner can enable or disable the wiki in Portal settings. Disabling it hides the Wiki tab and pauses contributions while keeping placements, categories, and the public article URLs. Deleting a portal removes its placements and the origin reference. Standalone articles use `/wiki/<article-slug>`, and articles created in portals use `/p/<portal>/wiki/<article-slug>`. Each namespace keeps a unique slug for each article, with numeric suffixes for collisions. The namespace and slug survive title changes and portal deletion. Existing ID-based article and revision URLs redirect to their readable addresses. Older public revisions retain their attached images as long as the article remains public.
+
+The starter taxonomy has 19 main categories and 149 subcategories. An author selects a main category and can optionally refine it to a descendant. Main category pages include articles assigned directly and throughout their descendants. Category IDs and URLs survive renames and moves. Article classification uses a separate relation so changes to the category tree never require rewriting article bodies. The current publishing form records a single primary category.
+
+The `wiki.category.edit` privilege allows a member to add, rename, or move categories, and recategorize articles without changing their revisions. Access starts with explicit grants. Members can publish standalone articles or contribute to a portal wiki, and can edit the articles they authored.
+
+Each enabled portal wiki can have its own category tree. Its owner manages the tree and local article classifications through the portal settings privilege. Authors can optionally choose a portal category when contributing. Local classification belongs to the placement, and site-wide classification belongs to the article. Portal wikis offer both sets of filters, and the site-wide Wiki uses the global taxonomy.
+
+### Planned Wiki work
+
+1. **Article authoring and reading pilot**
+   - [ ] Use **Ruby on Rails** as the first encyclopedia article for testing reading, editing, and revision history. Its Sheriff Programming page is the reference for the richer article layout. Keep **Actions** as a documentation example for the Goblin portal, where the portal provides the language context. Use it to test heading levels, inline and fenced code, tables, and dividers.
+   - [x] Add optional infoboxes using Sheriff-style patterns. Portal owners define ordered fields and an optional image in the portal Wiki. Authors choose a pattern in the visual article form and supply their own values. Blank fields are hidden in the published infobox. Each article revision keeps the pattern version and values it used. Previously saved custom infoboxes remain editable.
+   - [x] Let portal owners share patterns in the site-wide Wiki library and fork a shared pattern into their portal. A fork credits the exact source revision and has independent fields and sharing settings.
+   - [x] Insert citations in the article editor. Reuse web, book, and journal sources with optional page or section locators, and render numbered or APA-style references from the saved revision.
+   - [ ] Keep the summary, source attribution, categories, and aliases available as metadata.
+   - [x] Use the article's reading rail for **On this page** and **What links here**. List public articles that link from their current body or infobox, with their Wiki of origin. Show ten per page and start collapsed above ten.
+   - [x] Add a Wiki option to the link picker. Search articles across portal and site-wide wikis, show the source portal when titles repeat, and let the author choose the link text. Save the target's stable ID.
+   - [ ] Reuse the picker for previous, next, and related articles. Add subject targets when subject pages exist. In the Sheriff import preview, show wikilinks whose targets need a match and preserve their labels.
+   - [x] Link full Wiki paths such as `p/some-portal/wiki/ruby` and `wiki/ruby` in posts, replies, forum topics, Wiki article bodies, and infobox values. A field such as Languages can mix several paths with ordinary text.
+   - [x] Resolve short links such as `[[Ruby]]` and `[[Ruby|the language]]` to an article address in the source article's Wiki. Use a full Wiki path or the article's exact slug to link to another version.
+   - [x] Show missing article addresses in red. Readers with article creation privileges can publish at the linked address.
+   - [x] Reuse the six-avatar stack for distinct contributors from revision history and show the last updated date. Display linked site-wide and portal category paths in the article's Categories section.
+   - [ ] Add a contributor summary to the article's History page alongside the credits on individual revisions.
+   - [x] Open titled discussion threads from the article's Discussion icon alongside History and Edit article. Use the shared reply system for each thread.
+   - [x] Reuse inline image upload, paste, crop, and click-to-enlarge. Click an image in the editor to set its Trailboss-style size and alignment, edit its caption and alt text, or replace it in place. On wider screens, left- and right-aligned smaller images let text wrap beside them. Each revision keeps its own image and layout.
+   - [ ] Add a YouTube insert control. Show the player preview in the editor and render a click-to-play block at that spot in the article. Use the same YouTube handling as the rest of Iveki. Track the interactive Goblin REPL as a separate embed capability.
+   - [ ] Add an admonition block with a visual type picker for Note, Tip, and Warning. Support formatted text and links inside it. Verify the type and contents survive publishing and reopening the article.
+   - [ ] Add **View source** on published Wiki articles and **Edit source** for users who can edit them. Let editors switch between source and visual modes within the same draft. Support editing the article body, wikilinks, citations, footnotes, and infobox values directly in source. Both modes use the same validation, permissions, preview, and revision history. Verify that switching modes preserves content and link targets.
+2. **Subjects, aliases, and search**
+   - [ ] Give each subject a stable ID, a public page, a display name, and searchable aliases. Keep subjects separate from categories, article titles, and revisions. Group independently written articles under the same subject, even across portal and category boundaries.
+   - [ ] Add an optional Subject field below the category picker. Suggest matching subjects, aliases, and existing articles using the selected category and the text the author enters. Search across categories and use the selected category as a ranking hint. Show the matched alias and a short description when a name could mean more than one thing.
+   - [ ] Let authors pick a match, suggest a subject in their own words, or publish without one. Let authorized curators create subjects, add or correct aliases, link unassigned articles, and fix incorrect or duplicate groupings. Use a platform privilege for curation. Set the reputation requirement and guidance when the privilege is designed.
+   - [ ] Test with a small set of real articles. Use different Bruce Lee titles and an alias that converge on one subject, Jeet Kune Do as a related subject, and Mercury the planet and element as distinct subjects. Verify that publishing with the subject field blank works.
+3. **Wiki homepage**
+   - [ ] Follow the homepage mockup's search masthead, horizontal Browse by subject grid with colored category icons, and contribution rail. Use the clean mockup styling and shared Iveki components. Add the global Wiki header link when global navigation is revisited.
+   - [ ] Group matching articles by subject in search and surface unassigned articles separately. Use real articles and counts in the homepage modules. Add the featured subject and in-place previews once there are real versions to browse.
+4. **Cross-portal sharing and forks**
+   - [ ] Share the same article into another portal wiki with its own local category. Preserve the article's identity, authorship, subject, and revision history.
+   - [ ] Fork from a specific source revision into an independently editable article under the same subject. Show the article's origin, its source revision if it was forked, and which portals share it. Use these relationships for the lineage preview, Fresh forks, and Your portals' versions.
+5. **Comparison and discovery**
+   - [ ] Compare what versions say and link back to their sources. Start with measurable lists such as Most shared this week. Define the role of evidence, reviews, flags, and reputation before labeling a list Most trusted.
+   - [ ] Evaluate upstream review and merge, requested subjects, Needs attention, and Iveki News links as follow-on ideas from the mockup.
+6. **Sheriff import**
+   - [x] Add a paste-to-draft import in the Wiki editor for supported Markdown formatting and Sheriff wikilinks. Keep unknown directives, pattern fields, and unsupported media and metadata as literal source in the draft for review.
+   - [ ] Import a Sheriff article from its original source into an editable Iveki draft. Use the Sheriff **Ruby on Rails** article as the first test and **Actions** to cover documentation formatting. Preserve headings, lists, tables, code, media, admonitions, patterns and infobox values, categories, citations, footnotes, and wikilink labels.
+   - [ ] Preview the converted article before publishing. Keep the original source available for comparison and identify formatting that needs review, missing media, and links that need a destination. Once single-article conversion is reliable, reuse it for portal-wide migration so links between imported articles resolve to their Iveki destinations.
+
+## Reputation and educational review
+
+Reputation should recognize contributions people have assessed for quality. One point for supplying a correct answer is a starting proposal. Well-supported arguments and well-formed questions are also candidates. Hearts, reposts, quotes, and receiving replies earn no reputation. Criteria for quality and how to handle later changes to answer marks are still open.
+
+Educational flags should explain the specific issue and how to address it. Open flags can reduce promotion in discovery. Readers and authors can see what needs work and how to request review after a revision. Resolving a flag restores normal eligibility for promotion. Define review eligibility and safeguards against abusive flagging before connecting flags to ranking. Platform rule reports retain their distinct disciplinary workflow.
+
+One option is to let members submit educational flags for review after a short lesson, including members with zero reputation. An upheld flag can then affect discovery. The filing threshold remains open. Show reputation requirements on locked controls once those thresholds are set.
+
+When members qualify for a new earned privilege, teach them what it does and how to use it in context before they activate it. Define the guidance and activation criteria alongside each privilege.

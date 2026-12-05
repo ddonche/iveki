@@ -1,0 +1,216 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { fail } from './accounts.js'
+import { defaultAvatars } from './avatars.js'
+import { transaction } from './db.js'
+import { authorizeWrite, publicContent, reachableReplies } from './policy.js'
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+const slots = new Set(['avatar', 'banner'])
+export const maxImage = 4 * 1024 * 1024
+
+export function mimeOf(buffer) {
+  if (buffer.length < 16) return null
+  if (buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png'
+  if (buffer.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'image/jpeg'
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
+export function mediaStore(env) {
+  const { SUPABASE_STORAGE_URL: url, SUPABASE_STORAGE_KEY: key, SUPABASE_STORAGE_BUCKET: bucket } = env
+  if (url || key || bucket) {
+    if (!url || !key || !bucket || new URL(url).protocol !== 'https:') throw new Error('Configure all Supabase storage values and use HTTPS')
+    const base = `/storage/v1/object`
+    const bucketPath = encodeURIComponent(bucket)
+    async function request(path, method, mime, body) {
+      const headers = { apikey: key, Authorization: `Bearer ${key}` }
+      if (mime) headers['Content-Type'] = mime
+      const response = await fetch(new URL(`${base}/${path}`, url), { method, headers, body, signal: AbortSignal.timeout(10000) })
+      if (response.status === 404 && method !== 'POST') return null
+      if (!response.ok) throw new Error(`Object storage returned ${response.status}`)
+      return response
+    }
+    return {
+      async put(id, mime, body) { await request(`${bucketPath}/${id}`, 'POST', mime, body) },
+      async get(id) {
+        const response = await request(`authenticated/${bucketPath}/${id}`, 'GET')
+        return response && Buffer.from(await response.arrayBuffer())
+      },
+      async remove(id) { await request(bucketPath, 'DELETE', 'application/json', JSON.stringify({ prefixes: [id] })) },
+    }
+  }
+  if (env.NODE_ENV === 'production') throw new Error('Configure private Supabase Storage before running Iveki in production')
+  const directory = resolve(env.MEDIA_DIRECTORY || '.data/media')
+  return {
+    async put(id, _mime, body) {
+      await mkdir(directory, { recursive: true })
+      await writeFile(resolve(directory, id), body, { flag: 'wx' })
+    },
+    async get(id) {
+      try { return await readFile(resolve(directory, id)) } catch (error) {
+        if (error.code === 'ENOENT') return null
+        throw error
+      }
+    },
+    async remove(id) { await rm(resolve(directory, id), { force: true }) },
+  }
+}
+
+async function imageRecord(db, id) {
+  const { rows: [record] } = await db.query(`
+    SELECT mime FROM iveki.profile_media WHERE object_id = $1
+    UNION ALL SELECT image_mime AS mime FROM iveki.portals WHERE image_id = $1`, [id])
+  return record
+}
+
+export async function discardImage(store, id) {
+  if (!id) return
+  try { await store.remove(id) } catch (error) { console.error('Media cleanup failed', error.message) }
+}
+
+async function saveImage(db, store, body, requestedMime, currentImage, attachImage) {
+  const mime = Buffer.isBuffer(body) && body.length <= maxImage && mimeOf(body)
+  if (!mime || mime !== requestedMime) throw fail(400, 'Choose a PNG, JPEG, or WebP image up to 4 MB.')
+  const id = randomUUID()
+  let uploaded = false
+  try {
+    const replacing = await transaction(db, async client => {
+      const previous = await currentImage(client)
+      await store.put(id, mime, body)
+      uploaded = true
+      await attachImage(client, id, mime)
+      return previous
+    })
+    await discardImage(store, replacing)
+  } catch (error) {
+    if (uploaded) {
+      try {
+        const forumImage = await db.query('SELECT 1 FROM iveki.forum_images WHERE id = $1', [id])
+        if (!forumImage.rowCount && !(await imageRecord(db, id))) await discardImage(store, id)
+      } catch (cleanupError) { console.error('Media cleanup failed', cleanupError.message) }
+    }
+    throw error
+  }
+  return id
+}
+
+export async function saveProfileImage(db, store, actor, slot, body, requestedMime) {
+  if (!slots.has(slot)) throw fail(404, 'That image slot does not exist.')
+  return saveImage(db, store, body, requestedMime, async client => {
+    await authorizeWrite(client, actor, 'profile.update', { accountId: actor.id })
+    const { rows: [record] } = await client.query(`
+      SELECT object_id FROM iveki.profile_media WHERE account_id = $1 AND slot = $2`, [actor.id, slot])
+    return record?.object_id
+  }, (client, id, mime) => client.query(`
+    INSERT INTO iveki.profile_media (account_id, slot, object_id, mime) VALUES ($1, $2, $3, $4)
+    ON CONFLICT (account_id, slot) DO UPDATE SET object_id = excluded.object_id, mime = excluded.mime`, [actor.id, slot, id, mime]))
+}
+
+export async function removeProfileImage(db, store, actor, slot, expectedId) {
+  if (!slots.has(slot)) throw fail(404, 'That image slot does not exist.')
+  if (typeof expectedId !== 'string' || !uuid.test(expectedId)) throw fail(400, 'Choose an image to remove.')
+  const id = await transaction(db, async client => {
+    await authorizeWrite(client, actor, 'profile.update', { accountId: actor.id })
+    const keys = [actor.id, slot]
+    const { rows: [current] } = await client.query(`
+      SELECT object_id FROM iveki.profile_media WHERE account_id = $1 AND slot = $2`, keys)
+    if (!current) return null
+    if (current.object_id !== expectedId) throw fail(409, 'This image has changed. Reload the page and try again.')
+    await client.query('DELETE FROM iveki.profile_media WHERE account_id = $1 AND slot = $2', keys)
+    return current.object_id
+  })
+  await discardImage(store, id)
+}
+
+async function lockPortalImage(client, actor, portalId) {
+  if (!uuid.test(portalId)) throw fail(404, 'That portal could not be found.')
+  await authorizeWrite(client, actor, 'portal.update', { accountId: actor.id })
+  const { rows: [portal] } = await client.query(`
+    SELECT image_id FROM iveki.portals WHERE id = $1 AND (owner_id = $2 OR $3::boolean) FOR UPDATE`,
+    [portalId, actor.id, Boolean(actor.isSiteAdmin)])
+  if (!portal) throw fail(403, 'You do not have permission to manage this portal.')
+  return portal.image_id
+}
+
+export async function selectDefaultAvatar(db, store, actor, filename) {
+  const replaced = await transaction(db, async client => {
+    await authorizeWrite(client, actor, 'profile.update', { accountId: actor.id })
+    if (!defaultAvatars.includes(filename)) throw fail(400, 'Choose a default avatar from the list.')
+    await client.query('UPDATE iveki.profiles SET default_avatar = $2 WHERE account_id = $1', [actor.id, filename])
+    const { rows: [image] } = await client.query(`
+      DELETE FROM iveki.profile_media WHERE account_id = $1 AND slot = 'avatar' RETURNING object_id`, [actor.id])
+    return image?.object_id
+  })
+  await discardImage(store, replaced)
+}
+
+export function savePortalImage(db, store, actor, portalId, body, requestedMime) {
+  return saveImage(db, store, body, requestedMime, client => lockPortalImage(client, actor, portalId),
+    (client, id, mime) => client.query('UPDATE iveki.portals SET image_id = $2, image_mime = $3 WHERE id = $1',
+      [portalId, id, mime]))
+}
+
+export async function removePortalImage(db, store, actor, portalId, expectedId) {
+  if (typeof expectedId !== 'string' || !uuid.test(expectedId)) throw fail(400, 'Choose an image to remove.')
+  const id = await transaction(db, async client => {
+    const current = await lockPortalImage(client, actor, portalId)
+    if (!current) return null
+    if (current !== expectedId) throw fail(409, 'This image has changed. Reload the page and try again.')
+    await client.query('UPDATE iveki.portals SET image_id = NULL, image_mime = NULL WHERE id = $1', [portalId])
+    return current
+  })
+  await discardImage(store, id)
+}
+
+export async function getImage(db, store, id) {
+  if (!uuid.test(id)) return null
+  const record = await imageRecord(db, id)
+  if (!record) return null
+  const body = await store.get(id)
+  return body ? { mime: record.mime, body } : null
+}
+
+const editorActions = { post: 'post.create', 'edit-post': 'post.edit', topic: 'topic.create', 'edit-topic': 'topic.edit',
+  article: 'article.create', 'edit-article': 'article.edit',
+  reply: 'discussion.reply', 'edit-reply': 'reply.edit' }
+
+export async function saveForumImage(db, store, actor, mode, body, requestedMime) {
+  if (!Object.hasOwn(editorActions, mode)) throw fail(404, 'That editor could not be found.')
+  const id = await saveImage(db, store, body, requestedMime, async client => {
+    await authorizeWrite(client, actor, editorActions[mode], { accountId: actor.id })
+  }, (client, id, mime) => client.query('INSERT INTO iveki.forum_images (id, uploader_id, mime) VALUES ($1, $2, $3)',
+    [id, actor.id, mime]))
+  const { rows } = await db.query(`DELETE FROM iveki.forum_images
+    WHERE uploader_id = $1 AND content_id IS NULL AND created_at < now() - interval '1 day' RETURNING id`, [actor.id])
+    .catch(error => { console.error('Draft image cleanup failed', error.code ?? error.name); return { rows: [] } })
+  await Promise.all(rows.map(row => discardImage(store, row.id)))
+  return id
+}
+
+export async function claimForumImages(client, actorId, contentId, ids, field = 'body') {
+  const attached = await client.query(`UPDATE iveki.forum_images SET content_id = $2
+    WHERE id = ANY($3::uuid[]) AND (content_id = $2 OR (content_id IS NULL AND uploader_id = $1))`, [actorId, contentId, ids])
+  if (attached.rowCount !== ids.length) throw fail(400, 'An image is unavailable. Remove it or upload it again.', field)
+}
+
+export async function attachForumImages(client, actorId, contentId, ids) {
+  await claimForumImages(client, actorId, contentId, ids)
+  await client.query(`UPDATE iveki.forum_images SET content_id = NULL, created_at = now()
+    WHERE content_id = $1 AND NOT (id = ANY($2::uuid[]))`, [contentId, ids])
+}
+
+export async function getForumImage(db, store, id, actorId) {
+  if (!uuid.test(id)) return null
+  const { rows: [record] } = await db.query(`WITH RECURSIVE selected AS (
+      SELECT * FROM iveki.forum_images WHERE id = $1
+    ), ${reachableReplies('SELECT content_id FROM selected')}
+    SELECT i.mime FROM selected i LEFT JOIN iveki.content c ON c.id = i.content_id
+    WHERE (i.content_id IS NULL AND i.uploader_id = $2)
+      OR (c.kind IN ('post', 'topic', 'article') AND ${publicContent('c')})
+      OR i.content_id IN (SELECT reply_id FROM reachable_replies)`, [id, actorId ?? null])
+  if (!record) return null
+  const body = await store.get(id)
+  return body ? { mime: record.mime, body } : null
+}

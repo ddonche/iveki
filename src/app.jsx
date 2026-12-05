@@ -1,0 +1,1112 @@
+import React from 'react'
+import express from 'express'
+import helmet from 'helmet'
+import { fileURLToPath } from 'node:url'
+import { accountSettings, authenticate, changePassword, changeProfile, closeSession, fail,
+  findAccountProfile, findProfile, hasPasswordAccounts, inputText, openSession, register, sessionAccount, suggestStarterUsername } from './accounts.js'
+import { answerMarkStates, changeAnswerMark } from './answers.js'
+import { loadIssueResolutions, setIssueResolution } from './issues.js'
+import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
+import { discardImage, getForumImage, getImage, maxImage, removePortalImage, removeProfileImage, saveForumImage, savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
+import { forumImagePath, forumTag } from './forum-document.js'
+import { loadLinkPreview, loadLinkThumbnail } from './link-preview.js'
+import { loadPostMedia, publicLinkPreview } from './post-media.js'
+import { discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiDiscussionPath, wikiReadPath } from './links.js'
+import { can, hasOwnershipAccess } from './policy.js'
+import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, portalHasTopics, portalNavigationCounts, recommendPortals, updatePortal } from './portals.js'
+import { listPortalActivity } from './portal-activity.js'
+import { categoryHasTopics, createForumCategory, createForumSection, deleteForumCategory, deleteForumSection, findForumCategory,
+  getForumSection, getForumTopic, listForumCategories, listForumSections, listForumTopics, moveForumCategory, publishForumTopic, updateForumCategory,
+  updateForumSection } from './forums.js'
+import { prepareContentBodies } from './profile-links.js'
+import { changeContent } from './content-actions.js'
+import { changeInteraction, interactionPermissions, interactionStates, listBookmarks } from './interactions.js'
+import { changeRepost, preparePostSharing } from './sharing.js'
+import { clearReadNotifications, countUnreadNotifications, dismissNotification, listNotifications, markNotificationsRead, openNotification } from './notifications.js'
+import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, markRepliesRead, publishReply, replyActivity, replyOrder, replyWindow } from './replies.js'
+import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getProfileActivity, isFollowing, listPeople, publishPost, searchPeople, searchPosts, selectDiscussionNeedingReply, suggestMentions } from './social.js'
+import { ContentActionPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, PeopleSearch, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostPage, Profile, QuotePage, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
+import { registerWikiRoutes } from './wiki-routes.jsx'
+
+const authAge = 7 * 24 * 60 * 60 * 1000
+
+function forumPage(res, ...args) {
+  res.locals.forumStyles = true
+  return page(res, ...args)
+}
+
+function discoveryView({ type, filter }) {
+  if (type === 'question') return filter === 'unanswered' ? 'unanswered' : 'questions'
+  if (type === 'opinion') return 'opinion'
+  return filter === 'needs-reply' ? 'needs-reply' : undefined
+}
+
+function cookie(req, name) {
+  const value = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${name}=`))
+  return value?.slice(name.length + 1)
+}
+
+function rateLimit(limit, interval) {
+  const seen = new Map()
+  let sweepAt = 0
+  return (req, _res, next) => {
+    const now = Date.now()
+    if (now >= sweepAt) {
+      for (const [key, entry] of seen) if (entry.expires <= now) seen.delete(key)
+      sweepAt = now + interval
+    }
+    const key = req.ip
+    const previous = seen.get(key)
+    const entry = previous?.expires > now ? previous : { count: 0, expires: now + interval }
+    entry.count += 1
+    seen.set(key, entry)
+    if (entry.count > limit) throw fail(429, 'Wait a few minutes before trying again.')
+    next()
+  }
+}
+
+export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch }) {
+  const app = express()
+  const oidc = createOidc(db, env, origin, oidcFetch)
+  const superAdminId = env.IVEKI_SUPER_ADMIN_ID?.trim().toLowerCase()
+  const secure = origin.protocol === 'https:'
+  const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/' }
+  const sessionName = secure ? '__Host-iveki_session' : 'iveki_session'
+  const stateName = secure ? '__Host-iveki_oidc' : 'iveki_oidc'
+  const limitAuth = rateLimit(20, 10 * 60 * 1000)
+  const limitMedia = rateLimit(20, 10 * 60 * 1000)
+  const limitForumImages = rateLimit(20, 10 * 60 * 1000)
+  const limitLinkPreviews = rateLimit(90, 60 * 1000)
+  const imageBody = express.raw({ type: 'image/*', limit: maxImage, inflate: false })
+  app.disable('x-powered-by')
+  if (env.TRUST_PROXY === '1') app.set('trust proxy', 1)
+  app.use(helmet({
+    // HTML form navigations send a null Origin under no-referrer.
+    referrerPolicy: { policy: 'same-origin' },
+    strictTransportSecurity: secure ? undefined : false,
+    contentSecurityPolicy: { directives: {
+      imgSrc: ["'self'", 'blob:', 'https://i.ytimg.com'], frameSrc: ['https://www.youtube.com'],
+      scriptSrc: ["'self'"], styleSrc: ["'self'"],
+      formAction: ["'self'"], upgradeInsecureRequests: secure ? [] : null,
+    } },
+  }))
+  app.get('/assets/forum-editor.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./assets/forum-editor.js', import.meta.url))))
+  app.get('/assets/sheriff-import.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./assets/sheriff-import.js', import.meta.url))))
+  app.use('/assets', express.static(frontendDirectory ?? fileURLToPath(new URL('../public/', import.meta.url)), { fallthrough: false, index: false }))
+  app.get('/healthz', async (_req, res) => {
+    try {
+      const { rowCount } = await db.query('SELECT 1 FROM iveki.migrations WHERE name = $1', ['026_wiki_addresses.sql'])
+      return res.sendStatus(rowCount ? 200 : 503)
+    } catch {
+      return res.sendStatus(503)
+    }
+  })
+  app.get('/media/:id', async (req, res) => {
+    const image = await getImage(db, store, req.params.id)
+    if (!image) return res.sendStatus(404)
+    res.set('Cache-Control', 'no-cache').type(image.mime).send(image.body)
+  })
+  app.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    if (req.method === 'GET' || req.method === 'HEAD') return next()
+    const source = req.get('origin') || req.get('referer')
+    let sourceOrigin
+    try { sourceOrigin = new URL(source).origin } catch { /* Missing or malformed origin. */ }
+    if (sourceOrigin !== origin.origin) throw fail(403, 'Reload Iveki and try the form again.')
+    next()
+  })
+  app.use('/p/:slug/forum', express.urlencoded({ extended: false, limit: '224kb' }))
+  app.use(['/wiki', '/articles', '/p/:slug/wiki'], express.urlencoded({ extended: false, limit: '4mb' }))
+  app.use(express.urlencoded({ extended: false, limit: '48kb' }))
+  app.use(async (req, res, next) => {
+    req.sessionToken = cookie(req, sessionName)
+    const actor = await sessionAccount(db, req.sessionToken)
+    if (actor && actor.id === superAdminId) actor.isSiteAdmin = true
+    res.locals.actor = actor
+    res.locals.siteOrigin = origin.origin
+    if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !req.path.startsWith('/forum-images/') && !req.path.startsWith('/link-preview/') &&
+      !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions') {
+      res.locals.unreadNotifications = await countUnreadNotifications(db, res.locals.actor.id)
+    }
+    next()
+  })
+
+  function member(req, res, next) {
+    if (res.locals.actor) return next()
+    if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(303, '/login')
+    throw fail(401, 'Sign in to continue.')
+  }
+
+  app.get('/forum-images/:id', async (req, res) => {
+    const image = await getForumImage(db, store, req.params.id, res.locals.actor?.id)
+    if (!image) return res.sendStatus(404)
+    return res.type(image.mime).send(image.body)
+  })
+  app.post('/forum-images/:mode', member, limitForumImages, imageBody, async (req, res) => {
+    const mime = req.get('content-type')?.split(';')[0]
+    const id = await saveForumImage(db, store, res.locals.actor, req.params.mode, req.body, mime)
+    return res.status(201).json({ url: forumImagePath(id) })
+  })
+  app.get(['/link-preview/:id', '/link-preview/:id/image'], limitLinkPreviews, async (req, res) => {
+    const preview = await publicLinkPreview(db, req.params.id, origin.origin)
+    if (!preview || preview.video) return res.sendStatus(404)
+    const metadata = await loadLinkPreview(preview.href)
+    if (req.path.endsWith('/image')) {
+      const image = await loadLinkThumbnail(metadata?.image)
+      return image ? res.type(image.type).send(image.bytes) : res.sendStatus(404)
+    }
+    return res.json({ href: preview.href, title: metadata?.title,
+      thumbnail: metadata?.image ? `/link-preview/${req.params.id}/image` : undefined })
+  })
+
+  async function signIn(req, res, accountId, passwordHash) {
+    const token = await openSession(db, accountId, req.sessionToken, passwordHash)
+    res.cookie(sessionName, token, { ...cookieOptions, maxAge: authAge })
+  }
+
+  async function prepareInlineActions(res, { posts = [], replies = [], topics = [] }) {
+    const actor = res.locals.actor
+    const authorIds = [...new Set([...posts, ...replies, ...topics].map(item => item.account_id))].filter(id => id && id !== actor?.id)
+    const [follow, unfollow, following] = actor && authorIds.length ? await Promise.all([
+      can(db, actor, 'follow.create'), can(db, actor, 'follow.remove'), followedAuthors(db, actor, authorIds),
+    ]) : [false, false, new Set()]
+    res.locals.inlineFollow = { actorId: actor?.id, follow, unfollow, following }
+    res.locals.contentActions = new Set()
+    if (actor) {
+      const actions = []
+      for (const [kind, items] of Object.entries({ post: posts, reply: replies, topic: topics })) {
+        if (items.some(item => hasOwnershipAccess(actor, item.owner_id))) actions.push(`${kind}.edit`, `${kind}.delete`)
+      }
+      const allowed = await Promise.all(actions.map(action => can(db, actor, action, { accountId: actor.id })))
+      res.locals.contentActions = new Set(actions.filter((_, index) => allowed[index]))
+    }
+  }
+
+  async function prepareInteractions(res, items) {
+    if (!items.length) return
+    const actor = res.locals.actor
+    const [states, permissions] = await Promise.all([
+      interactionStates(db, actor?.id, items.filter(item => !item.deleted_at).map(item => item.id)),
+      interactionPermissions(db, actor),
+      loadIssueResolutions(db, items),
+    ])
+    res.locals.interactions = { states, permissions }
+  }
+
+  async function preparePostList(res, posts, { topics = [], replyEvents = [] } = {}) {
+    const discussions = [...posts, ...topics]
+    const [activity, canReply, sharing] = await Promise.all([
+      replyActivity(db, discussions.map(item => item.id), res.locals.actor?.id), can(db, res.locals.actor, 'discussion.reply'),
+      preparePostSharing(db, res.locals.actor, posts.filter(item => !item.parent_article_id), origin.origin),
+      prepareInlineActions(res, { posts, topics }), prepareContentBodies(db, discussions, origin.origin),
+      prepareInteractions(res, [...discussions, ...replyEvents]),
+    ])
+    res.locals.replyActions = { activity, canReply }
+    res.locals.sharing = sharing
+    res.locals.forumEditor = topics.length > 0 || posts.some(item => item.parent_article_id)
+    return activity
+  }
+
+  async function showFeed(req, res, mode) {
+    const actor = res.locals.actor
+    const before = req.query.before
+    const filter = mode === 'discover' ? discoveryView(req.query) : undefined
+    const olderPage = typeof before === 'string' && before.length > 0
+    const showRecommendations = mode === 'discover' && !filter && !olderPage
+    const [feed, canPost, settings, portalCounts, recommendedPortals, canJoinPortals] = await Promise.all([
+      getFeed(db, mode, actor?.id, before, filter), mode !== 'portals' && can(db, actor, 'post.create'),
+      actor && accountSettings(db, actor),
+      actor && portalNavigationCounts(db, actor.id),
+      showRecommendations ? recommendPortals(db, actor?.id) : [],
+      showRecommendations && can(db, actor, 'portal.follow'),
+    ])
+    const posts = feed.items.filter(item => item.id && !item.topic_id)
+    const topics = feed.items.filter(item => item.topic_id)
+    const [activity] = await Promise.all([
+      posts.length || topics.length ? preparePostList(res, posts, { topics }) : new Map(),
+      preparePortalActions(res, feed.items),
+    ])
+    const featured = mode === 'discover' && !filter && !olderPage
+      ? selectDiscussionNeedingReply(feed.items.filter(item => item.id), activity) : null
+    const title = ({ following: 'Following', portals: 'Portals' })[mode]
+      ?? ({ opinion: 'Opinions', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply' })[filter] ?? 'Discover'
+    return page(res, title, actor,
+      <Home actor={actor} feed={feed} mode={mode} canPost={canPost} filter={filter} title={title}
+        featured={featured} reputation={settings?.reputation} portalCounts={portalCounts}
+        recommendedPortals={recommendedPortals} canJoinPortals={canJoinPortals} />)
+  }
+
+  app.get('/', (req, res) => showFeed(req, res, 'discover'))
+  app.get('/following', member, (req, res) => showFeed(req, res, 'following'))
+  app.get('/following/portals', member, (req, res) => showFeed(req, res, 'portals'))
+
+  async function preparePortalActions(res, items) {
+    const actor = res.locals.actor
+    if (!actor) return
+    const portals = new Map(items.filter(item => item.portal_id).map(item => [item.portal_id, item.creator_id === actor.id]))
+    const ids = [...portals].filter(([, owned]) => !owned).map(([id]) => id)
+    const [follow, unfollow, { rows }] = ids.length ? await Promise.all([
+      can(db, actor, 'portal.follow'), can(db, actor, 'portal.unfollow'),
+      db.query('SELECT portal_id FROM iveki.portal_follows WHERE account_id = $1 AND portal_id = ANY($2::uuid[])', [actor.id, ids]),
+    ]) : [false, false, { rows: [] }]
+    const joined = new Set(rows.map(row => row.portal_id))
+    res.locals.portalFollow = new Map([...portals].map(([id, owned]) => {
+      const following = owned || joined.has(id)
+      return [id, { following, canToggle: !owned && (following ? unfollow : follow) }]
+    }))
+  }
+
+  app.get('/portals', async (req, res) => {
+    const actor = res.locals.actor
+    const view = ['active', 'new', 'joined', 'created'].includes(req.query.view) ? req.query.view : 'all'
+    if (!actor && (view === 'joined' || view === 'created')) return res.redirect(303, '/login')
+    const [portals, canCreate] = await Promise.all([
+      listPortals(db, req.query.after, { view, accountId: actor?.id }), can(db, actor, 'portal.create'),
+    ])
+    await preparePortalActions(res, portals.items)
+    return page(res, 'Portals', actor, <PortalDirectory portals={portals} actor={actor} canCreate={canCreate}
+      view={view} returnTo={req.originalUrl} />)
+  })
+
+  async function showPortalForm(res, { portal, draft, error } = {}) {
+    if (portal && !res.locals.portalHeader) await preparePortalHeader(res, portal)
+    const title = portal ? 'Portal settings' : 'Create a portal'
+    return page(res, title, res.locals.actor, <PortalForm title={title} portal={portal} draft={draft} error={error} />,
+      error?.status ?? 200)
+  }
+
+  app.get('/portals/new', member, async (_req, res) => {
+    if (!(await can(db, res.locals.actor, 'portal.create'))) throw fail(403, 'You do not have permission to create a portal.')
+    return showPortalForm(res)
+  })
+  app.post('/portals/new', member, async (req, res) => {
+    const draft = req.body ?? {}
+    try {
+      const slug = await createPortal(db, res.locals.actor, draft)
+      return res.redirect(303, portalPath(slug))
+    } catch (error) {
+      if (error.field) return showPortalForm(res, { draft, error })
+      throw error
+    }
+  })
+
+  async function portalAt(slug) {
+    const portal = await findPortal(db, slug)
+    if (!portal) throw fail(404, 'That portal could not be found.')
+    return portal
+  }
+
+  app.use('/p/:slug', async (req, res, next) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && wikiReadPath(req.path)) return next()
+    res.locals.portal = await portalAt(req.params.slug)
+    if ((req.method === 'GET' || req.method === 'HEAD') && !req.path.endsWith('/replies')) {
+      await preparePortalHeader(res, res.locals.portal)
+    }
+    next()
+  })
+
+  async function editablePortal(req, res) {
+    const portal = res.locals.portal
+    const canManage = res.locals.portalHeader?.canManage ?? await can(db, res.locals.actor, 'portal.update', { accountId: portal.owner_id })
+    if (!canManage) {
+      throw fail(403, 'You do not have permission to manage this portal.')
+    }
+    return portal
+  }
+
+  async function portalMembership(actor, portal) {
+    const following = await followsPortal(db, actor, portal)
+    const canFollow = Boolean(actor && actor.id !== portal.owner_id
+      && await can(db, actor, following ? 'portal.unfollow' : 'portal.follow'))
+    return { following, canFollow }
+  }
+
+  async function preparePortalHeader(res, portal) {
+    const actor = res.locals.actor
+    const [membership, memberCount, canManage] = await Promise.all([
+      portalMembership(actor, portal), countPortalMembers(db, portal),
+      can(db, actor, 'portal.update', { accountId: portal.owner_id }),
+    ])
+    res.locals.portalHeader = { ...membership, memberCount, canManage }
+  }
+
+  app.get('/portals/preview/:slug', async (req, res) => {
+    const portal = await findPortal(db, req.params.slug)
+    if (!portal) return res.sendStatus(404)
+    const [membership, members] = await Promise.all([
+      portalMembership(res.locals.actor, portal), countPortalMembers(db, portal),
+    ])
+    return renderPortalPreview(res, { portal, members, ...membership })
+  })
+
+  app.get('/p/:slug', async (req, res) => {
+    const portal = res.locals.portal
+    if (req.params.slug !== portal.slug) {
+      const query = readActivityCursor(req.query.before) ? `?before=${encodeURIComponent(req.query.before)}` : ''
+      return res.redirect(302, portalPath(portal.slug) + query)
+    }
+    const actor = res.locals.actor
+    const [activity, members] = await Promise.all([
+      listPortalActivity(db, portal.id, req.query.before), listPortalMembers(db, portal, { limit: 8 }),
+    ])
+    const topics = activity.items.filter(item => item.kind === 'topic')
+    await preparePostList(res, topics.filter(item => item.parent_article_id), {
+      topics: topics.filter(item => !item.parent_article_id),
+      replyEvents: activity.items.filter(item => item.kind === 'reply'),
+    })
+    res.locals.canonicalUrl = new URL(portalPath(portal.slug), origin).href
+    return page(res, portalReference(portal.slug), actor, <PortalPage portal={portal} activity={activity}
+      memberCount={res.locals.portalHeader.memberCount} members={members} />)
+  })
+
+  app.get('/p/:slug/members', async (req, res) => {
+    const portal = res.locals.portal
+    const members = await listPortalMembers(db, portal, { after: req.query.after })
+    return page(res, `${portalReference(portal.slug)} members`, res.locals.actor, <PortalMembers portal={portal} members={members} />)
+  })
+
+  async function updatePortalFollow(req, res, follow) {
+    const portal = res.locals.portal
+    const actor = res.locals.actor
+    const following = await changePortalFollow(db, actor, portal, follow)
+    if (req.get('accept') === 'application/json') {
+      const owned = actor.id === portal.owner_id
+      const [allowed, followsCreator, members] = await Promise.all([
+        !owned && can(db, actor, follow ? 'portal.unfollow' : 'portal.follow'),
+        !owned && isFollowing(db, actor, { id: portal.owner_id }),
+        countPortalMembers(db, portal),
+      ])
+      return res.json({ following, allowed, followsCreator, members })
+    }
+    const returnTo = inputText(req.body?.returnTo)
+    if (returnTo.startsWith('/')) {
+      const target = URL.parse(returnTo, origin)
+      if (target?.origin === origin.origin) return res.redirect(303, target.href)
+    }
+    return res.redirect(303, portalPath(portal.slug))
+  }
+
+  app.post('/p/:slug/follow', member, (req, res) => updatePortalFollow(req, res, true))
+  app.post('/p/:slug/unfollow', member, (req, res) => updatePortalFollow(req, res, false))
+
+  app.get('/p/:slug/settings', member, async (req, res) => {
+    return showPortalForm(res, { portal: await editablePortal(req, res) })
+  })
+  app.post('/p/:slug/settings', member, async (req, res) => {
+    const portal = res.locals.portal
+    const draft = req.body ?? {}
+    try {
+      await updatePortal(db, res.locals.actor, portal, draft)
+      return res.redirect(303, portalPath(portal.slug))
+    } catch (error) {
+      if (error.field) return showPortalForm(res, { portal, draft, error })
+      throw error
+    }
+  })
+
+  app.post('/p/:slug/settings/wiki', member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const setting = req.body?.wiki
+    if (setting !== 'enable' && setting !== 'disable') throw fail(400, 'Choose whether to enable or disable the wiki.')
+    await changePortalWiki(db, res.locals.actor, portal, setting === 'enable')
+    return res.redirect(303, `${portalPath(portal.slug)}/settings/wiki`)
+  })
+
+  async function categoryAt(portal, slug) {
+    const category = await findForumCategory(db, portal.id, slug)
+    if (!category) throw fail(404, 'That category could not be found.')
+    return category
+  }
+
+  async function showForumSettings(res, portal, { category, draft, sectionDraft, error } = {}) {
+    const [categories, sections] = await Promise.all([
+      category ? [] : listForumCategories(db, portal.id), listForumSections(db, portal.id),
+      res.locals.portalHeader ?? preparePortalHeader(res, portal),
+    ])
+    return forumPage(res, 'Forum settings', res.locals.actor, <ForumSettings portal={portal} categories={categories} sections={sections}
+      category={category} draft={draft} sectionDraft={sectionDraft} error={error} />, error?.status ?? 200)
+  }
+
+  const forumSettings = '/p/:slug/settings/forum'
+  app.get([forumSettings, `${forumSettings}/:category`], member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const category = req.params.category ? await categoryAt(portal, req.params.category) : null
+    return showForumSettings(res, portal, { category })
+  })
+  app.post([forumSettings, `${forumSettings}/:category`], member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const category = req.params.category ? await categoryAt(portal, req.params.category) : null
+    const draft = req.body ?? {}
+    try {
+      if (category) await updateForumCategory(db, res.locals.actor, portal, category, draft)
+      else await createForumCategory(db, res.locals.actor, portal, draft)
+      return res.redirect(303, `${portalPath(portal.slug)}/settings/forum`)
+    } catch (error) {
+      if (error.field) return showForumSettings(res, portal, { category, draft, error })
+      throw error
+    }
+  })
+  app.post(`${forumSettings}/:category/move`, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const category = await categoryAt(portal, req.params.category)
+    await moveForumCategory(db, res.locals.actor, portal, category, req.body?.direction)
+    return res.redirect(303, `${portalPath(portal.slug)}/settings/forum`)
+  })
+
+  app.post(`${forumSettings}/sections/new`, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const sectionDraft = req.body ?? {}
+    try {
+      await createForumSection(db, res.locals.actor, portal, sectionDraft)
+      return res.redirect(303, `${portalPath(portal.slug)}/settings/forum`)
+    } catch (error) {
+      if (error.field) return showForumSettings(res, portal, { sectionDraft, error })
+      throw error
+    }
+  })
+
+  async function sectionAt(portal, id) {
+    const section = await getForumSection(db, portal.id, id)
+    if (!section) throw fail(404, 'That section could not be found.')
+    return section
+  }
+
+  const editForumSection = `${forumSettings}/sections/:sectionId/edit`
+  app.get(editForumSection, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const section = await sectionAt(portal, req.params.sectionId)
+    return forumPage(res, 'Edit section', res.locals.actor, <ForumSectionEdit portal={portal} section={section} />)
+  })
+  app.post(editForumSection, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const section = await sectionAt(portal, req.params.sectionId)
+    const draft = req.body ?? {}
+    try {
+      await updateForumSection(db, res.locals.actor, portal, section, draft)
+    } catch (error) {
+      if (!error.field) throw error
+      await preparePortalHeader(res, portal)
+      return forumPage(res, 'Edit section', res.locals.actor, <ForumSectionEdit portal={portal} section={section}
+        draft={draft} error={error} />, error.status)
+    }
+    return res.redirect(303, `${portalPath(portal.slug)}/settings/forum`)
+  })
+
+  app.get(`${forumSettings}/sections/:sectionId/delete`, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const section = await sectionAt(portal, req.params.sectionId)
+    return forumPage(res, 'Delete section', res.locals.actor, <ForumRemove portal={portal} section={section} />)
+  })
+  app.post(`${forumSettings}/sections/:sectionId/delete`, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const section = await sectionAt(portal, req.params.sectionId)
+    await deleteForumSection(db, res.locals.actor, portal, section)
+    return res.redirect(303, `${portalPath(portal.slug)}/settings/forum`)
+  })
+
+  async function showCategoryDelete(res, portal, category, error) {
+    if (!res.locals.portalHeader) await preparePortalHeader(res, portal)
+    const hasTopics = await categoryHasTopics(db, category.id)
+    const destinations = hasTopics ? (await listForumCategories(db, portal.id)).filter(cat => cat.id !== category.id) : []
+    return forumPage(res, 'Delete category', res.locals.actor, <ForumRemove portal={portal} category={category}
+      hasTopics={hasTopics} destinations={destinations} error={error} />, error?.status ?? 200)
+  }
+
+  app.get(`${forumSettings}/:category/delete`, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    return showCategoryDelete(res, portal, await categoryAt(portal, req.params.category))
+  })
+  app.post(`${forumSettings}/:category/delete`, member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const category = await categoryAt(portal, req.params.category)
+    try {
+      await deleteForumCategory(db, res.locals.actor, portal, category, req.body ?? {})
+      return res.redirect(303, `${portalPath(portal.slug)}/settings/forum`)
+    } catch (error) {
+      if (error.field) return showCategoryDelete(res, portal, category, error)
+      throw error
+    }
+  })
+
+  const forum = '/p/:slug/forum'
+  async function showTopicForm(res, portal, selected, { draft, error, question } = {}) {
+    const [categories, sections] = await Promise.all([
+      listForumCategories(db, portal.id), listForumSections(db, portal.id),
+      res.locals.portalHeader ?? preparePortalHeader(res, portal),
+    ])
+    res.locals.forumEditor = categories.length > 0
+    return forumPage(res, 'New topic', res.locals.actor, <ForumTopicForm portal={portal} categories={categories} sections={sections}
+      selected={selected} draft={draft} error={error} question={question} />, error?.status ?? 200)
+  }
+  app.get(`${forum}/new`, member, async (req, res) => {
+    const portal = res.locals.portal
+    if (!(await can(db, res.locals.actor, 'topic.create'))) throw fail(403, 'You do not have permission to start a topic.')
+    return showTopicForm(res, portal, inputText(req.query.category), { question: req.query.type === 'question' })
+  })
+  app.post(`${forum}/new`, member, async (req, res) => {
+    const portal = res.locals.portal
+    const actor = res.locals.actor
+    if (!(await can(db, actor, 'topic.create'))) throw fail(403, 'You do not have permission to start a topic.')
+    const draft = req.body ?? {}
+    const selected = inputText(draft.category)
+    try {
+      const category = await findForumCategory(db, portal.id, selected)
+      if (!category) throw fail(400, 'Choose a category in this forum.', 'category')
+      const id = await publishForumTopic(db, actor, portal, category, draft, origin.origin)
+      return res.redirect(303, discussionPath({ portal_slug: portal.slug, category_slug: category.slug, id }))
+    } catch (error) {
+      if (error.field) return showTopicForm(res, portal, selected, { draft, error })
+      throw error
+    }
+  })
+  app.get([forum, `${forum}/:category`], async (req, res) => {
+    const portal = res.locals.portal
+    const category = req.params.category ? await categoryAt(portal, req.params.category) : null
+    const path = category ? forumCategoryPath(portal.slug, category.slug) : forumPath(portal.slug)
+    const tag = forumTag(inputText(req.query.tag)) || null
+    const filter = ['needs-reply', 'questions', 'unanswered'].includes(req.query.filter) ? req.query.filter : undefined
+    const before = typeof req.query.before === 'string' && uuidPattern.test(req.query.before) ? req.query.before : null
+    if (req.params.slug !== portal.slug || (category && req.params.category !== category.slug)) {
+      return res.redirect(302, forumTopicListPath(path, { tag, filter, before }))
+    }
+    const actor = res.locals.actor
+    const [categories, sections, topics, canCreate] = await Promise.all([listForumCategories(db, portal.id), listForumSections(db, portal.id),
+      listForumTopics(db, portal.id, category, { before, tag, filter }), can(db, actor, 'topic.create')])
+    await preparePostList(res, [], { topics: topics.items })
+    return forumPage(res, category?.name ?? `${portalReference(portal.slug)} Forum`, actor,
+      <PortalForum portal={portal} category={category} categories={categories} sections={sections} topics={topics} tag={tag}
+        actor={actor} canCreate={canCreate} canManage={res.locals.portalHeader.canManage} filter={filter} />)
+  })
+  app.get('/p/:slug/delete', member, async (req, res) => {
+    const portal = await editablePortal(req, res)
+    const hasTopics = await portalHasTopics(db, portal.id)
+    return page(res, 'Delete portal', res.locals.actor, <PortalDelete portal={portal} hasTopics={hasTopics} />)
+  })
+  app.post('/p/:slug/delete', member, async (req, res) => {
+    const portal = res.locals.portal
+    const imageId = await deletePortal(db, res.locals.actor, portal, req.body?.portalId)
+    await discardImage(store, imageId)
+    return res.redirect(303, '/portals')
+  })
+
+  app.post('/portals/:id/image', member, limitMedia, imageBody, async (req, res) => {
+    const mime = req.get('content-type')?.split(';')[0]
+    const id = await savePortalImage(db, store, res.locals.actor, req.params.id, req.body, mime)
+    return res.status(201).json({ id, url: `/media/${id}` })
+  })
+  app.delete('/portals/:id/image', member, limitMedia, async (req, res) => {
+    await removePortalImage(db, store, res.locals.actor, req.params.id, req.query.id)
+    return res.sendStatus(204)
+  })
+
+  app.get('/search', async (req, res) => {
+    const query = inputText(req.query.q).slice(0, 160)
+    const [posts, people] = await Promise.all([searchPosts(db, query), searchPeople(db, query)])
+    await preparePostList(res, posts)
+    res.locals.searchQuery = query
+    return page(res, 'Search', res.locals.actor, <SearchResults query={query} posts={posts} people={people} />)
+  })
+  app.get('/people', async (req, res) => {
+    const query = inputText(req.query.q).slice(0, 81)
+    const people = await searchPeople(db, query)
+    res.locals.searchQuery = query
+    return page(res, 'Find people', res.locals.actor, <PeopleSearch people={people} query={query} />)
+  })
+  app.get('/mentions/suggestions', member, async (req, res) => res.json(await suggestMentions(db, req.query.q)))
+  app.post('/posts', member, async (req, res) => {
+    const actor = res.locals.actor
+    const input = req.body ?? {}
+    const id = await publishPost(db, actor, input, origin.origin)
+    if (input.source === 'profile') return res.redirect(303, profilePath(actor.username ?? actor.id))
+    const isQuestion = inputText(input.designation) === 'question'
+    if (['questions', 'unanswered'].includes(input.source)) return res.redirect(303, discoverPath(isQuestion ? input.source : undefined))
+    if (input.source === 'needs-reply') return res.redirect(303, discoverPath(isQuestion ? 'questions' : 'needs-reply'))
+    res.redirect(303, input.source === 'discover' ? '/' : postPath(id))
+  })
+  const postRoute = '/post/:id'
+  const topicRoute = `${forum}/:category/topic/:id`
+
+  async function discussionAt(req) {
+    const { id, slug, category } = req.params
+    const kind = category ? 'topic' : 'post'
+    const item = category ? await getForumTopic(db, id, slug) : await getPost(db, id)
+    if (!item) throw fail(404, `That ${kind} could not be found.`)
+    return { item, kind, path: discussionPath(item) }
+  }
+
+  async function showDiscussion(req, res, { root, order = replyOrder(req.query.order), draft, fragment = false } = {}) {
+    const { item, kind, path } = root ?? await discussionAt(req)
+    const requested = req.query.reply
+    if (requested !== undefined && (typeof requested !== 'string' || !uuidPattern.test(requested))) {
+      throw fail(404, 'That reply could not be found.')
+    }
+    const expand = fragment ? req.query.expand : undefined
+    if (expand !== undefined && expand !== 'all' && (typeof expand !== 'string' || !uuidPattern.test(expand))) {
+      throw fail(404, 'That reply could not be found.')
+    }
+    if (kind === 'topic' && !root && !fragment && !req.params.replyId && req.path !== path) {
+      const query = new URLSearchParams()
+      if (order !== 'oldest') query.set('order', order)
+      if (req.query.compose === '1') query.set('compose', '1')
+      if (req.query.unread === '1') query.set('unread', '1')
+      if (requested) query.set('reply', requested.toLowerCase())
+      return res.redirect(302, query.size ? `${path}?${query}` : path)
+    }
+    const actor = res.locals.actor
+    const [structure, canReply] = await Promise.all([
+      getReplyStructure(db, item.id, actor?.id), can(db, actor, 'discussion.reply'),
+    ])
+    const focus = requested?.toLowerCase() ?? draft?.parentId ?? null
+    const expanded = expand?.toLowerCase()
+    if (expanded && expanded !== 'all' && !structure.some(reply => reply.id === expanded)) {
+      throw fail(404, 'That reply could not be found.')
+    }
+    const arranged = arrangeReplies(structure, order, focus, actor?.id)
+    const { participants } = arranged
+    const windows = replyWindow(arranged.branches, focus, expanded)
+    const unreadCount = structure.filter(reply => reply.unread).length
+    if (!fragment && req.query.unread === '1') {
+      const unread = structure.find(reply => reply.unread)
+      const query = order === 'oldest' ? '' : `?order=${order}`
+      let href = `${path}${query}#replies`
+      if (unread) href = windows.some(window => window.ids.has(unread.id))
+        ? `${path}${query}#reply-${unread.id}` : focusedReplyPath(path, unread.id, order)
+      if (req.get('accept') === 'application/json') return res.json({ id: unread?.id ?? null, href })
+      return res.redirect(302, href)
+    }
+    if (req.params.replyId) {
+      const id = req.params.replyId.toLowerCase()
+      if (!structure.some(reply => reply.id === id)) throw fail(404, 'That reply could not be found.')
+      return res.redirect(302, windows.some(window => window.ids.has(id))
+        ? `${path}#reply-${id}` : focusedReplyPath(path, id, order))
+    }
+    if (focus && !windows.length) throw fail(404, 'That reply could not be found.')
+    const visible = windows.flatMap(window => window.entries.filter(row => !row.loadSection))
+    const contributors = participants.filter(person => person.account_id !== item.account_id)
+    const people = [item, ...contributors.slice(0, cardParticipantLimit - 1)]
+    const nodes = new Set(people.slice(1))
+    for (const row of visible) {
+      nodes.add(row.node)
+      if (row.parent) nodes.add(row.parent)
+      for (const ancestor of row.trail ?? []) if (ancestor) nodes.add(ancestor)
+    }
+    const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
+    const question = item.designation === 'question'
+    const [sharing, marks, canMark, canResolve] = await Promise.all([fragment || kind === 'topic' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
+      question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
+      question && can(db, actor, 'answer.mark'),
+      !fragment && item.designation === 'issue' && actor?.id === item.account_id && can(db, actor, 'issue.resolve'),
+      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : { posts: [item], replies }),
+      prepareContentBodies(db, [item, ...replies], origin.origin),
+      prepareInteractions(res, [item, ...replies])])
+    res.locals.sharing = sharing
+    if (question) res.locals.answers = { marks, canMark }
+    const byId = new Map(replies.map(reply => [reply.id, reply]))
+    for (const node of nodes) Object.assign(node, byId.get(node.id) ?? { account_id: null, deleted_at: true, bodyParts: [] })
+    const answered = structure.some(reply => reply.account_id && reply.account_id !== item.account_id)
+    const viewerReplied = Boolean(actor && structure.some(reply => reply.account_id === actor.id))
+    const total = structure.filter(reply => !reply.deleted_at).length
+    const rootDirectReplies = arranged.branches.length
+    const participantStack = { total: contributors.length + 1, people: people.filter(person => person.account_id) }
+    const activity = new Map([[item.id, { total, answered, participants: participantStack }]])
+    res.locals.replyActions = { activity, canReply }
+    const discussion = { postId: item.id, path, kind, question, actor, windows, participants, unanswered: arranged.unanswered, viewerReplied,
+      multipleBranches: arranged.branches.length > 1, canReply, order, draft, answered, total, rootDirectReplies, unreadCount, focus,
+      compose: !fragment && req.query.compose === '1' }
+    if (fragment) {
+      return renderReplyFragment(res, discussion, participantStack)
+    }
+    await prepareDiscussionPortal(res, item)
+    res.locals.canResolveIssue = canResolve
+    if (item.resolution?.note) item.resolutionParts = splitReferences(item.resolution.note, origin.origin, { external: true })
+    let forumNav
+    if (kind === 'topic') {
+      const [categories, sections, canCreate] = await Promise.all([
+        listForumCategories(db, item.portal_id), listForumSections(db, item.portal_id),
+        can(db, actor, 'topic.create'),
+      ])
+      forumNav = { portal: { slug: item.portal_slug, description: item.portal_description },
+        category: { slug: item.category_slug, name: item.category_name, accent: item.category_accent },
+        categories, sections, canCreate, canManage: res.locals.portalHeader.canManage }
+    } else if (item.wiki_article) {
+      forumNav = { portal: res.locals.portal, article: item.wiki_article, canCreate: canReply }
+    }
+    res.locals.forumEditor = Boolean(forumNav)
+    res.locals.canonicalUrl = new URL(path, origin).href
+    const renderPage = forumNav ? forumPage : page
+    return renderPage(res, item.title ?? 'Post', actor, <PostPage item={item} {...discussion} forumNav={forumNav} />, draft ? 400 : 200)
+  }
+  app.get([postRoute, topicRoute], (req, res) => showDiscussion(req, res))
+  for (const action of ['resolve', 'reopen']) {
+    app.post([postRoute, topicRoute].map(route => `${route}/${action}`), member, async (req, res) => {
+      const { item, path } = await discussionAt(req)
+      await setIssueResolution(db, res.locals.actor, item.id, action === 'resolve', req.body)
+      return res.redirect(303, path)
+    })
+  }
+  app.get([`${postRoute}/replies`, `${topicRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
+  app.get([`${postRoute}/reply/:replyId`, `${topicRoute}/reply/:replyId`], (req, res) => showDiscussion(req, res))
+  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`], member, async (req, res) => {
+    const { item } = await discussionAt(req)
+    await markRepliesRead(db, item.id, res.locals.actor.id, req.body?.reply)
+    return res.sendStatus(204)
+  })
+
+  async function showQuote(req, res, error) {
+    const actor = res.locals.actor
+    if (!(await can(db, actor, 'post.create'))) throw fail(403, 'You do not have permission to post.')
+    const original = await getPost(db, req.params.id)
+    if (!original || original.parent_article_id) throw fail(404, 'That post could not be found.')
+    await prepareContentBodies(db, [original], origin.origin)
+    return page(res, 'Quote post', actor, <QuotePage original={original} draft={error && req.body}
+      error={error?.message} />, error?.status ?? 200)
+  }
+
+  app.get('/post/:id/quote', member, (req, res) => showQuote(req, res))
+  app.post('/post/:id/quote', member, async (req, res) => {
+    const json = req.get('accept') === 'application/json'
+    try {
+      const id = await publishPost(db, res.locals.actor, req.body ?? {}, origin.origin, { quoteId: req.params.id })
+      return json ? res.status(201).json({ url: postPath(id) }) : res.redirect(303, postPath(id))
+    } catch (error) {
+      if (error.status !== 400) throw error
+      if (json) return res.status(400).json({ message: error.message })
+      return showQuote(req, res, error)
+    }
+  })
+
+  app.post('/post/:id/repost', member, async (req, res) => {
+    const active = req.body?.active
+    if (active !== '0' && active !== '1') throw fail(400, 'Choose whether to repost or undo the repost.')
+    const state = await changeRepost(db, res.locals.actor, req.params.id, active === '1')
+    if (req.get('accept') === 'application/json') return res.json(state)
+    if (req.body.source === 'profile') return res.redirect(303, profilePath(res.locals.actor.username ?? res.locals.actor.id))
+    return res.redirect(303, postPath(req.params.id.toLowerCase()))
+  })
+  app.post([`${postRoute}/replies`, `${topicRoute}/replies`], member, async (req, res) => {
+    const root = await discussionAt(req)
+    const input = req.body ?? {}
+    const order = replyOrder(input.order)
+    const json = req.get('accept') === 'application/json'
+    try {
+      const id = await publishReply(db, res.locals.actor, { id: root.item.id, kind: root.kind }, input, origin.origin)
+      if (json) return res.status(201).json({ id })
+      const query = order === 'oldest' ? '' : `?order=${order}`
+      return res.redirect(303, `${root.path}${query}#reply-${id}`)
+    } catch (error) {
+      if (error.status !== 400) throw error
+      if (json) return res.status(400).json({ message: error.message })
+      return showDiscussion(req, res, { root, order, draft: {
+        parentId: input.parentId?.toLowerCase() || null,
+        body: typeof input.body === 'string' ? input.body : '',
+        richBody: input.richBody,
+        images: input.images, hidePreview: input.hidePreview,
+        message: error.message,
+      } })
+    }
+  })
+
+  async function prepareDiscussionPortal(res, item) {
+    const scope = item.wiki_article?.address_scope
+    if (scope) {
+      const portal = await findPortal(db, scope)
+      if (portal?.wiki_enabled) {
+        res.locals.portal = portal
+        res.locals.portalSection = 'wiki'
+      }
+    }
+    if (res.locals.portal && !res.locals.portalHeader) await preparePortalHeader(res, res.locals.portal)
+  }
+
+  async function showContentAction(req, res, operation, error) {
+    const { replyId } = req.params
+    const actor = res.locals.actor
+    const root = await discussionAt(req)
+    const item = replyId ? uuidPattern.test(replyId) && (await getReplies(db, root.item.id, [replyId.toLowerCase()]))[0] : root.item
+    if (!item || item.deleted_at) throw fail(404, 'Content unavailable.')
+    const kind = replyId ? 'reply' : root.kind
+    if (!(await can(db, actor, `${kind}.${operation}`, { accountId: item.owner_id }))) {
+      throw fail(403, 'You can only change your own content.')
+    }
+    if (root.kind === 'post' && operation === 'edit') await loadPostMedia(db, [item])
+    await prepareDiscussionPortal(res, root.item)
+    const forum = root.kind === 'topic' || Boolean(item.parent_article_id)
+    res.locals.forumEditor = forum && operation === 'edit'
+    const renderPage = forum ? forumPage : page
+    return renderPage(res, operation === 'edit' ? `Edit ${kind}` : `Delete ${kind}`, actor,
+      <ContentActionPage item={item} discussionUrl={root.path} kind={kind} operation={operation} forum={forum}
+        draft={error && req.body} error={error?.message} />, error?.status ?? 200)
+  }
+
+  for (const operation of ['edit', 'delete']) {
+    const paths = [postRoute, topicRoute].flatMap(route => [`${route}/${operation}`, `${route}/reply/:replyId/${operation}`])
+    app.get(paths, member, (req, res) => showContentAction(req, res, operation))
+    app.post(paths, member, async (req, res) => {
+      const { id, replyId } = req.params
+      const root = req.params.category ? await discussionAt(req) : null
+      const path = root?.path ?? postPath(id)
+      const json = req.get('accept') === 'application/json'
+      const article = !json && !root && !replyId && operation === 'delete' && (await getPost(db, id))?.wiki_article
+      try {
+        await changeContent(db, res.locals.actor, { postId: id, rootKind: root?.kind, replyId, operation, input: req.body ?? {}, siteOrigin: origin.origin })
+      } catch (error) {
+        if (error.status !== 400) throw error
+        if (json) return res.status(400).json({ message: error.message })
+        return showContentAction(req, res, operation, error)
+      }
+      if (json) return res.sendStatus(204)
+      const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${replyId.toLowerCase()}` : '#replies'}`
+        : operation === 'edit' ? path : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
+          : article ? wikiDiscussionPath(article) : '/'
+      return res.redirect(303, destination)
+    })
+  }
+
+  for (const type of ['like', 'bookmark']) {
+    app.post(`/content/:id/${type}`, member, async (req, res) => {
+      const active = req.body?.active
+      if (active !== '0' && active !== '1') throw fail(400, 'Choose whether to add or remove this action.')
+      const { content, state } = await changeInteraction(db, res.locals.actor, req.params.id, type, active === '1')
+      if (req.get('accept') === 'application/json') return res.json(state)
+      if (req.body.source === 'saved') return res.redirect(303, '/saved')
+      const path = discussionPath(content)
+      const destination = content.discussion_id ? `${path}#reply-${content.id}` : path
+      return res.redirect(303, destination)
+    })
+  }
+
+  app.post('/content/:id/answer', member, async (req, res) => {
+    const active = req.body?.active
+    if (active !== '0' && active !== '1') throw fail(400, 'Choose whether to add or remove your answer mark.')
+    const { reply, state } = await changeAnswerMark(db, res.locals.actor, req.params.id, active === '1')
+    if (req.get('accept') === 'application/json') return res.json(state)
+    return res.redirect(303, discussionReplyPath(discussionPath(reply), reply.id))
+  })
+
+  app.get('/saved', member, async (req, res) => {
+    const saved = await listBookmarks(db, res.locals.actor.id, req.query.before)
+    await Promise.all([prepareContentBodies(db, saved.items, origin.origin), prepareInteractions(res, saved.items)])
+    return page(res, 'Saved', res.locals.actor, <Saved {...saved} />)
+  })
+
+  function showSignIn(req, res, registration, error) {
+    if (res.locals.actor) return res.redirect(303, '/')
+    const values = {
+      username: inputText(req.body?.username).slice(0, 30),
+      displayName: inputText(req.body?.displayName).slice(0, 80),
+    }
+    return page(res, registration ? 'Join Iveki' : 'Sign in', null,
+      <SignIn registration={registration} values={values} error={error?.message} />,
+      error?.status ?? 200)
+  }
+
+  app.get('/register', (req, res) => oidc ? res.redirect(303, '/auth/oidc') : showSignIn(req, res, true))
+  app.get('/login', async (req, res) => {
+    if (!oidc) return showSignIn(req, res, false)
+    if (res.locals.actor) return res.redirect(303, '/')
+    const legacy = await hasPasswordAccounts(db)
+    return page(res, 'Sign in', null, <SsoSignIn label={oidc.label} legacy={legacy} />)
+  })
+  if (oidc) app.get('/login/password', (req, res) => showSignIn(req, res, false))
+  app.post('/register', limitAuth, async (req, res) => {
+    if (res.locals.actor) return res.redirect(303, '/')
+    if (oidc) return res.redirect(303, '/auth/oidc')
+    let id
+    try {
+      id = await register(db, req.body ?? {})
+    } catch (error) {
+      if (error.status === 400 || error.status === 409) return showSignIn(req, res, true, error)
+      throw error
+    }
+    await signIn(req, res, id)
+    res.redirect(303, '/settings')
+  })
+  app.post('/login', limitAuth, async (req, res) => {
+    if (res.locals.actor) return res.redirect(303, '/')
+    try {
+      const { id, passwordHash } = await authenticate(db, req.body ?? {})
+      await signIn(req, res, id, passwordHash)
+    } catch (error) {
+      if (error.status === 401) return showSignIn(req, res, false, error)
+      throw error
+    }
+    res.redirect(303, '/')
+  })
+  app.post('/logout', async (req, res) => {
+    await closeSession(db, req.sessionToken)
+    res.clearCookie(sessionName, cookieOptions)
+    res.redirect(303, '/')
+  })
+
+  if (oidc) {
+    app.get('/auth/oidc', limitAuth, async (_req, res) => {
+      if (res.locals.actor) return res.redirect(303, '/')
+      const { state, url } = await oidc.begin()
+      res.cookie(stateName, state, { ...cookieOptions, maxAge: 10 * 60 * 1000 })
+      res.redirect(303, url)
+    })
+    app.get('/auth/callback', limitAuth, async (req, res) => {
+      if (res.locals.actor) return res.redirect(303, '/')
+      res.clearCookie(stateName, cookieOptions)
+      const accountId = await oidc.finish(req.originalUrl, cookie(req, stateName))
+      await signIn(req, res, accountId)
+      return res.redirect(303, '/')
+    })
+  }
+
+  async function showProfile(req, res, direction = null) {
+    const profile = await findProfile(db, req.params.address)
+    if (!profile) throw fail(404, 'That profile could not be found.')
+    if (profile.username && uuidPattern.test(req.params.address)) {
+      const path = profilePath(profile.username) + (direction ? `/${direction}` : '')
+      return res.redirect(302, path + new URL(req.originalUrl, origin).search)
+    }
+    const actor = res.locals.actor
+    const [items, follows, canEdit, postCount, settings, canPost] = await Promise.all([
+      direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
+      isFollowing(db, actor, profile), can(db, actor, 'profile.update', { accountId: profile.id }),
+      countProfilePosts(db, profile.id), accountSettings(db, profile),
+      !direction && actor?.id === profile.id && can(db, actor, 'post.create'),
+    ])
+    const canFollow = actor?.id !== profile.id &&
+      await can(db, actor, follows ? 'follow.remove' : 'follow.create')
+    if (!direction) {
+      res.locals.canonicalUrl = new URL(profilePath(profile.username ?? profile.id), origin).href
+      res.locals.ownTimeline = actor?.id === profile.id
+      const topics = items.items.filter(item => item.kind === 'topic' && !item.parent_article_id)
+      const posts = items.items.filter(item =>
+        (item.kind === 'topic' && item.parent_article_id) || (!item.kind && !item.portal_id))
+      const replyEvents = items.items.filter(item => item.kind === 'reply')
+      res.locals.forumStyles = topics.length > 0 || replyEvents.length > 0 || posts.some(item => item.parent_article_id)
+      await Promise.all([preparePostList(res, posts, { topics, replyEvents }), preparePortalActions(res, items.items)])
+    }
+    return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
+      direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
+      canPost={canPost} postCount={postCount} reputation={settings.reputation} />)
+  }
+
+  app.get('/u/:address', (req, res) => showProfile(req, res))
+  app.get('/u/:address/followers', (req, res) => showProfile(req, res, 'followers'))
+  app.get('/u/:address/following', (req, res) => showProfile(req, res, 'following'))
+
+  app.get('/profiles/preview/:address', async (req, res) => {
+    const profile = await findProfile(db, req.params.address)
+    if (!profile) return res.sendStatus(404)
+    const actor = res.locals.actor
+    const [following, followsYou] = actor && actor.id !== profile.id ? await Promise.all([
+      isFollowing(db, actor, profile), isFollowing(db, profile, actor),
+    ]) : [false, false]
+    const canFollow = Boolean(actor && actor.id !== profile.id && await can(db, actor, following ? 'follow.remove' : 'follow.create'))
+    return renderProfilePreview(res, { profile, following, followsYou, canFollow })
+  })
+
+  async function updateFollow(req, res, follow) {
+    const profile = await findProfile(db, req.params.address)
+    if (!profile) throw fail(404, 'That profile could not be found.')
+    await changeFollow(db, res.locals.actor, profile, follow)
+    if (req.get('accept') === 'application/json') {
+      const [allowed, followers] = await Promise.all([
+        can(db, res.locals.actor, follow ? 'follow.remove' : 'follow.create'), countFollowers(db, profile.id),
+      ])
+      return res.json({ following: follow, allowed, followers })
+    }
+    res.redirect(303, profilePath(profile.username ?? profile.id))
+  }
+
+  app.post('/u/:address/follow', member, (req, res) => updateFollow(req, res, true))
+  app.post('/u/:address/unfollow', member, (req, res) => updateFollow(req, res, false))
+
+  app.get('/notifications', member, async (req, res) => {
+    const actor = res.locals.actor
+    const notifications = await listNotifications(db, actor.id, req.query.before)
+    return page(res, 'Notifications', actor, <Notifications {...notifications} unread={res.locals.unreadNotifications} />)
+  })
+  app.post('/notifications/read', member, async (_req, res) => {
+    await markNotificationsRead(db, res.locals.actor.id)
+    return res.redirect(303, '/notifications')
+  })
+  app.post('/notifications/clear-read', member, async (_req, res) => {
+    await clearReadNotifications(db, res.locals.actor.id)
+    return res.redirect(303, '/notifications')
+  })
+  app.post('/notifications/:id/open', member, async (req, res) => {
+    const item = await openNotification(db, res.locals.actor.id, req.params.id)
+    if (!item) return res.redirect(303, '/notifications')
+    const target = item.mention_id ?? item.reply_id
+    const path = target ? discussionPath({ ...item, id: target }) : profilePath(item.actor_id)
+    const destination = item.discussion_id ? discussionReplyPath(path, target) : path
+    return res.redirect(303, destination)
+  })
+  app.post('/notifications/:id/delete', member, async (req, res) => {
+    if (!await dismissNotification(db, res.locals.actor.id, req.params.id)) throw fail(404, 'Notification unavailable.')
+    return res.redirect(303, '/notifications')
+  })
+
+  async function showSettings(res, { draft, error } = {}) {
+    const actor = res.locals.actor
+    const resource = { accountId: actor.id }
+    const [profile, settings, canEdit, canChangePassword] = await Promise.all([
+      findAccountProfile(db, actor.id), accountSettings(db, actor),
+      can(db, actor, 'profile.update', resource), can(db, actor, 'account.update', resource),
+    ])
+    const accountUrl = settings.identity_issuers.includes(sheriffIssuer) ? sheriffAccountUrl : undefined
+    return page(res, 'Settings', actor, <Settings profile={profile} settings={settings}
+      canEdit={canEdit} canChangePassword={canChangePassword} accountUrl={accountUrl} draft={draft} error={error} />,
+      error?.status ?? 200)
+  }
+
+  app.get('/settings', member, (_req, res) => showSettings(res))
+  app.get('/settings/profile', member, (_req, res) => res.redirect(302, '/settings'))
+  app.get('/settings/profile/username-suggestion', member, async (req, res) => {
+    const actor = res.locals.actor
+    if (!(await can(db, actor, 'profile.update', { accountId: actor.id }))) {
+      throw fail(403, 'You do not have permission to edit your profile.')
+    }
+    const exclude = inputText(req.query.exclude).toLowerCase().slice(0, 30)
+    return res.json({ username: await suggestStarterUsername(db, exclude) })
+  })
+  app.post('/settings/profile', member, async (req, res) => {
+    const actor = res.locals.actor
+    const draft = req.body ?? {}
+    try {
+      const username = await changeProfile(db, actor, draft)
+      return res.redirect(303, profilePath(username ?? actor.id))
+    } catch (error) {
+      if (error.field) return showSettings(res, { draft, error })
+      throw error
+    }
+  })
+  app.post('/settings/password', member, limitAuth, async (req, res) => {
+    await changePassword(db, res.locals.actor, req.body ?? {}, req.sessionToken)
+    res.redirect(303, '/settings')
+  })
+  app.post('/settings/avatar', member, async (req, res) => {
+    await selectDefaultAvatar(db, store, res.locals.actor, req.body?.avatar)
+    return res.redirect(303, '/settings')
+  })
+  app.post('/settings/images/:slot', member, limitMedia, imageBody,
+    async (req, res) => {
+      const mime = req.get('content-type')?.split(';')[0]
+      const id = await saveProfileImage(db, store, res.locals.actor, req.params.slot, req.body, mime)
+      return res.status(201).json({ id, url: `/media/${id}` })
+    })
+  app.delete('/settings/images/:slot', member, limitMedia, async (req, res) => {
+    await removeProfileImage(db, store, res.locals.actor, req.params.slot, req.query.id)
+    res.sendStatus(204)
+  })
+
+  registerWikiRoutes(app, { db, member, origin, portalAt, preparePortalHeader, preparePostList })
+  app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error)
+    const status = error.status >= 400 && error.status < 500 ? error.status : 500
+    const message = status === 500 ? 'Try again in a moment.' : error.message
+    if (status === 500) console.error('Request failed', req.method, error.code ?? error.name)
+    if (req.path.toLowerCase().startsWith('/settings/images/') || req.path.toLowerCase().startsWith('/forum-images/') ||
+      /^\/portals\/[^/]+\/image\/?$/i.test(req.path)) {
+      return res.status(status).json({ message })
+    }
+    return page(res, String(status), res.locals.actor, <ErrorPage status={status} message={message} />, status)
+  })
+  return app
+}

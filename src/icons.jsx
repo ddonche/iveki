@@ -1,0 +1,70 @@
+import React from 'react'
+import ArrowDown from 'lucide-react/icons/arrow-down'
+import ArrowLeft from 'lucide-react/icons/arrow-left'
+import ArrowUp from 'lucide-react/icons/arrow-up'
+import Bell from 'lucide-react/icons/bell'
+import Bold from 'lucide-react/icons/bold'
+import BookOpenText from 'lucide-react/icons/book-open-text'
+import Bookmark from 'lucide-react/icons/bookmark'
+import Check from 'lucide-react/icons/check'
+import ChevronDown from 'lucide-react/icons/chevron-down'
+import ChevronRight from 'lucide-react/icons/chevron-right'
+import ChevronUp from 'lucide-react/icons/chevron-up'
+import CircleCheck from 'lucide-react/icons/circle-check'
+import Code from 'lucide-react/icons/code'
+import Copy from 'lucide-react/icons/copy'
+import CornerDownRight from 'lucide-react/icons/corner-down-right'
+import Ellipsis from 'lucide-react/icons/ellipsis'
+import FileText from 'lucide-react/icons/file-text'
+import Heading from 'lucide-react/icons/heading'
+import Heart from 'lucide-react/icons/heart'
+import History from 'lucide-react/icons/history'
+import House from 'lucide-react/icons/house'
+import ImagePlus from 'lucide-react/icons/image-plus'
+import Italic from 'lucide-react/icons/italic'
+import Link2 from 'lucide-react/icons/link-2'
+import List from 'lucide-react/icons/list'
+import ListOrdered from 'lucide-react/icons/list-ordered'
+import MessageSquare from 'lucide-react/icons/message-square'
+import Moon from 'lucide-react/icons/moon'
+import Pencil from 'lucide-react/icons/pencil'
+import Plus from 'lucide-react/icons/plus'
+import Play from 'lucide-react/icons/play'
+import Quote from 'lucide-react/icons/quote'
+import Repeat2 from 'lucide-react/icons/repeat-2'
+import Reply from 'lucide-react/icons/reply'
+import Search from 'lucide-react/icons/search'
+import Settings from 'lucide-react/icons/settings'
+import Smile from 'lucide-react/icons/smile'
+import Star from 'lucide-react/icons/star'
+import Sun from 'lucide-react/icons/sun'
+import Underline from 'lucide-react/icons/underline'
+import UserCheck from 'lucide-react/icons/user-check'
+import UserPlus from 'lucide-react/icons/user-plus'
+import Users from 'lucide-react/icons/users'
+import X from 'lucide-react/icons/x'
+
+function PortalGrid({ size, className, joined = false }) {
+  // Match the filled four-tile icon supplied in REACTHOME.
+  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M4 4h7v7H4V4zm0 9h7v7H4v-7zm9-9h7v7h-7V4z" />
+    {joined ? <Check x={11} y={11} size={11} strokeWidth={4} /> : <path d="M13 13h7v7h-7z" />}
+  </svg>
+}
+
+const icons = {
+  search: Search, feed: House, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
+  options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck,
+  follow: UserPlus, following: UserCheck, join: PortalGrid, joined: (props) => <PortalGrid {...props} joined />,
+  history: History, edit: Pencil, settings: Settings, emoji: Smile,
+  arrowUp: ArrowUp, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
+  chevronUp: ChevronUp, chevronDown: ChevronDown, chevronRight: ChevronRight, replies: MessageSquare,
+  continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
+  heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code,
+  image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, sun: Sun, moon: Moon, star: Star, members: Users,
+}
+
+export function Icon({ name, size = 16, className }) {
+  const Glyph = icons[name]
+  return <Glyph className={className ? `ui-icon ${className}` : 'ui-icon'} size={size} strokeWidth={1.8} aria-hidden="true" />
+}

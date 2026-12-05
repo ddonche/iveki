@@ -1,0 +1,75 @@
+@font-face {
+  font-family: Geist;
+  src: url("/assets/fonts/geist.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Twemoji Country Flags";
+  src: url("/assets/fonts/twemoji-country-flags.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E0063, U+E0065, U+E0067, U+E006C, U+E006E, U+E0073-E0074, U+E0077, U+E007F;
+}
+
+/* Iveki mockup palette with the accent from the default avatar and logo. */
+:root {
+  color-scheme: light;
+  --background: #f8f9fa;
+  --surface: #fff;
+  --ink: #1a2332;
+  --muted: #526277;
+  --ui-body-text: #354b66;
+  --line: #d6dce3;
+  --blue: #315984;
+  --ui-accent: #f29106;
+  --gold-dark: #824600;
+  --ui-on-accent: #180c00;
+  --ui-accent-soft: color-mix(in srgb, var(--ui-accent) 8%, transparent);
+  --ui-selected-ink: var(--ink);
+  --ui-border-light: var(--line);
+  --ui-surface-hover: #eef1f6;
+  --ui-surface-inset: #f5f7f9;
+  --ui-surface-raised: var(--surface);
+  --ui-hero-bg: var(--surface);
+  --ui-header-bg: #1a2332;
+  --ui-header-ink: #f5f7fa;
+  --ui-header-line: 2px solid var(--ui-accent);
+  --ui-header-hover: #2c394c;
+  --ui-header-search-bg: #edf0f4;
+  --ui-header-search-border: transparent;
+  --ui-header-focus: #a5caff;
+  --ui-focus: #345d92;
+  --ui-control-border: #c4ced9;
+  --ui-placeholder: #757575;
+  --ui-selection-ring: var(--ink);
+  --ui-thread-line: #adb7c2;
+  --ui-context-border: #e2c994;
+  --ui-target-bg: #fff4d9;
+  --ui-marked-bg: #fff1d2;
+  --ui-shadow-color: #15223326;
+  --ui-card-hover-shadow: 0 2px 6px #1522330a;
+  --ui-disabled-ink: #626870;
+  --ui-danger-ink: #932727;
+  --ui-danger-bg: #fff4f4;
+  --ui-danger-border: #efc6c6;
+  --ui-invalid-border: #a03b3b;
+  --ui-success-ink: #176033;
+  --ui-success-bg: #e8f5e9;
+  --ui-success-border: #c8e6c9;
+  --ui-info-ink: #254f83;
+  --ui-info-bg: #e7f2ff;
+  --ui-info-border: #d1e4ff;
+  --ui-question-ink: #59367a;
+  --ui-question-bg: #f2eafa;
+  --ui-question-border: #dfccef;
+  --ui-liked-ink: #a52d51;
+  --ui-panel-radius: 4px;
+  --ui-control-radius: 3px;
+  --ui-button-radius: var(--ui-control-radius);
+  --ui-panel-padding: .875rem 1rem;
+  --ui-column-gap: 22px;
+  --ui-page-width: 1240px;
+  --radius: var(--ui-panel-radius);
+}

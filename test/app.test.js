@@ -1,0 +1,3498 @@
+import assert from 'node:assert/strict'
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { once } from 'node:events'
+import { copyFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { test } from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
+import { createApp } from '../build/app.mjs'
+import { accountForIdentity, openSession, register } from '../src/accounts.js'
+import { transaction } from '../src/db.js'
+import { mediaStore } from '../src/media.js'
+import { migrate } from '../src/migrations.js'
+import { can, recordPrivilege, recordReputation } from '../src/policy.js'
+import { selectDiscussionNeedingReply } from '../src/social.js'
+import { starterWords } from '../src/starter-names.js'
+
+test('has 261,632 distinct two-word starter handles within the username limit', () => {
+  assert.equal(new Set(starterWords).size, starterWords.length)
+  assert.equal(starterWords.length * (starterWords.length - 1), 261_632)
+  assert.ok(starterWords.every(word => /^[a-z]{2,14}$/.test(word)))
+})
+
+test('indexes current Wiki links and media from before the migrations', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const folder = await mkdtemp(join(tmpdir(), 'iveki-wiki-upgrade-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const previous = pathToFileURL(folder + '/')
+  const current = new URL('../migrations/', import.meta.url)
+  const upgrade = '028_wiki_backlinks.sql'
+  for (const name of await readdir(current)) {
+    if (name < upgrade) await copyFile(new URL(name, current), new URL(name, previous))
+  }
+  const db = {
+    async query(sql, values) {
+      const result = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1)
+      return { ...result, rowCount: result.affectedRows || result.rows.length }
+    },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  const origin = 'https://iveki.example.test'
+  await migrate(db, previous, origin)
+  const account = await register(db, { username: 'legacy-wiki-author', displayName: 'Legacy Wiki Author', password: 'local test passphrase' })
+  const id = await transaction(db, async client => {
+    const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [account])
+    await client.query("INSERT INTO iveki.wiki_articles (content_id, slug, current_revision, address_scope) VALUES ($1, 'legacy-article', 2, '')", [id])
+    await client.query(`INSERT INTO iveki.wiki_article_revisions (content_id, revision, author_id, title, body)
+      VALUES ($1, 1, $2, 'Legacy', '[[Replaced link]]'), ($1, 2, $2, 'Legacy', $3)`,
+    [id, account, `[[Current link]] and ${origin}/p/programming/wiki/ruby and https://youtu.be/dQw4w9WgXcQ.`])
+    return id
+  })
+  await migrate(db, current, origin)
+  await migrate(db, current, origin)
+  const { rows } = await db.query('SELECT target_path FROM iveki.wiki_backlinks WHERE source_id = $1 ORDER BY target_path', [id])
+  assert.deepEqual(rows.map(row => row.target_path), ['/p/programming/wiki/ruby', '/wiki/current-link'])
+  const media = await db.query('SELECT image_count, video_count FROM iveki.wiki_article_revisions WHERE content_id = $1 ORDER BY revision', [id])
+  assert.deepEqual(media.rows, [{ image_count: null, video_count: null }, { image_count: 0, video_count: 1 }])
+})
+
+test('upgrades legacy Sheriff placeholders to their usernames', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const directory = new URL('../migrations/', import.meta.url)
+  const upgrade = '015_optional_display_names.sql'
+  const apply = async name => postgres.exec(await readFile(new URL(name, directory), 'utf8'))
+  for (const file of (await readdir(directory)).sort()) {
+    if (/^\d{3}_[a-z_]+\.sql$/.test(file) && file < upgrade) await apply(file)
+  }
+  async function legacy(display, username, subject) {
+    const { rows: [account] } = await postgres.query('INSERT INTO iveki.accounts DEFAULT VALUES RETURNING id')
+    await postgres.query('INSERT INTO iveki.profiles (account_id, display_name) VALUES ($1, $2)', [account.id, display])
+    if (subject) await postgres.query("INSERT INTO iveki.identities (issuer, subject, account_id) VALUES ('legacy', $1, $2)", [subject, account.id])
+    if (username) await postgres.query('INSERT INTO iveki.usernames (account_id, username) VALUES ($1, $2)', [account.id, username])
+    return account.id
+  }
+  const first = await legacy('Iveki member', null, 'unnamed-first')
+  const second = await legacy('Iveki member', null, 'unnamed-second')
+  const named = await legacy('Iveki member', 'quasar-sphinx', 'handle-present')
+  const custom = await legacy('Chosen Name', null, 'custom-name')
+  const local = await legacy('Iveki member', 'local-choice', null)
+  await apply(upgrade)
+
+  const { rows } = await postgres.query(`SELECT p.account_id, p.display_name, p.use_username_as_display_name, u.username
+    FROM iveki.profiles p LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current`)
+  const profiles = new Map(rows.map(row => [row.account_id, row]))
+  for (const id of [first, second, named]) {
+    const profile = profiles.get(id)
+    assert.ok(profile.username.split('-').every(word => starterWords.includes(word)))
+    assert.equal(profile.display_name, profile.username)
+    assert.equal(profile.use_username_as_display_name, true)
+  }
+  assert.equal(new Set([first, second, named].map(id => profiles.get(id).username)).size, 3)
+  assert.equal(profiles.get(named).username, 'quasar-sphinx')
+  assert.equal(profiles.get(custom).display_name, 'Chosen Name')
+  assert.equal(profiles.get(custom).username, null)
+  assert.equal(profiles.get(local).display_name, 'Iveki member')
+})
+
+test('assigns readable addresses to existing Wiki articles with duplicate or reserved slugs', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const directory = new URL('../migrations/', import.meta.url)
+  const upgrade = '026_wiki_addresses.sql'
+  const apply = async name => postgres.exec(await readFile(new URL(name, directory), 'utf8'))
+  for (const file of (await readdir(directory)).sort()) {
+    if (/^\d{3}_[a-z_]+\.sql$/.test(file) && file < upgrade) await apply(file)
+  }
+  const { rows: [account] } = await postgres.query('INSERT INTO iveki.accounts DEFAULT VALUES RETURNING id')
+  const { rows: [portal] } = await postgres.query(`INSERT INTO iveki.portals (owner_id, slug, name)
+    VALUES ($1, 'programming', 'Programming') RETURNING id`, [account.id])
+  async function legacy(slug, originId, createdAt) {
+    const { rows: [{ id }] } = await postgres.query(`
+      WITH content AS (
+        INSERT INTO iveki.content (kind, author_id, owner_id, created_at) VALUES ('article', $1, $1, $4) RETURNING id
+      ), article AS (
+        INSERT INTO iveki.wiki_articles (content_id, slug, current_revision, origin_portal_id)
+        SELECT id, $2, 1, $3 FROM content RETURNING content_id
+      )
+      INSERT INTO iveki.wiki_article_revisions (content_id, revision, author_id, title, body)
+      SELECT content_id, 1, $1, $2, 'Legacy article' FROM article RETURNING content_id AS id`,
+    [account.id, slug, originId, createdAt])
+    return id
+  }
+  const first = await legacy('ruby-on-rails', portal.id, '2026-01-01')
+  const second = await legacy('ruby-on-rails', portal.id, '2026-01-02')
+  const standalone = await legacy('ruby-on-rails', null, '2026-01-03')
+  const reserved = await legacy('patterns', null, '2026-01-04')
+  await apply(upgrade)
+  const { rows } = await postgres.query('SELECT content_id, address_scope, slug FROM iveki.wiki_articles')
+  const byId = new Map(rows.map(row => [row.content_id, [row.address_scope, row.slug]]))
+  assert.deepEqual(byId.get(first), ['programming', 'ruby-on-rails'])
+  assert.deepEqual(byId.get(second), ['programming', 'ruby-on-rails-2'])
+  assert.deepEqual(byId.get(standalone), ['', 'ruby-on-rails'])
+  assert.deepEqual(byId.get(reserved), ['', 'patterns-article'])
+})
+
+test('rotates eligible posts and topics in Discover by hour', () => {
+  const start = Date.UTC(2026, 0, 1)
+  const hour = 60 * 60 * 1000
+  const discussions = [
+    { id: 'one', created_at: new Date(start) },
+    { id: 'answered', created_at: new Date(start) },
+    { id: 'two', topic_id: 'two', created_at: new Date(start) },
+    { id: 'old', created_at: new Date(start - 8 * 24 * hour) },
+    { id: 'future', created_at: new Date(start + 9 * 24 * hour) },
+  ]
+  const activity = new Map([['answered', { answered: true }], ['two', { answered: false, total: 1 }]])
+  const chosen = now => selectDiscussionNeedingReply(discussions, activity, now)?.id
+  assert.deepEqual(new Set([chosen(start), chosen(start + hour)]), new Set(['one', 'two']))
+  assert.equal(chosen(start), chosen(start + hour - 1))
+  assert.equal(chosen(start), chosen(start + 2 * hour))
+  assert.equal(selectDiscussionNeedingReply(discussions, activity, start + 8 * 24 * hour), null)
+})
+
+function notificationAction(html, message) {
+  const row = html.split('<li class="notification-item"').slice(1).find(item => item.includes(message))
+  const action = row?.match(/action="(\/notifications\/\d+\/open)"/)?.[1]
+  assert.ok(action, `Expected notification for ${message}`)
+  return action
+}
+
+function sheriffTestProvider() {
+  const issuer = 'https://ukyjfstfoaybvzwplrwx.supabase.co/auth/v1'
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const clientId = 'iveki-test'
+  const clientSecret = 'server-side-test-secret'
+  const grants = new Map()
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const metadata = {
+    issuer,
+    authorization_endpoint: `${issuer}/oauth/authorize`,
+    token_endpoint: `${issuer}/oauth/token`,
+    jwks_uri: `${issuer}/.well-known/jwks.json`,
+    response_types_supported: ['code'],
+    id_token_signing_alg_values_supported: ['ES256'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['client_secret_basic'],
+  }
+  return {
+    issuer, clientId, clientSecret,
+    code(authorization, options = {}) {
+      const code = randomUUID()
+      grants.set(code, { authorization, ...options })
+      return code
+    },
+    async fetch(url, options) {
+      if (url === `${issuer}/.well-known/openid-configuration`) return Response.json(metadata)
+      if (url === metadata.jwks_uri) {
+        return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), alg: 'ES256', kid: 'test-key' }] })
+      }
+      assert.equal(url, metadata.token_endpoint)
+      const [scheme, encoded] = new Headers(options.headers).get('authorization').split(' ')
+      assert.equal(scheme, 'Basic')
+      assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), `${clientId}:${clientSecret}`)
+      const body = new URLSearchParams(options.body)
+      const code = body.get('code')
+      const grant = grants.get(code)
+      assert.ok(grant)
+      grants.delete(code)
+      assert.equal(body.get('redirect_uri'), grant.authorization.get('redirect_uri'))
+      assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'), grant.authorization.get('code_challenge'))
+      const now = Math.floor(Date.now() / 1000)
+      const claims = {
+        iss: issuer, sub: grant.subject ?? 'stable-sheriff-subject', aud: clientId,
+        iat: now, exp: now + 90, nonce: grant.nonce ?? grant.authorization.get('nonce'),
+        name: 'Private Google Name', email: 'private-user@example.test',
+      }
+      const payload = `${encode({ alg: 'ES256', kid: 'test-key' })}.${encode(claims)}`
+      const signature = sign('sha256', Buffer.from(payload), { key: privateKey, dsaEncoding: 'ieee-p1363' })
+      if (grant.corruptSignature) signature[0] ^= 1
+      return Response.json({ access_token: 'test-access-token', token_type: 'Bearer',
+        id_token: `${payload}.${signature.toString('base64url')}` })
+    },
+  }
+}
+
+test('local account, authorization, profile and social workflows', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) {
+      const result = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1)
+      return { ...result, rowCount: result.affectedRows || result.rows.length }
+    },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  const migrations = new URL('../migrations/', import.meta.url)
+  await migrate(db, migrations)
+  await migrate(db, migrations)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 34)
+  const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const origin = new URL('http://127.0.0.1')
+  const store = mediaStore({ MEDIA_DIRECTORY: directory })
+  const server = createApp({ db, store, env: {}, origin }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  origin.port = String(server.address().port)
+  t.after(() => new Promise(resolve => server.close(resolve)))
+
+  function request(path, { cookie, form, upload, crossOrigin, referer, method, accept, targetOrigin = origin } = {}) {
+    const headers = {}
+    if (cookie) headers.cookie = cookie
+    if (accept) headers.accept = accept
+    if ((form || upload || method === 'DELETE') && crossOrigin !== null) headers.origin = crossOrigin ?? targetOrigin.origin
+    if (referer) headers.referer = referer
+    if (upload) headers['content-type'] = 'image/png'
+    return fetch(new URL(path, targetOrigin), { headers, redirect: 'manual', method: method ?? (form || upload ? 'POST' : 'GET'),
+      body: upload || (form && new URLSearchParams(form)) })
+  }
+
+  function session(response) {
+    assert.equal(response.status, 303)
+    const header = response.headers.getSetCookie().find(value => value.startsWith('iveki_session='))
+    assert.match(header, /HttpOnly/)
+    return header.split(';')[0]
+  }
+
+  const signup = (username, displayName) => request('/register', { form: { username, displayName, password: 'valid test password' } })
+
+  async function fixture(username, displayName) {
+    const id = await register(db, { username, displayName, password: 'Synthetic fixture password' })
+    return { id, cookie: `iveki_session=${await openSession(db, id)}` }
+  }
+
+  async function wikiId(path) {
+    const [, scope = '', slug] = path.match(/^\/(?:p\/([^/]+)\/)?wiki\/([^/]+)$/)
+    const { rows: [article] } = await db.query('SELECT content_id FROM iveki.wiki_articles WHERE address_scope = $1 AND slug = $2', [scope, slug])
+    return article.content_id
+  }
+
+  await t.test('publishes wiki articles with optional subcategories and protects taxonomy changes', async () => {
+    const writer = await fixture('wiki-writer', 'Wiki Writer')
+    const curator = await fixture('wiki-curator', 'Wiki Curator')
+    const { rows: categories } = await db.query('SELECT id, slug, parent_id FROM iveki.wiki_categories')
+    assert.equal(categories.filter(category => !category.parent_id).length, 19)
+    assert.equal(categories.filter(category => category.parent_id).length, 149)
+    const bySlug = slug => categories.find(category => category.slug === slug).id
+    const main = bySlug('computing-and-information')
+    const sub = bySlug('programming')
+    const historyCategory = bySlug('history-and-archaeology')
+    const mainPath = '/wiki/category/computing-and-information'
+    const subPath = '/wiki/category/programming'
+    const send = (path, actor, form) => request(path, { cookie: actor.cookie, form })
+    const html = async (path, actor) => (await request(path, { cookie: actor?.cookie })).text()
+    const draft = { title: 'Wiki language guide', body: 'The original article text.', categoryId: main, subcategoryId: '' }
+
+    const wikiHome = await html('/wiki', writer)
+    assert.doesNotMatch(wikiHome, /aria-label="Portal sections"/)
+    assert.match(wikiHome, /<h1[^>]*>Wiki<\/h1>/)
+    assert.match(wikiHome, /rel="canonical" href="[^"]+\/wiki"/)
+    assert.match(wikiHome, /<details[^>]*class="[^"]*wiki-category-browser"[^>]*><summary>Browse by subject/)
+    assert.doesNotMatch(wikiHome, /wiki-category-nav|>Articles<\/h1>/)
+    for (const [old, current] of [
+      ['/articles', '/wiki'],
+      ['/articles/category/programming?q=two+words', subPath + '?q=two+words'],
+      ['/articles/new?category=programming', '/wiki/new?category=programming'],
+    ]) {
+      const response = await request(old)
+      assert.equal(response.status, 308)
+      assert.equal(response.headers.get('location'), current)
+    }
+    assert.equal((await request('/wiki/new')).headers.get('location'), '/login')
+    assert.match(await html('/wiki/new', writer), /Subcategory \(optional\)/)
+    assert.equal((await send('/wiki/new', writer, { ...draft, categoryId: historyCategory, subcategoryId: sub })).status, 400)
+    assert.equal((await send('/wiki/new', writer, { ...draft, categoryId: sub })).status, 400)
+
+    const created = await send('/wiki/new', writer, draft)
+    assert.equal(created.status, 303)
+    const path = created.headers.get('location')
+    assert.equal(path, '/wiki/wiki-language-guide')
+    const articleBreadcrumb = async url => (await html(url)).match(/<nav class="ui-breadcrumbs" aria-label="Breadcrumb">(.*?)<\/nav>/)?.[1] ?? ''
+    assert.match(await articleBreadcrumb(path), /href="\/wiki">Wiki<\/a>.*href="\/wiki\/category\/computing-and-information">Computing &amp; Information<\/a>.*aria-current="page">Wiki language guide/)
+    const id = await wikiId(path)
+    const edit = `/wiki/${id}/edit`
+    const classify = `/wiki/${id}/category`
+    assert.equal((await request(`/article/${id}`)).headers.get('location'), path)
+    assert.equal((await request(`/article/${id}/wiki-language-guide/history/1`)).headers.get('location'), `${path}/history/1`)
+    assert.equal((await request(`/article/${id}/wiki-language-guide/history?before=2`)).headers.get('location'), `${path}/history?before=2`)
+    assert.match(await html(path), /The original article text\./)
+    assert.match(await html(mainPath), /Wiki language guide/)
+    assert.doesNotMatch(await html(subPath), /Wiki language guide/)
+    const filtered = await html(mainPath + '?q=language')
+    assert.match(filtered, /Search results/)
+    assert.match(filtered, /Wiki language guide/)
+    assert.doesNotMatch(filtered, /wiki-category-browser/)
+    assert.match(await html(mainPath + '?q=unknown'), /No articles match this search\./)
+
+    const taxonomyEdit = '/wiki/categories/programming/edit'
+    assert.equal((await send(taxonomyEdit, curator, { name: 'Code' })).status, 403)
+    assert.equal((await send('/wiki/categories/new', writer, { name: 'Language design' })).status, 403)
+    assert.equal((await send(classify, curator, { categoryId: main, subcategoryId: sub })).status, 403)
+    await transaction(db, client => recordPrivilege(client, { accountId: curator.id, action: 'wiki.category.edit',
+      decision: 'grant', reason: 'Test taxonomy privilege' }))
+    const curatorArticle = await html(path, curator)
+    assert.ok(curatorArticle.includes(`href="${classify}" aria-label="Change category"`))
+    assert.doesNotMatch(curatorArticle, /aria-label="Edit article"/)
+    assert.equal((await send(edit, curator, { ...draft, revision: '1' })).status, 403)
+    assert.equal((await send(classify, curator, { categoryId: main, subcategoryId: sub })).headers.get('location'), path)
+    assert.match(await html(subPath), /Wiki language guide/)
+
+    const nested = await send('/wiki/categories/new', curator, { name: 'Language design', parentId: sub })
+    const nestedPath = '/wiki/category/language-design'
+    assert.equal(nested.headers.get('location'), nestedPath)
+    assert.match(await html(nestedPath), /href="\/wiki\/category\/programming"/)
+    const { rows: [{ id: nestedId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1', ['language-design'])
+    assert.match(await html(`${path}/history`), />Revision 1</)
+    assert.doesNotMatch(await html(`${path}/history`), />Revision 2</)
+    assert.equal((await send('/wiki/categories/computing-and-information/edit', curator,
+      { name: 'Computing & Information', parentId: sub })).status, 400)
+    assert.equal((await send(taxonomyEdit, curator, { name: 'Programming Languages', parentId: main })).headers.get('location'), subPath)
+    assert.match(await html(subPath), /<h1[^>]*>Programming Languages<\/h1>/)
+    assert.match(await html(subPath), /Wiki language guide/)
+
+    const heading = level => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: 'Using the guide' }] })
+    const richBody = JSON.stringify({ type: 'doc', content: [
+      heading(2), { type: 'paragraph', content: [{ type: 'text', text: 'Updated with formatting.', marks: [{ type: 'bold' }] }] },
+      heading(3),
+    ] })
+    const revised = { ...draft, title: 'Renamed wiki guide', subcategoryId: sub, revision: '1', richBody }
+    assert.equal((await send(edit, writer, revised)).headers.get('location'), path)
+    const renderedArticle = await html(path)
+    assert.match(renderedArticle, /<strong>Updated with formatting\.<\/strong>/)
+    assert.match(renderedArticle, /On this page.*href="#section-using-the-guide".*href="#section-using-the-guide-2"/)
+    assert.match(renderedArticle, /<h2 id="section-using-the-guide">Using the guide<\/h2>/)
+    assert.match(renderedArticle, /<h3 id="section-using-the-guide-2">Using the guide<\/h3>/)
+    assert.equal((await send(edit, writer, revised)).status, 409)
+    assert.match(await html(`${path}/history/1`), /The original article text\./)
+    assert.match(await html(path), /Renamed wiki guide/)
+
+    assert.equal((await send('/portals/new', writer, { name: 'Wiki Workshop' })).status, 303)
+    const portal = '/p/wiki-workshop'
+    const settings = `${portal}/settings/wiki`
+    const wiki = `${portal}/wiki`
+    const portalNav = async (path, user) => (await html(path, user)).match(/<nav class="ui-tabs ui-tabs-scrollable" aria-label="Portal sections">(.*?)<\/nav>/)?.[1] ?? ''
+    const disabledNavigation = await portalNav(portal)
+    assert.match(disabledNavigation, /aria-current="page" href="\/p\/wiki-workshop">Activity/)
+    assert.doesNotMatch(disabledNavigation, /href="\/p\/wiki-workshop\/wiki"/)
+    assert.match(await html(`${portal}/settings`, writer), /href="\/p\/wiki-workshop\/settings\/wiki">Wiki<\/a>/)
+    assert.match(await html(settings, writer), /Enable wiki/)
+    assert.equal((await request(settings, { cookie: curator.cookie })).status, 403)
+    assert.equal((await request(wiki)).status, 404)
+    assert.equal((await send(`${wiki}/new`, curator, draft)).status, 404)
+    assert.equal((await send(settings, curator, { wiki: 'enable' })).status, 403)
+    assert.equal((await send(settings, writer, { wiki: 'enable' })).headers.get('location'), settings)
+    assert.match(await html(portal), /href="\/p\/wiki-workshop\/wiki"/)
+    assert.match(await html(portal), /aria-label="Portal navigation"/)
+    assert.match(await portalNav(`${portal}/forum`), /aria-current="page" href="\/p\/wiki-workshop\/forum">Forum<\/a><a[^>]*href="\/p\/wiki-workshop\/wiki">Wiki/)
+    assert.match(await portalNav(wiki), /href="\/p\/wiki-workshop\/forum">Forum<\/a><a[^>]*aria-current="page" href="\/p\/wiki-workshop\/wiki">Wiki/)
+    const addLocal = `${settings}/categories/new`
+    assert.equal((await send(addLocal, curator, { name: 'Programming' })).status, 403)
+    assert.equal((await send(addLocal, writer, { name: 'Programming', parentId: sub })).status, 400)
+    const localPath = `${wiki}/local/programming`
+    assert.equal((await send(addLocal, writer, { name: 'Programming' })).headers.get('location'), settings)
+    assert.equal((await send(addLocal, writer, { name: 'Workshop projects' })).status, 303)
+    const { rows: [{ id: localId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id IS NOT NULL', ['programming'])
+    const { rows: [{ id: projectId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id IS NOT NULL', ['workshop-projects'])
+    const childPath = `${wiki}/local/guides`
+    assert.match(await html(settings, writer), /aria-current="page"[^>]*>Wiki<\/a>/)
+    assert.match(await html(settings, writer), /href="[^" ]+\?parent=programming"[^>]+aria-label="Add subcategory to Programming"/)
+    assert.ok((await html(`${addLocal}?parent=programming`, writer)).includes(`value="${localId}" selected="">Programming`))
+    assert.equal((await send(addLocal, writer, { name: 'Guides', parentId: localId })).headers.get('location'), settings)
+    const { rows: [{ id: guidesId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND parent_id = $2', ['guides', localId])
+    const editLocal = `${settings}/categories/programming/edit`
+    assert.doesNotMatch(await html(editLocal, writer), /<option[^>]*>Programming \/ Guides<\/option>/)
+    assert.equal((await send(editLocal, writer, { name: 'Programming', parentId: guidesId })).status, 400)
+    assert.match(await html(wiki), /aria-label="Portal categories".*href="\/p\/wiki-workshop\/wiki\/local\/programming"/)
+    assert.ok((await html(localPath)).includes(`href="${childPath}"`))
+    assert.equal((await send('/portals/new', writer, { name: 'Another Wiki' })).status, 303)
+    const otherSettings = '/p/another-wiki/settings/wiki'
+    assert.equal((await send(otherSettings, writer, { wiki: 'enable' })).status, 303)
+    assert.equal((await send(`${otherSettings}/categories/new`, writer, { name: 'Programming', parentId: localId })).status, 400)
+    assert.equal((await send(`${otherSettings}/categories/new`, writer, { name: 'Programming' })).status, 303)
+    const portalDraft = { ...draft, title: 'Workshop reference', subcategoryId: nestedId, portalCategoryId: localId }
+    assert.match(await html(`${wiki}/new?portalCategory=programming`, curator), /Portal category \(optional\)/)
+    assert.equal((await send(`${wiki}/new`, curator, { ...portalDraft, portalCategoryId: sub })).status, 400)
+    assert.equal((await send('/p/another-wiki/wiki/new', curator, portalDraft)).status, 400)
+    assert.equal((await send('/wiki/new', curator, { ...draft, categoryId: localId })).status, 400)
+    const portalArticle = await send(`${wiki}/new`, curator, portalDraft)
+    assert.equal(portalArticle.status, 303)
+    assert.match(await html(localPath), /Workshop reference/)
+    assert.match(await html(`${portal}/wiki/category/computing-and-information`), /Workshop reference/)
+    assert.match(await html(`${portal}/wiki/category/programming`), /Workshop reference/)
+    assert.doesNotMatch(await html(`${portal}/wiki`), /Renamed wiki guide/)
+    assert.match(await html('/wiki'), /Workshop reference/)
+    const portalArticlePath = portalArticle.headers.get('location')
+    assert.equal(portalArticlePath, '/p/wiki-workshop/wiki/workshop-reference')
+    const portalArticleId = await wikiId(portalArticlePath)
+    const portalArticleEdit = `/wiki/${portalArticleId}/edit`
+    assert.doesNotMatch(await html(portalArticleEdit, curator), /name="portalCategoryId"/)
+    assert.equal((await send(portalArticleEdit, curator, { ...portalDraft, revision: '1',
+      originalPortalCategoryId: localId, portalCategoryId: guidesId })).status, 403)
+
+    const managedDraft = { ...draft, title: 'Workshop editor example', portalCategoryId: localId }
+    const managed = await send(`${wiki}/new`, writer, managedDraft)
+    assert.equal(managed.status, 303)
+    const managedPath = managed.headers.get('location')
+    const managedId = await wikiId(managedPath)
+    const managedEdit = `/wiki/${managedId}/edit`
+    const editPage = await html(managedEdit, writer)
+    assert.match(editPage, /class="ui-column-aside">.*id="wiki-article-settings".*name="portalCategoryId".*data-wiki-infobox/s)
+    assert.ok(editPage.includes(`value="${localId}" selected="">Programming</option>`))
+    assert.ok(editPage.includes(`value="${guidesId}">Programming / Guides</option>`))
+    const editing = { ...managedDraft, revision: '1', originalPortalCategoryId: localId, body: 'Updated workshop text.' }
+    assert.equal((await send(managedEdit, writer, { ...editing, portalCategoryId: sub })).status, 400)
+    assert.doesNotMatch(await html(managedPath), /Updated workshop text/)
+    assert.equal((await send(managedEdit, writer, { ...editing, portalCategoryId: guidesId })).status, 303)
+    assert.match(await html(managedPath), /Updated workshop text/)
+    assert.match(await html(childPath), /Workshop editor example/)
+    assert.equal((await send(`${wiki}/articles/${managedId}/category`, writer, { portalCategoryId: projectId })).status, 303)
+    const unchangedSelection = { ...editing, revision: '2', portalCategoryId: guidesId, originalPortalCategoryId: guidesId }
+    assert.equal((await send(managedEdit, writer, unchangedSelection)).status, 303)
+    assert.match(await html(`${wiki}/local/workshop-projects`), /Workshop editor example/)
+    assert.equal((await send(managedEdit, writer, { ...editing, revision: '3', portalCategoryId: '', originalPortalCategoryId: projectId })).status, 303)
+    assert.doesNotMatch(await html(`${wiki}/local/workshop-projects`), /Workshop editor example/)
+    assert.match(await html(mainPath), /Workshop editor example/)
+
+    for (const path of [localPath, `${wiki}/patterns`, portalArticlePath, `${portalArticlePath}/history`,
+      portalArticleEdit]) {
+      assert.match(await portalNav(path, curator), /aria-current="location" href="\/p\/wiki-workshop\/wiki">Wiki/)
+    }
+    assert.match(await html(portalArticlePath, curator), /class="portal-bar-name" href="\/p\/wiki-workshop">p\/wiki-workshop<\/a>/)
+    assert.match(await html(portalArticlePath, curator), /name="returnTo" value="\/p\/wiki-workshop\/wiki\/workshop-reference"/)
+    const portalBreadcrumb = await articleBreadcrumb(portalArticlePath)
+    assert.match(portalBreadcrumb, /href="\/p\/wiki-workshop">p\/wiki-workshop<\/a>.*href="\/p\/wiki-workshop\/wiki">Wiki<\/a>.*aria-current="page">Workshop reference/)
+    assert.doesNotMatch(portalBreadcrumb, /\/category\//)
+    const articleCategories = async () => (await html(portalArticlePath)).match(/<section[^>]*aria-labelledby="wiki-article-categories"[^>]*>.*?<\/section>/s)?.[0] ?? ''
+    const initialCategories = await articleCategories()
+    assert.match(initialCategories, />Categories<\/h2>/)
+    assert.match(initialCategories, /<ul>.*href="\/wiki\/category\/computing-and-information"[^>]*>Computing &amp; Information<\/a>.*href="\/wiki\/category\/programming"[^>]*>Programming Languages<\/a>.*href="\/wiki\/category\/language-design"[^>]*>Language design<\/a>.*href="\/p\/wiki-workshop\/wiki\/local\/programming"[^>]*>Programming<\/a>.*<\/ul>/s)
+    assert.doesNotMatch(await html('/p/another-wiki/wiki/local/programming'), /Workshop reference/)
+    await assert.rejects(db.query('UPDATE iveki.wiki_portal_articles SET category_id = $2 WHERE content_id = $1',
+      [portalArticleId, sub]), { code: '23503' })
+    assert.equal((await send('/wiki/categories/language-design/edit', curator,
+      { name: 'Language Design', parentId: historyCategory })).headers.get('location'), nestedPath)
+    assert.doesNotMatch(await html(`${portal}/wiki/category/computing-and-information`), /Workshop reference/)
+    assert.match(await html(`${portal}/wiki/category/history-and-archaeology`), /Workshop reference/)
+    assert.match(await html(nestedPath), /Workshop reference/)
+    const placementEdit = `${wiki}/articles/${portalArticleId}/category`
+    assert.equal((await send(placementEdit, curator, { portalCategoryId: projectId })).status, 403)
+    assert.equal((await send(placementEdit, writer, { portalCategoryId: guidesId })).headers.get('location'), wiki)
+    assert.match(await html(childPath), /Workshop reference/)
+    assert.match(await html(localPath), /Workshop reference/)
+    assert.equal((await send(`${settings}/categories/guides/edit`, writer, { name: 'Guides', parentId: projectId })).headers.get('location'), settings)
+    assert.doesNotMatch(await html(localPath), /Workshop reference/)
+    assert.match(await html(`${wiki}/local/workshop-projects`), /Workshop reference/)
+    assert.match(await html(nestedPath), /Workshop reference/)
+    const changedCategories = await articleCategories()
+    assert.match(changedCategories, /href="\/wiki\/category\/history-and-archaeology"/)
+    assert.match(changedCategories, /href="\/p\/wiki-workshop\/wiki\/local\/workshop-projects"/)
+
+    assert.equal((await send(settings, writer, { wiki: 'disable' })).status, 303)
+    assert.doesNotMatch(await html(portal), /href="\/p\/wiki-workshop\/wiki"/)
+    assert.equal((await request(`${wiki}/local/workshop-projects`)).status, 404)
+    assert.equal((await send(placementEdit, writer, { portalCategoryId: localId })).status, 404)
+    assert.equal((await send(`${wiki}/new`, curator, portalDraft)).status, 404)
+    assert.match(await html(portalArticlePath), /Workshop reference/)
+    assert.equal(await portalNav(portalArticlePath), '')
+    assert.doesNotMatch(await html(portalArticlePath), /href="\/p\/wiki-workshop\/wiki"/)
+    const disabledCategories = await articleCategories()
+    assert.match(disabledCategories, /href="\/wiki\/category\/history-and-archaeology"/)
+    assert.doesNotMatch(disabledCategories, /href="\/p\/wiki-workshop\/wiki\/local\//)
+    assert.match(await html('/wiki'), /Workshop reference/)
+    assert.equal((await send(settings, writer, { wiki: 'enable' })).status, 303)
+    assert.match(await html(`${wiki}/local/workshop-projects`), /Workshop reference/)
+    await db.query('DELETE FROM iveki.portals WHERE slug = ANY($1::text[])', [['wiki-workshop', 'another-wiki']])
+    assert.match(await html(portalArticlePath), /Workshop reference/)
+    assert.doesNotMatch(await html(portalArticlePath), />p\/wiki-workshop Wiki<\/a>/)
+    assert.equal((await request(`/article/${portalArticleId}/workshop-reference`)).headers.get('location'), portalArticlePath)
+    const duplicate = await send('/wiki/new', writer, draft)
+    assert.equal(duplicate.headers.get('location'), '/wiki/wiki-language-guide-2')
+    const sharedTitle = await send('/wiki/new', writer, { ...draft, title: portalDraft.title })
+    assert.equal(sharedTitle.headers.get('location'), '/wiki/workshop-reference')
+    const reservedTitle = await send('/wiki/new', writer, { ...draft, title: 'Patterns' })
+    assert.equal(reservedTitle.headers.get('location'), '/wiki/patterns-article')
+    assert.match(await html('/wiki/patterns'), /Wiki patterns/)
+
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [id])
+    assert.equal((await request(path)).status, 404)
+    assert.equal((await request(`${path}/history/1`)).status, 404)
+    assert.doesNotMatch(await html(subPath), /Renamed wiki guide/)
+  })
+
+  await t.test('reuses wiki citation sources and preserves citations and footnotes by revision', async () => {
+    const writer = await fixture('citation-author', 'Citation Author')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const book = { id: randomUUID(), title: 'Writing data systems', kind: 'book', authors: 'Wu, Anne Marie', publisher: 'Example Press', date: '2020' }
+    const journal = { id: randomUUID(), title: 'A history of transactions', kind: 'journal', authors: 'Adams, Jules',
+      journal: 'Journal of Database History', volume: '7', issue: '2', pages: '13–21', doi: '10.1234/db-history', date: '2021' }
+    const cite = (source, locator = '') => ({ type: 'citation', attrs: { sourceId: source.id, locator } })
+    const bodyWithNote = text => JSON.stringify({ type: 'doc', content: [{
+      type: 'paragraph', content: [
+        { type: 'text', text: 'Database systems ' }, cite(book, 'p. 42'), { type: 'footnote', attrs: { text } },
+        { type: 'text', text: ' and transactions ' },
+        cite(journal), { type: 'text', text: ' and back ' }, cite(book, 'p. 57'),
+      ],
+    }] })
+    const draft = { title: 'Database citations', body: 'Database systems and transactions', categoryId: category.id,
+      richBody: bodyWithNote('The examples use <sample> data.') }
+    const settings = (style, sources) => JSON.stringify({ style, sources })
+    const send = (path, form) => request(path, { cookie: writer.cookie, form })
+    const bad = await send('/wiki/new', { ...draft, citations: settings('numbered', [book]) })
+    assert.equal(bad.status, 400)
+    assert.match(await bad.text(), /Each citation needs a source/)
+    assert.equal((await send('/wiki/new', { ...draft, richBody: bodyWithNote(' '), citations: settings('numbered', [book, journal]) })).status, 400)
+    assert.equal((await send('/wiki/new', { ...draft, citations: settings('numbered', [book, { ...journal, url: 'javascript:alert(1)' }]) })).status, 400)
+    const created = await send('/wiki/new', { ...draft, citations: settings('numbered', [journal, book]) })
+    assert.equal(created.status, 303)
+    const path = created.headers.get('location')
+    const id = await wikiId(path)
+    const edit = `/wiki/${id}/edit`
+    const html = await (await request(path)).text()
+    assert.match(html, new RegExp(`href="#reference-${book.id}">\\[1, p\\. 42\\]</a>.*href="#reference-${book.id}">\\[1, p\\. 57\\]</a>`, 's'))
+    assert.equal(html.split(`id="reference-${book.id}"`).length - 1, 1)
+    assert.match(html, /href="#references">References<\/a>/)
+    assert.match(html, /href="#footnotes">Footnotes<\/a>/)
+    assert.match(html, /id="footnote-mark-1" href="#footnote-1"[^>]*>1<\/a>/)
+    assert.match(html, /id="footnote-1"><span[^>]*>The examples use &lt;sample&gt; data\.<\/span>.*href="#footnote-mark-1"/)
+    assert.match(html, /href="#citation-1-1" role="doc-backlink".*href="#citation-1-2" role="doc-backlink"/)
+    assert.match(html, /href="https:\/\/doi\.org\/10\.1234\/db-history" target="_blank" rel="ugc noopener noreferrer">A history of transactions<\/a>/)
+    assert.match(await (await request(edit, { cookie: writer.cookie })).text(), /data-editor-command="citation"/)
+    assert.equal((await send(edit, { ...draft, revision: '1', richBody: '' })).status, 400)
+    const updated = await send(edit, { ...draft, revision: '1', richBody: bodyWithNote('Revised note.'),
+      citations: settings('apa', [{ ...book, title: 'Revised systems' }, journal]) })
+    assert.equal(updated.status, 303)
+    const current = await (await request(path)).text()
+    assert.match(current, /\(Wu, 2020, p\. 42\)/)
+    assert.match(current, /Adams, J\. \(2021\)\. A history of transactions\. <i>Journal of Database History<\/i>, <i>7<\/i>\(2\), 13–21\./)
+    assert.ok(current.indexOf(`id="reference-${journal.id}"`) < current.indexOf(`id="reference-${book.id}"`))
+    assert.match(current, /href="https:\/\/doi\.org\/10\.1234\/db-history"/)
+    assert.match(current, /Revised note\./)
+    const archived = await (await request(path + '/history/1')).text()
+    assert.match(archived, /Writing data systems/)
+    assert.doesNotMatch(archived, /Revised systems/)
+    assert.match(archived, /\[1, p\. 42\]/)
+    assert.match(archived, /The examples use &lt;sample&gt; data\./)
+    assert.doesNotMatch(archived, /Revised note\./)
+  })
+
+  await t.test('publishes and revises article infoboxes using owned images', async () => {
+    const author = await fixture('infobox-author', 'Infobox Author')
+    const reader = await fixture('infobox-reader', 'Infobox Reader')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const upload = await request('/forum-images/article', { cookie: author.cookie, upload: png })
+    assert.equal(upload.status, 201)
+    const { url } = await upload.json()
+    const imageId = url.split('/').at(-1)
+    const base = { title: 'Framework reference', body: 'What this framework does.', categoryId: category.id }
+    const facts = [['Creator', 'Sample Author'], ['Website', 'https://example.org/framework']]
+    function form(fields, rows = []) {
+      const values = new URLSearchParams({ ...base, ...fields })
+      for (const [label, value] of rows) {
+        values.append('infoboxLabel', label)
+        values.append('infoboxValue', value)
+      }
+      return values
+    }
+    const send = (path, user, fields, rows) => request(path, { cookie: user.cookie, form: form(fields, rows) })
+
+    assert.equal((await request(url)).status, 404)
+    assert.equal((await send('/wiki/new', reader, { infoboxImageId: imageId }, facts)).status, 400)
+    assert.equal((await send('/wiki/new', author, { infoboxImageId: '' }, [['Creator', '']])).status, 400)
+    const saved = await send('/wiki/new', author, { infoboxImageId: imageId, infoboxImageAlt: 'Framework logo' }, facts)
+    assert.equal(saved.status, 303)
+    const path = saved.headers.get('location')
+    const id = await wikiId(path)
+    const edit = `/wiki/${id}/edit`
+    const published = await (await request(path)).text()
+    assert.match(published, /<aside class="wiki-infobox" aria-label="Article infobox">/)
+    assert.match(published, /alt="Framework logo"/)
+    assert.match(published, /<dt>Creator<\/dt><dd>Sample Author<\/dd>/)
+    assert.match(published, /href="https:\/\/example.org\/framework"/)
+    assert.equal((await request(url)).status, 200)
+    const editor = await (await request(edit, { cookie: author.cookie })).text()
+    assert.match(editor, /name="pattern\.0\.infoboxLabel"[^>]*value="Creator"/)
+
+    assert.equal((await send(edit, reader, { revision: '1', infoboxImageId: '' })).status, 403)
+    assert.equal((await send(edit, author, { revision: '1' })).status, 303)
+    assert.match(await (await request(path)).text(), /Framework logo/)
+    assert.equal((await send(edit, author, { revision: '2', infoboxImageId: '' })).status, 303)
+    assert.doesNotMatch(await (await request(path)).text(), /class="wiki-infobox"/)
+    assert.match(await (await request(`${path}/history/1`)).text(), /Framework logo/)
+    assert.equal((await request(url)).status, 200)
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [id])
+    assert.equal((await request(`${path}/history/1`)).status, 404)
+    assert.equal((await request(url)).status, 404)
+  })
+
+  await t.test('publishes Wiki image layouts and retains replaced images in revision history', async () => {
+    const author = await fixture('wiki-image-author', 'Wiki Image Author')
+    const reader = await fixture('wiki-image-reader', 'Wiki Image Reader')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    async function image(mode, { cookie }) {
+      const response = await request('/forum-images/' + mode, { cookie, upload: png })
+      assert.equal(response.status, 201)
+      return (await response.json()).url
+    }
+    function save(path, user, src, alt, caption, revision, layout = {}) {
+      const richBody = JSON.stringify({ type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'The framework routes requests.' }] },
+        { type: 'image', attrs: { src, alt, caption, ...layout } },
+      ] })
+      return request(path, { cookie: user.cookie, form: {
+        title: 'Framework request diagram', categoryId: category.id, richBody, ...(revision ? { revision } : {}),
+      } })
+    }
+    const original = await image('article', author)
+    const updated = await image('edit-article', author)
+    const borrowed = await image('article', reader)
+    const created = await save('/wiki/new', author, original, 'Request flow', 'Original diagram')
+    assert.equal(created.status, 303)
+    const path = created.headers.get('location')
+    const id = await wikiId(path)
+    const edit = '/wiki/' + id + '/edit'
+    assert.equal((await save(edit, reader, borrowed, '', '', '1')).status, 403)
+    assert.equal((await save(edit, author, borrowed, '', '', '1')).status, 400)
+    assert.equal((await request(updated)).status, 404)
+    assert.equal((await save(edit, author, updated, 'Revised flow', 'Revised <diagram>', '1', {
+      size: 'half', align: 'right',
+    })).status, 303)
+    const current = await (await request(path)).text()
+    assert.ok(current.includes('href="' + updated + '" data-enlarge-image=""'))
+    assert.match(current, /alt="Revised flow"/)
+    assert.match(current, /<figure class="rich-image" data-size="half" data-align="right">/)
+    assert.match(current, /<figcaption>Revised &lt;diagram&gt;<\/figcaption>/)
+    assert.doesNotMatch(current, /Original diagram/)
+    const previous = await (await request(path + '/history/1')).text()
+    assert.ok(previous.includes('href="' + original + '" data-enlarge-image=""'))
+    assert.match(previous, /alt="Request flow"/)
+    assert.match(previous, /<figcaption>Original diagram<\/figcaption>/)
+    assert.doesNotMatch(previous, /data-size="half"|data-align="right"/)
+    assert.equal((await request(original)).status, 200)
+    assert.equal((await request(updated)).status, 200)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [id])
+    assert.equal((await request(original)).status, 404)
+    assert.equal((await request(updated)).status, 404)
+  })
+
+  await t.test('registers private credentials and enforces request and session boundaries', async () => {
+    assert.equal((await request('/healthz')).status, 200)
+    assert.equal((await request('/assets/app.css')).status, 200)
+    assert.equal((await request('/assets/account.js')).status, 200)
+    assert.equal((await request('/assets/replies.js')).status, 200)
+    const response = await request('/')
+    assert.equal(response.headers.get('referrer-policy'), 'same-origin')
+    const home = await response.text()
+    assert.match(home, /<title>Discover · Iveki<\/title>/)
+    assert.doesNotMatch(home, /<main[^>]*>.*href="\/wiki".*<\/main>/)
+    const footer = /<\/main><footer class="site-footer">.*<nav aria-labelledby="footer-learn">.*>Learn<\/h2><a href="\/portals">Portals<\/a><a href="\/wiki">Wiki<\/a>/
+    assert.match(home, footer)
+    assert.match(await (await request('/portals')).text(), footer)
+    assert.match(home, /<nav class="ui-tabs" aria-label="Feed filters">.*>Hot Content<\/a>.*>Questions<\/a>.*>Opinions<\/a>.*>Unanswered<\/a>/)
+    assert.match(home, /<form\b(?=[^>]*\brole="search")(?=[^>]*\baction="\/search")[^>]*>/)
+    assert.match(await (await request('/REGISTER/')).text(), /<form action="\/register" method="post">/)
+    assert.equal((await request('/posts', { form: { body: 'No', designation: 'claim' } })).status, 401)
+    assert.equal((await request('/posts', { form: {}, crossOrigin: 'null' })).status, 403)
+    assert.equal((await request('/posts', { form: {}, crossOrigin: null, referer: `${origin.origin}/` })).status, 401)
+    assert.equal((await request('/register', { form: {}, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.equal((await request('/auth/oidc')).status, 404)
+  })
+  const alice = session(await signup('alice', 'Alice Example'))
+  const alex = session(await signup('alex', 'Alex Reader'))
+  const { rows: [aliceRow] } = await db.query("SELECT account_id AS id FROM iveki.usernames WHERE username = 'alice'")
+  const duplicate = await signup('alice', 'Duplicate')
+  assert.equal(duplicate.status, 409)
+  const registration = await duplicate.text()
+  assert.match(registration, /role="alert">That username is already in use/)
+  assert.match(registration, /value="Duplicate"/)
+  assert.doesNotMatch(registration, /valid test password/)
+
+  await t.test('releases old usernames and enforces individual restrictions on profile and image writes', async () => {
+    assert.equal((await request('/settings')).headers.get('location'), '/login')
+    assert.equal((await request('/settings/profile/', { cookie: alice })).headers.get('location'), '/settings')
+    const settings = await (await request('/settings', { cookie: alice })).text()
+    assert.match(settings, /<h2>Edit profile<\/h2>/)
+    assert.match(settings, /<h2>Profile images<\/h2>/)
+    assert.match(settings, /400 × 400 px \(1:1\)/)
+    assert.match(settings, /1500 × 250 px \(6:1\)/)
+    assert.match(settings, /<h2>Change password<\/h2>/)
+    assert.match(settings, /Start with a letter or number/)
+    assert.doesNotMatch(settings, /Manage email and password in Sheriff/)
+    const home = await (await request('/', { cookie: alice })).text()
+    assert.match(home, /<summary class="account-toggle" aria-label="Account menu">/)
+    assert.match(home, /href="\/settings">Settings<\/a>/)
+    assert.doesNotMatch(home, /class="header-profile"/)
+    assert.equal([...home.matchAll(/href="\/settings"/g)].length, 1)
+    assert.equal([...home.matchAll(/href="\/u\/alice"/g)].length, 1)
+    const editableProfile = await (await request('/u/alice', { cookie: alice })).text()
+    assert.match(editableProfile, /href="\/settings">Edit profile<\/a>/)
+    assert.match(editableProfile, />Add photo<\/button>/)
+    assert.match(editableProfile, />Add banner<\/button>/)
+    const publicProfile = await (await request('/u/alice')).text()
+    assert.doesNotMatch(publicProfile, /data-open-image-editor|data-image-editor/)
+    const form = { username: 'alicia', displayName: 'Alicia Example', bio: 'Working through ideas', website: 'https://example.com' }
+    for (const [username, status, message] of [
+      ['bad.username', 400, /Use 3–30 letters/],
+      ['alex', 409, /That username is already in use/],
+    ]) {
+      const error = await request('/settings/profile', { cookie: alice, form: { ...form, username } })
+      assert.equal(error.status, status)
+      const draft = await error.text()
+      assert.match(draft, /<h2>Edit profile<\/h2>/)
+      assert.match(draft, message)
+      assert.match(draft, /aria-invalid="true"/)
+      assert.ok(draft.includes(`value="${username}"`))
+      assert.match(draft, /value="Alicia Example"/)
+      assert.match(draft, /Working through ideas/)
+      assert.match(draft, /value="https:\/\/example.com"/)
+    }
+    const taken = await request('/settings/profile', { cookie: alice, form: { ...form, username: 'alex' } })
+    assert.equal(taken.status, 409)
+    assert.match(await (await request('/u/alice')).text(), /Alice Example/)
+    const update = await request('/settings/profile', { cookie: alice, form })
+    assert.equal(update.status, 303)
+    assert.equal(update.headers.get('location'), '/u/alicia')
+    assert.equal((await request('/u/alice')).status, 404)
+    assert.equal((await request('/u/alice/followers')).status, 404)
+    const permanent = `/u/${aliceRow.id}`
+    const redirect = await request(permanent)
+    assert.equal(redirect.status, 302)
+    assert.equal(redirect.headers.get('location'), '/u/alicia')
+    assert.match(redirect.headers.get('cache-control'), /no-store/)
+    assert.equal((await request(`${permanent}/followers?tab=all`)).headers.get('location'), '/u/alicia/followers?tab=all')
+    const profile = await (await request('/u/alicia')).text()
+    assert.equal(profile.split('data-copy-reference="[[u/alicia]]"').length - 1, 1)
+    assert.doesNotMatch(profile, /data-copy-profile-link|\/assets\/profile\.js/)
+    assert.equal((await signup('alice', 'New holder')).status, 303)
+    assert.match(await (await request('/u/alice')).text(), /New holder/)
+    assert.match(await (await request('/settings', { cookie: alice })).text(), /value="alicia"/)
+    await db.query("INSERT INTO iveki.usernames (username, account_id, is_current) VALUES ('retired-handle', $1, false)", [aliceRow.id])
+    assert.equal((await request('/u/retired-handle')).status, 404)
+    assert.equal((await signup('retired-handle', 'Legacy handle reused')).status, 303)
+    assert.match(await (await request('/u/retired-handle')).text(), /Legacy handle reused/)
+    assert.match(await (await request('/u/alicia')).text(), /Working through ideas/)
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const images = {}
+    for (const slot of ['avatar', 'banner']) {
+      const upload = await request(`/settings/images/${slot}`, { cookie: alice, upload: png })
+      assert.equal(upload.status, 201)
+      images[slot] = await upload.json()
+      const { url } = images[slot]
+      assert.deepEqual(Buffer.from(await (await request(url)).arrayBuffer()), png)
+      assert.ok((await (await request('/u/alicia')).text()).includes(`src="${url}"`))
+    }
+    const withImages = await (await request('/u/alicia', { cookie: alice })).text()
+    for (const label of ['Edit photo', 'Edit banner', 'Remove photo', 'Remove banner']) {
+      assert.ok(withImages.includes(`>${label}</button>`))
+    }
+    const remove = (slot, id, options) => request(`/settings/images/${slot}?id=${id}`, { method: 'DELETE', ...options })
+    const original = images.banner
+    const replaced = await request('/settings/images/banner', { cookie: alice, upload: png })
+    assert.equal(replaced.status, 201)
+    const replacement = await replaced.json()
+    assert.equal((await request(original.url)).status, 404)
+    assert.equal(await store.get(original.id), null)
+    assert.equal((await remove('banner', original.id, { cookie: alice })).status, 409)
+    assert.equal((await remove('banner', replacement.id, { cookie: alex })).status, 204)
+    assert.equal((await request(replacement.url)).status, 200)
+    assert.equal((await remove('banner', replacement.id)).status, 401)
+    assert.equal((await remove('banner', replacement.id, { cookie: alice, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.equal((await remove('banner', replacement.id, { cookie: alice })).status, 204)
+    assert.equal((await remove('banner', replacement.id, { cookie: alice })).status, 204)
+    assert.equal((await request(replacement.url)).status, 404)
+    assert.equal(await store.get(replacement.id), null)
+    assert.match(await (await request('/u/alicia', { cookie: alice })).text(), />Add banner<\/button>/)
+    assert.equal((await request('/settings/images/avatar', { cookie: alice, upload: Buffer.from('invalid') })).status, 400)
+    await transaction(db, client => recordPrivilege(client, { accountId: aliceRow.id, action: 'profile.update',
+      decision: 'restrict', reason: 'Test profile restriction' }))
+    const restrictedSettings = await (await request('/settings', { cookie: alice })).text()
+    assert.doesNotMatch(restrictedSettings, /Edit profile|Profile images/)
+    assert.match(restrictedSettings, /<h2>Change password<\/h2>/)
+    assert.equal((await request('/settings/profile', { cookie: alice, form })).status, 403)
+    assert.equal((await request('/settings/images/avatar', { cookie: alice, upload: png })).status, 403)
+    assert.equal((await remove('avatar', images.avatar.id, { cookie: alice })).status, 403)
+  })
+
+  await t.test('rerolls generated usernames before claiming a choice on save', async () => {
+    const member = await fixture('reroll-member', 'Reader Name')
+    const path = '/settings/profile/username-suggestion'
+    const settings = await (await request('/settings', { cookie: member.cookie })).text()
+    assert.match(settings, /data-username-suggestion="\/settings\/profile\/username-suggestion">Generate username/)
+    assert.equal((await request(path)).headers.get('location'), '/login')
+
+    const suggest = async exclude => {
+      const response = await request(`${path}?exclude=${encodeURIComponent(exclude)}`, { cookie: member.cookie })
+      assert.equal(response.status, 200)
+      const { username } = await response.json()
+      const words = username.split('-')
+      assert.equal(words.length, 2)
+      assert.notEqual(words[0], words[1])
+      assert.ok(words.every(word => starterWords.includes(word)))
+      assert.notEqual(username, exclude)
+      assert.equal((await request(`/u/${username}`)).status, 404)
+      return username
+    }
+
+    const first = await suggest('reroll-member')
+    const second = await suggest(first)
+    assert.equal((await request('/u/reroll-member')).status, 200)
+    const changed = await request('/settings/profile', { cookie: member.cookie, form: { username: second, displayName: 'Reader Name' } })
+    assert.equal(changed.headers.get('location'), `/u/${second}`)
+    assert.match(await (await request(`/u/${second}`)).text(), /<h1>Reader Name<\/h1>/)
+    assert.equal((await request('/u/reroll-member')).status, 404)
+    await suggest(second)
+    assert.equal((await request(`/u/${second}`)).status, 200)
+
+    await transaction(db, client => recordPrivilege(client, { accountId: member.id, action: 'profile.update',
+      decision: 'restrict', reason: 'Test profile editing restriction' }))
+    assert.equal((await request(path, { cookie: member.cookie })).status, 403)
+    assert.doesNotMatch(await (await request('/settings', { cookie: member.cookie })).text(), /Generate username/)
+  })
+
+  await t.test('uses the current username when the optional display name is blank', async () => {
+    const member = await fixture('username-label', 'Chosen Name')
+    const save = (username, displayName) => request('/settings/profile', {
+      cookie: member.cookie, form: { username, displayName },
+    })
+    const cleared = await save('redshift-midgard', ' ')
+    assert.equal(cleared.status, 303)
+    assert.equal(cleared.headers.get('location'), '/u/redshift-midgard')
+    assert.match(await (await request('/u/redshift-midgard')).text(), /<h1>redshift-midgard<\/h1>/)
+    const settings = await (await request('/settings', { cookie: member.cookie })).text()
+    assert.match(settings, /Optional\. Leave blank to show your username/)
+    assert.match(settings, /<input\b(?=[^>]*name="displayName")(?=[^>]*value="")[^>]*>/)
+    assert.equal((await save('changed-label', '')).status, 303)
+    assert.match(await (await request('/u/changed-label')).text(), /<h1>changed-label<\/h1>/)
+    assert.equal((await save('changed-label', 'New Label')).status, 303)
+    assert.match(await (await request('/u/changed-label')).text(), /<h1>New Label<\/h1>/)
+  })
+
+  await t.test('finds members and gives follow and unfollow their intended behavior', async () => {
+    const results = await (await request('/people?q=Example')).text()
+    assert.match(results, /href="\/u\/alicia"/)
+    assert.doesNotMatch(results, /Alex Reader/)
+    assert.match(await (await request('/people?q=%40ALICIA')).text(), /Alicia Example/)
+    assert.match(await (await request('/people?q=%25')).text(), /No matching profiles/)
+    assert.equal((await request('/u/alicia/follow', { form: {} })).status, 401)
+    assert.equal((await request('/u/alex/follow', { cookie: alex, form: {} })).status, 400)
+    assert.equal((await request('/u/alicia/FOLLOW/', { cookie: alex, form: {} })).status, 303)
+    assert.equal((await request('/u/alicia/follow', { cookie: alex, form: {} })).status, 303)
+    assert.equal((await db.query('SELECT * FROM iveki.follows')).rowCount, 1)
+    assert.match(await (await request('/u/alicia/followers/')).text(), /Alex Reader/)
+    assert.match(await (await request('/u/alex/following/')).text(), /Alicia Example/)
+    const previewPath = `/profiles/preview/${aliceRow.id}`
+    const preview = await request(previewPath, { cookie: alex })
+    assert.equal(preview.status, 200)
+    assert.match(preview.headers.get('cache-control'), /no-store/)
+    const card = await preview.text()
+    assert.match(card, /Profile preview for Alicia Example/)
+    assert.match(card, /@alicia/)
+    assert.match(card, /Working through ideas/)
+    assert.match(card, /data-preview-follower-count="true">1<\/strong>/)
+    assert.match(card, /data-follow-label="true">Following<\/span>/)
+    assert.match(await (await request('/profiles/preview/alex', { cookie: alice })).text(), /Follows you/)
+    assert.doesNotMatch(await (await request(previewPath)).text(), /data-follow-account=|Follows you/)
+    assert.doesNotMatch(await (await request(previewPath, { cookie: alice })).text(), /data-follow-account=/)
+    assert.equal((await request('/profiles/preview/missing-profile')).status, 404)
+  })
+
+  await t.test('shares visibility rules across timelines and feeds', async () => {
+    const post = await request('/posts', { cookie: alice, form: { body: 'Read u/alicia <script>example</script>', designation: 'claim' } })
+    assert.equal(post.status, 303)
+    const url = post.headers.get('location')
+    const id = url.split('/').at(-1)
+    assert.equal((await request('/posts', { cookie: alex, form: { body: 'A later public post', designation: 'opinion' } })).status, 303)
+    const discover = await (await request('/')).text()
+    assert.match(discover, /A later public post/)
+    assert.match(discover, /&lt;script&gt;example/)
+    assert.match(discover, /<a href="\/\?type=opinion">Opinions<\/a>/)
+    const opinions = await (await request('/?type=opinion')).text()
+    assert.match(opinions, /<a href="\/\?type=opinion" aria-current="page">Opinions<\/a>/)
+    assert.match(opinions, /A later public post/)
+    assert.doesNotMatch(opinions, /&lt;script&gt;example/)
+    const following = await (await request('/following/', { cookie: alex })).text()
+    assert.ok(following.includes(`Read <a href="/u/${aliceRow.id}">u/alicia</a>`))
+    assert.match(following, /&lt;script&gt;example&lt;\/script&gt;/)
+    assert.doesNotMatch(following, /A later public post/)
+    const timeline = await (await request('/u/alicia')).text()
+    assert.match(timeline, /&lt;script&gt;example/)
+    assert.doesNotMatch(timeline, /A later public post/)
+    assert.match(timeline, /<strong>1<\/strong> Posts/)
+    assert.equal((await request(url)).status, 200)
+    const search = await (await request('/search?q=READ')).text()
+    assert.match(search, /<h2 id="search-posts">Posts<\/h2>/)
+    assert.match(search, /&lt;script&gt;example&lt;\/script&gt;/)
+    assert.match(search, /<h2>People<\/h2>/)
+    assert.match(search, /Alex Reader/)
+    assert.match(search, /value="READ"/)
+    assert.match(await (await request('/search?q=%25')).text(), /No results found/)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [id])
+    assert.doesNotMatch(await (await request('/search?q=read')).text(), /&lt;script&gt;example/)
+    await db.query("UPDATE iveki.content SET visibility = 'public' WHERE id = $1", [id])
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [id])
+    assert.equal((await request(url)).status, 404)
+    const hiddenTimeline = await (await request('/u/alicia')).text()
+    assert.doesNotMatch(hiddenTimeline, /&lt;script&gt;example/)
+    assert.match(hiddenTimeline, /<strong>0<\/strong> Posts/)
+    assert.doesNotMatch(await (await request('/')).text(), /&lt;script&gt;example/)
+    assert.doesNotMatch(await (await request('/following', { cookie: alex })).text(), /&lt;script&gt;example/)
+    assert.doesNotMatch(await (await request('/search?q=read')).text(), /&lt;script&gt;example/)
+    const composer = await (await request('/', { cookie: alex })).text()
+    assert.match(composer, /<input\b(?=[^>]*\btype="hidden")(?=[^>]*\bname="source")(?=[^>]*\bvalue="discover")[^>]*>/)
+    const followingComposer = await (await request('/following', { cookie: alex })).text()
+    assert.doesNotMatch(followingComposer, /name="source"/)
+    const fromDiscover = await request('/posts', { cookie: alex,
+      form: { body: `Published from Discover. See ${url} and (${origin.origin}${url}).`, designation: 'opinion', source: 'discover' } })
+    assert.equal(fromDiscover.status, 303)
+    assert.equal(fromDiscover.headers.get('location'), '/')
+    const refreshed = await (await request('/', { cookie: alex })).text()
+    assert.match(refreshed, /Published from Discover/)
+    assert.ok(refreshed.includes(`<a href="${url}">${url}</a>`))
+    assert.ok(refreshed.includes(`<a href="${url}">${origin.origin}${url}</a>`))
+    assert.equal((await request('/u/alicia/UNFOLLOW/', { cookie: alex, form: {} })).status, 303)
+    assert.match(await (await request('/u/alicia/followers')).text(), /No followers yet/)
+  })
+
+  await t.test('publishes from the owner’s profile and returns to their timeline', async () => {
+    const profile = '/u/alex'
+    const owner = { cookie: alex }
+    const composer = /<input\b(?=[^>]*\btype="hidden")(?=[^>]*\bname="source")(?=[^>]*\bvalue="profile")[^>]*>/
+    assert.match(await (await request(profile, owner)).text(), composer)
+    assert.doesNotMatch(await (await request(profile)).text(), composer)
+    assert.doesNotMatch(await (await request(profile, { cookie: alice })).text(), composer)
+    for (const direction of ['followers', 'following']) {
+      assert.doesNotMatch(await (await request(`${profile}/${direction}`, owner)).text(), composer)
+    }
+    const response = await request('/posts', { ...owner, form: {
+      source: 'profile', body: 'Published from my profile', designation: 'claim',
+    } })
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('location'), profile)
+    const timeline = await (await request(profile, owner)).text()
+    assert.match(timeline, /Published from my profile/)
+    assert.match(timeline, /Published from Discover/)
+    assert.ok(timeline.indexOf('Published from my profile') < timeline.indexOf('Published from Discover'))
+    assert.match(await (await request('/')).text(), /Published from my profile/)
+  })
+
+  await t.test('publishes public reply branches and enforces thread boundaries and write permissions', async () => {
+    const post = async body => (await request('/posts', { cookie: alice, form: { body, designation: 'opinion' } })).headers.get('location')
+    const url = await post('Root for reply test')
+    const other = await post('Other root for reply test')
+    const actor = { cookie: alex }
+    const reply = (body, extra = {}, options = actor, path = url) =>
+      request(`${path}/replies`, { ...options, form: { body, ...extra } })
+    const publish = async (body, parentId, order) => {
+      const response = await reply(body, { ...(parentId && { parentId }), ...(order && { order }) })
+      assert.equal(response.status, 303)
+      const location = response.headers.get('location')
+      assert.ok(location.startsWith(`${url}${order ? `?order=${order}` : ''}#reply-`))
+      return location.split('#reply-')[1]
+    }
+    assert.equal((await reply('Requires sign-in', {}, {})).status, 401)
+    assert.equal((await reply('Requires same site', {}, { cookie: alex, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    const first = await publish('First independent branch')
+    const parent = await publish('Second branch with u/alicia and <b>plain text</b>')
+    const child = await publish('Nested reply', parent, 'replies')
+    const deeper = await publish('Another level', child)
+    const deep = await publish('Returned to the margin', deeper)
+    const link = `${url}/reply/${deep}`
+    const feed = await (await request('/', actor)).text()
+    const countLink = `href="${url}#replies" data-open-replies="" aria-controls="replies-${url.split('/').at(-1)}"`
+    assert.ok(feed.includes(`${countLink}>5 replies</a>`))
+    assert.ok(feed.includes(`href="${url}?compose=1#replies" data-compose-reply=""`))
+    assert.match(feed, /aria-pressed="false" aria-label="Follow Alicia Example"/)
+    const inline = await request(`${url}/replies?order=replies`, actor)
+    assert.equal(inline.status, 200)
+    const fragment = await inline.text()
+    assert.match(fragment, /^<section class="reply-thread"/)
+    assert.match(fragment, /data-root-composer="" hidden=""/)
+    assert.match(fragment, /placeholder="Add a reply…"/)
+    assert.match(fragment, /Replies \(5\)/)
+    assert.doesNotMatch(fragment, /<html|Reply to post<\/summary>/)
+    assert.doesNotMatch(fragment, /data-follow-account=/)
+    const openComposer = await (await request(`${url}?compose=1`, actor)).text()
+    assert.match(openComposer, /data-root-composer="" action=/)
+    const followPath = `/u/${aliceRow.id}`
+    const follow = (action, cookie = alex) => request(`${followPath}/${action}`, { cookie, accept: 'application/json', form: {} })
+    const followed = await follow('follow')
+    assert.equal(followed.status, 200)
+    assert.deepEqual(await followed.json(), { following: true, allowed: true, followers: 1 })
+    assert.match(await (await request('/', actor)).text(), /aria-pressed="true" aria-label="Unfollow Alicia Example"/)
+    assert.match(await (await request(`${url}/replies`, { cookie: alice })).text(), /aria-pressed="false" aria-label="Follow Alex Reader"/)
+    assert.equal((await follow('follow', alice)).status, 400)
+    assert.deepEqual(await (await follow('unfollow')).json(), { following: false, allowed: true, followers: 0 })
+    const guestThread = await (await request(`${url}/replies`)).text()
+    assert.match(guestThread, /Sign in<\/a> to reply/)
+    assert.doesNotMatch(guestThread, /<textarea/)
+    const accept = { ...actor, accept: 'application/json' }
+    const invalidInline = await reply(' ', {}, accept, other)
+    assert.equal(invalidInline.status, 400)
+    assert.match((await invalidInline.json()).message, /Enter a reply/)
+    const inlinePosted = await reply('Inline submission', {}, accept, other)
+    assert.equal(inlinePosted.status, 201)
+    const inlineId = (await inlinePosted.json()).id
+    assert.match(inlineId, /^[a-f0-9-]{36}$/)
+    assert.match(await (await request(`${other}/replies`)).text(), /Inline submission/)
+    const linked = await request(link)
+    assert.equal(linked.status, 302)
+    assert.equal(linked.headers.get('location'), `${url}#reply-${deep}`)
+    assert.equal((await request(`${other}/reply/${child}`)).status, 404)
+    assert.equal((await reply('Wrong discussion', { parentId: child }, actor, other)).status, 404)
+
+    const thread = await (await request(`${url}?order=replies`)).text()
+    assert.match(thread, /Replies \(5\)/)
+    assert.ok(thread.indexOf(`id="reply-${parent}"`) < thread.indexOf(`id="reply-${first}"`))
+    assert.ok(thread.includes(`id="reply-${deep}" data-tier="0"`))
+    assert.ok(thread.includes(`id="continue-${deep}" data-reply-continuation="reply-${deep}" hidden=""`))
+    assert.ok(thread.includes(`id="reply-${parent}" data-tier="0" data-reply-node="true" data-descendants="3"`))
+    assert.ok(thread.includes(`href="#reply-${deeper}"><strong>In reply to u/alex</strong>`))
+    assert.ok(thread.includes(`class="reply-action reply-parent-link" href="#reply-${deeper}" aria-label="Parent reply by Alex Reader">Parent</a>`))
+    assert.ok(thread.includes(`class="reply-parent-reminder" href="#reply-${deeper}">`))
+    assert.match(thread, /You are here<\/strong><span>Level 4/)
+    assert.ok(thread.includes(`href="#reply-${parent}" aria-label="Parent reply by Alex Reader"`))
+    const postId = url.split('/').at(-1)
+    assert.ok(thread.includes(`id="discussion-${postId}"`))
+    const firstReply = thread.split(`id="reply-${parent}"`)[1].split('</article>')[0]
+    assert.ok(firstReply.includes(`href="#discussion-${postId}" aria-label="Parent post">Parent</a>`))
+    assert.ok(firstReply.includes('data-thread-focus="" aria-pressed="false" hidden="">Focus</button>'))
+    assert.ok(thread.includes('data-thread-focus="replies" aria-controls="replies" aria-pressed="false" hidden="">Focus</button>'))
+    assert.ok(thread.includes(`with <a href="/u/${aliceRow.id}">u/alicia</a> and &lt;b&gt;plain text&lt;/b&gt;`))
+    assert.doesNotMatch(thread, /Post reply<\/button>/)
+    assert.doesNotMatch(await (await request('/')).text(), /Returned to the margin/)
+    const invalid = await reply('z'.repeat(5001), { parentId: child })
+    assert.equal(invalid.status, 400)
+    const form = await invalid.text()
+    assert.match(form, /Enter a reply of up to 5,000 characters/)
+    assert.match(form, /z{5001}/)
+    const sibling = await publish('Returned to the earlier branch', child)
+    const branched = await (await request(`${url}/replies`, actor)).text()
+    const siblingMarkup = branched.split(`id="reply-${sibling}"`)[1].split('</article>')[0]
+    assert.ok(siblingMarkup.includes(`class="reply-parent-reminder" href="#reply-${child}">`))
+    assert.ok(siblingMarkup.includes('Replying to <strong>Alex Reader</strong><span class="reply-parent-excerpt">“Nested reply”</span>'))
+
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [parent])
+    const hidden = await (await request(url, actor)).text()
+    assert.match(hidden, /Replies \(1\)/)
+    assert.ok((await (await request('/', actor)).text()).includes(`${countLink}>1 reply</a>`))
+    assert.doesNotMatch(hidden, /Second branch|Nested reply|Returned to the margin/)
+    assert.ok(!hidden.includes(`id="continue-${deep}"`))
+    assert.equal((await request(link)).status, 404)
+    assert.equal((await reply('Under hidden ancestor', { parentId: child })).status, 404)
+    const { rows: [alexRow] } = await db.query("SELECT account_id AS id FROM iveki.usernames WHERE username = 'alex'")
+    await transaction(db, client => recordPrivilege(client, { accountId: alexRow.id, action: 'discussion.reply',
+      decision: 'restrict', reason: 'Test reply privilege' }))
+    assert.equal((await reply('Restricted account')).status, 403)
+    assert.doesNotMatch(await (await request(url, actor)).text(), /Post reply<\/button>/)
+    assert.equal(await can(db, alexRow, 'post.create'), true)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [url.split('/').at(-1)])
+    assert.equal((await request(url)).status, 404)
+    assert.equal((await request(`${url}/replies`)).status, 404)
+    assert.equal((await request(link)).status, 404)
+    assert.equal((await reply('Hidden post', {}, { cookie: alice })).status, 404)
+  })
+
+  await t.test('summarizes who is talking, unanswered branches, and the path into deep replies', async () => {
+    const fixture = async (username, displayName) => {
+      const id = await register(db, { username, displayName, password: 'Synthetic fixture password' })
+      return `iveki_session=${await openSession(db, id)}`
+    }
+    const owner = await fixture('thread-owner', 'Thread Owner')
+    const first = await fixture('thread-first', 'Same Name')
+    const second = await fixture('thread-second', 'Same Name')
+    const post = (await request('/posts', { cookie: owner, form: { body: 'Discussion overview fixture', designation: 'opinion' } })).headers.get('location')
+    const thread = async (order = '') => (await request(`${post}/replies${order ? `?order=${order}` : ''}`)).text()
+    const reply = async (cookie, body, parentId) => {
+      const response = await request(`${post}/replies`, { cookie, accept: 'application/json', form: { body, parentId: parentId ?? '' } })
+      assert.equal(response.status, 201)
+      return (await response.json()).id
+    }
+
+    assert.match(await thread(), /Nobody has answered this post yet/)
+    const lone = await reply(owner, 'My own follow-up')
+    assert.match(await thread(), /Nobody else has replied to this post/)
+    const ownThread = await (await request(`${post}/replies`, { cookie: owner })).text()
+    assert.match(ownThread, /data-viewer-replied=""/)
+    assert.doesNotMatch(ownThread, /Nobody else has replied to this post|This branch still needs a reply/)
+    await reply(owner, 'Self-reply stays unanswered', lone)
+    const root = await reply(first, 'Another branch starts here')
+    let deep = root
+    for (let level = 2; level <= 10; level++) deep = await reply(first, `Follow-up at depth ${level}`, deep)
+    await reply(second, 'A different account joined this branch', deep)
+
+    const overview = await thread('people')
+    assert.match(overview, /3 people · 13 replies/)
+    assert.equal(overview.split('aria-label="View profile of Same Name"').length - 1, 2)
+    assert.doesNotMatch(overview.split('</section>')[0], /View profile of Same Name/)
+    const feedCard = async () => {
+      const feed = await (await request('/')).text()
+      return feed.split(`data-post-url="${post}"`)[1].split('</article>')[0]
+    }
+    const card = await feedCard()
+    assert.match(card, /<footer[^>]*><div class="reply-participants card-participants"/)
+    assert.match(card, /href="\/u\/thread-owner"[^>]*aria-label="View profile of Thread Owner"/)
+    assert.match(card, /href="\/u\/thread-first"[^>]*aria-label="View profile of Same Name"/)
+    assert.match(card, /href="\/u\/thread-second"[^>]*aria-label="View profile of Same Name"/)
+    assert.match(overview, /1 branch needs a reply/)
+    assert.match(overview, /This branch still needs a reply<\/strong>/)
+    assert.match(overview, /1 self-reply/)
+    assert.ok(overview.indexOf(`data-branch-id="${root}"`) < overview.indexOf(`data-branch-id="${lone}"`))
+    const unanswered = await thread('unanswered')
+    assert.ok(unanswered.indexOf(`data-branch-id="${lone}"`) < unanswered.indexOf(`data-branch-id="${root}"`))
+    assert.match(unanswered, /You are here<\/strong><span>Level 10/)
+    assert.match(unanswered, /aria-label="Earlier replies omitted"/)
+    assert.match(unanswered, /aria-current="location"/)
+    assert.equal((await request(`${post}/reply/${deep}`)).headers.get('location'), `${post}#reply-${deep}`)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [root])
+    assert.doesNotMatch(await feedCard(), /View profile of Same Name/)
+    assert.doesNotMatch(await thread(), /View profile of Same Name/)
+    await db.query("UPDATE iveki.content SET visibility = 'public' WHERE id = $1", [root])
+    await reply(second, 'Now someone else has answered', lone)
+    assert.doesNotMatch(await thread(), /This branch still needs a reply|\d branch(?:es)? needs? a reply/)
+  })
+
+  await t.test('loads a bounded section of a thousand-level reply chain', async () => {
+    const reader = await fixture('deep-thread-reader', 'Deep Thread Reader')
+    const posted = await request('/posts', { cookie: reader.cookie, form: { body: 'Deep thread fixture', designation: 'opinion' } })
+    const path = posted.headers.get('location')
+    const id = path.split('/').at(-1)
+    const chain = Array.from({ length: 1000 }, () => randomUUID())
+    await db.query(`WITH levels AS (
+      SELECT id, level, lag(id) OVER (ORDER BY level) AS parent FROM unnest($1::uuid[]) WITH ORDINALITY AS ids(id, level)
+    ), content AS (
+      INSERT INTO iveki.content (id, kind, author_id, owner_id) SELECT id, 'reply', $2, $2 FROM levels RETURNING id
+    )
+    INSERT INTO iveki.replies (content_id, discussion_id, parent_id, body)
+      SELECT content.id, $3, levels.parent, 'Depth fixture ' || levels.level FROM content JOIN levels USING (id)`,
+    [chain, reader.id, id])
+
+    const nodes = html => [...html.matchAll(/id="reply-([\da-f-]+)" data-tier=/g)].map(match => match[1])
+    const initial = await (await request(path)).text()
+    assert.deepEqual(nodes(initial), chain.slice(0, 3))
+    assert.match(initial, /1 person · 1000 replies/)
+    assert.ok(initial.includes(`data-reply-section="${chain[3]}"`))
+    assert.doesNotMatch(initial, /Depth fixture 1000/)
+    for (const level of [100, 1000]) {
+      const target = chain[level - 1]
+      const permalink = await request(`${path}/reply/${target}`)
+      const location = permalink.headers.get('location')
+      assert.equal(location, `${path}?reply=${target}#reply-${target}`)
+      const section = await (await request(location, { cookie: reader.cookie })).text()
+      assert.deepEqual(nodes(section), chain.slice(level - 1, level + 2))
+      assert.match(section, new RegExp(`You are here</strong><span>Level ${level}<`))
+      assert.equal([...section.matchAll(/aria-label="Earlier replies omitted"/g)].length, 1)
+      assert.ok(section.includes(`data-reply-section="${chain[level - 2]}">Previous section`))
+      const parent = chain[level - 2]
+      assert.ok(section.includes(`class="reply-action reply-parent-link" href="${path}?reply=${parent}#reply-${parent}" data-reply-section="${parent}" aria-label="Parent reply by Deep Thread Reader">Parent</a>`))
+      assert.ok(section.includes(`class="reply-parent-reminder" href="${path}?reply=${parent}#reply-${parent}" data-reply-section="${parent}">`))
+      assert.ok(section.includes(`action="${path}/replies"`))
+      if (level < 1000) {
+        assert.ok(section.includes(`data-reply-section="${chain[level + 2]}"`))
+        const fragment = await (await request(`${path}/replies?reply=${chain[level + 2]}`)).text()
+        assert.deepEqual(nodes(fragment), chain.slice(level + 2, level + 5))
+      }
+    }
+    const expanded = await (await request(`${path}/replies?reply=${chain[989]}&expand=${chain[989]}`)).text()
+    assert.deepEqual(nodes(expanded), chain.slice(987))
+    assert.doesNotMatch(expanded, /Continue thread<\/a>/)
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [chain[400]])
+    assert.equal((await request(`${path}/reply/${chain[999]}`)).status, 404)
+    assert.equal((await request(`${path}/replies?reply=${chain[999]}`)).status, 404)
+    assert.equal((await request(`${path}/replies?expand=${chain[999]}`)).status, 404)
+  })
+
+  await t.test('audits reputation and can revoke a single earned capability', async () => {
+    assert.equal(await can(db, aliceRow, 'content.flag'), false)
+    assert.equal(await can(db, aliceRow, 'unknown.action'), false)
+    await db.query("UPDATE iveki.permissions SET minimum_reputation = 5 WHERE action = 'content.flag'")
+    const event = { accountId: aliceRow.id, sourceKey: 'test:credit', amount: 5, reason: 'Test contribution' }
+    assert.equal(await transaction(db, client => recordReputation(client, event)), true)
+    assert.equal(await transaction(db, client => recordReputation(client, event)), false)
+    assert.equal(await can(db, aliceRow, 'content.flag'), true)
+    for (const [decision, expected] of [['restrict', false], ['reset', true]]) {
+      await transaction(db, client => recordPrivilege(client, { accountId: aliceRow.id, action: 'content.flag', decision,
+        reason: 'Test flag privilege' }))
+      assert.equal(await can(db, aliceRow, 'content.flag'), expected)
+      assert.equal(await can(db, aliceRow, 'post.create'), true)
+    }
+    assert.equal((await db.query("SELECT decision FROM iveki.privilege_events WHERE action = 'content.flag'")).rowCount, 2)
+    await transaction(db, client => recordPrivilege(client, { accountId: aliceRow.id, action: 'post.create',
+      decision: 'restrict', reason: 'Test posting restriction' }))
+    assert.equal((await request('/posts', { cookie: alice, form: { body: 'Restricted post', designation: 'claim' } })).status, 403)
+    assert.doesNotMatch(await (await request('/', { cookie: alice })).text(), /Create a post/)
+    assert.doesNotMatch(await (await request('/u/alicia', { cookie: alice })).text(), /Create a post/)
+    assert.equal(await can(db, aliceRow, 'follow.create'), true)
+  })
+
+  await t.test('changes passwords and expires other sessions', async () => {
+    const other = session(await request('/login', { form: { username: 'alicia', password: 'valid test password' } }))
+    const change = await request('/settings/password', { cookie: alice,
+      form: { currentPassword: 'valid test password', newPassword: 'a new test password' } })
+    assert.equal(change.status, 303)
+    assert.equal((await request('/settings', { cookie: other })).headers.get('location'), '/login')
+    const invalidLogin = await request('/login', { form: { username: 'alicia', password: 'valid test password' } })
+    assert.equal(invalidLogin.status, 401)
+    const login = await invalidLogin.text()
+    assert.match(login, /role="alert">The username or password is incorrect/)
+    assert.match(login, /value="alicia"/)
+    assert.doesNotMatch(login, /valid test password/)
+    assert.equal((await request('/login', { form: { username: 'alicia', password: 'a new test password' } })).status, 303)
+    assert.equal((await request('/logout', { cookie: alice, form: {} })).status, 303)
+    assert.equal((await request('/settings', { cookie: alice })).headers.get('location'), '/login')
+  })
+
+  await t.test('pins typed profile references in posts and replies through rename and username reuse', async () => {
+    const previous = 'link-original'
+    const renamed = 'link-renamed'
+    const available = 'link-unclaimed'
+    const cookie = session(await signup(previous, 'Original owner'))
+    const currentId = async username => (await db.query(`SELECT account_id FROM iveki.usernames
+      WHERE username = $1 AND is_current`, [username])).rows[0].account_id
+    const oldPath = `/u/${await currentId(previous)}`
+    const publish = async (body, author = cookie) => {
+      const response = await request('/posts', { cookie: author, form: { body, designation: 'opinion' } })
+      assert.equal(response.status, 303)
+      return response.headers.get('location')
+    }
+
+    const body = `Before rename [[u/${previous.toUpperCase()}]], and u/${available}.`
+    const original = await publish(body)
+    const oldReply = await request(`${original}/replies`, { cookie, form: {
+      body: `This reply links to ${origin.origin}/u/${previous}?tab=posts#top.`,
+    } })
+    assert.equal(oldReply.status, 303)
+    const legacy = await publish(`Legacy content u/${previous}.`)
+    await db.query('DELETE FROM iveki.content_profile_links WHERE content_id = $1', [legacy.split('/').at(-1)])
+
+    assert.ok((await (await request(original)).text()).includes(`<a href="${oldPath}">u/${previous}</a>`))
+    assert.equal((await request('/settings/profile', { cookie, form: {
+      username: renamed, displayName: 'Original owner',
+    } })).headers.get('location'), `/u/${renamed}`)
+    assert.equal((await request(`/u/${previous}`)).status, 404)
+    const claimant = session(await signup(previous, 'New owner'))
+    const newPath = `/u/${await currentId(previous)}`
+    assert.notEqual(oldPath, newPath)
+    await signup(available, 'Previously unclaimed')
+    const updatedBody = `${body} Edited after reuse.`
+    assert.equal((await request(`${original}/edit`, { cookie, form: { body: updatedBody, designation: 'opinion' } })).status, 303)
+
+    const current = await publish(`After reuse u/${previous}.`, claimant)
+    const newReply = await request(`${original}/replies`, { cookie: claimant, form: { body: `After reuse u/${previous}.` } })
+    assert.equal(newReply.status, 303)
+    const originalPost = await (await request(original)).text()
+    assert.ok(originalPost.includes(`Before rename <a href="${oldPath}">u/${renamed}</a>, and u/${available}.`))
+    assert.ok(originalPost.includes(`This reply links to <a href="${oldPath}?tab=posts#top">u/${renamed}</a>.`))
+    assert.ok(originalPost.includes(`After reuse <a href="${newPath}">u/${previous}</a>.`))
+    assert.ok((await (await request(current)).text()).includes(`After reuse <a href="${newPath}">u/${previous}</a>.`))
+    assert.ok((await (await request(legacy)).text()).includes(`Legacy content <a href="/u/${previous}">u/${previous}</a>.`))
+    assert.equal((await request(oldPath)).headers.get('location'), `/u/${renamed}`)
+    assert.equal((await request(newPath)).headers.get('location'), `/u/${previous}`)
+    assert.equal((await db.query('SELECT body FROM iveki.posts WHERE content_id = $1', [original.split('/').at(-1)])).rows[0].body, updatedBody)
+  })
+
+  await t.test('edits and deletes owned content and delivers private notifications for replies and follows', async () => {
+    const owner = session(await signup('owner-social', 'Social Owner'))
+    const reader = session(await signup('reader-social', 'Social Reader'))
+    const outsider = session(await signup('other-social', 'Social Outsider'))
+    const postForm = { body: 'Original social post', designation: 'opinion' }
+    const post = (await request('/posts', { cookie: owner, form: postForm })).headers.get('location')
+    const reply = async (cookie, body, parentId) => {
+      const response = await request(`${post}/replies`, { cookie, form: { body, parentId: parentId ?? '' }, accept: 'application/json' })
+      assert.equal(response.status, 201)
+      return (await response.json()).id
+    }
+    const branch = await reply(reader, 'Original reply to delete')
+    const child = await reply(owner, 'Child reply survives', branch)
+    const leaf = await reply(owner, 'Deleted leaf')
+    const edit = `${post}/reply/${branch}/edit`
+    const remove = `${post}/reply/${branch}/delete`
+    assert.equal((await request('/notifications')).headers.get('location'), '/login')
+    assert.equal((await request('/u/owner-social/follow', { cookie: reader, form: {} })).status, 303)
+    assert.equal((await request('/u/owner-social/follow', { cookie: reader, form: {} })).status, 303)
+    const inbox = async cookie => (await request('/notifications', { cookie })).text()
+    const ownerInbox = await inbox(owner)
+    assert.equal(ownerInbox.split('followed you.').length - 1, 1)
+    assert.equal(ownerInbox.split('replied to your post.').length - 1, 1)
+    const notification = notificationAction(ownerInbox, 'replied to your post.')
+    const followNotice = notificationAction(ownerInbox, 'followed you.')
+    assert.match(ownerInbox, /Notifications, 2 unread/)
+    assert.match(await inbox(reader), /replied to your reply/)
+    assert.match(await inbox(outsider), /No notifications yet/)
+    assert.equal((await request(notification, { cookie: reader, form: {} })).headers.get('location'), '/notifications')
+    assert.equal((await request(notification.replace('/open', '/delete'), { cookie: reader, form: {} })).status, 404)
+    assert.match(await inbox(owner), /Notifications, 2 unread/)
+    assert.equal((await request(notification, { cookie: owner, form: {} })).headers.get('location'), `${post}/reply/${branch}`)
+    const afterOpening = await inbox(owner)
+    assert.match(afterOpening, /Notifications, 1 unread/)
+    assert.match(afterOpening, /Clear read/)
+    assert.equal((await request('/notifications/clear-read', { cookie: owner, form: {}, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.equal((await request('/notifications/clear-read', { cookie: owner, form: {} })).status, 303)
+    const afterClearing = await inbox(owner)
+    assert.doesNotMatch(afterClearing, /replied to your post|Clear read/)
+    assert.match(afterClearing, /followed you|Notifications, 1 unread/)
+    assert.equal((await request(followNotice.replace('/open', '/delete'), { cookie: owner, form: {} })).status, 303)
+    assert.equal((await request('/u/owner-social/follow', { cookie: reader, form: {} })).status, 303)
+    assert.match(await inbox(owner), /No notifications yet/)
+    assert.doesNotMatch(await inbox(owner), /Notifications, \d+ unread|data-unread=/)
+    assert.match(await inbox(reader), /Notifications, 1 unread/)
+    assert.equal((await request('/notifications/read', { cookie: reader, form: {} })).status, 303)
+    assert.doesNotMatch(await inbox(reader), /Notifications, \d+ unread|data-unread=/)
+    assert.equal((await request('/u/owner-social/unfollow', { cookie: reader, form: {} })).status, 303)
+    assert.doesNotMatch(await inbox(owner), /followed you/)
+
+    assert.equal((await request(edit, { cookie: owner })).status, 403)
+    assert.equal((await request(remove, { cookie: owner, form: {} })).status, 403)
+    assert.equal((await request(`${post}/edit`, { cookie: reader, form: postForm })).status, 403)
+    assert.equal((await request(`${post}/delete`, { cookie: reader, form: {} })).status, 403)
+    assert.equal((await request(edit, { cookie: reader, form: { body: 'Blocked cross-origin' }, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.equal((await request(edit, { cookie: reader, form: { body: ' ' }, accept: 'application/json' })).status, 400)
+    assert.match(await (await request(edit, { cookie: reader })).text(), /Original reply to delete/)
+    assert.equal((await request(edit, { cookie: reader, form: { body: 'Updated reply' }, accept: 'application/json' })).status, 204)
+    assert.equal((await request(`${post}/edit`, { cookie: owner, form: { body: 'Updated post', designation: 'claim' } })).status, 303)
+    const edited = await (await request(post, { cookie: reader })).text()
+    assert.match(edited, /Updated post/)
+    assert.match(edited, /Updated reply/)
+    assert.equal(edited.split('>Edited</span>').length - 1, 2)
+    assert.doesNotMatch(edited, /Edit post<\/a>/)
+    assert.match(edited, /Edit reply<\/a>/)
+
+    assert.equal((await request(remove, { cookie: reader, form: {}, accept: 'application/json' })).status, 204)
+    assert.equal((await request(`${post}/reply/${leaf}/delete`, { cookie: owner, form: {} })).status, 303)
+    assert.equal((await request(`${post}/reply/${leaf}`)).status, 404)
+    assert.equal((await request(`${post}/reply/${child}`)).status, 302)
+    assert.equal((await request(`${post}/replies`, { cookie: reader, form: { parentId: branch, body: 'Reply to deleted' } })).status, 404)
+    await reply(reader, 'More after the deleted ancestor', child)
+    const thread = await (await request(post)).text()
+    assert.match(thread, /Reply deleted/)
+    assert.match(thread, /Child reply survives/)
+    assert.match(thread, /More after the deleted ancestor/)
+    assert.match(thread, /Replies \(2\)/)
+    assert.doesNotMatch(thread, /Updated reply|Original reply to delete|Deleted leaf/)
+    assert.ok(!(await inbox(owner)).includes(notification))
+    assert.match(await inbox(reader), /replied to your reply/)
+
+    assert.equal((await request(`${post}/delete`, { cookie: owner, form: {} })).headers.get('location'), '/')
+    assert.equal((await request(post)).status, 404)
+    assert.equal((await request(`${post}/reply/${child}`)).status, 404)
+    assert.doesNotMatch(await (await request('/search?q=Updated%20post')).text(), /<h2 id="search-posts">/)
+    assert.match(await inbox(reader), /No notifications yet/)
+    assert.match(await inbox(owner), /No notifications yet/)
+  })
+
+  await t.test('likes posts and replies publicly and keeps saved items private and visible only while readable', async () => {
+    const author = session(await signup('interact-author', 'Interaction Author'))
+    const reader = session(await signup('interact-reader', 'Interaction Reader'))
+    const post = (await request('/posts', { cookie: author, form: {
+      body: 'A post to save privately', designation: 'opinion',
+    } })).headers.get('location')
+    const id = post.split('/').at(-1)
+    const reply = async (body, parentId) => {
+      const response = await request(`${post}/replies`, { cookie: author, accept: 'application/json', form: { body, parentId: parentId ?? '' } })
+      assert.equal(response.status, 201)
+      return (await response.json()).id
+    }
+    const parent = await reply('Ancestor of the saved reply')
+    const child = await reply('A reply to save privately', parent)
+    const action = (target, type, active, cookie = reader) => request(`/content/${target}/${type}`, {
+      cookie, accept: 'application/json', form: { active },
+    })
+    assert.equal((await request('/saved')).headers.get('location'), '/login')
+    assert.equal((await action(id, 'like', 'invalid')).status, 400)
+    assert.equal((await request(`/content/${id}/like`, { form: { active: '1' } })).status, 401)
+    assert.equal((await request(`/content/${id}/bookmark`, { cookie: reader, form: { active: '1' }, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.deepEqual(await (await action(id, 'like', '1')).json(), { active: true, allowed: true, count: 1 })
+    assert.deepEqual(await (await action(id, 'like', '1')).json(), { active: true, allowed: true, count: 1 })
+    assert.deepEqual(await (await action(id, 'like', '1', author)).json(), { active: true, allowed: true, count: 2 })
+    assert.deepEqual(await (await action(child, 'like', '1')).json(), { active: true, allowed: true, count: 1 })
+    const guest = await (await request(post)).text()
+    assert.match(guest, /Sign in to like this post\. 2 likes/)
+    assert.match(guest, /Sign in to like this reply\. 1 like\./)
+    assert.deepEqual(await (await action(id, 'like', '0')).json(), { active: false, allowed: true, count: 1 })
+
+    assert.deepEqual(await (await action(id, 'bookmark', '1')).json(), { active: true, allowed: true })
+    assert.deepEqual(await (await action(child, 'bookmark', '1')).json(), { active: true, allowed: true })
+    assert.deepEqual(await (await action(child, 'bookmark', '1')).json(), { active: true, allowed: true })
+    const saved = async cookie => (await request('/saved', { cookie })).text()
+    const readerSaved = await saved(reader)
+    assert.equal(readerSaved.split('data-saved-item=').length - 1, 2)
+    assert.ok(readerSaved.includes(`href="${post}/reply/${child}">Open reply</a>`))
+    assert.ok(readerSaved.indexOf('A reply to save privately') < readerSaved.indexOf('A post to save privately'))
+    assert.doesNotMatch(await saved(author), /A reply to save privately|A post to save privately/)
+    assert.match(await saved(author), /Nothing saved yet/)
+    const { rows: [authorId] } = await db.query("SELECT account_id FROM iveki.usernames WHERE username = 'interact-author'")
+    await transaction(db, client => recordPrivilege(client, { accountId: authorId.account_id, action: 'bookmark.create',
+      decision: 'restrict', reason: 'Test bookmark permission' }))
+    assert.equal((await action(id, 'bookmark', '1', author)).status, 403)
+
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [parent])
+    assert.doesNotMatch(await saved(reader), /A reply to save privately/)
+    assert.equal((await action(child, 'like', '1')).status, 404)
+    assert.equal((await action(child, 'bookmark', '1')).status, 404)
+    await db.query("UPDATE iveki.content SET moderation = 'visible' WHERE id = $1", [parent])
+    assert.equal((await request(`${post}/reply/${parent}/delete`, { cookie: author, form: {} })).status, 303)
+    assert.match(await saved(reader), /A reply to save privately/)
+    assert.equal((await action(parent, 'bookmark', '1')).status, 404)
+    assert.deepEqual(await (await action(child, 'bookmark', '0')).json(), { active: false, allowed: true })
+    assert.doesNotMatch(await saved(reader), /A reply to save privately/)
+    assert.match(await saved(reader), /A post to save privately/)
+    assert.equal((await request(`${post}/delete`, { cookie: author, form: {} })).status, 303)
+    assert.doesNotMatch(await saved(reader), /A post to save privately/)
+  })
+
+  await t.test('features a recent post or forum topic that needs a reply on the first Discover page', async t => {
+    const { cookie: author } = await fixture('discover-writer', 'Discover Writer')
+    const { cookie: reader } = await fixture('discover-reader', 'Discover Reader')
+    const posts = []
+    for (let i = 0; i < 22; i++) {
+      const published = await request('/posts', {
+        cookie: author, form: { body: `Discover test post ${i}`, designation: 'opinion' },
+      })
+      assert.equal(published.status, 303)
+      posts.push(published.headers.get('location'))
+    }
+    const ids = posts.map(post => post.split('/').at(-1))
+    await db.query(`UPDATE iveki.content c SET created_at = now() - (22 - seed.position) * interval '1 millisecond'
+      FROM unnest($1::uuid[]) WITH ORDINALITY AS seed(id, position) WHERE c.id = seed.id`, [ids])
+    const featured = posts[2]
+    const reply = async (post, cookie, body, parentId = '') => {
+      const response = await request(`${post}/replies`, { cookie, form: { body, parentId }, accept: 'application/json' })
+      assert.equal(response.status, 201)
+      return (await response.json()).id
+    }
+    for (const post of posts.slice(3)) await reply(post, reader, 'An answer from another member.')
+    await reply(featured, author, 'A self-reply.')
+    const hiddenRoot = await reply(featured, author, 'Root of a private branch.')
+    await reply(featured, reader, 'An answer in the private branch.', hiddenRoot)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [hiddenRoot])
+
+    const highlight = /data-needs-reply=""/
+    const cards = html => [...html.matchAll(/data-post-url="([^"]+)"/g)].map(([, path]) => path)
+    const first = await (await request('/')).text()
+    assert.equal([...first.matchAll(/data-needs-reply=""/g)].length, 1)
+    assert.deepEqual(cards(first), [featured, ...posts.slice(3).reverse()])
+    assert.match(first, /Needs a reply/)
+    assert.doesNotMatch(await (await request('/', { cookie: author })).text(), highlight)
+    const older = first.match(/href="(\/\?before=[^"]+)"/)?.[1]
+    assert.ok(older)
+    assert.ok(decodeURIComponent(older).endsWith(`|${ids[2]}`))
+    const second = await (await request(older)).text()
+    assert.deepEqual(cards(second).slice(0, 2), posts.slice(0, 2).reverse())
+    assert.ok(!cards(second).includes(featured))
+    assert.doesNotMatch(second, highlight)
+    assert.doesNotMatch(await (await request('/?type=opinion')).text(), highlight)
+    assert.doesNotMatch(await (await request('/following', { cookie: author })).text(), highlight)
+    assert.doesNotMatch(await (await request('/u/discover-writer', { cookie: author })).text(), highlight)
+
+    const answer = await reply(featured, reader, 'A public answer.')
+    const thread = await (await request(`${featured}/replies`, { cookie: author })).text()
+    assert.match(thread, /data-discussion-answered=""/)
+    const answered = await (await request('/')).text()
+    assert.doesNotMatch(answered, highlight)
+    assert.deepEqual(cards(answered), posts.slice(2).reverse())
+    assert.equal((await request(`${featured}/reply/${answer}/delete`, { cookie: reader, form: {} })).status, 303)
+    assert.match(await (await request('/')).text(), highlight)
+
+    const portal = '/p/first-reply-workshop'
+    assert.equal((await request('/portals/new', { cookie: author, form: { name: 'First Reply Workshop' } })).status, 303)
+    let topicId
+    const topicReplies = []
+    t.after(async () => {
+      await db.query('DELETE FROM iveki.content WHERE id = ANY($1::uuid[])', [topicReplies])
+      if (topicId) await db.query('DELETE FROM iveki.content WHERE id = $1', [topicId])
+      await db.query('DELETE FROM iveki.portals WHERE slug = $1', ['first-reply-workshop'])
+    })
+    assert.equal((await request(`${portal}/settings/forum`, { cookie: author, form: { name: 'General' } })).status, 303)
+    const created = await request(`${portal}/forum/new`, {
+      cookie: author, form: { category: 'general', title: 'A topic that needs a reply', body: 'Looking for a conversation.' },
+    })
+    assert.equal(created.status, 303)
+    const topic = created.headers.get('location')
+    topicId = topic.split('/').at(-1)
+    topicReplies.push(await reply(topic, author, 'A self-reply in a forum topic.'))
+    const home = await (await request('/')).text()
+    assert.ok(home.includes(`data-forum-topic="${topicId}"><p class="needs-reply" data-needs-reply=""`))
+    assert.equal([...home.matchAll(/data-needs-reply=""/g)].length, 1)
+    topicReplies.push(await reply(topic, reader, 'The first reply from another account.'))
+    assert.doesNotMatch(await (await request('/')).text(), highlight)
+  })
+
+  await t.test('reposts and quotes public posts while keeping Following ordered, deduplicated, and pageable', async () => {
+    const author = session(await signup('share-author', 'Sharing Author'))
+    const sharer = session(await signup('share-member', 'Sharing Member'))
+    const reader = session(await signup('share-reader', 'Sharing Reader'))
+    const publish = async (cookie, body) => {
+      const response = await request('/posts', { cookie, form: { body, designation: 'opinion' } })
+      assert.equal(response.status, 303)
+      return response.headers.get('location')
+    }
+    const old = await publish(sharer, 'Older post for Following cursor')
+    const original = await publish(author, 'The original content for sharing')
+    const originalCard = `data-post-url="${original}"`
+    const follow = username => request(`/u/${username}/follow`, { cookie: reader, form: {} })
+    const following = async (path = '/following') => (await request(path, { cookie: reader })).text()
+    const repost = active => request(`${original}/repost`, { cookie: sharer, form: { active }, accept: 'application/json' })
+
+    assert.equal((await follow('share-member')).status, 303)
+    assert.doesNotMatch(await following(), /The original content for sharing/)
+    assert.equal((await request(`${original}/repost`, { form: { active: '1' } })).status, 401)
+    assert.equal((await request(`${original}/repost`, { cookie: sharer, form: { active: '1' }, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.deepEqual(await (await repost('1')).json(), { active: true, allowed: true, count: 1 })
+    assert.deepEqual(await (await repost('1')).json(), { active: true, allowed: true, count: 1 })
+    const sharedFeed = await following()
+    assert.ok(sharedFeed.includes(originalCard))
+    assert.match(sharedFeed, /Sharing Member<\/a> reposted/)
+    assert.ok(sharedFeed.indexOf(originalCard) < sharedFeed.indexOf(`data-post-url="${old}"`))
+    const profile = async () => (await request('/u/share-member')).text()
+    const sharedProfile = await profile()
+    assert.ok(sharedProfile.includes(originalCard))
+    assert.match(sharedProfile, /Sharing Member<\/a> reposted/)
+    assert.match(sharedProfile, /<strong>2<\/strong> Posts/)
+    assert.match(await (await request(original, { cookie: sharer })).text(), /data-repost-profile="\/u\/share-member"/)
+
+    const { rows: [account] } = await db.query("SELECT account_id FROM iveki.usernames WHERE username = 'share-member'")
+    await db.query(`WITH added AS (
+      INSERT INTO iveki.content (kind, author_id, owner_id, created_at)
+      SELECT 'post', $1, $1, now() + s * interval '1 second' FROM generate_series(1, 19) s RETURNING id
+    ) INSERT INTO iveki.posts (content_id, designation, body) SELECT id, 'claim', 'Newer Following item' FROM added`, [account.account_id])
+    const pageOne = await following()
+    const cursor = pageOne.match(/href="(\/following\?before=[^"]+)"/)?.[1]
+    assert.ok(cursor)
+    assert.doesNotMatch(pageOne, /Older post for Following cursor/)
+    assert.match(await following(cursor), /Older post for Following cursor/)
+    assert.deepEqual(await (await repost('0')).json(), { active: false, allowed: true, count: 0 })
+    assert.match(await following(cursor), /Older post for Following cursor/)
+    assert.doesNotMatch(await following(), /The original content for sharing/)
+    assert.doesNotMatch(await profile(), /The original content for sharing|Sharing Member<\/a> reposted/)
+
+    assert.equal((await follow('share-author')).status, 303)
+    assert.equal((await repost('1')).status, 200)
+    assert.equal((await following()).split(originalCard).length - 1, 1)
+    const preview = await (await request(`${original}/quote`, { cookie: sharer })).text()
+    assert.match(preview, /The original content for sharing/)
+    const invalid = await request(`${original}/quote`, { cookie: sharer, accept: 'application/json', form: { body: ' ', designation: 'opinion' } })
+    assert.equal(invalid.status, 400)
+    const quoted = await request(`${original}/quote`, { cookie: sharer, accept: 'application/json', form: {
+      body: 'My comment as a quote post', designation: 'claim',
+    } })
+    assert.equal(quoted.status, 201)
+    const { url: quote } = await quoted.json()
+    const detail = async () => (await request(quote)).text()
+    assert.match(await detail(), /My comment as a quote post/)
+    assert.ok((await detail()).includes(`class="quote-author" href="${original}"`))
+    assert.match(await (await request('/u/share-member')).text(), /My comment as a quote post/)
+    assert.equal((await request(`${original}/delete`, { cookie: author, form: {} })).status, 303)
+    assert.equal((await repost('1')).status, 404)
+    assert.equal((await request(`${original}/quote`, { cookie: sharer })).status, 404)
+    const unavailable = await detail()
+    assert.match(unavailable, /My comment as a quote post/)
+    assert.match(unavailable, /Original post unavailable/)
+    assert.doesNotMatch(unavailable, /The original content for sharing|Sharing Author/)
+    assert.doesNotMatch(await following(), new RegExp(originalCard))
+    assert.doesNotMatch(await profile(), new RegExp(originalCard))
+  })
+
+  await t.test('suggests accounts and delivers stable, deduplicated mention notifications', async () => {
+    const author = await fixture('mention-author', 'Mention Author')
+    const target = await fixture('mention-target', 'Mention Target')
+    const other = await fixture('mention-other', 'Mention Other')
+    const feed = await (await request('/', { cookie: author.cookie })).text()
+    assert.match(feed, /<script type="module" src="\/assets\/mentions\.js">/)
+    assert.match(feed, /<script type="module" src="\/assets\/replies\.js">/)
+    const suggestions = await request('/mentions/suggestions?q=MENTION-T', { cookie: author.cookie })
+    assert.deepEqual(await suggestions.json(), [{ username: 'mention-target', display_name: 'Mention Target' }])
+    assert.deepEqual(await (await request('/mentions/suggestions?q=%25', { cookie: author.cookie })).json(), [])
+    assert.equal((await request('/mentions/suggestions?q=mention')).headers.get('location'), '/login')
+    const publish = async body => {
+      const result = await request('/posts', { cookie: author.cookie, form: { body, designation: 'opinion' } })
+      assert.equal(result.status, 303)
+      return result.headers.get('location')
+    }
+    const inbox = async actor => (await request('/notifications', { cookie: actor.cookie })).text()
+    const targetPath = `/u/${target.id}`
+    const post = await publish('Hey @MENTION-TARGET and @mention-target. Quiet u/mention-other. Email to mention-other@example.com. Self @mention-author. Unknown @mention-missing.')
+    const published = await (await request(post)).text()
+    assert.equal(published.split(`<a href="${targetPath}">@mention-target</a>`).length - 1, 2)
+    assert.match(published, /Unknown @mention-missing\./)
+    assert.doesNotMatch(published, /href="\/u\/mention-missing"/)
+    const targetInbox = await inbox(target)
+    assert.equal(targetInbox.split('mentioned you in a post.').length - 1, 1)
+    const originalNotice = notificationAction(targetInbox, 'mentioned you in a post.')
+    assert.equal((await request(originalNotice, { cookie: target.cookie, form: {} })).headers.get('location'), post)
+    assert.doesNotMatch(await inbox(other), /mentioned you/)
+    assert.doesNotMatch(await inbox(author), /mentioned you/)
+
+    const written = await request(`${post}/replies`, { cookie: target.cookie, accept: 'application/json', form: {
+      body: 'Direct reply to @mention-author, also for @mention-other.',
+    } })
+    assert.equal(written.status, 201)
+    const replyId = (await written.json()).id
+    assert.match(await inbox(author), /replied to your post/)
+    assert.doesNotMatch(await inbox(author), /mentioned you/)
+    assert.match(await inbox(other), /mentioned you in a reply/)
+    const replyNotice = notificationAction(await inbox(other), 'mentioned you in a reply.')
+    assert.equal((await request(replyNotice, { cookie: other.cookie, form: {} })).headers.get('location'), `${post}/reply/${replyId}`)
+
+    const profileChange = await request('/settings/profile', { cookie: target.cookie, form: {
+      username: 'renamed-target', displayName: 'Mention Target',
+    } })
+    assert.equal(profileChange.headers.get('location'), '/u/renamed-target')
+    const claimant = await fixture('mention-target', 'New Owner')
+    assert.ok((await (await request(post)).text()).includes(`<a href="${targetPath}">@renamed-target</a>`))
+    assert.equal((await request(targetPath)).headers.get('location'), '/u/renamed-target')
+    assert.doesNotMatch(await inbox(claimant), /mentioned you/)
+    const next = await publish('This is for @mention-target now.')
+    const claimantNotice = notificationAction(await inbox(claimant), 'mentioned you in a post.')
+    assert.equal((await request(claimantNotice, { cookie: claimant.cookie, form: {} })).headers.get('location'), next)
+    assert.ok(!(await inbox(target)).includes(claimantNotice))
+
+    const edit = body => request(`${post}/edit`, { cookie: author.cookie, form: { body, designation: 'opinion' } })
+    assert.equal((await edit('Changing this to a quiet u/mention-target link.')).status, 303)
+    assert.ok(!(await inbox(target)).includes(originalNotice))
+    assert.equal((await edit('Now explicitly tagging @mention-target and @mention-other.')).status, 303)
+    assert.ok((await inbox(target)).includes(originalNotice))
+    assert.ok(!(await inbox(claimant)).includes(originalNotice))
+    assert.match(await inbox(other), /mentioned you in a post/)
+    const otherNotice = notificationAction(await inbox(other), 'mentioned you in a post.')
+    assert.equal((await request(otherNotice.replace('/open', '/delete'), { cookie: other.cookie, form: {} })).status, 303)
+    assert.equal((await edit('Still tagging @mention-other.')).status, 303)
+    assert.ok(!(await inbox(other)).includes(otherNotice))
+    assert.equal((await request(`${post}/delete`, { cookie: author.cookie, form: {} })).status, 303)
+    assert.doesNotMatch(await inbox(other), /mentioned you/)
+  })
+
+  await t.test('lets ordinary members create public portals and limits management to their owners', async () => {
+    const owner = await fixture('portal-creator', 'Portal Creator')
+    const reader = await fixture('portal-reader', 'Portal Reader')
+    const create = '/portals/new'
+    const path = '/p/field-notes'
+    const directory = async cookie => (await request('/portals', { cookie })).text()
+    const draft = { name: 'Field Notes', description: 'A public place for field notes.',
+      welcome: 'Welcome, readers! <script>example</script>', accent: 'teal' }
+    assert.match(await (await request('/')).text(), /<nav aria-label="Main navigation"><a[^>]*href="\/portals"[^>]*aria-label="Portals"[^>]*>.*<span>Portals<\/span><\/a><\/nav>/)
+    assert.match(await directory(), /No public portals yet/)
+    assert.match(await directory(owner.cookie), /href="\/portals\/new"[^>]*>Create a portal/)
+    assert.equal((await request(create)).headers.get('location'), '/login')
+    assert.equal((await request(create, { cookie: owner.cookie })).status, 200)
+    assert.equal((await request(create, { form: draft })).status, 401)
+    assert.equal((await request(create, { cookie: owner.cookie, form: draft, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    const invalid = await request(create, { cookie: owner.cookie, form: { ...draft, slug: 'field/notes' } })
+    assert.equal(invalid.status, 400)
+    const invalidForm = await invalid.text()
+    assert.match(invalidForm, /separated by single hyphens/)
+    assert.match(invalidForm, /value="Field Notes"/)
+
+    const made = await request(create, { cookie: owner.cookie, form: { ...draft, ownerId: reader.id } })
+    assert.equal(made.status, 303)
+    assert.equal(made.headers.get('location'), path)
+    const listed = await directory()
+    assert.match(listed, /class="[^"]*\bui-content-card\b[^"]*\bportal-directory-item\b/)
+    assert.match(listed, /class="ui-card-title" href="\/p\/field-notes"/)
+    const conflict = await request(create, { cookie: reader.cookie, form: { ...draft, slug: 'FIELD-NOTES' } })
+    assert.equal(conflict.status, 409)
+    assert.match(await conflict.text(), /That portal address is already in use/)
+    const { rows: [portal] } = await db.query('SELECT id, owner_id FROM iveki.portals WHERE slug = $1', ['field-notes'])
+    assert.equal(portal.owner_id, owner.id)
+    assert.equal((await request('/p/FIELD-NOTES')).headers.get('location'), path)
+    assert.equal((await request('/p/missing')).status, 404)
+
+    const landing = await (await request(path)).text()
+    assert.match(landing, /<h1 class="portal-bar-name">p\/field-notes<\/h1>/)
+    assert.match(landing, /A public place for field notes/)
+    assert.match(landing, /accent-teal/)
+    assert.match(landing, /href="\/u\/portal-creator"[^>]*>Portal Creator/)
+    assert.match(landing, /href="\/p\/field-notes\/members"[^>]*>.*?<strong>1<\/strong> member/)
+    assert.match(landing, /aria-label="Portal Creator, portal creator"/)
+    assert.doesNotMatch(landing, /All portals/)
+    assert.doesNotMatch(landing, /aria-label="Portal Reader"/)
+    assert.match(landing, /Welcome, readers! &lt;script&gt;example&lt;\/script&gt;/)
+    assert.doesNotMatch(landing, /field-notes\/settings/)
+    assert.match(await directory(), /href="\/p\/field-notes" data-portal-preview="field-notes">p\/field-notes/)
+    const ownerLanding = await (await request(path, { cookie: owner.cookie })).text()
+    assert.match(ownerLanding, /href="\/p\/field-notes\/settings" aria-label="Portal settings"[^>]*><svg[^>]*lucide-settings/)
+    assert.doesNotMatch(ownerLanding, /data-open-image-editor="portal"|data-image-editor="portal"/)
+
+    const settings = `${path}/settings`
+    const deletion = `${path}/delete`
+    assert.equal((await request(settings)).headers.get('location'), '/login')
+    const ownerSettings = await (await request(settings, { cookie: owner.cookie })).text()
+    assert.match(ownerSettings, /value="Field Notes"/)
+    assert.match(ownerSettings, /<input\b(?=[^>]*type="radio")(?=[^>]*name="accent")(?=[^>]*value="teal")(?=[^>]*aria-label="Teal")(?=[^>]*checked="")[^>]*>/)
+    assert.match(ownerSettings, />Add image<\/button>/)
+    assert.match(ownerSettings, /href="\/p\/field-notes\/delete"[^>]*>Delete portal/)
+    await transaction(db, client => recordPrivilege(client, { accountId: reader.id, action: 'portal.update',
+      decision: 'grant', reason: 'Test portal ownership independent of platform privilege grants' }))
+    assert.equal((await request(settings, { cookie: reader.cookie })).status, 403)
+    assert.equal((await request(settings, { cookie: reader.cookie, form: { name: 'Taken over' } })).status, 403)
+    assert.equal((await request(deletion, { cookie: reader.cookie, form: { portalId: portal.id } })).status, 403)
+    assert.equal((await request(deletion, { cookie: owner.cookie, form: { portalId: randomUUID() } })).status, 409)
+    assert.match(await (await request(deletion, { cookie: owner.cookie })).text(), /Delete p\/field-notes\?/)
+    assert.equal(await can(db, owner, 'flag.review'), false)
+    assert.equal(await can(db, owner, 'post.delete', { accountId: reader.id }), false)
+
+    const changed = await request(settings, { cookie: owner.cookie, form: {
+      name: 'Field Research', description: 'Updated field notes.', welcome: 'Share your field journal.',
+      accent: 'blue', slug: 'new-address', ownerId: reader.id,
+    } })
+    assert.equal(changed.status, 303)
+    assert.equal(changed.headers.get('location'), path)
+    assert.equal((await request('/p/new-address')).status, 404)
+    assert.equal((await db.query('SELECT owner_id FROM iveki.portals WHERE id = $1', [portal.id])).rows[0].owner_id, owner.id)
+    assert.match(await directory(), /href="\/p\/field-notes" data-portal-preview="field-notes">p\/field-notes/)
+    const updated = await (await request(path)).text()
+    assert.match(updated, /accent-blue/)
+    assert.match(updated, /Share your field journal/)
+    assert.doesNotMatch(updated, /Welcome, readers!/)
+    const post = await request('/posts', { cookie: reader.cookie,
+      form: { body: 'See p/field-notes.', designation: 'opinion' } })
+    assert.equal(post.status, 303)
+    assert.match(await (await request(post.headers.get('location'))).text(), /<a href="\/p\/field-notes">p\/field-notes<\/a>\./)
+
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const endpoint = `/portals/${portal.id}/image`
+    assert.equal((await request(endpoint, { upload: png, cookie: reader.cookie })).status, 403)
+    const upload = async () => {
+      const response = await request(endpoint, { upload: png, cookie: owner.cookie })
+      assert.equal(response.status, 201)
+      return response.json()
+    }
+    const remove = id => request(`${endpoint}?id=${id}`, { method: 'DELETE', cookie: owner.cookie })
+    const image = await upload()
+    const publicImage = await request(image.url)
+    assert.equal(publicImage.headers.get('content-type'), 'image/png')
+    assert.deepEqual(Buffer.from(await publicImage.arrayBuffer()), png)
+    assert.ok((await (await request(path)).text()).includes(`src="${image.url}"`))
+    assert.ok((await directory()).includes(`src="${image.url}"`))
+    const replacement = await upload()
+    assert.equal((await remove(image.id)).status, 409)
+    assert.equal((await request(image.url)).status, 404)
+    assert.equal(await store.get(image.id), null)
+    assert.equal((await remove(replacement.id)).status, 204)
+    assert.equal((await request(replacement.url)).status, 404)
+    assert.equal(await store.get(replacement.id), null)
+    assert.match(await (await request(settings, { cookie: owner.cookie })).text(), />Add image<\/button>/)
+    const last = await upload()
+
+    await db.query(`WITH accounts AS (
+      INSERT INTO iveki.accounts (id) SELECT gen_random_uuid() FROM generate_series(1, 25) RETURNING id
+    ), profiles AS (
+      INSERT INTO iveki.profiles (account_id, display_name)
+      SELECT id, 'Roster ' || lpad((row_number() OVER (ORDER BY id))::text, 2, '0') FROM accounts RETURNING account_id
+    ) INSERT INTO iveki.portal_follows (portal_id, account_id)
+      SELECT $1::uuid, account_id FROM profiles UNION ALL SELECT $1::uuid, $2::uuid`, [portal.id, owner.id])
+    const rosterPreview = await (await request(path)).text()
+    assert.match(rosterPreview, /View all 26 members/)
+    assert.match(rosterPreview, /aria-label="Roster 07"/)
+    assert.doesNotMatch(rosterPreview, /aria-label="Roster 08"/)
+    const roster = await (await request(`${path}/members`)).text()
+    assert.match(roster, /p\/field-notes members/)
+    assert.equal([...roster.matchAll(/class="person"/g)].length, 24)
+    assert.ok(roster.indexOf('>Portal Creator<') < roster.indexOf('>Roster 01<'))
+    const moreMembers = roster.match(/href="(\/p\/field-notes\/members\?after=[^"]+)"/)?.[1]
+    assert.ok(moreMembers)
+    const remaining = await (await request(moreMembers)).text()
+    assert.equal([...remaining.matchAll(/class="person"/g)].length, 2)
+    assert.match(remaining, />Roster 24<.*>Roster 25</)
+
+    for (const action of ['portal.update', 'portal.create']) {
+      await transaction(db, client => recordPrivilege(client, { accountId: owner.id, action,
+        decision: 'restrict', reason: 'Test platform restrictions on portal writes' }))
+    }
+    assert.doesNotMatch(await (await request(path, { cookie: owner.cookie })).text(), /field-notes\/settings/)
+    assert.doesNotMatch(await directory(owner.cookie), /href="\/portals\/new"/)
+    assert.equal((await request(settings, { cookie: owner.cookie, form: draft })).status, 403)
+    assert.equal((await request(create, { cookie: owner.cookie, form: { name: 'Another portal' } })).status, 403)
+    assert.equal((await request(deletion, { cookie: owner.cookie, form: { portalId: portal.id } })).status, 403)
+    assert.equal((await request(endpoint, { upload: png, cookie: owner.cookie })).status, 403)
+    await transaction(db, client => recordPrivilege(client, { accountId: owner.id, action: 'portal.update',
+      decision: 'reset', reason: 'Enable owner to delete the test portal' }))
+    const removed = await request(deletion, { cookie: owner.cookie, form: { portalId: portal.id } })
+    assert.equal(removed.status, 303)
+    assert.equal(removed.headers.get('location'), '/portals')
+    assert.equal((await request(path)).status, 404)
+    assert.doesNotMatch(await directory(), /field-notes/)
+    assert.equal((await request(last.url)).status, 404)
+    assert.equal(await store.get(last.id), null)
+    assert.equal((await request(create, { cookie: reader.cookie, form: { ...draft, slug: 'field-notes' } })).status, 303)
+  })
+
+  await t.test('saves custom portal colors and only converts types toward Community', async () => {
+    const owner = await fixture('portal-artist', 'Portal Artist')
+    const cookie = owner.cookie
+    const create = '/portals/new'
+    const path = '/p/book-series'
+    const settings = `${path}/settings`
+    const form = { name: 'Book Series', accent: 'custom', customAccent: '#B04EF0', portalType: 'creator-run' }
+    const view = await (await request(create, { cookie })).text()
+    assert.equal([...view.matchAll(/name="accent"/g)].length, 21)
+    assert.match(view, /type="color"/)
+    assert.match(view, /A place for a shared topic, company, or organization/)
+    assert.match(view, /An official space for your own work/)
+    const badColor = await request(create, { cookie, form: { ...form, customAccent: '#blue' } })
+    assert.equal(badColor.status, 400)
+    assert.match(await badColor.text(), /Choose a swatch or set a valid custom color/)
+    assert.equal((await request(create, { cookie, form: { ...form, portalType: 'other' } })).status, 400)
+
+    const created = await request(create, { cookie, form })
+    assert.equal(created.status, 303)
+    assert.equal(created.headers.get('location'), path)
+    const landing = await (await request(path)).text()
+    assert.match(landing, /data-portal-accent="#b04ef0"/)
+    assert.match(landing, /class="portal-kind">Creator-run/)
+    const edit = await (await request(settings, { cookie })).text()
+    assert.match(edit, /name="customAccent" value="#b04ef0"/)
+    assert.match(edit, /Switch to Community/)
+
+    await db.query('UPDATE iveki.portals SET portal_type = NULL WHERE slug = $1', ['book-series'])
+    const existing = await (await request(settings, { cookie })).text()
+    assert.match(existing, /An official space for your own work/)
+    assert.equal((await request(settings, { cookie, form })).status, 303)
+    assert.match(await (await request(path)).text(), /class="portal-kind">Creator-run/)
+    const converted = await request(settings, { cookie, form: { ...form, portalType: 'community', accent: 'lime' } })
+    assert.equal(converted.status, 303)
+    assert.equal(converted.headers.get('location'), path)
+    const community = await (await request(path)).text()
+    assert.match(community, /class="portal-kind">Community/)
+    assert.match(community, /accent-lime/)
+    assert.doesNotMatch(await (await request(settings, { cookie })).text(), /Switch to Community/)
+    const reverse = await request(settings, { cookie, form })
+    assert.equal(reverse.status, 409)
+    assert.match(await reverse.text(), /A Community portal keeps its type/)
+    assert.match(await (await request(path)).text(), /class="portal-kind">Community/)
+  })
+
+  await t.test('shows portal creation in profiles and scopes feed activity to followed portals', async () => {
+    const writer = await fixture('activity-creator', 'Portal Founder')
+    const reader = await fixture('activity-reader', 'Portal Reader')
+    const create = name => request('/portals/new', { cookie: writer.cookie, form: { name, description: 'Plants and growing tips.', portalType: 'community' } })
+    const portalsFeed = '/following/portals'
+    const readerPage = async path => (await request(path, { cookie: reader.cookie })).text()
+    const profile = '/u/activity-creator'
+    const post = await request('/posts', { cookie: writer.cookie,
+      form: { body: 'A personal post from the portal founder.', designation: 'opinion' } })
+    assert.equal(post.status, 303)
+    const postPath = post.headers.get('location')
+    const garden = await create('Garden Club')
+    const field = await create('Field Club')
+    assert.equal(garden.status, 303)
+    assert.equal(field.status, 303)
+    const gardenPath = garden.headers.get('location')
+    const fieldPath = field.headers.get('location')
+    assert.match(await readerPage('/'), /<a href="\/portals\?view=joined">0 joined<\/a>/)
+    assert.match(await readerPage('/'), /href="\/saved"[^>]*>.*Bookmarks<\/a>/)
+    assert.match(await readerPage('/'), /id="recommended-portals">Recommended Portals<\/h2>/)
+    const createdPortals = await (await request('/portals?view=created', { cookie: writer.cookie })).text()
+    assert.match(createdPortals, /Created portals/)
+    assert.match(createdPortals, /p\/garden-club/)
+    assert.doesNotMatch(createdPortals, /p\/book-series/)
+    const { rows: [gardenRow] } = await db.query("SELECT id FROM iveki.portals WHERE slug = 'garden-club'")
+    await db.query(`UPDATE iveki.portals SET created_at = now() -
+      CASE slug WHEN 'garden-club' THEN interval '2 minutes' ELSE interval '4 minutes' END
+      WHERE slug IN ('garden-club', 'field-club')`)
+    await db.query("UPDATE iveki.content SET created_at = now() - interval '3 minutes' WHERE id = $1",
+      [postPath.split('/').at(-1)])
+    const timeline = await (await request(profile)).text()
+    assert.match(timeline, /Created the <a class="ui-card-title" href="\/p\/garden-club" data-portal-preview="garden-club">p\/garden-club<\/a> portal/)
+    assert.match(timeline, /<strong>1<\/strong> Posts/)
+    assert.ok(timeline.indexOf('p/garden-club') < timeline.indexOf('A personal post from the portal founder.'))
+    assert.ok(timeline.indexOf('A personal post from the portal founder.') < timeline.indexOf('p/field-club'))
+    assert.equal((await request(portalsFeed)).headers.get('location'), '/login')
+    assert.match(await readerPage(portalsFeed), /Join portals to see their activity here/)
+    assert.doesNotMatch(await readerPage(portalsFeed), /Create a post/)
+    assert.match(await readerPage(gardenPath), /Join portal<\/button>/)
+    const newestDirectory = '/portals?view=new'
+    const newest = await readerPage(newestDirectory)
+    assert.ok(newest.indexOf('p/garden-club') < newest.indexOf('p/field-club'))
+    assert.ok(newest.includes(`name="returnTo" value="${newestDirectory}"`))
+    assert.match(newest, /aria-label="Join p\/garden-club"/)
+    assert.doesNotMatch(createdPortals, /aria-label="Leave p\/garden-club"/)
+    const forumPath = `${gardenPath}/forum`
+    const forumBeforeJoin = await readerPage(forumPath)
+    assert.match(forumBeforeJoin, /class="portal-bar-name" href="\/p\/garden-club">p\/garden-club<\/a>/)
+    assert.match(forumBeforeJoin, /data-portal-preview="garden-club">p\/garden-club<\/a>/)
+    assert.match(forumBeforeJoin, /<h2>About p\/garden-club<\/h2>/)
+    assert.match(forumBeforeJoin, /name="returnTo" value="\/p\/garden-club\/forum"/)
+    const change = (path, follow, options = {}) => request(`${path}/${follow ? 'follow' : 'unfollow'}`,
+      { cookie: reader.cookie, form: {}, ...options })
+    assert.equal((await change(gardenPath, true, { cookie: null })).status, 401)
+    assert.equal((await change(gardenPath, true, { crossOrigin: 'https://elsewhere.example' })).status, 403)
+    const fromDirectory = await change(gardenPath, true, { form: { returnTo: newestDirectory } })
+    assert.equal(fromDirectory.headers.get('location'), new URL(newestDirectory, origin).href)
+    assert.match(await readerPage(newestDirectory), /aria-label="Leave p\/garden-club".*Joined<\/button>/)
+    const fromForum = await change(gardenPath, true, { form: { returnTo: forumPath } })
+    assert.equal(fromForum.status, 303)
+    assert.equal(fromForum.headers.get('location'), new URL(forumPath, origin).href)
+    assert.equal((await change(gardenPath, true, { form: { returnTo: '//elsewhere.example/' } })).headers.get('location'), gardenPath)
+    assert.match(await readerPage(forumPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
+    assert.match(await readerPage(gardenPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
+    assert.match(await readerPage(gardenPath), /<strong>2<\/strong> members/)
+    assert.match(await readerPage('/'), /<a href="\/portals\?view=joined">1 joined<\/a>/)
+    assert.match(await readerPage('/portals?view=joined'), /p\/garden-club/)
+    assert.doesNotMatch(await readerPage('/portals?view=joined'), /p\/field-club/)
+    assert.match(await readerPage(gardenPath), /href="\/u\/activity-reader"[^>]*aria-label="Portal Reader"/)
+    assert.match(await readerPage(`${gardenPath}/members`), /class="person" href="\/u\/activity-reader"/)
+    assert.equal((await db.query('SELECT portal_id FROM iveki.portal_follows WHERE account_id = $1', [reader.id])).rowCount, 1)
+    assert.equal((await db.query('SELECT followed_id FROM iveki.follows WHERE follower_id = $1', [reader.id])).rowCount, 0)
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const uploaded = await request(`/portals/${gardenRow.id}/image`, { cookie: writer.cookie, upload: png })
+    assert.equal(uploaded.status, 201)
+    const { url: gardenImage } = await uploaded.json()
+    const previewPath = '/portals/preview/garden-club'
+    const readerPreview = await readerPage(previewPath)
+    assert.match(readerPreview, /Portal preview for p\/garden-club/)
+    assert.match(readerPreview, /href="\/p\/garden-club">p\/garden-club<\/a>/)
+    assert.ok(readerPreview.includes(`src="${gardenImage}"`))
+    assert.match(readerPreview, /Plants and growing tips\./)
+    assert.match(readerPreview, /data-follow-label="true">Joined<\/span>/)
+    assert.match(readerPreview, /data-preview-member-count="true">2<\/strong>/)
+    const ownerPreview = await (await request(previewPath, { cookie: writer.cookie })).text()
+    assert.match(ownerPreview, /portal-preview-joined">Joined/)
+    assert.doesNotMatch(ownerPreview, /\/unfollow/)
+    assert.doesNotMatch(await (await request(previewPath)).text(), /data-follow-label|portal-preview-joined/)
+    const portalOnly = await readerPage(portalsFeed)
+    assert.match(portalOnly, /href="\/following\/portals" aria-current="page">Portals/)
+    assert.match(portalOnly, /Portal Founder<\/a> created the <a class="ui-card-title" href="\/p\/garden-club" data-portal-preview="garden-club">p\/garden-club<\/a> portal/)
+    assert.doesNotMatch(portalOnly, /A personal post|p\/field-club/)
+    assert.ok(portalOnly.includes(`src="${gardenImage}"`))
+    assert.ok(portalOnly.includes(`data-follow-portal="${gardenRow.id}"`))
+    assert.match(portalOnly, /aria-label="Leave p\/garden-club"/)
+    assert.match(await readerPage('/following'), /p\/garden-club/)
+    assert.doesNotMatch(await readerPage('/following'), /A personal post|p\/field-club/)
+    assert.equal((await change(profile, true)).status, 303)
+    assert.equal((await change(fieldPath, true)).status, 303)
+    const combined = await readerPage('/following')
+    assert.equal([...combined.matchAll(/data-portal-activity=/g)].length, 2)
+    assert.match(combined, /<article class="[^"]*\bui-content-card\b[^"]*\bpost-card\b/)
+    assert.match(combined, /<article class="[^"]*\bui-content-card\b[^"]*\bportal-activity\b/)
+    assert.ok(combined.indexOf('p/garden-club') < combined.indexOf('A personal post'))
+    assert.ok(combined.indexOf('A personal post') < combined.indexOf('p/field-club'))
+    const followed = await readerPage(portalsFeed)
+    assert.doesNotMatch(followed, /A personal post/)
+    assert.ok(followed.indexOf('p/garden-club') < followed.indexOf('p/field-club'))
+    let discover = await readerPage('/')
+    assert.match(discover, /data-portal-activity=/)
+    const seen = new Set()
+    while (!discover.includes(`src="${gardenImage}"`)) {
+      const more = discover.match(/href="(\/\?before=[^"]+)"/)?.[1]
+      assert.ok(more && !seen.has(more))
+      seen.add(more)
+      discover = await readerPage(more)
+    }
+    assert.ok(discover.includes(`src="${gardenImage}"`))
+    assert.match(discover, /p\/garden-club/)
+    assert.doesNotMatch(await readerPage('/?type=opinion'), /data-portal-activity=/)
+
+    await db.query(`WITH added AS (
+      INSERT INTO iveki.content (kind, author_id, owner_id, created_at)
+      SELECT 'post', $1, $1, now() - interval '2 minutes' + s * interval '1 millisecond'
+      FROM generate_series(1, 19) s RETURNING id
+    ) INSERT INTO iveki.posts (content_id, designation, body) SELECT id, 'opinion', 'Page boundary post' FROM added`, [writer.id])
+    const first = await readerPage('/following')
+    const cursor = first.match(/href="(\/following\?before=[^"]+)"/)?.[1]
+    assert.ok(cursor)
+    assert.match(first, /p\/garden-club/)
+    assert.doesNotMatch(first, /A personal post|p\/field-club/)
+    const next = await readerPage(cursor)
+    assert.match(next, /A personal post/)
+    assert.match(next, /p\/field-club/)
+    assert.doesNotMatch(next, /p\/garden-club|Page boundary post/)
+
+    const unfollowed = await change(gardenPath, false, { accept: 'application/json' })
+    assert.equal(unfollowed.status, 200)
+    assert.deepEqual(await unfollowed.json(), { following: false, allowed: true, followsCreator: true, members: 1 })
+    assert.match(await readerPage(gardenPath), /<strong>1<\/strong> member/)
+    assert.doesNotMatch(await readerPage(`${gardenPath}/members`), /class="person" href="\/u\/activity-reader"/)
+    assert.match(await readerPage(previewPath), /data-follow-label="true">Join<\/span>/)
+    assert.doesNotMatch(await readerPage(portalsFeed), /p\/garden-club/)
+    assert.match(await readerPage('/following'), /p\/garden-club/)
+    assert.equal((await change(profile, false)).status, 303)
+    assert.doesNotMatch(await readerPage('/following'), /p\/garden-club/)
+    assert.equal((await change(gardenPath, true)).status, 303)
+    assert.equal((await request(`${gardenPath}/delete`, { cookie: writer.cookie, form: { portalId: gardenRow.id } })).status, 303)
+    assert.equal((await request(previewPath)).status, 404)
+    assert.equal((await request(`${gardenPath}/members`)).status, 404)
+    assert.doesNotMatch(await readerPage(portalsFeed), /p\/garden-club/)
+    assert.doesNotMatch(await (await request(profile)).text(), /p\/garden-club/)
+    assert.equal((await db.query('SELECT portal_id FROM iveki.portal_follows WHERE portal_id = $1', [gardenRow.id])).rowCount, 0)
+  })
+
+  await t.test('manages colored categories and shares reply behavior in portal forums', async () => {
+    const owner = await fixture('forum-founder', 'Forum Founder')
+    const reader = await fixture('forum-reader', 'Forum Reader')
+    const portal = '/p/forum-workshop'
+    const settings = `${portal}/settings/forum`
+    const forum = `${portal}/forum`
+    const category = `${forum}/techniques`
+    const newTopic = `${forum}/new`
+    const page = async (path, user) => (await request(path, { cookie: user?.cookie })).text()
+    const send = (path, user, form, accept) => request(path, { cookie: user.cookie, form, accept })
+
+    assert.equal((await send('/portals/new', owner, { name: 'Forum Workshop' })).headers.get('location'), portal)
+    assert.match(await page(portal), /href="\/p\/forum-workshop\/forum">Forum/)
+    assert.match(await page(`${portal}/settings`, owner), /href="\/p\/[^/]+\/settings\/forum">Forum<\/a>/)
+    assert.match(await page(forum), /No forum categories yet/)
+    assert.equal((await request(settings, { cookie: reader.cookie })).status, 403)
+    assert.equal((await send(settings, reader, { name: 'Unauthorized' })).status, 403)
+    const colors = await page(settings, owner)
+    assert.match(colors, /<legend>Category color<\/legend>/)
+    assert.ok(/type="color"[^>]+name="customAccent"/.test(colors))
+    assert.equal((await send(settings, owner, { name: 'Techniques', accent: 'teal' })).status, 303)
+    assert.equal((await send(settings, owner, { name: 'Techniques', accent: 'red' })).status, 409)
+    assert.equal((await send(settings, owner, { name: 'Events', accent: 'amber' })).status, 303)
+    assert.equal((await send(`${settings}/techniques`, reader, { name: 'Tampered' })).status, 403)
+    const custom = { name: 'Studio Techniques', description: 'Discuss how things are made.', accent: 'custom', customAccent: '#30AB91' }
+    assert.equal((await send(`${settings}/techniques`, owner, custom)).status, 303)
+    assert.equal((await send(`${settings}/events/move`, owner, { direction: 'up' })).status, 303)
+    const home = await page(forum)
+    assert.ok(home.indexOf('>Events<') < home.indexOf('>Studio Techniques<'))
+    assert.match(home, /data-portal-accent="#30ab91"/)
+    assert.match(await page(category), /Discuss how things are made/)
+    assert.equal((await request(`${forum}/studio-techniques`)).status, 404)
+    assert.equal((await send('/portals/new', reader, { name: 'Forum Elsewhere' })).status, 303)
+    assert.equal((await send('/p/forum-elsewhere/settings/forum', reader, { name: 'Techniques' })).status, 303)
+    assert.equal((await send('/p/forum-elsewhere/settings/forum', reader, { name: 'Somewhere Else' })).status, 303)
+    assert.equal((await request(newTopic)).headers.get('location'), '/login')
+    assert.match(await page(`${newTopic}?category=techniques`, reader), /<option value="techniques" selected="">Studio Techniques/)
+
+    const draft = { category: 'somewhere-else', title: 'A workshop question', body: 'What tools should I try?' }
+    const invalid = await send(newTopic, reader, draft)
+    assert.equal(invalid.status, 400)
+    assert.match(await invalid.text(), /What tools should I try\?/)
+    assert.equal((await db.query("SELECT id FROM iveki.content WHERE kind = 'topic'")).rowCount, 0)
+    const made = await send(newTopic, reader, { ...draft, category: 'techniques', body: `${draft.body} Ask @forum-founder.` })
+    assert.equal(made.status, 303)
+    const topic = made.headers.get('location')
+    assert.ok(topic.startsWith(`${category}/topic/`))
+    const id = topic.split('/').at(-1)
+    assert.equal((await request(`/p/forum-elsewhere/forum/techniques/topic/${id}`)).status, 404)
+    assert.equal((await request(`/post/${id}`)).status, 404)
+    assert.match(await page(topic), /<h1[^>]*>A workshop question<\/h1>/)
+    assert.match(await page(category), /A workshop question/)
+    assert.doesNotMatch(await page(`${forum}/events`), /A workshop question/)
+    const card = html => html.match(new RegExp(`<article[^>]*data-forum-topic="${id}"[^>]*>[\\s\\S]*?<\\/article>`))?.[0] ?? ''
+    const ownerDiscover = await page('/', owner)
+    const discoverCard = card(ownerDiscover)
+    assert.match(discoverCard, /class="[^"]*\bui-content-card\b[^"]*\bforum-topic-card\b/)
+    assert.ok(discoverCard.includes(`class="ui-card-title" href="${topic}"`))
+    assert.match(discoverCard, /<header class="forum-topic-heading">.*A workshop question.*<div class="forum-topic-meta forum-topic-provenance">.*portal-mark.*p\/forum-workshop.*›.*category-dot.*Studio Techniques.*What tools should I try/)
+    assert.match(discoverCard, /<footer class="forum-topic-footer">.*data-compose-reply.*data-open-replies.*aria-label="Like topic".*aria-label="Bookmark topic".*aria-label="Copy topic reference".*<hr\/><div class="forum-topic-meta forum-topic-author">.*Forum Reader.*<time.*data-discussion-participant-stack/)
+    assert.match(discoverCard, /aria-label="Follow Forum Reader"/)
+    assert.match(discoverCard, /aria-label="Joined p\/forum-workshop"/)
+    assert.doesNotMatch(ownerDiscover, /aria-label="(?:Join|Leave) p\/forum-workshop"/)
+    assert.match(ownerDiscover, /aria-label="Join p\/forum-elsewhere"/)
+    assert.match(card(await page('/', reader)), /aria-label="Join p\/forum-workshop"/)
+    assert.match(discoverCard, /data-compose-reply/)
+    assert.match(discoverCard, /aria-label="Bookmark topic"/)
+    const forumCard = card(await page(forum, owner))
+    assert.match(forumCard, /A workshop question.*Studio Techniques.*Forum Reader/)
+    assert.doesNotMatch(forumCard, /forum-topic-source/)
+    assert.doesNotMatch(card(await page(category, owner)), /forum-topic-source|forum-topic-category/)
+    const ownerPortal = await page(portal, owner)
+    assert.match(card(ownerPortal), /A workshop question/)
+    assert.match(ownerPortal, /Portal settings/)
+    assert.match(ownerPortal, /class="portal-membership-status">.*Joined<\/span>/)
+    assert.doesNotMatch(ownerPortal, /(?:Join|Leave) portal<\/button>/)
+    assert.match(await page(portal, reader), /Join portal<\/button>/)
+    assert.doesNotMatch(await page('/?type=opinion'), /A workshop question/)
+    for (const path of ['/following', '/following/portals']) {
+      const feed = await page(path, owner)
+      assert.match(card(feed), /A workshop question/)
+      assert.doesNotMatch(feed, /aria-label="(?:Join|Leave) p\/forum-workshop"/)
+    }
+    for (const action of ['follow', 'unfollow']) {
+      const response = await send(`${portal}/${action}`, owner, {}, 'application/json')
+      assert.equal(response.status, 200)
+      assert.deepEqual(await response.json(), { following: true, allowed: false, followsCreator: false, members: 1 })
+    }
+    assert.equal((await db.query('SELECT portal_id FROM iveki.portal_follows WHERE account_id = $1', [owner.id])).rowCount, 0)
+    assert.doesNotMatch(await page('/following/portals', reader), /A workshop question/)
+    assert.equal((await send(`${portal}/follow`, reader, {})).status, 303)
+    assert.match(card(await page('/following/portals', reader)), /aria-label="Leave p\/forum-workshop"/)
+    const mentions = await page('/notifications', owner)
+    assert.equal((await send(notificationAction(mentions, 'mentioned you in a topic'), owner, {})).headers.get('location'), topic)
+
+    await transaction(db, client => recordPrivilege(client, { accountId: owner.id, action: 'topic.create', decision: 'restrict', reason: 'Test topic restrictions' }))
+    assert.equal((await request(newTopic, { cookie: owner.cookie })).status, 403)
+    assert.equal((await send(newTopic, owner, { ...draft, category: 'events' })).status, 403)
+    const reply = await send(`${topic}/replies`, owner, { body: 'Try a small chisel first.' }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: replyId } = await reply.json()
+    const replyLink = `${topic}/reply/${replyId}`
+    assert.equal((await request(replyLink)).headers.get('location'), `${topic}#reply-${replyId}`)
+    const thread = await page(`${topic}/replies`, reader)
+    assert.match(thread, /Try a small chisel first/)
+    assert.match(thread, /aria-label="Follow Forum Founder"/)
+    assert.match(await page(category), /1 reply/)
+    assert.match(card(await page(category)), /View profile of Forum Reader.*View profile of Forum Founder/)
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [replyId])
+    assert.doesNotMatch(card(await page(category)), /View profile of Forum Founder/)
+    await db.query("UPDATE iveki.content SET moderation = 'visible' WHERE id = $1", [replyId])
+    assert.equal((await send(`${replyLink}/edit`, reader, { body: 'Not my reply' })).status, 403)
+    assert.equal((await send(`${replyLink}/edit`, owner, { body: 'Try two small chisels.' }, 'application/json')).status, 204)
+    assert.match(await page(`${topic}/replies`), /Try two small chisels/)
+    const inbox = await page('/notifications', reader)
+    assert.equal((await send(notificationAction(inbox, 'replied to your topic'), reader, {})).headers.get('location'), replyLink)
+    assert.equal((await send(`/content/${id}/bookmark`, owner, { active: '1' })).headers.get('location'), topic)
+    assert.equal((await send(`/content/${replyId}/bookmark`, reader, { active: '1' })).headers.get('location'), `${topic}#reply-${replyId}`)
+    assert.ok((await page('/saved', reader)).includes(`href="${replyLink}"`))
+    assert.match(await page('/saved', owner), /A workshop question/)
+    assert.equal((await send(`${topic}/edit`, owner, { title: 'Unauthorized edit', body: 'Should fail' })).status, 403)
+    assert.equal((await send(`${topic}/edit`, reader, { title: 'My updated question', body: draft.body })).headers.get('location'), topic)
+    assert.match(await page(topic), /My updated question/)
+
+    await db.query(`WITH accounts AS (
+      INSERT INTO iveki.accounts (id) SELECT gen_random_uuid() FROM generate_series(1, 6) RETURNING id
+    ), profiles AS (
+      INSERT INTO iveki.profiles (account_id, display_name) SELECT id, 'Topic contributor' FROM accounts RETURNING account_id
+    ), contributions AS (
+      INSERT INTO iveki.content (kind, author_id, owner_id) SELECT 'reply', account_id, account_id FROM profiles RETURNING id
+    ) INSERT INTO iveki.replies (content_id, discussion_id, body) SELECT id, $1, 'An additional reply' FROM contributions`, [id])
+    const stack = html => html.match(/<div class="reply-participants card-participants"[^>]*>[\s\S]*?<\/div>/)?.[0]
+    const stackedCard = card(await page(category, owner))
+    const cardStack = stack(stackedCard)
+    assert.ok(cardStack)
+    assert.equal([...cardStack.matchAll(/aria-label="View profile of /g)].length, 6)
+    assert.match(cardStack, /<span>\+2 others<\/span>/)
+    assert.equal(stack(await page(`${topic}/replies`, owner)), cardStack)
+
+    const { rows: [workshop] } = await db.query("SELECT id FROM iveki.portals WHERE slug = 'forum-workshop'")
+    assert.match(await page(`${portal}/delete`, owner), /Portal has forum topics/)
+    assert.equal((await send(`${portal}/delete`, owner, { portalId: workshop.id })).status, 409)
+    assert.equal((await send(`${topic}/delete`, reader, {})).headers.get('location'), category)
+    assert.equal((await request(topic)).status, 404)
+    assert.equal((await request(replyLink)).status, 404)
+    for (const path of ['/', '/following', '/following/portals', portal, forum, category]) {
+      assert.doesNotMatch(await page(path, owner), /My updated question|A workshop question/)
+    }
+    assert.doesNotMatch(await page('/saved', owner), /My updated question|A workshop question/)
+    assert.doesNotMatch(await page('/saved', reader), /Try two small chisels/)
+    assert.doesNotMatch(await page('/notifications', reader), /replied to your topic/)
+  })
+
+  await t.test('groups categories by section and removes them without losing forum discussions', async () => {
+    const owner = await fixture('section-owner', 'Section Owner')
+    const member = await fixture('section-member', 'Section Member')
+    const portal = '/p/grouped-forum'
+    const outside = '/p/other-grouped-forum'
+    const settings = `${portal}/settings/forum`
+    const forum = `${portal}/forum`
+    const post = (path, user, form, accept) => request(path, { cookie: user.cookie, form, accept })
+    const html = async (path, user) => (await request(path, { cookie: user?.cookie })).text()
+    const categoryId = async slug => (await db.query(`SELECT c.id FROM iveki.forum_categories c
+      JOIN iveki.portals p ON p.id = c.portal_id WHERE p.slug = 'grouped-forum' AND c.slug = $1`, [slug])).rows[0].id
+
+    assert.equal((await post('/portals/new', owner, { name: 'Grouped Forum' })).status, 303)
+    assert.equal((await post('/portals/new', member, { name: 'Other Grouped Forum' })).status, 303)
+    assert.equal((await post(`${settings}/sections/new`, member, { name: 'No access' })).status, 403)
+    assert.equal((await post(`${settings}/sections/new`, owner, { name: 'Guides' })).status, 303)
+    assert.equal((await post(`${settings}/sections/new`, owner, { name: 'guides' })).status, 409)
+    assert.equal((await post(`${outside}/settings/forum/sections/new`, member, { name: 'Guides' })).status, 303)
+    const { rows: [section] } = await db.query(`SELECT s.id FROM iveki.forum_sections s JOIN iveki.portals p ON p.id = s.portal_id
+      WHERE p.slug = 'grouped-forum' AND s.name = 'Guides'`)
+    assert.equal((await post(`${outside}/settings/forum`, member, { name: 'Foreign category', sectionId: section.id })).status, 400)
+    assert.equal((await post(`${outside}/settings/forum/sections/${section.id}/delete`, member, {})).status, 404)
+    assert.equal((await post(settings, owner, { name: 'Tips', sectionId: section.id })).status, 303)
+    assert.equal((await post(settings, owner, { name: 'Questions' })).status, 303)
+    assert.equal((await post(settings, owner, { name: 'Archive' })).status, 303)
+    assert.equal((await post(`${settings}/questions`, owner, { name: 'Questions', sectionId: section.id })).status, 303)
+    assert.equal((await post(`${settings}/questions/move`, owner, { direction: 'up' })).status, 303)
+    const publicForum = await html(forum)
+    assert.match(publicForum, /<h3>Guides<\/h3>/)
+    assert.match(publicForum, /<h3>Unsectioned<\/h3>/)
+    assert.ok(publicForum.indexOf('>Questions<') < publicForum.indexOf('>Tips<'))
+    assert.match(await html(`${forum}/new?category=tips`, member), /<optgroup label="Guides">/)
+    const made = await post(`${forum}/new`, member, { category: 'tips', title: 'Keep this topic', body: 'A question worth keeping.' })
+    assert.equal(made.status, 303)
+    const oldTopic = made.headers.get('location')
+    const reply = await post(`${oldTopic}/replies`, owner, { body: 'Keep this answer too.' }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: replyId } = await reply.json()
+
+    const cog = /aria-label="Portal settings"[^>]*><svg[^>]*lucide-settings/
+    const editSection = settings + '/sections/' + section.id + '/edit'
+    assert.ok((await html(settings, owner)).includes('href="' + editSection + '" aria-label="Edit section Guides"'))
+    assert.match(await html(editSection, owner), /name="name" value="Guides"/)
+    for (const path of [portal, forum, forum + '/tips', forum + '/new', oldTopic, portal + '/members', editSection]) {
+      assert.match(await html(path, owner), cog, path)
+    }
+    for (const path of [portal, forum, oldTopic, portal + '/members']) {
+      assert.doesNotMatch(await html(path, member), cog, path)
+      assert.doesNotMatch(await html(path), cog, path)
+    }
+    assert.equal((await request(editSection, { cookie: member.cookie })).status, 403)
+    assert.equal((await post(editSection, member, { name: 'Unauthorized' })).status, 403)
+    assert.equal((await post(editSection.replace(portal, outside), member, { name: 'Wrong portal' })).status, 404)
+    assert.equal((await post(editSection, owner, { name: ' ' })).status, 400)
+    assert.equal((await post(settings + '/sections/new', owner, { name: 'Archive' })).status, 303)
+    const duplicate = await post(editSection, owner, { name: 'archive' })
+    assert.equal(duplicate.status, 409)
+    const duplicateForm = await duplicate.text()
+    assert.match(duplicateForm, /already has a section with that name/)
+    assert.match(duplicateForm, /name="name" value="archive"/)
+    assert.match(duplicateForm, cog)
+    const renamed = await post(editSection, owner, { name: ' Training guides ' })
+    assert.equal(renamed.status, 303)
+    assert.equal(renamed.headers.get('location'), settings)
+    const renamedForum = await html(forum)
+    assert.match(renamedForum, /<h3>Training guides<[/]h3>/)
+    assert.ok(renamedForum.indexOf('>Questions<') < renamedForum.indexOf('>Tips<'))
+    assert.match(await html(forum + '/new?category=tips', member), /<optgroup label="Training guides">/)
+    assert.match(await html(oldTopic), /Keep this answer too/)
+
+    const removeSection = `${settings}/sections/${section.id}/delete`
+    assert.match(await html(removeSection, owner), /categories will become unsectioned/)
+    assert.equal((await post(removeSection, member, {})).status, 403)
+    assert.equal((await post(removeSection, owner, {})).status, 303)
+    assert.doesNotMatch(await html(forum), /<h3>Training guides<\/h3>/)
+    assert.equal((await request(oldTopic)).status, 200)
+
+    const archiveId = await categoryId('archive')
+    assert.equal((await post(`${settings}/archive/delete`, owner, { categoryId: archiveId })).status, 303)
+    assert.equal((await request(`${forum}/archive`)).status, 404)
+    const removeCategory = `${settings}/tips/delete`
+    const tipsId = await categoryId('tips')
+    assert.match(await html(removeCategory, owner), /Move topics and delete category/)
+    assert.equal((await post(removeCategory, member, { categoryId: tipsId, destination: 'questions' })).status, 403)
+    assert.equal((await post(removeCategory, owner, { categoryId: tipsId, destination: 'tips' })).status, 400)
+    assert.equal((await post(removeCategory, owner, { categoryId: randomUUID(), destination: 'questions' })).status, 409)
+    assert.equal((await post(removeCategory, owner, { categoryId: tipsId, destination: 'questions' })).status, 303)
+    const newTopic = oldTopic.replace('/tips/topic/', '/questions/topic/')
+    assert.equal((await request(`${forum}/tips`)).status, 404)
+    assert.equal((await request(oldTopic)).headers.get('location'), newTopic)
+    assert.equal((await request(`${oldTopic}/reply/${replyId}`)).headers.get('location'), `${newTopic}#reply-${replyId}`)
+    assert.match(await html(newTopic), /Keep this answer too/)
+    assert.match(await html(`${forum}/questions`), /Keep this topic/)
+    assert.equal((await request(oldTopic.replace(portal, outside))).status, 404)
+  })
+
+  await t.test('shows portal-home topics and reachable replies in a public, paginated stream', async () => {
+    const owner = await fixture('portal-feed-owner', 'Portal Feed Owner')
+    const reader = await fixture('portal-feed-reader', 'Portal Feed Reader')
+    const portal = '/p/activity-workshop'
+    const forum = `${portal}/forum`
+    const html = async (path, actor) => (await request(path, { cookie: actor?.cookie })).text()
+    const send = (path, actor, form, accept) => request(path, { cookie: actor.cookie, form, accept })
+    assert.equal((await send('/portals/new', owner, { name: 'Activity Workshop', welcome: 'Welcome to our workshop.' })).status, 303)
+    const empty = await html(portal)
+    assert.match(empty, /No activity here yet/)
+    assert.ok(empty.indexOf('id="activity"') < empty.indexOf('id="welcome"'))
+    assert.equal((await send(`${portal}/settings/forum`, owner, { name: 'Craft', accent: 'teal' })).status, 303)
+    assert.equal((await send('/portals/new', owner, { name: 'Activity Elsewhere' })).status, 303)
+    assert.equal((await send('/p/activity-elsewhere/settings/forum', owner, { name: 'Craft' })).status, 303)
+    assert.equal((await send('/p/activity-elsewhere/forum/new', owner, { category: 'craft', title: 'Other portal topic', body: 'Elsewhere.' })).status, 303)
+    assert.equal((await send('/posts', owner, { body: 'Personal profile post.', designation: 'opinion' })).status, 303)
+
+    const created = await send(`${forum}/new`, owner, { category: 'craft', title: 'A public workshop topic', body: '<script>Topic excerpt.</script>' })
+    const topic = created.headers.get('location')
+    assert.equal(created.status, 303)
+    const topicId = topic.split('/').at(-1)
+    const needsReply = `${forum}/craft?filter=needs-reply`
+    assert.match(await html(needsReply), /A public workshop topic/)
+    assert.doesNotMatch(await html(needsReply), /Other portal topic/)
+    assert.match(await html(`${needsReply}&tag=unknown`), /No topics with this tag need a reply/)
+    const parent = await send(`${topic}/replies`, reader, { body: 'Parent reply in the feed.' }, 'application/json')
+    assert.equal(parent.status, 201)
+    const { id: parentId } = await parent.json()
+    const nested = await send(`${topic}/replies`, owner, {
+      parentId, body: 'Nested reply in the feed.' + ' This is a long reply.'.repeat(20) + ' Hidden excerpt ending.',
+    }, 'application/json')
+    assert.equal(nested.status, 201)
+    const { id: nestedId } = await nested.json()
+    assert.doesNotMatch(await html(needsReply), /A public workshop topic/)
+    const parentLink = `${topic}/reply/${parentId}`
+    const nestedLink = `${topic}/reply/${nestedId}`
+    await db.query(`UPDATE iveki.content SET created_at = now() - CASE id
+      WHEN $1 THEN interval '3 minutes' WHEN $2 THEN interval '2 minutes' ELSE interval '1 minute' END
+      WHERE id IN ($1, $2, $3)`, [topicId, parentId, nestedId])
+
+    const activeDirectory = '/portals?view=active'
+    assert.match(await html(activeDirectory), /p\/activity-workshop[\s\S]*1 person replied this week/)
+    assert.doesNotMatch(await html(activeDirectory), /p\/activity-elsewhere/)
+    assert.equal((await send(`/content/${parentId}/like`, owner, { active: '1' }, 'application/json')).status, 200)
+    const preview = (markup, id) => markup.match(new RegExp(`<article[^>]*data-portal-reply="${id}"[^>]*>[\\s\\S]*?<\\/article>`))?.[0]
+    const activity = await html(portal, owner)
+    assert.ok(activity.includes(`href="${parentLink}"`) && activity.includes(`href="${nestedLink}"`))
+    assert.ok(activity.indexOf('Nested reply in the feed.') < activity.indexOf('Parent reply in the feed.'))
+    assert.ok(activity.indexOf('Parent reply in the feed.') < activity.indexOf('Topic excerpt.'))
+    assert.match(activity, /&lt;script&gt;Topic excerpt\.&lt;\/script&gt;/)
+    assert.match(activity, /Portal Feed Reader<\/strong><\/a><span>replied<\/span>/)
+    assert.match(activity, /href="\/p\/activity-workshop\/forum\/craft"/)
+    assert.doesNotMatch(activity, /Other portal topic|Personal profile post/)
+    assert.match(activity, /data-forum-topic="[^"]+".*data-compose-reply/)
+    const sharedCardOrder = /forum-topic-heading.*forum-topic-provenance.*forum-topic-excerpt.*forum-topic-toolbar.*<hr\s*\/>.*forum-topic-author.*<time/
+    assert.match(activity.match(/<article[^>]*data-forum-topic[^>]*>.*?<\/article>/)?.[0], sharedCardOrder)
+    assert.match(preview(activity, parentId), sharedCardOrder)
+    assert.match(preview(activity, parentId), /data-portal-reply-count="true">1 reply<.*data-portal-reply-likes="true">1 like</)
+    assert.match(preview(activity, nestedId), /data-portal-reply-count="true">0 replies<.*data-portal-reply-likes="true">0 likes</)
+    assert.doesNotMatch(preview(activity, parentId), /<button|<form|data-copy-reference/)
+    assert.doesNotMatch(preview(activity, nestedId), /Hidden excerpt ending|data-post-expansion-toggle|data-published-media/)
+    assert.match(preview(await html(portal), parentId), /data-portal-reply-likes="true">1 like</)
+    const ownerProfile = '/u/portal-feed-owner'
+    const profile = await html(ownerProfile)
+    assert.match(profile, /\/assets\/forum\.css/)
+    assert.match(profile, /Personal profile post\./)
+    assert.match(profile, /Other portal topic/)
+    assert.ok(profile.includes('href="' + topic + '"'))
+    assert.ok(preview(profile, nestedId).includes('href="' + nestedLink + '"'))
+    assert.match(preview(profile, nestedId), sharedCardOrder)
+    assert.match(preview(profile, nestedId), /portal-mark.*p\/activity-workshop.*category-dot/)
+    assert.doesNotMatch(profile, /Parent reply in the feed/)
+    assert.match(await html('/u/portal-feed-reader'), /Parent reply in the feed/)
+
+    const grandchild = await send(`${topic}/replies`, reader, { parentId: nestedId, body: 'A reply to the nested reply.' }, 'application/json')
+    assert.equal(grandchild.status, 201)
+    const { id: grandchildId } = await grandchild.json()
+    assert.match(preview(await html(portal), parentId), /data-portal-reply-count="true">1 reply</)
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [nestedId])
+    assert.match(preview(await html(portal), parentId), /data-portal-reply-count="true">0 replies</)
+    await db.query("UPDATE iveki.content SET moderation = 'visible' WHERE id = $1", [nestedId])
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [grandchildId])
+
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [parentId])
+    assert.doesNotMatch(await html(portal), /Parent reply in the feed|Nested reply in the feed/)
+    assert.doesNotMatch(await html(activeDirectory), /p\/activity-workshop/)
+    assert.match(await html(needsReply), /A public workshop topic/)
+    await db.query("UPDATE iveki.content SET moderation = 'visible' WHERE id = $1", [parentId])
+    assert.equal((await send(`${parentLink}/delete`, reader, {})).status, 303)
+    const retained = await html(portal)
+    assert.match(retained, /Nested reply in the feed/)
+    assert.match(await html(needsReply), /A public workshop topic/)
+    assert.doesNotMatch(retained, /Parent reply in the feed/)
+    assert.equal((await request(nestedLink)).headers.get('location'), `${topic}#reply-${nestedId}`)
+
+    await db.query(`WITH made AS (
+      INSERT INTO iveki.content (kind, author_id, owner_id)
+      SELECT 'topic', $1, $1 FROM generate_series(1, 20) RETURNING id
+    ) INSERT INTO iveki.forum_topics (content_id, category_id, title, body)
+    SELECT made.id, source.category_id, 'Recent activity ' || made.id, 'Seeded topic.'
+    FROM made CROSS JOIN iveki.forum_topics source WHERE source.content_id = $2`, [owner.id, topicId])
+    const filtered = await html(needsReply)
+    assert.equal([...filtered.matchAll(/data-forum-topic=/g)].length, 20)
+    const nextTopics = filtered.match(/href="([^"]+)">Older topics</)?.[1].replaceAll('&amp;', '&')
+    assert.ok(nextTopics?.includes('filter=needs-reply'))
+    assert.match(await html(nextTopics), /A public workshop topic/)
+    assert.equal((await request(nextTopics.replace('/craft', '/CRAFT'))).headers.get('location'), nextTopics)
+    const first = await html(portal)
+    assert.equal([...first.matchAll(/data-portal-feed-event=/g)].length, 20)
+    const next = first.match(/href="([^" ]+)">Older activity</)?.[1]
+    assert.ok(next)
+    const cursorId = new URL(next, origin).searchParams.get('before').split('|')[1]
+    assert.ok(first.includes(`/topic/${cursorId}`))
+    await db.query("UPDATE iveki.content SET publication = 'withdrawn', deleted_at = now() WHERE id = $1", [cursorId])
+    const older = await html(next)
+    const profileNext = (await html(ownerProfile)).match(/href="([^"]+)">Older activity<\/a>/)?.[1]
+    assert.ok(profileNext)
+    assert.match(await html(profileNext), /Nested reply in the feed/)
+    assert.equal([...older.matchAll(/data-portal-feed-event=/g)].length, 2)
+    assert.match(older, /Nested reply in the feed/)
+    assert.doesNotMatch(older, /Recent activity/)
+    assert.equal((await request(next.replace('activity-workshop', 'ACTIVITY-WORKSHOP'))).headers.get('location'), next.split('#')[0])
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [topicId])
+    assert.doesNotMatch(await html(portal, reader), /A public workshop topic|Nested reply in the feed/)
+    assert.doesNotMatch(await html(forum, reader), /A public workshop topic/)
+    assert.doesNotMatch(await html(ownerProfile), /A public workshop topic|Nested reply in the feed/)
+    assert.doesNotMatch(await html(needsReply, reader), /A public workshop topic/)
+  })
+
+  await t.test('publishes and edits forum formatting, tags, and visibility-scoped image uploads', async () => {
+    const writer = await fixture('rich-forum-writer', 'Rich Forum Writer')
+    const reader = await fixture('rich-forum-reader', 'Rich Forum Reader')
+    const portal = '/p/rich-editor-forum'
+    const forum = `${portal}/forum`
+    const category = `${forum}/editor-testing`
+    const imageEndpoint = '/forum-images/topic'
+    const send = (path, actor, form, accept) => request(path, { cookie: actor.cookie, form, accept })
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const text = (value, ...marks) => ({ type: 'text', text: value, marks })
+    const paragraph = (...content) => ({ type: 'paragraph', content })
+    const doc = (...content) => JSON.stringify({ type: 'doc', content })
+    const imageNode = src => ({ type: 'image', attrs: { src, alt: 'Diagram' } })
+
+    assert.equal((await send('/portals/new', writer, { name: 'Rich Editor Forum' })).status, 303)
+    assert.equal((await send(`${portal}/settings/forum`, writer, { name: 'Editor Testing' })).status, 303)
+    const composer = await (await request(`${forum}/new?category=editor-testing`, { cookie: writer.cookie })).text()
+    assert.match(composer, /aria-label="Formatting"/)
+    assert.match(composer, /aria-label="Upload image"/)
+    assert.match(composer, /\/assets\/forum-editor.js/)
+    assert.equal((await request('/assets/forum-editor.js')).status, 200)
+    assert.equal((await request(imageEndpoint, { upload: png })).status, 401)
+    assert.equal((await request(imageEndpoint, { cookie: writer.cookie, upload: Buffer.from('not an image') })).status, 400)
+    const uploaded = await request(imageEndpoint, { cookie: writer.cookie, upload: png })
+    assert.equal(uploaded.status, 201)
+    const { url } = await uploaded.json()
+    assert.equal((await request(url)).status, 404)
+    assert.equal((await request(url, { cookie: reader.cookie })).status, 404)
+    assert.equal((await request(url, { cookie: writer.cookie })).status, 200)
+
+    const base = { category: 'editor-testing', title: 'A formatted demonstration' }
+    const borrowed = await send(`${forum}/new`, reader, { ...base, richBody: doc(imageNode(url)) })
+    assert.equal(borrowed.status, 400)
+    const bad = await send(`${forum}/new`, writer, { ...base, richBody: doc(imageNode('https://elsewhere.example/image.png')) })
+    assert.equal(bad.status, 400)
+    const created = await send(`${forum}/new`, writer, { ...base, tags: '#Getting Started, code, code', richBody: doc(
+      { type: 'heading', attrs: { level: 2 }, content: [text('Heading')] },
+      paragraph(text('Bold', { type: 'bold' }), text(' External source', { type: 'link', attrs: { href: 'https://example.com' } }),
+        text(' Local source', { type: 'link', attrs: { href: new URL('/portals', origin).href } })),
+      paragraph(text('Unsafe URL as text', { type: 'link', attrs: { href: 'javascript:' } })),
+      paragraph(text('\u{1F30F} Asia \u{1F1E8}\u{1F1F3} China')),
+      paragraph(text('@rich-forum-reader')),
+      paragraph(text('https://youtube.com/shorts/M7lc1UVf-VE')),
+      { type: 'codeBlock', content: [text('<diagram>')] }, imageNode(url),
+    ) })
+    assert.equal(created.status, 303)
+    const topic = created.headers.get('location')
+    const rendered = await (await request(topic)).text()
+    assert.match(rendered, /<h2>Heading<\/h2>/)
+    assert.match(rendered, /<strong>Bold<\/strong>/)
+    assert.match(rendered, /href="https:\/\/example\.com\/" target="_blank" rel="ugc noopener noreferrer"> External source<\/a>/)
+    assert.ok(rendered.includes(`<a href="${new URL('/portals', origin).href}" rel="ugc"> Local source</a>`))
+    assert.ok(rendered.includes('\u{1F30F} Asia \u{1F1E8}\u{1F1F3} China'))
+    assert.match(rendered, /href="https:\/\/youtube\.com\/shorts\/M7lc1UVf-VE" target="_blank" rel="ugc nofollow noopener noreferrer"/)
+    assert.doesNotMatch(rendered, /href="javascript:/)
+    assert.match(rendered, /<pre><code>&lt;diagram&gt;<\/code><\/pre>/)
+    assert.ok(rendered.includes(`src="${url}"`))
+    assert.ok(rendered.includes(`href="${url}" data-enlarge-image=""`))
+    assert.match(rendered, /#getting-started/)
+    assert.match(rendered, /href="\/u\/[0-9a-f-]+">@rich-forum-reader/)
+    for (const path of [portal, forum, category, '/']) {
+      const listing = await (await request(path)).text()
+      assert.match(listing, /\/assets\/post-expansion\.js/)
+      assert.match(listing, /data-expandable-post/)
+      assert.ok(listing.includes(`src="${url}"`), `Topic image appears on ${path}`)
+      assert.match(listing, /data-youtube-video="M7lc1UVf-VE"/, `Shorts preview appears on ${path}`)
+      assert.doesNotMatch(listing, /<iframe[^>]*youtube/)
+    }
+    const topicId = topic.split('/').at(-1)
+    assert.equal((await send(`/content/${topicId}/bookmark`, reader, { active: '1' })).status, 303)
+    const saved = await (await request('/saved', { cookie: reader.cookie })).text()
+    assert.ok(saved.includes(`src="${url}"`))
+    assert.match(saved, /data-youtube-video="M7lc1UVf-VE"/)
+    const image = await request(url)
+    assert.equal(image.status, 200)
+    assert.equal(image.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png)
+    assert.match(await (await request(`${category}?tag=getting-started`)).text(), /A formatted demonstration/)
+    assert.doesNotMatch(await (await request(`${category}?tag=unrelated`)).text(), /A formatted demonstration/)
+
+    const edits = await (await request(`${topic}/edit`, { cookie: writer.cookie })).text()
+    assert.ok(edits.includes(url) && edits.includes('getting-started'))
+    const replyUpload = await request('/forum-images/reply', { cookie: reader.cookie, upload: png })
+    assert.equal(replyUpload.status, 201)
+    const { url: replyImage } = await replyUpload.json()
+    const reply = await send(`${topic}/replies`, reader,
+      { richBody: doc(paragraph(text('Styled reply', { type: 'italic' })), imageNode(replyImage)) }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: replyId } = await reply.json()
+    const replies = await (await request(`${topic}/replies`)).text()
+    assert.match(replies, /<em>Styled reply<\/em>/)
+    assert.ok(replies.includes(`href="${replyImage}" data-enlarge-image=""`))
+    assert.equal((await send(`${topic}/reply/${replyId}/edit`, reader,
+      { richBody: doc(paragraph(text('Edited reply', { type: 'underline' }))) }, 'application/json')).status, 204)
+    assert.match(await (await request(topic)).text(), /<u>Edited reply<\/u>/)
+    assert.equal((await request(replyImage)).status, 404)
+    assert.match(await (await request(portal)).text(), /<a class="forum-topic-excerpt"[^>]*>Edited reply<\/a>/)
+
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [topicId])
+    assert.equal((await request(url, { cookie: reader.cookie })).status, 404)
+    for (const path of [portal, forum, category, '/', '/saved']) {
+      const listing = await (await request(path, { cookie: reader.cookie })).text()
+      assert.ok(!listing.includes(url), `Private topic image stayed off ${path}`)
+      assert.doesNotMatch(listing, /M7lc1UVf-VE|Edited reply/)
+    }
+    await db.query("UPDATE iveki.content SET visibility = 'public' WHERE id = $1", [topicId])
+
+    assert.equal((await send(`${topic}/edit`, writer, { ...base, richBody: doc(paragraph(text('Edited topic'))) }, 'application/json')).status, 204)
+    assert.equal((await request(url)).status, 404)
+    assert.match(await (await request(topic)).text(), /Edited topic/)
+  })
+
+  await t.test('assigns an avatar at registration and lets members choose a built-in avatar or upload a photo', async () => {
+    const user = await fixture('avatar-member', 'Avatar Member')
+    const profile = '/u/avatar-member'
+    const { rows: [assigned] } = await db.query('SELECT default_avatar FROM iveki.profiles WHERE account_id = $1', [user.id])
+    assert.match(assigned.default_avatar, /^\d{2}-[a-z-]+\.png$/)
+    const original = `/assets/avatars/${assigned.default_avatar}`
+    assert.equal((await request(original)).status, 200)
+    assert.ok((await (await request(profile)).text()).includes(`src="${original}"`))
+    const settings = await (await request('/settings', { cookie: user.cookie })).text()
+    assert.equal([...settings.matchAll(/name="avatar"/g)].length, 36)
+    assert.equal((await request('/settings/avatar', { form: { avatar: '01-solar.png' } })).status, 401)
+    assert.equal((await request('/settings/avatar', { cookie: user.cookie, form: { avatar: '../iveki-logo.png' } })).status, 400)
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const uploaded = await request('/settings/images/avatar', { cookie: user.cookie, upload: png })
+    assert.equal(uploaded.status, 201)
+    const custom = await uploaded.json()
+    assert.ok((await (await request(profile)).text()).includes(`src="${custom.url}"`))
+    const avatar = assigned.default_avatar === '36-orchid.png' ? '01-solar.png' : '36-orchid.png'
+    const selected = await request('/settings/avatar', { cookie: user.cookie, form: { avatar } })
+    assert.equal(selected.status, 303)
+    assert.equal(selected.headers.get('location'), '/settings')
+    assert.ok((await (await request(profile)).text()).includes(`src="/assets/avatars/${avatar}"`))
+    assert.equal((await request(custom.url)).status, 404)
+    assert.equal(await store.get(custom.id), null)
+  })
+
+  await t.test('signs up with Sheriff OIDC and reuses the verified account', async t => {
+    const localAccounts = (await db.query('SELECT id FROM iveki.accounts')).rowCount
+    const provider = sheriffTestProvider()
+    const publicOrigin = new URL('https://iveki.fly.dev')
+    const app = createApp({ db, store, origin: publicOrigin, oidcFetch: provider.fetch,
+      env: { OIDC_CLIENT_ID: provider.clientId, OIDC_CLIENT_SECRET: provider.clientSecret } })
+    const ssoServer = app.listen(0, '127.0.0.1')
+    await once(ssoServer, 'listening')
+    t.after(() => new Promise(resolve => ssoServer.close(resolve)))
+    const ssoOrigin = new URL(`http://127.0.0.1:${ssoServer.address().port}`)
+    const visit = (path, options) => fetch(new URL(path, ssoOrigin), { redirect: 'manual', ...options })
+    const credentials = form => ({ method: 'POST', headers: { origin: publicOrigin.origin }, body: new URLSearchParams(form) })
+    const join = await visit('/register')
+    assert.equal(join.headers.get('location'), '/auth/oidc')
+    assert.match(await (await visit('/login')).text(), /Continue with Google via Sheriff/)
+    assert.match(await (await visit('/login/password')).text(), /<form action="\/login" method="post">/)
+    assert.equal((await visit('/login', credentials({ username: 'alicia', password: 'a new test password' }))).status, 303)
+    const passwordSignup = await visit('/register', credentials({ username: 'dana', displayName: 'Dana', password: 'valid test password' }))
+    assert.equal(passwordSignup.headers.get('location'), '/auth/oidc')
+    assert.equal((await visit('/u/dana')).status, 404)
+
+    async function startSignIn() {
+      const response = await visit('/auth/oidc')
+      assert.equal(response.status, 303)
+      const authorization = new URL(response.headers.get('location'))
+      const state = response.headers.getSetCookie().find(value => value.startsWith('__Host-iveki_oidc='))
+      assert.match(state, /HttpOnly; Secure; SameSite=Lax/)
+      assert.equal(authorization.pathname, '/auth/v1/oauth/authorize')
+      assert.equal(authorization.searchParams.get('redirect_uri'), 'https://iveki.fly.dev/auth/callback')
+      assert.equal(authorization.searchParams.get('scope'), 'openid')
+      assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256')
+      return { authorization: authorization.searchParams, headers: { cookie: state.split(';')[0] } }
+    }
+
+    async function completeSignIn(options) {
+      const flow = await startSignIn()
+      const query = new URLSearchParams({ state: flow.authorization.get('state'), code: provider.code(flow.authorization, options) })
+      const path = `/auth/callback?${query}`
+      return { path, response: await visit(path, { headers: flow.headers }), headers: flow.headers }
+    }
+
+    const denied = await startSignIn()
+    const denial = new URLSearchParams({ state: denied.authorization.get('state'), error: 'access_denied' })
+    assert.equal((await visit(`/auth/callback?${denial}`, { headers: denied.headers })).status, 400)
+    assert.equal((await visit('/auth/callback?code=wrong&state=wrong')).status, 400)
+    for (const options of [{ nonce: 'wrong-nonce' }, { corruptSignature: true }]) {
+      const { response } = await completeSignIn(options)
+      assert.equal(response.status, 400)
+      assert.ok(!response.headers.getSetCookie().some(value => value.startsWith('__Host-iveki_session=')))
+    }
+    assert.equal((await db.query('SELECT * FROM iveki.identities')).rowCount, 0)
+
+    const first = await completeSignIn()
+    assert.equal(first.response.headers.get('location'), '/')
+    const cookie = first.response.headers.getSetCookie().find(value => value.startsWith('__Host-iveki_session='))
+    assert.match(cookie, /HttpOnly; Secure; SameSite=Lax/)
+    const sessionCookie = cookie.split(';')[0]
+    const settings = await visit('/settings', { headers: { cookie: sessionCookie } })
+    const render = await settings.text()
+    assert.match(render, /Edit profile/)
+    assert.match(render, /Profile images/)
+    assert.match(render, /href="https:\/\/sheriffcloud\.com\/howdy\/account\.html"/)
+    assert.match(render, /Manage email and password in Sheriff/)
+    assert.doesNotMatch(render, /Change password/)
+    const { rows: [account] } = await db.query(`
+      SELECT i.account_id, u.username, p.display_name
+      FROM iveki.identities i LEFT JOIN iveki.usernames u ON u.account_id = i.account_id
+      JOIN iveki.profiles p ON p.account_id = i.account_id
+      WHERE i.issuer = $1 AND i.subject = $2`, [provider.issuer, 'stable-sheriff-subject'])
+    const words = account.username.split('-')
+    assert.equal(words.length, 2)
+    assert.notEqual(words[0], words[1])
+    assert.ok(words.every(word => starterWords.includes(word)))
+    assert.equal(account.display_name, account.username)
+    const starter = `/u/${account.username}`
+    const permanent = `/u/${account.account_id}`
+    assert.ok(render.includes(`href="${starter}">Profile</a>`))
+    assert.ok(render.includes(`value="${account.username}"`))
+    assert.doesNotMatch(render, /Private Google Name|private-user@example\.test/)
+    assert.equal((await visit(starter)).status, 200)
+    assert.equal((await visit(permanent)).headers.get('location'), starter)
+    assert.equal((await visit(`${permanent}/followers`)).headers.get('location'), `${starter}/followers`)
+    assert.equal((await visit(`/u/${randomUUID()}`)).status, 404)
+    const signedForm = form => {
+      const options = credentials(form)
+      options.headers.cookie = sessionCookie
+      return options
+    }
+    const ssoPortal = await visit('/portals/new', signedForm({ name: 'Bookshelf' }))
+    assert.equal(ssoPortal.status, 303)
+    assert.equal(ssoPortal.headers.get('location'), '/p/bookshelf')
+    assert.ok((await (await visit('/p/bookshelf')).text()).includes(`href="${starter}"`))
+    const profilePost = await visit('/posts', signedForm({
+      source: 'profile', body: 'From my profile with a starter username.', designation: 'opinion',
+    }))
+    assert.equal(profilePost.status, 303)
+    assert.equal(profilePost.headers.get('location'), starter)
+    assert.match(await (await visit(starter)).text(), /From my profile with a starter username/)
+    const saved = await visit('/settings/profile', signedForm({ displayName: 'SSO Book Reader', username: account.username }))
+    assert.equal(saved.headers.get('location'), starter)
+    assert.ok((await (await visit('/search?q=SSO%20Book%20Reader')).text()).includes(`href="${starter}"`))
+    assert.equal((await request(`${permanent}/follow`, { cookie: alex, form: {} })).headers.get('location'), starter)
+    assert.ok((await (await request('/u/alex/following')).text()).includes(`href="${starter}"`))
+    const fullLink = `${publicOrigin.origin}${permanent}`
+    const post = await visit('/posts', signedForm({ body: `Posted with a starter username (${fullLink}).`, designation: 'opinion' }))
+    assert.equal(post.status, 303)
+    assert.match(await (await request(starter)).text(), /Posted with a starter username/)
+    const postUrl = post.headers.get('location')
+    assert.equal((await visit(`${postUrl}/replies`, signedForm({ body: `Replied with a starter username u/${account.username}.` }))).status, 303)
+    const thread = await (await visit(postUrl)).text()
+    assert.match(thread, /Replied with a starter username/)
+    assert.equal(thread.split(`class="person" href="${starter}"`).length - 1, 2)
+    const reference = label => `<a href="${permanent}">${label}</a>`
+    assert.equal(thread.split(reference(`u/${account.username}`)).length - 1, 2)
+
+    const named = await visit('/settings/profile', signedForm({ displayName: 'SSO Book Reader', username: 'book-reader' }))
+    assert.equal(named.headers.get('location'), '/u/book-reader')
+    assert.equal((await visit(permanent)).headers.get('location'), '/u/book-reader')
+    assert.equal((await visit(starter)).status, 404)
+    assert.ok((await (await visit('/')).text()).includes(`(${reference('u/book-reader')}).`))
+    assert.equal((await visit('/settings/profile', signedForm({ displayName: 'SSO Book Reader', username: 'new-reader' })))
+      .headers.get('location'), '/u/new-reader')
+    assert.equal((await visit(permanent)).headers.get('location'), '/u/new-reader')
+    assert.equal((await (await visit(postUrl)).text()).split(reference('u/new-reader')).length - 1, 2)
+    assert.ok((await (await visit(`${postUrl}/replies`)).text()).includes(reference('u/new-reader')))
+    assert.equal((await visit('/u/book-reader')).status, 404)
+    assert.equal((await db.query('SELECT 1 FROM iveki.passwords WHERE account_id = $1', [account.account_id])).rowCount, 0)
+    assert.equal((await visit(first.path, { headers: first.headers })).status, 400)
+    assert.equal((await completeSignIn()).response.headers.get('location'), '/')
+    assert.equal((await visit(permanent)).headers.get('location'), '/u/new-reader')
+    assert.equal((await db.query('SELECT * FROM iveki.identities')).rowCount, 1)
+    assert.equal((await db.query('SELECT id FROM iveki.accounts')).rowCount, localAccounts + 1)
+  })
+
+  await t.test('filters questions and counts only visible answer marks owned by the member making them', async () => {
+    const author = await fixture('question-author', 'Question Author')
+    const writer = await fixture('question-writer', 'Question Writer')
+    const reviewer = await fixture('question-reviewer', 'Question Reviewer')
+    const submit = (path, account, form) => request(path, { cookie: account.cookie, form, accept: 'application/json' })
+    const read = async (path, account) => (await request(path, { cookie: account?.cookie })).text()
+    const publishReply = async (root, body, parentId) => {
+      const response = await submit(`${root}/replies`, writer, { body, ...(parentId ? { parentId } : {}) })
+      assert.equal(response.status, 201)
+      return (await response.json()).id
+    }
+    const mark = (id, account, active, accountId) => submit(`/content/${id}/answer`, account, {
+      active, ...(accountId ? { accountId } : {}),
+    })
+    const grant = account => transaction(db, client => recordPrivilege(client, {
+      accountId: account.id, action: 'answer.mark', decision: 'grant', reason: 'Question test',
+    }))
+    await grant(author)
+    await grant(reviewer)
+
+    const questionText = 'How do we compare the two measurements?'
+    const published = await request('/posts', { cookie: author.cookie, form: { body: questionText, designation: 'question' } })
+    assert.equal(published.status, 303)
+    const question = published.headers.get('location')
+    const questionId = question.split('/').at(-1)
+    const questions = '/?type=question'
+    const unanswered = `${questions}&filter=unanswered`
+    const needsReply = '/?filter=needs-reply'
+    assert.match(await read(question), /data-designation="question">Question/)
+    assert.ok((await read(unanswered)).includes(questionText))
+    assert.ok(!(await read(needsReply)).includes(questionText))
+    const clarification = await publishReply(question, 'Which instruments were used?')
+    const firstAnswer = await publishReply(question, 'Compare the readings on the same scale.')
+    const secondAnswer = await publishReply(question, 'Estimate the measurement uncertainty first.')
+    assert.ok((await read(unanswered)).includes(questionText))
+    const locked = await read(question, writer)
+    assert.match(locked, /class="engagement-button answer-mark" type="button" aria-disabled="true" aria-label="Mark as correct"/)
+    assert.match(locked, /Requires the answer-marking privilege/)
+    assert.doesNotMatch(locked, /data-interaction-type="answer"/)
+    assert.match(await read(question, reviewer), /aria-label="Mark as correct"/)
+    assert.equal((await mark(firstAnswer, writer, '1')).status, 403)
+    assert.equal((await mark(questionId, reviewer, '1')).status, 404)
+    assert.equal((await mark(firstAnswer, reviewer, 'invalid')).status, 400)
+    assert.deepEqual(await (await mark(firstAnswer, reviewer, '1')).json(), { active: true, allowed: true, count: 1 })
+    assert.deepEqual(await (await mark(firstAnswer, reviewer, '1')).json(), { active: true, allowed: true, count: 1 })
+    assert.deepEqual(await (await mark(firstAnswer, author, '0', reviewer.id)).json(), { active: false, allowed: true, count: 1 })
+    assert.deepEqual(await (await mark(firstAnswer, author, '1')).json(), { active: true, allowed: true, count: 2 })
+    assert.deepEqual(await (await mark(secondAnswer, reviewer, '1')).json(), { active: true, allowed: true, count: 1 })
+    assert.match(await read(question), /2 people marked this answer correct/)
+    assert.ok((await read(questions)).includes(questionText))
+    assert.ok(!(await read(unanswered)).includes(questionText))
+    assert.deepEqual(await (await mark(firstAnswer, author, '0')).json(), { active: false, allowed: true, count: 1 })
+    assert.equal((await mark(firstAnswer, reviewer, '0')).status, 200)
+    assert.ok(!(await read(unanswered)).includes(questionText))
+    assert.equal((await mark(secondAnswer, reviewer, '0')).status, 200)
+    assert.ok((await read(unanswered)).includes(questionText))
+
+    const portal = '/p/measurement-workshop'
+    const category = `${portal}/forum/general`
+    assert.equal((await submit('/portals/new', author, { name: 'Measurement Workshop' })).status, 303)
+    assert.equal((await submit(`${portal}/settings/forum`, author, { name: 'General' })).status, 303)
+    const topicTitle = 'Which scale works for long measurements?'
+    const topicResult = await submit(`${portal}/forum/new`, author, {
+      category: 'general', title: topicTitle, body: 'Here are the two scales.', designation: 'question', tags: 'scales',
+    })
+    assert.equal(topicResult.status, 303)
+    const topic = topicResult.headers.get('location')
+    const topicUnanswered = `${category}?filter=unanswered&tag=scales`
+    assert.match(await read(topic), /data-designation="question">Question/)
+    assert.ok((await read(unanswered)).includes(topicTitle))
+    assert.ok((await read(topicUnanswered)).includes(topicTitle))
+    assert.ok(!(await read(`${category}?filter=needs-reply`)).includes(topicTitle))
+    const parent = await publishReply(topic, 'How long are the measurements?')
+    const nested = await publishReply(topic, 'Use the metric scale.', parent)
+    assert.equal((await mark(nested, reviewer, '1')).status, 200)
+    assert.ok(!(await read(topicUnanswered)).includes(topicTitle))
+    assert.ok(!(await read(unanswered)).includes(topicTitle))
+    await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [parent])
+    assert.equal((await mark(nested, reviewer, '0')).status, 404)
+    assert.ok((await read(topicUnanswered)).includes(topicTitle))
+    assert.ok((await read(unanswered)).includes(topicTitle))
+    await db.query("UPDATE iveki.content SET moderation = 'visible' WHERE id = $1", [parent])
+    assert.ok(!(await read(topicUnanswered)).includes(topicTitle))
+    const edit = designation => submit(`${topic}/edit`, author, { title: topicTitle, body: 'Here are the two scales.', designation, tags: 'scales' })
+    assert.equal((await edit('claim')).status, 204)
+    assert.equal((await mark(nested, reviewer, '0')).status, 400)
+    assert.doesNotMatch(await read(topic, reviewer), /answer-mark/)
+    assert.equal((await edit('question')).status, 204)
+    assert.match(await read(topic), /1 person marked this answer correct/)
+    assert.equal((await mark(clarification, reviewer, '0')).status, 200)
+    await transaction(db, client => recordPrivilege(client, {
+      accountId: reviewer.id, action: 'answer.mark', decision: 'restrict', reason: 'Question test',
+    }))
+    assert.equal((await mark(nested, reviewer, '0')).status, 403)
+    assert.equal((await db.query('SELECT 1 FROM iveki.reputation_events WHERE account_id = ANY($1::uuid[])',
+      [[author.id, writer.id, reviewer.id]])).rowCount, 0)
+  })
+
+  await t.test('jumps to the first unread reply with private, account-scoped receipts', async () => {
+    const author = await fixture('unread-author', 'Unread Author')
+    const reader = await fixture('unread-reader', 'Unread Reader')
+    const viewer = await fixture('unread-viewer', 'Unread Viewer')
+    const published = await request('/posts', { cookie: author.cookie, form: { body: 'Read receipt discussion.', designation: 'opinion' } })
+    const post = published.headers.get('location')
+    const reply = async (body, account) => {
+      const response = await request(`${post}/replies`, { cookie: account.cookie, accept: 'application/json', form: { body } })
+      assert.equal(response.status, 201)
+      return (await response.json()).id
+    }
+    const first = await reply('First visible reply', author)
+    const own = await reply('The reader wrote this', reader)
+    const next = await reply('Next visible reply', author)
+    const jump = `${post}?unread=1`
+    assert.equal((await request(jump, { cookie: reader.cookie })).headers.get('location'), `${post}#reply-${first}`)
+    assert.deepEqual(await (await request(jump, { cookie: reader.cookie, accept: 'application/json' })).json(),
+      { id: first, href: `${post}#reply-${first}` })
+    assert.match(await (await request(post, { cookie: reader.cookie })).text(), /Jump to first unread/)
+    assert.doesNotMatch(await (await request(post)).text(), /Jump to first unread/)
+    assert.equal((await request(`${post}/replies/read`, { form: { reply: first } })).status, 401)
+    assert.equal((await request(`${post}/replies/read`, { cookie: reader.cookie, form: { reply: 'invalid' } })).status, 400)
+    assert.equal((await request(`${post}/replies/read`, { cookie: reader.cookie, form: { reply: first } })).status, 204)
+    assert.equal((await request(jump, { cookie: reader.cookie })).headers.get('location'), `${post}#reply-${next}`)
+    assert.equal((await request(jump, { cookie: viewer.cookie })).headers.get('location'), `${post}#reply-${first}`)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [next])
+    assert.equal((await request(`${post}/replies/read`, { cookie: reader.cookie, form: { reply: next } })).status, 204)
+    assert.equal((await request(jump, { cookie: reader.cookie })).headers.get('location'), `${post}#replies`)
+    await db.query("UPDATE iveki.content SET visibility = 'public' WHERE id = $1", [next])
+    assert.equal((await request(jump, { cookie: reader.cookie })).headers.get('location'), `${post}#reply-${next}`)
+    const { rows } = await db.query('SELECT reply_id FROM iveki.reply_reads WHERE account_id = $1', [reader.id])
+    assert.deepEqual(rows.map(row => row.reply_id), [first])
+    assert.ok(!rows.some(row => row.reply_id === own))
+  })
+
+  await t.test('attaches owned images to posts and replies and applies the content visibility rules', async () => {
+    const author = await fixture('media-author', 'Media Author')
+    const reader = await fixture('media-reader', 'Media Reader')
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const upload = async (mode, actor) => {
+      const response = await request(`/forum-images/${mode}`, { cookie: actor.cookie, upload: png })
+      assert.equal(response.status, 201)
+      return (await response.json()).url
+    }
+    const refs = url => JSON.stringify([{ id: url.split('/').at(-1), alt: 'An annotated diagram' }])
+    const image = await upload('post', author)
+    assert.equal((await request(image)).status, 404)
+    assert.equal((await request(image, { cookie: author.cookie })).status, 200)
+    const publish = (actor, form) => request('/posts', { cookie: actor.cookie, form })
+    assert.equal((await publish(reader, { body: 'This is not my image', designation: 'claim', images: refs(image) })).status, 400)
+    const made = await publish(author, { designation: 'opinion', images: refs(image) })
+    assert.equal(made.status, 303)
+    const post = made.headers.get('location')
+    const postId = post.split('/').at(-1)
+    const page = await (await request(post)).text()
+    assert.match(page, /data-enlarge-image=""/)
+    assert.match(page, /alt="An annotated diagram"/)
+    assert.doesNotMatch(page, /<p class="post-body">Image attachment/)
+    assert.equal((await request(image)).status, 200)
+
+    const nestedImage = await upload('reply', reader)
+    const sent = await request(`${post}/replies`, { cookie: reader.cookie, form: { images: refs(nestedImage) }, accept: 'application/json' })
+    assert.equal(sent.status, 201)
+    const { id: reply } = await sent.json()
+    assert.equal((await request(nestedImage)).status, 200)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [postId])
+    assert.equal((await request(image)).status, 404)
+    assert.equal((await request(nestedImage)).status, 404)
+    await db.query("UPDATE iveki.content SET visibility = 'public' WHERE id = $1", [postId])
+    const edit = await request(`${post}/reply/${reply}/edit`, { cookie: reader.cookie,
+      form: { body: 'Caption after removal', images: '[]' }, accept: 'application/json' })
+    assert.equal(edit.status, 204)
+    assert.equal((await request(nestedImage)).status, 404)
+
+    const youtube = 'https://youtu.be/M7lc1UVf-VE'
+    const video = (await publish(author, { body: `Personalize the player ${youtube}`, designation: 'opinion' })).headers.get('location')
+    const videoPage = await request(video)
+    const html = await videoPage.text()
+    assert.match(videoPage.headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube\.com/)
+    assert.match(html, /data-youtube-video="M7lc1UVf-VE"/)
+    assert.match(html, /href="https:\/\/youtu\.be\/M7lc1UVf-VE"/)
+    assert.doesNotMatch(html, /<iframe/)
+    const hidden = (await publish(author, { body: youtube, designation: 'opinion', hidePreview: '1' })).headers.get('location')
+    assert.doesNotMatch(await (await request(hidden)).text(), /data-youtube-video/)
+
+    const external = 'http://127.0.0.1/private'
+    const link = (await publish(author, { body: external, designation: 'opinion' })).headers.get('location')
+    const linkId = link.split('/').at(-1)
+    const preview = await request(`/link-preview/${linkId}`)
+    assert.deepEqual(await preview.json(), { href: external })
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [linkId])
+    assert.equal((await request(`/link-preview/${linkId}`)).status, 404)
+  })
+
+  await t.test('creates, shares, and forks Wiki patterns with revision-specific infoboxes', async () => {
+    const owner = await fixture('pattern-owner', 'Pattern Owner')
+    const other = await fixture('pattern-forker', 'Pattern Forker')
+    const portal = '/p/pattern-workshop'
+    const second = '/p/pattern-reference'
+    const library = '/wiki/patterns'
+    const create = `${library}/new`
+    const manage = `${portal}/wiki/patterns`
+    const target = `${second}/wiki/patterns/new`
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const send = (path, user, form) => request(path, { cookie: user.cookie, form })
+    const read = async (path, user) => (await request(path, { cookie: user?.cookie })).text()
+    const definition = ({ name = 'Framework', labels = ['Creator', 'License'], help = [], revision, shared, source } = {}) => {
+      const form = new URLSearchParams({ name, hasImage: 'yes' })
+      for (const label of labels) form.append('fieldLabel', label)
+      for (const message of help) form.append('fieldHelp', message)
+      if (revision) form.set('revision', revision)
+      if (shared) form.set('shared', 'yes')
+      if (source) form.set('source', source)
+      return form
+    }
+    assert.equal((await request(create)).headers.get('location'), '/login')
+    assert.doesNotMatch(await read(library), /Create pattern/)
+    assert.match(await read(library, owner), /href="\/wiki\/patterns\/new">Create pattern/)
+    assert.match(await read(create, owner), /href="\/portals\/new">Create a portal/)
+    for (const [name, user, path] of [['Pattern Workshop', owner, portal], ['Pattern Reference', other, second]]) {
+      assert.equal((await send('/portals/new', user, { name })).headers.get('location'), path)
+      assert.match(await read(create, user), new RegExp(`href="${path}/settings/wiki">Enable Wiki`))
+      assert.equal((await send(`${path}/settings/wiki`, user, { wiki: 'enable' })).status, 303)
+    }
+    assert.equal((await request(create, { cookie: owner.cookie })).headers.get('location'), `${manage}/new`)
+
+    assert.match(await read(manage, owner), /Create pattern/)
+    assert.doesNotMatch(await read(manage, other), /Create pattern/)
+    assert.equal((await send(`${manage}/new`, other, definition())).status, 403)
+    assert.equal((await send(`${manage}/new`, owner, definition({ labels: ['Creator', 'creator'] }))).status, 400)
+    const created = await send(`${manage}/new`, owner, definition({ help: ['Person or team who created it.', ''] }))
+    assert.equal(created.status, 303)
+    const path = created.headers.get('location')
+    assert.equal(path, manage + '/framework')
+    const { rows: [{ id }] } = await db.query("SELECT id FROM iveki.wiki_patterns WHERE origin_slug = 'pattern-workshop' AND slug = 'framework'")
+    const editPattern = path + '/edit'
+    const legacy = await request('/wiki/patterns/' + id + '/1', { cookie: owner.cookie })
+    assert.equal(legacy.status, 308)
+    assert.equal(legacy.headers.get('location'), path + '/1')
+    assert.equal((await request(manage + '/' + id + '/edit', { cookie: owner.cookie })).headers.get('location'), editPattern)
+    const first = `${id}/1`
+    assert.match(await read(path, owner), /Edit pattern/)
+    assert.match(await read(manage), /Framework/)
+    assert.doesNotMatch(await read(library), /Framework/)
+    assert.equal((await send(target, other, definition({ source: first }))).status, 404)
+    assert.equal((await send(editPattern, other, definition({ revision: '1' }))).status, 403)
+
+    const articleDraft = (selection, values, revision) => {
+      const form = new URLSearchParams({ title: 'Pattern article', body: 'Article using a pattern.',
+        categoryId: category.id, infoboxPattern: selection, infoboxImageId: '' })
+      if (revision) form.set('revision', revision)
+      for (const value of values) form.append('infoboxValue', value)
+      return form
+    }
+    assert.equal((await send('/wiki/new', other, articleDraft(first, ['Sam', 'MIT']))).status, 400)
+    assert.equal((await send(`${portal}/wiki/new`, other, articleDraft(first, ['Sam', '', 'Extra']))).status, 400)
+    const article = await send(`${portal}/wiki/new`, other, articleDraft(first, ['Sam', '']))
+    assert.equal(article.status, 303)
+    const articlePath = article.headers.get('location')
+    const editArticlePath = `/wiki/${await wikiId(articlePath)}/edit`
+    assert.match(await read(articlePath), /<dt>Creator<\/dt><dd>Sam<\/dd>/)
+    assert.doesNotMatch(await read(articlePath), /<dt>License<\/dt>/)
+
+    const shared = await send(editPattern, owner, definition({ revision: '1', shared: true, labels: ['Maintainer', 'Website'] }))
+    assert.equal(shared.status, 303)
+    assert.equal((await send(editPattern, owner, definition({ revision: '1' }))).status, 409)
+    assert.match(await read(`${library}?q=workshop`), /Framework/)
+    const suggestions = await request(`${library}/options?q=p%2Fpattern-workshop`, { cookie: other.cookie })
+    assert.deepEqual((await suggestions.json()).map(item => [item.address, item.fields, item.portalName]), [[`${id}/2`, ['Maintainer', 'Website'], 'p/pattern-workshop']])
+    const pinnedEditor = await read(editArticlePath, other)
+    assert.match(pinnedEditor, />Creator<\/span><input[^>]*value="Sam"/)
+    assert.match(pinnedEditor, /Person or team who created it\./)
+    assert.match(await read(path + '/1'), /Person or team who created it\./)
+    assert.equal((await send('/wiki/new', other, articleDraft(`${id}/2`, ['A Team', 'https://example.org']))).status, 303)
+
+    const forkLink = `${library}/fork?${new URLSearchParams({ portal: 'pattern-reference', source: path + '/1' })}`
+    const forkPage = (await request(forkLink, { cookie: other.cookie })).headers.get('location')
+    assert.match(await read(forkPage, other), /<h1[^>]*>Fork pattern<\/h1>.*value="Creator"/s)
+    assert.match(await read(forkPage, other), /Person or team who created it\./)
+    const forked = await send(target, other, definition({ name: 'Local framework', labels: ['Team'], source: path + '/1' }))
+    assert.equal(forked.status, 303)
+    assert.match(await read(forked.headers.get('location')), new RegExp(`Forked from <a href="${path}/1">Framework`))
+    assert.doesNotMatch(await read(path), /<li>Team<\/li>/)
+
+    const navigationDefinition = definition({ name: 'Related frameworks', labels: ['Ruby frameworks'] })
+    navigationDefinition.set('orientation', 'horizontal')
+    const navigation = await send(target, other, navigationDefinition)
+    assert.equal(navigation.status, 303)
+    assert.equal(navigation.headers.get('location'), second + '/wiki/patterns/related-frameworks')
+    const { rows: [{ id: navigationId }] } = await db.query("SELECT id FROM iveki.wiki_patterns WHERE origin_slug = 'pattern-reference' AND slug = 'related-frameworks'")
+    const boxes = (entries, revision) => {
+      const form = new URLSearchParams({
+        title: 'Mixed pattern layouts', body: 'Article text for checking pattern placement.',
+        categoryId: category.id, articlePatterns: 'yes',
+      })
+      if (revision) form.set('revision', revision)
+      for (const [slot, selection, values] of entries) {
+        form.append('articlePatternSlot', slot)
+        form.set('pattern.' + slot + '.infoboxPattern', selection)
+        for (const value of values) form.append('pattern.' + slot + '.infoboxValue', value)
+      }
+      return form
+    }
+    const entries = [
+      ['4', navigationId + '/1', ['Rails and Hanami']],
+      ['2', id + '/2', ['Core team', '']],
+      ['0', id + '/2', ['Contributors', '']],
+    ]
+    const mixed = await send(second + '/wiki/new', other, boxes(entries))
+    assert.equal(mixed.status, 303)
+    const mixedPath = mixed.headers.get('location')
+    const mixedEdit = '/wiki/' + await wikiId(mixedPath) + '/edit'
+    const html = await read(mixedPath)
+    assert.match(html, /wiki-vertical-patterns.*Core team.*Contributors.*Article text for checking pattern placement.*wiki-horizontal-patterns.*Related frameworks.*Rails and Hanami/s)
+    assert.match(await read(mixedEdit, other), /Related frameworks.*Below article.*Framework.*Beside article/s)
+    assert.equal((await send(mixedEdit, other, boxes([entries[2], entries[1]], '1'))).status, 303)
+    const updated = await read(mixedPath)
+    assert.match(updated, /wiki-vertical-patterns.*Contributors.*Core team/s)
+    assert.doesNotMatch(updated, /wiki-horizontal-patterns/)
+    assert.match(await read(mixedPath + '/history/1'), /wiki-horizontal-patterns.*Rails and Hanami/s)
+
+    assert.equal((await send(editPattern, owner, definition({ revision: '2' }))).status, 303)
+    assert.doesNotMatch(await read(library), /Framework/)
+    assert.equal((await send(`${portal}/settings/wiki`, owner, { wiki: 'disable' })).status, 303)
+    assert.equal((await request(path)).status, 404)
+    assert.equal((await send(editArticlePath, other, articleDraft(first, ['Sam Revised', 'MIT'], '1'))).status, 303)
+    assert.match(await read(articlePath), /<dt>Creator<\/dt><dd>Sam Revised<\/dd>/)
+    assert.match(await read(`${articlePath}/history/1`), /<dt>Creator<\/dt><dd>Sam<\/dd>/)
+    const otherOwned = '/p/pattern-collection'
+    assert.equal((await send('/portals/new', owner, { name: 'Pattern Collection' })).headers.get('location'), otherOwned)
+    assert.equal((await send(`${otherOwned}/settings/wiki`, owner, { wiki: 'enable' })).status, 303)
+    const chooser = await read(create, owner)
+    assert.match(chooser, /href="\/p\/pattern-collection\/wiki\/patterns\/new">Create pattern/)
+    assert.match(chooser, /href="\/p\/pattern-workshop\/settings\/wiki">Enable Wiki/)
+    assert.doesNotMatch(chooser, /p\/pattern-reference/)
+    await transaction(db, client => recordPrivilege(client, { accountId: owner.id, action: 'portal.update', decision: 'restrict', reason: 'Test restriction' }))
+    assert.doesNotMatch(await read(library, owner), /Create pattern/)
+    assert.equal((await request(create, { cookie: owner.cookie })).status, 403)
+  })
+
+  await t.test('grants admin actions only to the configured account and credits its Wiki revisions', async adminTest => {
+    const admin = await fixture('site-owner', 'Site Owner')
+    const creator = await fixture('reference-creator', 'Portal Creator')
+    const writer = await fixture('reference-writer', 'Article Writer')
+    const adminOrigin = new URL('http://127.0.0.1')
+    const adminServer = createApp({ db, store, env: { IVEKI_SUPER_ADMIN_ID: admin.id }, origin: adminOrigin }).listen(0, '127.0.0.1')
+    await once(adminServer, 'listening')
+    adminOrigin.port = String(adminServer.address().port)
+    adminTest.after(() => new Promise(resolve => adminServer.close(resolve)))
+    const send = (path, user, form) => request(path, { cookie: user?.cookie, form, targetOrigin: adminOrigin })
+    const portal = (await send('/portals/new', creator, { name: 'Reference Desk' })).headers.get('location')
+    assert.ok(portal)
+    assert.equal((await send(`${portal}/settings/wiki`, creator, { wiki: 'enable' })).status, 303)
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    async function uploadFor(user) {
+      const response = await request('/forum-images/article', { cookie: user.cookie, upload: png, targetOrigin: adminOrigin })
+      assert.equal(response.status, 201)
+      return (await response.json()).url.split('/').at(-1)
+    }
+    const imageId = await uploadFor(writer)
+    const draft = { title: 'Framework handbook', body: 'The original text.', categoryId: category.id,
+      infoboxImageId: imageId, infoboxImageAlt: 'Framework logo' }
+    const published = await send(`${portal}/wiki/new`, writer, draft)
+    assert.equal(published.status, 303)
+    const path = published.headers.get('location')
+    const id = await wikiId(path)
+    const edit = `/wiki/${id}/edit`
+    const update = { ...draft, body: 'The revised text.', revision: '1' }
+    const foreignDraftId = await uploadFor(writer)
+    assert.equal((await send(edit, undefined)).status, 303)
+    assert.equal((await send(edit, creator)).status, 403)
+    assert.equal((await send(edit, creator, { ...update, isSiteAdmin: 'true' })).status, 403)
+    assert.equal((await request(edit, { cookie: admin.cookie, form: update })).status, 403)
+    assert.doesNotMatch(await (await send(path, creator)).text(), /aria-label="Edit article"/)
+    const page = await send(path, admin)
+    const adminArticle = await page.text()
+    assert.match(adminArticle, /aria-label="Edit article"/)
+    assert.doesNotMatch(adminArticle, /aria-label="Change category"/)
+    assert.equal((await send(edit, admin)).status, 200)
+    assert.equal((await send(edit, admin, { ...update, infoboxImageId: foreignDraftId })).status, 400)
+    assert.equal((await send(edit, admin, update)).status, 303)
+    assert.equal((await send(edit, admin, update)).status, 409)
+    const articlePage = await (await send(path, admin)).text()
+    assert.match(articlePage, /The revised text\./)
+    assert.match(articlePage, /Article Writer/)
+    assert.match(articlePage, /Framework logo/)
+    assert.match(articlePage, /aria-label="Contributors"[^>]*>.*aria-label="View profile of Article Writer".*aria-label="View profile of Site Owner"/s)
+    assert.match(articlePage, /Last updated <time/)
+    const archived = await (await send(path + '/history/1', admin)).text()
+    assert.match(archived, /aria-label="View profile of Article Writer"/)
+    assert.doesNotMatch(archived, /aria-label="View profile of Site Owner"/)
+    const history = await (await send(`${path}/history`, admin)).text()
+    assert.match(history, />Revision 1<\/a> · <a[^>]*>Article Writer<\/a>/)
+    assert.match(history, />Revision 2<\/a> · <a[^>]*>Site Owner<\/a>/)
+    const { rows: [owners] } = await db.query('SELECT owner_id, author_id FROM iveki.content WHERE id = $1', [id])
+    assert.deepEqual(owners, { owner_id: writer.id, author_id: writer.id })
+    assert.equal((await send(`/wiki/${id}/category`, admin, { categoryId: category.id })).status, 303)
+    assert.equal((await send(`${portal}/settings`, admin, { name: 'Reference Desk Updated' })).status, 303)
+    assert.equal((await send(`${portal}/settings/forum`, admin, { name: 'Discussions', accent: 'teal' })).status, 303)
+    const pattern = { name: 'Framework', fieldLabel: 'Creator' }
+    assert.equal((await send(`${portal}/wiki/patterns/new`, writer, pattern)).status, 403)
+    assert.equal((await send(`${portal}/wiki/patterns/new`, admin, pattern)).status, 303)
+    const post = (await send('/posts', writer, { body: 'A test post', designation: 'opinion' })).headers.get('location')
+    assert.match(await (await send(post, admin)).text(), />Edit post</)
+    assert.equal((await send(`${post}/edit`, creator, { body: 'Forbidden', designation: 'opinion' })).status, 403)
+    assert.equal((await send(`${post}/edit`, admin, { body: 'Edited by the site owner', designation: 'opinion' })).status, 303)
+  })
+
+  await t.test('links pasted Wiki paths across plain posts, rich discussions, and Wiki infoboxes', async () => {
+    const writer = await fixture('wiki-link-writer', 'Wiki Link Writer')
+    const send = (path, form) => request(path, { cookie: writer.cookie, form })
+    const read = async path => (await request(path, { cookie: writer.cookie })).text()
+    const portal = (await send('/portals/new', { name: 'Link Workshop' })).headers.get('location')
+    assert.equal((await send(`${portal}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const draft = { body: 'A sample article.', categoryId: category.id }
+    const portalPath = (await send(`${portal}/wiki/new`, { ...draft, title: 'Ruby' })).headers.get('location')
+    const sitePath = (await send('/wiki/new', { ...draft, title: 'Rust' })).headers.get('location')
+    assert.equal(portalPath, '/p/link-workshop/wiki/ruby')
+    assert.equal(sitePath, '/wiki/rust')
+    const typed = `See ${portalPath.slice(1)}, or ${sitePath.slice(1)} for a comparison.`
+    const rubyLink = `<a href="${portalPath}">${portalPath.slice(1)}</a>`
+    const rustLink = `<a href="${sitePath}">${sitePath.slice(1)}</a>`
+    const paragraph = content => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content }] })
+    const richBody = paragraph([{ type: 'text', text: `See [[${portalPath.slice(1)}]], or ${sitePath.slice(1)} for a comparison.` }])
+    const article = await send('/wiki/new', { ...draft, title: 'Language links', richBody,
+      infoboxLabel: 'Languages', infoboxValue: typed })
+    assert.equal(article.status, 303)
+    const articleHtml = await read(article.headers.get('location'))
+    assert.ok(articleHtml.includes(`<dd>See ${rubyLink}, or ${rustLink} for a comparison.</dd>`))
+    assert.ok(articleHtml.includes(`<p>See ${rubyLink}, or ${rustLink} for a comparison.</p>`))
+    const post = (await send('/posts', { body: typed, designation: 'opinion' })).headers.get('location')
+    assert.ok((await read(post)).includes(rubyLink))
+    const createdReply = await send(`${post}/replies`, { body: typed + ' This is a reply.' })
+    assert.equal(createdReply.status, 303)
+    const replyHtml = await read(`${post}/replies`)
+    assert.ok(replyHtml.includes(`${rustLink} for a comparison. This is a reply.`))
+    const replyId = createdReply.headers.get('location').split('#reply-')[1]
+    assert.ok(replyHtml.includes(`data-copy-reference="[[${post.slice(1)}/reply/${replyId}]]"`))
+    assert.equal((await send(`${portal}/settings/forum`, { name: 'Discussion', accent: 'teal' })).status, 303)
+    const topic = (await send(`${portal}/forum/new`, { title: 'Languages', category: 'discussion', richBody })).headers.get('location')
+    const topicHtml = await read(topic)
+    assert.ok(topicHtml.includes(rubyLink))
+    assert.ok(topicHtml.includes(`data-copy-reference="[[${topic.slice(1)}]]"`))
+    const marked = paragraph([{ type: 'text', text: 'Read Ruby', marks: [{ type: 'link', attrs: { href: portalPath.slice(1) } }] }])
+    assert.equal((await send(`${topic}/replies`, { richBody: marked })).status, 303)
+    assert.ok((await read(`${topic}/replies`)).includes(`<a href="${portalPath}" rel="ugc">Read Ruby</a>`))
+  })
+
+  await t.test('shows missing Wiki links and lets authorized readers create the exact target', async () => {
+    const writer = await fixture('missing-wiki-writer', 'Missing Wiki Writer')
+    const restricted = await fixture('missing-wiki-reader', 'Missing Wiki Reader')
+    await transaction(db, client => recordPrivilege(client, { accountId: restricted.id, action: 'article.create',
+      decision: 'restrict', reason: 'Test article creation access' }))
+    const send = (path, form) => request(path, { cookie: writer.cookie, form })
+    const portal = (await send('/portals/new', { name: 'Library Workshop' })).headers.get('location')
+    assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' })).status, 303)
+    const { rows: cats } = await db.query("SELECT id, slug FROM iveki.wiki_categories WHERE slug IN ('computing-and-information', 'programming')")
+    const draft = { categoryId: cats.find(c => c.slug === 'computing-and-information').id,
+      subcategoryId: cats.find(c => c.slug === 'programming').id }
+    const target = portal + '/wiki/goblin-compiler'
+    const short = '[[Goblin Compiler|the compiler]]'
+    const source = await send(portal + '/wiki/new', { ...draft, title: 'Library Guide',
+      body: short + ' or wiki/goblin-compiler.',
+      infoboxLabel: 'Compiler', infoboxValue: short })
+    assert.equal(source.status, 303)
+    const sourcePath = source.headers.get('location')
+    const body = await (await send(sourcePath)).text()
+    const missingHref = target + '?title=Goblin+Compiler'
+    assert.equal(body.split(`href="${missingHref}" class="wiki-missing-link">the compiler</a>`).length - 1, 2)
+    assert.ok(body.includes('href="/wiki/goblin-compiler" class="wiki-missing-link"'))
+    const categories = body.match(/<section[^>]*aria-labelledby="wiki-article-categories"[^>]*>.*?<\/section>/s)?.[0] ?? ''
+    assert.match(categories, /<a[^>]*href="\/wiki\/category\/computing-and-information"[^>]*>Computing &amp; Information<\/a>/)
+    assert.match(body, /href="[^"]*\/category\/programming"/)
+    assert.ok(body.includes(`data-copy-reference="[[${sourcePath.slice(1)}]]"`))
+    const post = await send('/posts', { body: `See [[${target.slice(1)}|the compiler]] in [[${portal.slice(1)}]].`, designation: 'opinion' })
+    const postPath = post.headers.get('location')
+    const postHtml = await (await send(postPath)).text()
+    assert.ok(postHtml.includes(`data-copy-reference="[[${postPath.slice(1)}]]"`))
+    assert.ok(postHtml.includes(`<a href="${target}" class="wiki-missing-link">the compiler</a>`))
+    assert.ok(postHtml.includes(`<a href="${portal}">${portal.slice(1)}</a>`))
+    const missing = await send(missingHref)
+    assert.equal(missing.status, 404)
+    assert.match(await missing.text(), />Create article</)
+    const guestPage = await request(missingHref)
+    assert.equal(guestPage.status, 404)
+    assert.doesNotMatch(await guestPage.text(), />Create article</)
+    const restrictedPage = await request(missingHref, { cookie: restricted.cookie })
+    assert.equal(restrictedPage.status, 404)
+    assert.doesNotMatch(await restrictedPage.text(), />Create article</)
+    const form = { ...draft, requestedSlug: 'goblin-compiler', title: 'The Goblin Compiler', body: 'A compiler guide.' }
+    const create = portal + '/wiki/new'
+    assert.equal((await request(create, { cookie: restricted.cookie, form })).status, 403)
+    const editor = await (await send(create + '?missing=goblin-compiler&title=Goblin+Compiler')).text()
+    assert.match(editor, /name="requestedSlug" value="goblin-compiler"/)
+    assert.match(editor, /name="title"[^>]*value="Goblin Compiler"/)
+    const published = await send(create, form)
+    assert.equal(published.status, 303)
+    assert.equal(published.headers.get('location'), target)
+    assert.equal((await send(create, form)).status, 409)
+    const resolved = await (await send(sourcePath)).text()
+    assert.equal(resolved.split(`<a href="${target}">the compiler</a>`).length - 1, 2)
+    assert.ok(!resolved.includes(missingHref))
+    assert.ok(resolved.includes('href="/wiki/goblin-compiler" class="wiki-missing-link"'))
+  })
+
+  await t.test('finds public Wiki link targets with stable IDs and distinguishes same-title articles', async () => {
+    const { cookie } = await fixture('wiki-picker-writer', 'Wiki Link Writer')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const send = (path, form) => request(path, { cookie, form })
+    const options = '/wiki/articles/link-targets'
+    const draft = { title: 'Document Systems', body: 'This article describes document systems.', categoryId: category.id }
+    assert.equal((await request(options)).headers.get('location'), '/login')
+    const portal = (await send('/portals/new', { name: 'Document Workshop' })).headers.get('location')
+    assert.equal((await send(`${portal}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    const standalone = (await send('/wiki/new', draft)).headers.get('location')
+    const local = (await send(`${portal}/wiki/new`, draft)).headers.get('location')
+    const [standaloneId, localId] = await Promise.all([wikiId(standalone), wikiId(local)])
+    const response = await request(options + '?q=document+systems', { cookie })
+    assert.equal(response.status, 200)
+    const targets = await response.json()
+    assert.deepEqual(targets.sort((a, b) => a.scope.localeCompare(b.scope)), [
+      { href: `/article/${localId}`, title: draft.title, scope: 'p/document-workshop' },
+      { href: `/article/${standaloneId}`, title: draft.title, scope: 'Site-wide Wiki' },
+    ])
+
+    const expected = { href: `/article/${localId}`, title: 'Renamed document systems guide', scope: 'p/document-workshop' }
+    const saved = await send(`/wiki/${localId}/edit`, { ...draft, title: expected.title, revision: '1' })
+    assert.equal(saved.headers.get('location'), local)
+    const current = async id => (await request(options + '?current=' + id, { cookie })).json()
+    assert.deepEqual(await current(localId), [expected])
+    assert.equal((await request(expected.href)).headers.get('location'), local)
+
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [localId])
+    assert.deepEqual(await current(localId), [])
+    assert.deepEqual(await (await request(options + '?q=Renamed+document+systems+guide', { cookie })).json(), [])
+    assert.equal((await request(expected.href)).status, 404)
+  })
+
+  await t.test('counts, paginates, and updates public Wiki backlinks', async () => {
+    const { cookie } = await fixture('backlink-author', 'Backlink Author')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const send = (path, form) => request(path, { cookie, form: { categoryId: category.id, ...form } })
+    const portal = (await send('/portals/new', { name: 'Backlink Workshop' })).headers.get('location')
+    assert.equal((await send(`${portal}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    async function publish(path, form) {
+      const response = await send(path, form)
+      assert.equal(response.status, 303)
+      return response.headers.get('location')
+    }
+    async function panel(path) {
+      const response = await request(path)
+      assert.equal(response.status, 200)
+      return (await response.text()).match(/<details [^>]*id="what-links-here"[^>]*>[\s\S]*?<\/details>/)?.[0] ?? ''
+    }
+    const portalEditor = `${portal}/wiki/new`
+    const title = 'Backlink Subject'
+    const localSource = await publish(portalEditor, { title: 'Portal Reference', body: '[[Backlink Subject]] and [[Backlink Subject|again]].' })
+    const target = await publish(portalEditor, { title, body: 'Self-reference [[Backlink Subject]].' })
+    const targetId = await wikiId(target)
+    const siteTarget = await publish('/wiki/new', { title, body: 'Separate article on this subject.' })
+    assert.match(await panel(siteTarget), /What links here <span[^>]+>\(0\)/)
+    const document = JSON.stringify({ type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'Picked article', marks: [{ type: 'link', attrs: { href: `/article/${targetId}` } }] },
+        { type: 'text', text: ' ' },
+        { type: 'text', text: '[[Backlink Subject]]', marks: [{ type: 'code' }] },
+      ] },
+    ] })
+    const siteSource = await publish('/wiki/new', { title: 'Picker Reference', richBody: document })
+    const factSource = await publish('/wiki/new', { title: 'Infobox Reference', body: 'See the infobox.',
+      infoboxLabel: 'Subject', infoboxValue: `[[${target.slice(1)}|Subject]]` })
+    const hidden = await publish('/wiki/new', { title: 'Private Reference', body: target.slice(1) })
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [await wikiId(hidden)])
+    const initial = await panel(target)
+    assert.match(initial, /<details[^>]*\bopen=""/)
+    assert.match(initial, /What links here <span[^>]+>\(3\)/)
+    for (const source of [localSource, siteSource, factSource]) assert.ok(initial.includes(`href="${source}"`))
+    assert.match(initial, /<small>p\/backlink-workshop<\/small>/)
+    assert.match(initial, /<small>Site-wide Wiki<\/small>/)
+    assert.doesNotMatch(initial, /Private Reference/)
+    for (let index = 0; index < 8; index++) {
+      await publish('/wiki/new', { title: 'Backlink Page ' + index, body: target.slice(1) })
+    }
+    const collapsed = await panel(target)
+    assert.match(collapsed, /What links here <span[^>]+>\(11\)/)
+    assert.doesNotMatch(collapsed, /<details[^>]*\bopen=""/)
+    assert.equal((collapsed.match(/<li>/g) ?? []).length, 10)
+    const next = collapsed.match(/href="([^"]*linkedBefore=[^"]+)"/)[1]
+    const expanded = await panel(next)
+    assert.match(expanded, /<details[^>]*\bopen=""/)
+    assert.match(expanded, /What links here <span[^>]+>\(11\)/)
+    assert.equal((expanded.match(/<li>/g) ?? []).length, 1)
+    assert.ok(expanded.includes(`href="${localSource}"`))
+    assert.match(await panel(`${target}?linkedBefore=first`), /<details[^>]*\bopen=""/)
+    assert.equal((await send(`/wiki/${await wikiId(localSource)}/edit`, {
+      revision: '1', title: 'Portal Reference', body: 'This revision removes the link.',
+    })).status, 303)
+    assert.match(await panel(target), /What links here <span[^>]+>\(10\)/)
+    assert.doesNotMatch(await panel(target), /Portal Reference/)
+  })
+
+  await t.test('shows public Wiki totals for the current article versions in each scope', async () => {
+    const { cookie } = await fixture('wiki-totals-author', 'Wiki Totals Author')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    async function image() {
+      const upload = await request('/forum-images/article', { cookie, upload: png })
+      assert.equal(upload.status, 201)
+      return (await upload.json()).url
+    }
+    async function save(path, fields) {
+      const response = await request(path, { cookie, form: { categoryId: category.id, ...fields } })
+      assert.equal(response.status, 303)
+      return response.headers.get('location')
+    }
+    async function totals(path) {
+      const response = await request(path)
+      assert.equal(response.status, 200)
+      const panel = (await response.text()).match(/<dl[^>]*aria-label="Wiki totals"[^>]*>(.*?)<\/dl>/)?.[1] ?? ''
+      return [...panel.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)]
+        .map(([, label, value]) => [label, Number(value.replaceAll(',', ''))])
+    }
+    const siteBefore = new Map(await totals('/wiki'))
+    const portal = await save('/portals/new', { name: 'Wiki Totals Portal' })
+    await save(portal + '/settings/wiki', { wiki: 'enable' })
+    const home = portal + '/wiki'
+    assert.deepEqual(await totals(home), [['Pages', 0], ['Images', 0], ['Videos', 0], ['Edits', 0]])
+    const inline = await image()
+    const infobox = await image()
+    const video = 'https://youtu.be/dQw4w9WgXcQ'
+    const richBody = JSON.stringify({ type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: `Watch ${video} or ` },
+        { type: 'text', text: 'watch the same video', marks: [{ type: 'link', attrs: { href: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } }] },
+      ] },
+      ...[inline, inline].map(src => ({ type: 'image', attrs: { src, alt: 'An inline image' } })),
+    ] })
+    const title = 'Wiki Totals Article'
+    const article = await save(home + '/new', { title, richBody, infoboxImageId: infobox.split('/').at(-1) })
+    const articlePage = await (await request(article)).text()
+    assert.match(articlePage, /<\/main><footer class="site-footer">/)
+    assert.equal([...articlePage.matchAll(/<footer class="site-footer">/g)].length, 1)
+    const articleId = await wikiId(article)
+    const editPath = `/wiki/${articleId}/edit`
+    const activityCard = async () => (await (await request(portal)).text())
+      .match(/<li data-portal-feed-event="article">[\s\S]*?<\/li>/)?.[0]
+    const publication = await activityCard()
+    assert.ok(publication.includes(`href="${article}"`) && publication.includes(`src="${infobox}"`))
+    const profile = async () => (await request('/u/wiki-totals-author')).text()
+    assert.ok((await profile()).includes(`src="${infobox}"`))
+    assert.match(publication, /Wiki Totals Author.*published a Wiki article/)
+    assert.equal((await request(infobox)).status, 200)
+    const privatePage = await save(home + '/new', { title: 'Private Totals Article', body: video })
+    const privateId = await wikiId(privatePage)
+    await save(`/wiki/${privateId}/edit`, { revision: '1', title: 'Private Totals Article', body: 'Edited ' + video })
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [privateId])
+    await save('/wiki/new', { title: 'Standalone Totals Article', body: video })
+    assert.doesNotMatch(await (await request(portal)).text(), /Private Totals Article|Standalone Totals Article/)
+    assert.deepEqual(await totals(home), [['Pages', 1], ['Images', 2], ['Videos', 1], ['Edits', 0]])
+    assert.deepEqual((await totals('/wiki')).map(([label, value]) => value - siteBefore.get(label)), [2, 2, 2, 0])
+    assert.deepEqual(await totals(home + '?q=totals'), [])
+    await db.query('UPDATE iveki.wiki_article_revisions SET image_count = NULL, video_count = NULL WHERE content_id = $1', [articleId])
+    assert.deepEqual(await totals(home), [['Pages', 1], ['Images', 2], ['Videos', 1], ['Edits', 0]])
+    await save(editPath, { revision: '1', title, richBody, infoboxImageId: '' })
+    assert.ok((await activityCard()).includes(`src="${inline}"`))
+    await save(editPath, { revision: '2', title, body: 'The media has been removed.', infoboxImageId: '' })
+    const updatedActivity = await (await request(portal)).text()
+    assert.equal([...updatedActivity.matchAll(/data-portal-feed-event="article"/g)].length, 1)
+    assert.doesNotMatch(updatedActivity, /article-edit|edited a Wiki article/)
+    assert.doesNotMatch(await activityCard(), /<img[^>]*\/forum-images\//)
+    const contributions = await profile()
+    assert.equal([...contributions.matchAll(/data-wiki-activity="article"/g)].length, 2)
+    assert.doesNotMatch(contributions, /article-edit|edited a Wiki article/)
+    assert.match(contributions, /published a Wiki article/)
+    assert.ok(contributions.indexOf('Standalone Totals Article') < contributions.indexOf(title))
+    assert.match(contributions, /Standalone Totals Article/)
+    assert.doesNotMatch(contributions, /Private Totals Article/)
+    assert.deepEqual(await totals(home), [['Pages', 1], ['Images', 0], ['Videos', 0], ['Edits', 2]])
+    await save(portal + '/settings/wiki', { wiki: 'disable' })
+    assert.equal(await activityCard(), undefined)
+    assert.equal((await request(article)).status, 200)
+  })
+
+  await t.test('discusses Wiki articles and lets only issue openers resolve or reopen them', async () => {
+    const owner = await fixture('wiki-issue-owner', 'Issue Owner')
+    const opener = await fixture('wiki-issue-opener', 'Issue Opener')
+    const read = async (path, actor) => (await request(path, { cookie: actor?.cookie })).text()
+    const send = (path, actor, form = {}, accept) => request(path, { cookie: actor.cookie, form, accept })
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const portal = (await send('/portals/new', owner, { name: 'Issue Workshop' })).headers.get('location')
+    assert.equal((await send(`${portal}/settings/wiki`, owner, { wiki: 'enable' })).status, 303)
+    const created = await send(`${portal}/wiki/new`, owner, {
+      title: 'Image guide', body: 'A guide to images.', categoryId: category.id,
+    })
+    assert.equal(created.status, 303)
+    const article = created.headers.get('location')
+    const discussion = `${article}/discussion`
+    assert.ok((await read(article)).includes(`href="${discussion}"`))
+    assert.match(await read(article), /aria-label="Discussion"/)
+    const formPath = `${discussion}/new`
+    assert.match(await read(discussion), /Sign in to post/)
+    const index = await read(discussion, opener)
+    assert.match(index, /\/assets\/forum\.css/)
+    assert.match(index, /aria-label="Forum topic filters"/)
+    assert.ok(index.includes(`href="${formPath}"`))
+    const form = await read(formPath, opener)
+    assert.match(form, /forum-topic-compose/)
+    assert.match(form, /data-editor-command="bold"/)
+    assert.doesNotMatch(form, /<select name="category"/)
+    const invalid = await send(formPath, opener, { title: ' ', body: 'The image is missing.', designation: 'issue' })
+    assert.equal(invalid.status, 400)
+    assert.match(await invalid.text(), /The image is missing\./)
+    const body = 'Move the diagram into the introduction.'
+    const thread = await send(formPath, opener, { title: 'Missing image', body, tags: 'images, editing', designation: 'issue',
+      richBody: JSON.stringify({ type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: body, marks: [{ type: 'bold' }] }] },
+      ] }),
+    })
+    assert.equal(thread.status, 303)
+    const issue = thread.headers.get('location')
+    const cog = /aria-label="Portal settings"[^>]*><svg[^>]*lucide-settings/
+    for (const path of [portal + '/wiki', article, discussion, formPath, issue]) {
+      assert.match(await read(path, owner), cog, path)
+      assert.doesNotMatch(await read(path, opener), cog, path)
+    }
+    assert.match(await read(article), /aria-label="Discussion \(1 topic\)"[^>]*><svg[^]*?<\/svg>1<\/a>/)
+    const listed = await read(discussion, opener)
+    assert.ok(listed.includes(`href="${issue}"`))
+    assert.match(listed, /class="[^"]*forum-topic-card/)
+    assert.match(listed, /<strong>Move the diagram into the introduction\.<\/strong>/)
+    assert.ok(listed.includes(`href="${discussion}?tag=images"`))
+    assert.doesNotMatch(await read(`${discussion}?filter=questions`), /Missing image/)
+    assert.match(await read(`${discussion}?filter=needs-reply`), /Missing image/)
+    assert.match(await read(issue, opener), /Missing image.*Resolve issue/s)
+    assert.doesNotMatch(await read(issue, owner), /Resolve issue/)
+    assert.equal((await send(`${issue}/resolve`, owner, { note: 'No.' })).status, 403)
+    assert.equal((await send(`${issue}/resolve`, opener, { note: `Fixed in [[${article.slice(1)}/history/1]].` })).status, 303)
+    assert.match(await read(issue), /Resolved/)
+    assert.ok((await read(issue)).includes(`href="${article}/history/1"`))
+    assert.match(await read(discussion), /Resolved/)
+    assert.doesNotMatch(await read(`${discussion}?filter=needs-reply`), /Missing image/)
+    for (const path of [portal, '/', '/following', '/following/portals']) {
+      const feed = await read(path, owner)
+      assert.ok(feed.includes(`href="${issue}">Missing image`))
+      assert.ok(feed.includes(`href="${discussion}">Image guide discussion`))
+      assert.match(feed, /<strong>Move the diagram into the introduction\.<\/strong>/)
+      assert.match(feed, /class="ui-badge" data-tone="attention" data-designation="issue">Issue/)
+    }
+    assert.doesNotMatch(await read(`${portal}/forum`), /Missing image/)
+    assert.match(await read('/u/wiki-issue-opener'), /<strong>Move the diagram into the introduction\.<\/strong>/)
+
+    const reply = await send(`${issue}/replies`, owner, { body: 'The new location works.' }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: replyId } = await reply.json()
+    assert.equal((await request(`${issue}/reply/${replyId}`)).status, 302)
+    assert.match(await read(discussion), />1 reply</)
+    const activity = await read(portal, owner)
+    assert.match(activity, /The new location works\./)
+    assert.ok(activity.includes(`href="${issue}/reply/${replyId}"`))
+    assert.ok((await read('/u/wiki-issue-owner')).includes(`href="${issue}/reply/${replyId}"`))
+    assert.match(await read(article), /Discussion \(1 topic\)/)
+    assert.equal((await send(`/content/${issue.split('/').at(-1)}/bookmark`, owner, { active: '1' }, 'application/json')).status, 200)
+    assert.match(await read('/saved', owner), /Missing image/)
+    assert.equal((await send(`${issue}/reopen`, owner)).status, 403)
+    assert.equal((await send(`${issue}/reopen`, opener)).status, 303)
+    assert.match(await read(issue), /issue-status[^>]*>Open/)
+    assert.doesNotMatch(await read(issue), /Fixed in/)
+    assert.equal((await send(`${issue}/edit`, opener, { title: 'Diagram location', body: 'Move the diagram.', designation: 'issue' })).status, 303)
+    assert.match(await read(discussion), /Diagram location/)
+
+    const { rows: [account] } = await db.query('SELECT COALESCE(sum(amount), 0) AS total FROM iveki.reputation_events WHERE account_id = $1', [opener.id])
+    assert.equal(Number(account.total), 0)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [await wikiId(article)])
+    assert.equal((await request(issue)).status, 404)
+    assert.equal((await request(discussion)).status, 404)
+    assert.doesNotMatch(await read('/saved', owner), /Diagram location/)
+    assert.doesNotMatch(await read('/u/wiki-issue-opener'), /Diagram location/)
+    assert.doesNotMatch(await read('/u/wiki-issue-owner'), /The new location works/)
+    for (const path of [portal, '/', '/following', '/following/portals']) {
+      assert.doesNotMatch(await read(path, owner), /Diagram location|The new location works/)
+    }
+
+    const personal = await send('/posts', opener, { body: 'My export fails.', designation: 'issue' })
+    assert.equal(personal.status, 303)
+    const personalPath = personal.headers.get('location')
+    assert.equal((await send(`${personalPath}/resolve`, opener)).status, 303)
+    assert.doesNotMatch(await read('/?filter=needs-reply'), /My export fails/)
+    assert.equal((await send(`${portal}/settings/forum`, owner, { name: 'Support' })).status, 303)
+    const topic = await send(`${portal}/forum/new`, opener, {
+      category: 'support', title: 'Upload trouble', body: 'The image upload fails.', designation: 'issue',
+    })
+    assert.equal(topic.status, 303)
+    const topicPath = topic.headers.get('location')
+    assert.match(await read(topicPath, opener), /Resolve issue/)
+    assert.equal((await send(`${topicPath}/resolve`, opener, { note: 'Fixed.' })).status, 303)
+    assert.match(await read(`${portal}/forum`), /class="ui-badge issue-status" data-tone="success"[^>]*>Resolved/)
+    const question = await send('/posts', opener, { body: 'Why do images compress?', designation: 'question' })
+    assert.equal((await send(`${question.headers.get('location')}/resolve`, opener)).status, 404)
+  })
+
+  await t.test('claims a free starter handle after repeated clashes', async () => {
+    let clashes = 0
+    const crowded = {
+      async connect() {
+        const client = await db.connect()
+        return {
+          release: client.release,
+          async query(sql, values) {
+            if (clashes < 16 && sql.includes('INSERT INTO iveki.usernames')) {
+              clashes++
+              return { rowCount: 0 }
+            }
+            return client.query(sql, values)
+          },
+        }
+      },
+    }
+    const issuer = 'https://issuer.example.test'
+    const first = await accountForIdentity(crowded, issuer, 'starter-fallback-first')
+    const second = await accountForIdentity(crowded, issuer, 'starter-fallback-second')
+    assert.equal(clashes, 16)
+    const { rows } = await db.query('SELECT username FROM iveki.usernames WHERE account_id = ANY($1::uuid[])',
+      [[first, second]])
+    assert.equal(rows.length, 2)
+    assert.notEqual(rows[0].username, rows[1].username)
+  })
+})
