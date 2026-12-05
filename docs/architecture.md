@@ -111,7 +111,7 @@ The site-wide Wiki at `/wiki` includes standalone articles and articles originat
 
 The starter taxonomy has 19 main categories and 149 subcategories. An author selects a main category and can optionally refine it to a descendant. Main category pages include articles assigned directly and throughout their descendants. Category IDs and URLs survive renames and moves. Article classification uses a separate relation so changes to the category tree never require rewriting article bodies. The current publishing form records a single primary category.
 
-The `wiki.category.edit` privilege allows a member to add, rename, or move categories, and recategorize articles without changing their revisions. Access starts with explicit grants. Members can publish standalone articles or contribute to a portal wiki, and can edit the articles they authored.
+The `wiki.category.edit` privilege allows a member to add, rename, or move categories, and recategorize articles without changing their revisions. Access starts with explicit grants. Members can publish standalone articles or contribute to a portal wiki, and can edit the articles they authored. Editors can save their work as a private draft while the current revision stays public. Assign authority to take an article offline through a separate platform privilege with its own grants and restrictions.
 
 Each enabled portal wiki can have its own category tree. Its owner manages the tree and local article classifications through the portal settings privilege. Authors can optionally choose a portal category when contributing. Local classification belongs to the placement, and site-wide classification belongs to the article. Portal wikis offer both sets of filters, and the site-wide Wiki uses the global taxonomy.
 

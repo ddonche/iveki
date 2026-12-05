@@ -11,6 +11,7 @@ import ChevronDown from 'lucide-react/icons/chevron-down'
 import ChevronRight from 'lucide-react/icons/chevron-right'
 import ChevronUp from 'lucide-react/icons/chevron-up'
 import CircleCheck from 'lucide-react/icons/circle-check'
+import Info from 'lucide-react/icons/info'
 import Code from 'lucide-react/icons/code'
 import Copy from 'lucide-react/icons/copy'
 import CornerDownRight from 'lucide-react/icons/corner-down-right'
@@ -26,7 +27,7 @@ import Link2 from 'lucide-react/icons/link-2'
 import List from 'lucide-react/icons/list'
 import ListOrdered from 'lucide-react/icons/list-ordered'
 import MessageSquare from 'lucide-react/icons/message-square'
-import Moon from 'lucide-react/icons/moon'
+import Palette from 'lucide-react/icons/palette'
 import Pencil from 'lucide-react/icons/pencil'
 import Plus from 'lucide-react/icons/plus'
 import Play from 'lucide-react/icons/play'
@@ -37,7 +38,6 @@ import Search from 'lucide-react/icons/search'
 import Settings from 'lucide-react/icons/settings'
 import Smile from 'lucide-react/icons/smile'
 import Star from 'lucide-react/icons/star'
-import Sun from 'lucide-react/icons/sun'
 import Underline from 'lucide-react/icons/underline'
 import UserCheck from 'lucide-react/icons/user-check'
 import UserPlus from 'lucide-react/icons/user-plus'
@@ -56,12 +56,12 @@ const icons = {
   search: Search, feed: House, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
   options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck,
   follow: UserPlus, following: UserCheck, join: PortalGrid, joined: (props) => <PortalGrid {...props} joined />,
-  history: History, edit: Pencil, settings: Settings, emoji: Smile,
+  history: History, edit: Pencil, settings: Settings, emoji: Smile, info: Info,
   arrowUp: ArrowUp, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
   chevronUp: ChevronUp, chevronDown: ChevronDown, chevronRight: ChevronRight, replies: MessageSquare,
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code,
-  image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, sun: Sun, moon: Moon, star: Star, members: Users,
+  image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
 }
 
 export function Icon({ name, size = 16, className }) {

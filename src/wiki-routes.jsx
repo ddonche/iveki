@@ -1,6 +1,7 @@
 import React from 'react'
+import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalReference, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiPath, wikiPatternPath, wikiPatternsPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternPath, wikiPatternsPath } from './links.js'
 import { forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal } from './portals.js'
@@ -8,11 +9,12 @@ import { prepareContentBodies } from './profile-links.js'
 import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social.js'
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
-import { ArticleDirectory, ArticleForm, ArticlePage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiSettings, categoryPath, portalWikiSettingsPath } from './wiki-views.jsx'
+import { ArticleDirectory, ArticleForm, ArticlePage, WikiDraftList, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
-import { articlePatternInputs, availablePatterns, canUsePattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
+import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
-import { articleCategoryPaths, articleContributors, articleHistory, classifyArticle, classifyPortalArticle, editArticle, findArticle, listArticles, portalArticlePlacement, publishArticle, saveWikiCategory, wikiCategories } from './wiki.js'
+import { findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
+import { articleCategoryPaths, articleContributors, articleHistory, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, portalArticlePlacement, publishArticle, saveWikiCategory, wikiCategories } from './wiki.js'
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -76,7 +78,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     if (draft) {
       try {
         const slug = await saveWikiCategory(db, actor, category, draft, portal)
-        return res.redirect(303, portal ? portalWikiSettingsPath(portal) : categoryPath(wikiPath(), { slug }))
+        return res.redirect(303, portal ? portalCategorySettingsPath(portal.slug) : categoryPath(wikiPath(), { slug }))
       } catch (failure) {
         if (!failure.field) throw failure
         error = failure
@@ -104,32 +106,47 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       res.locals.canonicalUrl = new URL(active ? categoryPath(base, active, local) : base, origin).href
     }
     return wikiPage(res, active?.name ?? (portal ? `${portalReference(portal.slug)} Wiki` : 'Wiki'),
-      <ArticleDirectory {...{ portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories, query, stats }} />)
+      <ArticleDirectory {...{ portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories, query, stats }} showDrafts={Boolean(actor)} />)
   }
 
   async function articleForm(req, res, classification = false) {
     const actor = res.locals.actor
+    const savedDraft = req.params.draftId && await findWikiDraft(db, actor.id, req.params.draftId)
+    if (req.params.draftId && !savedDraft) throw fail(404, 'That Wiki draft is unavailable.')
     let portal = res.locals.portal && wikiPortal(res.locals.portal)
-    const item = req.params.id && await findArticle(db, req.params.id)
-    if (req.params.id && !item) throw fail(404, 'That article is unavailable.')
+    const articleId = savedDraft?.article_id ?? req.params.id
+    const item = articleId && (savedDraft
+      ? await findArticleForDraft(db, savedDraft.id, actor.id)
+      : await findArticle(db, articleId))
+    if (articleId && !item) throw fail(404, 'That article is unavailable.')
+    if (savedDraft?.portal_slug && !item) {
+      portal = wikiPortal(await portalAt(savedDraft.portal_slug))
+      res.locals.portal = portal
+      res.locals.portalSection = 'wiki'
+    }
     if (item) useWikiOrigin(res, item)
     const allowed = item ? await can(db, actor, classification ? taxonomyPrivilege : 'article.edit', { accountId: item.owner_id })
       : await can(db, actor, 'article.create')
     if (!allowed) throw fail(403, 'You do not have permission to perform this action.')
     if (item && !classification) portal = await prepareWikiPortal(res)
 
-    const draft = req.method === 'POST' ? req.body ?? {} : undefined
+    const posted = req.method === 'POST' ? req.body ?? {} : undefined
+    const draft = posted ?? savedDraft?.fields
     const requestedSlug = !item && inputText(draft ? draft.requestedSlug : req.query.missing)
     if (requestedSlug && (!wikiArticleSlugPattern.test(requestedSlug) || reservedWikiArticleSlugs.has(requestedSlug))) {
       throw fail(400, 'That Wiki address is invalid.')
     }
     const missingTitle = requestedSlug && inputText(req.query.title).slice(0, 150)
     let error
-    if (draft) {
+    if (posted) {
       try {
-        if (classification) await classifyArticle(db, actor, item.id, draft)
-        else if (item) await editArticle(db, actor, item, draft, origin.origin, portal)
-        const saved = item || await publishArticle(db, actor, portal, draft, origin.origin)
+        if (!classification && posted.wikiAction === 'save-draft') {
+          const draftId = await saveWikiDraft(db, actor, item, portal, posted, savedDraft)
+          return res.redirect(303, wikiDraftPath(draftId))
+        }
+        if (classification) await classifyArticle(db, actor, item.id, posted)
+        else if (item) await editArticle(db, actor, item, posted, origin.origin, portal, savedDraft)
+        const saved = item || await publishArticle(db, actor, portal, posted, origin.origin, savedDraft)
         return res.redirect(303, wikiArticlePath(saved))
       } catch (failure) {
         if (!failure.field) throw failure
@@ -150,8 +167,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       showPortalCategory && item && portalArticlePlacement(db, portal, item.id),
       Promise.all(patternInputs.map(async ({ slot, input, box }) => {
         const address = input ? patternAddress(input.infoboxPattern) : box?.pattern
-        const available = address && await findPattern(db, address.id, address.revision)
-        const pattern = canUsePattern(available, patternPortalId, box?.pattern) ? available : null
+        const pattern = await findEditorPattern(db, address, patternPortalId, box?.pattern)
         return { slot, draft: input, box, pattern }
       })),
     ])
@@ -160,22 +176,30 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const localSelection = !item && portalCategories.find(category => category.slug === req.query.portalCategory)
     const selection = !item && preselected ? { category_id: preselected.id } : item
     const portalCategoryId = placement?.category_id ?? localSelection?.id ?? ''
-    const title = classification ? 'Change article category' : item ? 'Edit article' : 'Write article'
+    const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : 'Write article'
+    const draftKey = !classification && !savedDraft && (uuidPattern.test(posted?.draftKey ?? '') ? posted.draftKey : randomUUID())
+    const draftVersion = posted?.draftVersion ?? savedDraft?.version
     res.locals.forumEditor = !classification
     return wikiPage(res, title, <ArticleForm {...{ categories, portal, portalCategories, item, classification,
-      draft, selection, error, patterns, patternPortalSlug, requestedSlug, missingTitle,
+      draft, savedDraft, draftKey, draftVersion, selection, error, patterns, patternPortalSlug, requestedSlug, missingTitle,
       showPortalCategory, canManagePortalCategories, portalCategoryId }} />, error?.status)
   }
 
-  async function patternLibrary(req, res) {
-    const portal = res.locals.portal && wikiPortal(res.locals.portal)
+  async function patternLibrary(req, res, workspace = false) {
+    const portal = res.locals.portal
+    if (workspace) {
+      if (!await canManagePortal(res.locals.actor, portal.owner_id)) throw fail(403, 'You do not have permission to manage patterns in this portal.')
+      if (!portal.wiki_enabled) {
+        return wikiPage(res, 'Patterns', <PortalWikiDisabled portal={portal} wikiPanel="patterns" title="Patterns" />)
+      }
+    } else if (portal) wikiPortal(portal)
     const query = inputText(req.query.q).slice(0, 100)
     const actor = res.locals.actor
     const [{ items, next }, canCreate] = await Promise.all([
       availablePatterns(db, portal?.id, query, { localOnly: Boolean(portal), after: req.query.after }),
-      canManagePortal(actor, portal?.owner_id ?? actor?.id),
+      workspace || canManagePortal(actor, portal?.owner_id ?? actor?.id),
     ])
-    return wikiPage(res, 'Wiki patterns', <PatternLibrary {...{ portal, items, next, query, canCreate }} />)
+    return wikiPage(res, workspace ? 'Patterns' : 'Wiki patterns', <PatternLibrary {...{ portal, items, next, query, canCreate, workspace }} />)
   }
 
   async function choosePatternPortal(_req, res) {
@@ -185,21 +209,24 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     }
     const portals = await patternPortals(db, actor, { enabledOnly: false })
     if (portals.length === 1 && portals[0].wiki_enabled) {
-      return res.redirect(303, `${wikiPatternsPath(portals[0].slug)}/new`)
+      return res.redirect(303, portalPatternSettingsPath(portals[0].slug) + '/new')
     }
     return wikiPage(res, 'Create pattern', <PatternPortalPicker portals={portals} />)
   }
 
-  async function patternForm(req, res) {
+  async function patternForm(req, res, workspace = false) {
     const actor = res.locals.actor
     const portal = wikiPortal(res.locals.portal)
     if (!await canManagePortal(actor, portal.owner_id)) throw fail(403, 'You do not have permission to manage patterns in this portal.')
     const key = req.params.pattern
     const pattern = key && await findPattern(db, key, null, uuidPattern.test(key) ? null : portal.slug)
-    if (req.method === 'GET' && pattern?.portal_id === portal.id && uuidPattern.test(key)) {
-      return res.redirect(308, wikiPatternPath(pattern) + '/edit')
+    if (key && pattern?.portal_id !== portal.id) throw fail(404, 'That pattern is unavailable in this portal.')
+    const base = portalPatternSettingsPath(portal.slug)
+    if (req.method !== 'POST' && (!workspace || (key && uuidPattern.test(key)))) {
+      const source = inputText(req.query.source)
+      const target = pattern ? base + '/' + pattern.slug + '/edit' : base + '/new'
+      return res.redirect(308, source && !pattern ? target + '?' + new URLSearchParams({ source }) : target)
     }
-    if (req.params.pattern && pattern?.portal_id !== portal.id) throw fail(404, 'That pattern is unavailable in this portal.')
     const draft = req.method === 'POST' ? req.body ?? {} : undefined
     const sourceInput = draft ? draft.source : req.query.source
     const source = !pattern && await findPatternReference(db, sourceInput)
@@ -208,14 +235,14 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     if (draft) {
       try {
         const saved = await savePattern(db, actor, portal, pattern, draft)
-        return res.redirect(303, wikiPatternPath(saved))
+        return res.redirect(303, workspace ? base : wikiPatternPath(saved))
       } catch (failure) {
         if (!failure.field) throw failure
         error = failure
       }
     }
     return wikiPage(res, pattern ? 'Edit pattern' : source ? 'Fork pattern' : 'Create pattern',
-      <PatternForm {...{ portal, pattern, source, draft, error }} />, error?.status)
+      <PatternForm {...{ portal, pattern, source, draft, error, workspace }} />, error?.status)
   }
 
   async function patternPage(req, res) {
@@ -354,8 +381,10 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
 
   const sitePatterns = wikiPatternsPath()
   const portalPatterns = '/p/:slug/wiki/patterns'
+  const patternSettings = '/p/:slug/settings/wiki/patterns'
+  const patternSettingsForms = [patternSettings + '/new', patternSettings + '/:pattern/edit']
   const patternForms = [`${portalPatterns}/new`, `${portalPatterns}/:pattern/edit`]
-  app.get([sitePatterns, portalPatterns], patternLibrary)
+  app.get([sitePatterns, portalPatterns], (req, res) => patternLibrary(req, res))
   app.get(`${sitePatterns}/new`, member, choosePatternPortal)
   app.get(`${sitePatterns}/options`, member, async (req, res) => {
     const slug = inputText(req.query.portal)
@@ -370,12 +399,15 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     if (!await canManagePortal(res.locals.actor, portal.owner_id)) throw fail(403, 'You do not have permission to manage patterns in this portal.')
     const source = await findPatternReference(db, req.query.source)
     if (!canUsePattern(source, portal.id)) throw fail(404, 'That source pattern is unavailable.')
-    return res.redirect(303, `${wikiPatternsPath(portal.slug)}/new?${new URLSearchParams({ source: wikiPatternPath(source, source.revision) })}`)
+    return res.redirect(303, portalPatternSettingsPath(portal.slug) + '/new?' + new URLSearchParams({ source: wikiPatternPath(source, source.revision) }))
   })
-  app.get(patternForms, member, patternForm)
+  app.get(patternSettings, member, (req, res) => patternLibrary(req, res, true))
+  app.route(patternSettingsForms).get(member, (req, res) => patternForm(req, res, true))
+    .post(member, (req, res) => patternForm(req, res, true))
+  app.get(patternForms, member, (req, res) => patternForm(req, res))
   const readablePatterns = '/p/:patternPortal/wiki/patterns/:pattern'
   app.get([`${sitePatterns}/:pattern`, `${sitePatterns}/:pattern/:version`, readablePatterns, `${readablePatterns}/:version`], patternPage)
-  app.post(patternForms, member, patternForm)
+  app.post(patternForms, member, (req, res) => patternForm(req, res))
 
   app.get(legacyPaths([...siteDirectory, ...siteCategories, ...siteArticleForms, classifyPath]), (req, res) => {
     const path = req.path.replace(/^\/articles(?=\/|$)/i, siteWiki)
@@ -386,13 +418,25 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
   app.get('/p/:slug/settings/wiki', member, async (_req, res) => {
     const portal = res.locals.portal
     if (!await canManageCategories(res.locals.actor, portal)) throw fail(403, 'You do not have permission to manage this portal.')
-    const categories = portal.wiki_enabled ? await wikiCategories(db, portal) : []
-    return wikiPage(res, 'Wiki settings', <PortalWikiSettings {...{ portal, categories }} />)
+    return wikiPage(res, 'Wiki settings', <PortalWikiSettings portal={portal} />)
+  })
+  app.get('/p/:slug/settings/wiki/categories', member, async (_req, res) => {
+    const portal = res.locals.portal
+    if (!await canManageCategories(res.locals.actor, portal)) throw fail(403, 'You do not have permission to manage these categories.')
+    const content = portal.wiki_enabled
+      ? <PortalWikiCategories portal={portal} categories={await wikiCategories(db, portal)} />
+      : <PortalWikiDisabled portal={portal} wikiPanel="categories" title="Categories" />
+    return wikiPage(res, 'Categories', content)
   })
   app.get(categoryForms, member, categorySettings)
   app.post([...categoryForms, ...legacyPaths(siteCategories)], member, categorySettings)
-  app.get(articleForms, member, (req, res) => articleForm(req, res))
-  app.post([...articleForms, ...legacyPaths(siteArticleForms)], member, (req, res) => articleForm(req, res))
+  app.get(wikiDraftsPath, member, async (req, res) => {
+    const drafts = await listWikiDrafts(db, res.locals.actor.id, req.query.before)
+    return wikiPage(res, 'My Wiki drafts', <WikiDraftList drafts={drafts} />)
+  })
+  const draftForm = wikiDraftPath(':draftId')
+  app.get([...articleForms, draftForm], member, (req, res) => articleForm(req, res))
+  app.post([...articleForms, ...legacyPaths(siteArticleForms), draftForm], member, (req, res) => articleForm(req, res))
   app.get(classifyPath, member, (req, res) => articleForm(req, res, true))
   app.post([classifyPath, ...legacyPaths([classifyPath])], member, (req, res) => articleForm(req, res, true))
   app.get(`${siteWiki}/articles/link-targets`, member, async (req, res) => {

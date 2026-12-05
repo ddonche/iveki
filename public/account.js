@@ -1,16 +1,3 @@
-const menu = document.querySelector('.account-menu')
-if (menu) {
-  document.addEventListener('click', event => {
-    if (menu.open && !menu.contains(event.target)) menu.open = false
-  })
-  document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !menu.open) return
-    const hadFocus = menu.contains(document.activeElement)
-    menu.open = false
-    if (hadFocus) menu.querySelector('summary').focus()
-  })
-}
-
 const username = document.querySelector('[data-username-pattern]')
 if (username) {
   const pattern = new RegExp(username.dataset.usernamePattern)

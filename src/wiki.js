@@ -5,13 +5,14 @@ import { forumLink } from './forum-document.js'
 import { forumWriting } from './forum-writing.js'
 import { articlePatterns, portalSlugPattern, readActivityCursor, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
 import { claimForumImages } from './media.js'
-import { authorizeWrite, hasOwnershipAccess, publicContent } from './policy.js'
+import { authorizeWrite, hasOwnershipAccess, publicContent, wikiDraftContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { cardParticipantLimit } from './replies.js'
 import { saveWikiBacklinks } from './wiki-backlinks.js'
 import { emptyCitations, readArticleCitations } from './wiki-citations.js'
 import { articlePatternInputs, canUsePattern, findPattern, infoboxLimits, listFields, patternAddress, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiMediaCounts } from './wiki-stats.js'
+import { consumeWikiDraft, lockWikiArticle } from './wiki-drafts.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 
@@ -202,9 +203,10 @@ async function saveRevision(client, actor, { id, address_scope }, revision, writ
   await saveWikiBacklinks(client, { id, address_scope, body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
 }
 
-export function publishArticle(db, actor, portal, input, siteOrigin) {
+export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'article.create')
+    if (draft) await consumeWikiDraft(client, actor, draft, input)
     if (portal) await requireEnabledWiki(client, portal)
     const categoryId = await chooseCategory(client, input)
     const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
@@ -233,25 +235,18 @@ export function publishArticle(db, actor, portal, input, siteOrigin) {
   })
 }
 
-async function lockArticle(client, id) {
-  const { rows: [article] } = await client.query(`SELECT c.owner_id, a.current_revision
-    FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
-    WHERE c.id = $1 AND ${publicContent('c')} FOR UPDATE OF a, c`, [id])
-  if (!article) throw fail(404, 'That article is unavailable.')
-  return article
-}
-
-export function editArticle(db, actor, item, input, siteOrigin, portal) {
+export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
   return transaction(db, async client => {
     // Acquire the account lock before the article lock, like other protected writes.
     await authorizeWrite(client, actor, 'article.edit', { accountId: item.owner_id })
+    if (draft) await consumeWikiDraft(client, actor, draft, input)
     const changesPortalCategory = input.portalCategoryId !== undefined && input.portalCategoryId !== input.originalPortalCategoryId
     if (changesPortalCategory) {
       if (!portal || portal.id !== item.origin_portal_id) throw fail(403, 'You cannot change this article’s portal category.')
       await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
       await requireEnabledWiki(client, portal)
     }
-    const article = await lockArticle(client, item.id)
+    const article = await lockWikiArticle(client, item.id, { allowDraft: Boolean(draft) })
     if (!hasOwnershipAccess(actor, article.owner_id)) throw fail(403, 'You do not have permission to edit this article.')
     if (inputText(input.revision) !== String(article.current_revision)) {
       throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
@@ -263,13 +258,16 @@ export function editArticle(db, actor, item, input, siteOrigin, portal) {
     await saveRevision(client, actor, item, revision, writing, siteOrigin)
     await setArticleCategory(client, item.id, categoryId)
     await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, revision])
+    if (article.publication === 'draft') {
+      await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [item.id])
+    }
   })
 }
 
 export function classifyArticle(db, actor, id, input) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'wiki.category.edit')
-    await lockArticle(client, id)
+    await lockWikiArticle(client, id)
     await setArticleCategory(client, id, await chooseCategory(client, input))
   })
 }
@@ -292,7 +290,7 @@ export function classifyPortalArticle(db, actor, portal, id, input) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
     await requireEnabledWiki(client, portal)
-    await lockArticle(client, id)
+    await lockWikiArticle(client, id)
     await setPortalArticleCategory(client, portal, id, input)
   })
 }
@@ -314,13 +312,23 @@ export async function findArticle(db, address, revision = null) {
       (address.scope && !portalSlugPattern.test(address.scope)))) return null
   const lookup = byId ? 'c.id = $1' : 'a.slug = $1 AND a.address_scope = $3'
   const values = byId ? [address, revision] : [address.slug, revision, address.scope]
+  return readArticle(db, lookup, values, publicContent('c'))
+}
+
+export function findArticleForDraft(db, draftId, ownerId) {
+  if (!uuidPattern.test(draftId)) return null
+  const lookup = 'c.id = (SELECT article_id FROM iveki.wiki_drafts WHERE id = $1 AND owner_id = $3)'
+  return readArticle(db, lookup, [draftId, null, ownerId], `(${publicContent('c')} OR ${wikiDraftContent('c')})`)
+}
+
+async function readArticle(db, lookup, values, visibility) {
   const { rows: [item] } = await db.query(`SELECT ${articleColumns}, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
     r.title, r.body, r.rich_body, r.infobox, r.citations,
     r.revision, r.created_at AS revised_at
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE($2, a.current_revision)
     ${articleJoins}
-    WHERE ${lookup} AND ${publicContent('c')}`, values)
+    WHERE ${lookup} AND ${visibility}`, values)
   return item
 }
 

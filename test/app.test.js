@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 34)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 36)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -377,7 +377,11 @@ test('local account, authorization, profile and social workflows', async t => {
     const disabledNavigation = await portalNav(portal)
     assert.match(disabledNavigation, /aria-current="page" href="\/p\/wiki-workshop">Activity/)
     assert.doesNotMatch(disabledNavigation, /href="\/p\/wiki-workshop\/wiki"/)
-    assert.match(await html(`${portal}/settings`, writer), /href="\/p\/wiki-workshop\/settings\/wiki">Wiki<\/a>/)
+    const generalSettings = await html(`${portal}/settings`, writer)
+    const sidebar = generalSettings.match(/<nav[^>]+data-settings-sidebar=""[^>]*>(.*?)<\/nav>/s)?.[1]
+    assert.deepEqual([...sidebar.matchAll(/<a[^>]*>([^<]+)<\/a>/g)].map(match => match[1]), ['General', 'Forum settings', 'Wiki settings'])
+    assert.match(sidebar, /href="\/p\/wiki-workshop\/settings\/wiki">Wiki settings<\/a>/)
+    assert.doesNotMatch(generalSettings, /aria-label="Wiki settings"/)
     assert.match(await html(settings, writer), /Enable wiki/)
     assert.equal((await request(settings, { cookie: curator.cookie })).status, 403)
     assert.equal((await request(wiki)).status, 404)
@@ -388,19 +392,20 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await html(portal), /aria-label="Portal navigation"/)
     assert.match(await portalNav(`${portal}/forum`), /aria-current="page" href="\/p\/wiki-workshop\/forum">Forum<\/a><a[^>]*href="\/p\/wiki-workshop\/wiki">Wiki/)
     assert.match(await portalNav(wiki), /href="\/p\/wiki-workshop\/forum">Forum<\/a><a[^>]*aria-current="page" href="\/p\/wiki-workshop\/wiki">Wiki/)
-    const addLocal = `${settings}/categories/new`
+    const categorySettings = `${settings}/categories`
+    const addLocal = `${categorySettings}/new`
     assert.equal((await send(addLocal, curator, { name: 'Programming' })).status, 403)
     assert.equal((await send(addLocal, writer, { name: 'Programming', parentId: sub })).status, 400)
     const localPath = `${wiki}/local/programming`
-    assert.equal((await send(addLocal, writer, { name: 'Programming' })).headers.get('location'), settings)
+    assert.equal((await send(addLocal, writer, { name: 'Programming' })).headers.get('location'), categorySettings)
     assert.equal((await send(addLocal, writer, { name: 'Workshop projects' })).status, 303)
     const { rows: [{ id: localId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id IS NOT NULL', ['programming'])
     const { rows: [{ id: projectId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id IS NOT NULL', ['workshop-projects'])
     const childPath = `${wiki}/local/guides`
-    assert.match(await html(settings, writer), /aria-current="page"[^>]*>Wiki<\/a>/)
-    assert.match(await html(settings, writer), /href="[^" ]+\?parent=programming"[^>]+aria-label="Add subcategory to Programming"/)
+    assert.match(await html(settings, writer), /data-settings-workspace.*aria-label="Wiki settings">.*aria-current="page"[^>]*>General<\/a>/s)
+    assert.match(await html(categorySettings, writer), /href="[^" ]+\?parent=programming"[^>]+aria-label="Add subcategory to Programming"/)
     assert.ok((await html(`${addLocal}?parent=programming`, writer)).includes(`value="${localId}" selected="">Programming`))
-    assert.equal((await send(addLocal, writer, { name: 'Guides', parentId: localId })).headers.get('location'), settings)
+    assert.equal((await send(addLocal, writer, { name: 'Guides', parentId: localId })).headers.get('location'), categorySettings)
     const { rows: [{ id: guidesId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND parent_id = $2', ['guides', localId])
     const editLocal = `${settings}/categories/programming/edit`
     assert.doesNotMatch(await html(editLocal, writer), /<option[^>]*>Programming \/ Guides<\/option>/)
@@ -482,7 +487,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await send(placementEdit, writer, { portalCategoryId: guidesId })).headers.get('location'), wiki)
     assert.match(await html(childPath), /Workshop reference/)
     assert.match(await html(localPath), /Workshop reference/)
-    assert.equal((await send(`${settings}/categories/guides/edit`, writer, { name: 'Guides', parentId: projectId })).headers.get('location'), settings)
+    assert.equal((await send(`${settings}/categories/guides/edit`, writer, { name: 'Guides', parentId: projectId })).headers.get('location'), categorySettings)
     assert.doesNotMatch(await html(localPath), /Workshop reference/)
     assert.match(await html(`${wiki}/local/workshop-projects`), /Workshop reference/)
     assert.match(await html(nestedPath), /Workshop reference/)
@@ -1672,7 +1677,8 @@ test('local account, authorization, profile and social workflows', async t => {
     const directory = async cookie => (await request('/portals', { cookie })).text()
     const draft = { name: 'Field Notes', description: 'A public place for field notes.',
       welcome: 'Welcome, readers! <script>example</script>', accent: 'teal' }
-    assert.match(await (await request('/')).text(), /<nav aria-label="Main navigation"><a[^>]*href="\/portals"[^>]*aria-label="Portals"[^>]*>.*<span>Portals<\/span><\/a><\/nav>/)
+    const mainNav = (await (await request('/')).text()).match(/<nav class="header-navigation" aria-label="Main navigation">.*?<\/nav>/)?.[0] ?? ''
+    assert.match(mainNav, /<a[^>]*href="\/portals">.*?<\/svg>Portals<\/a>/)
     assert.match(await directory(), /No public portals yet/)
     assert.match(await directory(owner.cookie), /href="\/portals\/new"[^>]*>Create a portal/)
     assert.equal((await request(create)).headers.get('location'), '/login')
@@ -1722,14 +1728,15 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(ownerSettings, /value="Field Notes"/)
     assert.match(ownerSettings, /<input\b(?=[^>]*type="radio")(?=[^>]*name="accent")(?=[^>]*value="teal")(?=[^>]*aria-label="Teal")(?=[^>]*checked="")[^>]*>/)
     assert.match(ownerSettings, />Add image<\/button>/)
-    assert.match(ownerSettings, /href="\/p\/field-notes\/delete"[^>]*>Delete portal/)
+    assert.match(ownerSettings, /href="\/p\/field-notes\/settings\/delete"[^>]*>Delete portal/)
     await transaction(db, client => recordPrivilege(client, { accountId: reader.id, action: 'portal.update',
       decision: 'grant', reason: 'Test portal ownership independent of platform privilege grants' }))
     assert.equal((await request(settings, { cookie: reader.cookie })).status, 403)
     assert.equal((await request(settings, { cookie: reader.cookie, form: { name: 'Taken over' } })).status, 403)
     assert.equal((await request(deletion, { cookie: reader.cookie, form: { portalId: portal.id } })).status, 403)
     assert.equal((await request(deletion, { cookie: owner.cookie, form: { portalId: randomUUID() } })).status, 409)
-    assert.match(await (await request(deletion, { cookie: owner.cookie })).text(), /Delete p\/field-notes\?/)
+    assert.equal((await request(deletion, { cookie: owner.cookie })).headers.get('location'), settings + '/delete')
+    assert.match(await (await request(settings + '/delete', { cookie: owner.cookie })).text(), /Delete p\/field-notes\?/)
     assert.equal(await can(db, owner, 'flag.review'), false)
     assert.equal(await can(db, owner, 'post.delete', { accountId: reader.id }), false)
 
@@ -1738,7 +1745,7 @@ test('local account, authorization, profile and social workflows', async t => {
       accent: 'blue', slug: 'new-address', ownerId: reader.id,
     } })
     assert.equal(changed.status, 303)
-    assert.equal(changed.headers.get('location'), path)
+    assert.equal(changed.headers.get('location'), settings)
     assert.equal((await request('/p/new-address')).status, 404)
     assert.equal((await db.query('SELECT owner_id FROM iveki.portals WHERE id = $1', [portal.id])).rows[0].owner_id, owner.id)
     assert.match(await directory(), /href="\/p\/field-notes" data-portal-preview="field-notes">p\/field-notes/)
@@ -1853,7 +1860,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await (await request(path)).text(), /class="portal-kind">Creator-run/)
     const converted = await request(settings, { cookie, form: { ...form, portalType: 'community', accent: 'lime' } })
     assert.equal(converted.status, 303)
-    assert.equal(converted.headers.get('location'), path)
+    assert.equal(converted.headers.get('location'), settings)
     const community = await (await request(path)).text()
     assert.match(community, /class="portal-kind">Community/)
     assert.match(community, /accent-lime/)
@@ -2032,7 +2039,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     assert.equal((await send('/portals/new', owner, { name: 'Forum Workshop' })).headers.get('location'), portal)
     assert.match(await page(portal), /href="\/p\/forum-workshop\/forum">Forum/)
-    assert.match(await page(`${portal}/settings`, owner), /href="\/p\/[^/]+\/settings\/forum">Forum<\/a>/)
+    assert.match(await page(`${portal}/settings`, owner), /href="\/p\/[^/]+\/settings\/forum">Forum settings<\/a>/)
     assert.match(await page(forum), /No forum categories yet/)
     assert.equal((await request(settings, { cookie: reader.cookie })).status, 403)
     assert.equal((await send(settings, reader, { name: 'Unauthorized' })).status, 403)
@@ -2159,7 +2166,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(stack(await page(`${topic}/replies`, owner)), cardStack)
 
     const { rows: [workshop] } = await db.query("SELECT id FROM iveki.portals WHERE slug = 'forum-workshop'")
-    assert.match(await page(`${portal}/delete`, owner), /Portal has forum topics/)
+    assert.match(await page(`${portal}/settings/delete`, owner), /Portal has forum topics/)
     assert.equal((await send(`${portal}/delete`, owner, { portalId: workshop.id })).status, 409)
     assert.equal((await send(`${topic}/delete`, reader, {})).headers.get('location'), category)
     assert.equal((await request(topic)).status, 404)
@@ -2868,7 +2875,8 @@ test('local account, authorization, profile and social workflows', async t => {
     const second = '/p/pattern-reference'
     const library = '/wiki/patterns'
     const create = `${library}/new`
-    const manage = `${portal}/wiki/patterns`
+    const manage = `${portal}/settings/wiki/patterns`
+    const browse = `${portal}/wiki/patterns`
     const target = `${second}/wiki/patterns/new`
     const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
     const send = (path, user, form) => request(path, { cookie: user.cookie, form })
@@ -2893,23 +2901,34 @@ test('local account, authorization, profile and social workflows', async t => {
     }
     assert.equal((await request(create, { cookie: owner.cookie })).headers.get('location'), `${manage}/new`)
 
-    assert.match(await read(manage, owner), /Create pattern/)
-    assert.doesNotMatch(await read(manage, other), /Create pattern/)
+    const patternSettings = await read(manage, owner)
+    const patternSidebar = patternSettings.match(/<nav[^>]+data-settings-sidebar=""[^>]*>(.*?)<\/nav>/s)?.[1]
+    assert.match(patternSidebar, /aria-current="page"[^>]*>Wiki settings<\/a>/)
+    assert.doesNotMatch(patternSidebar, /Categories|Patterns/)
+    assert.match(patternSettings, /data-settings-workspace.*aria-label="Wiki settings">.*aria-current="page"[^>]*>Patterns<\/a>.*Create pattern/s)
+    assert.match(await read(browse, owner), /Manage patterns/)
+    assert.doesNotMatch(await read(browse, other), /Manage patterns/)
+    assert.equal((await request(manage, { cookie: other.cookie })).status, 403)
+    assert.equal((await request(`${portal}/settings/wiki/categories`, { cookie: other.cookie })).status, 403)
     assert.equal((await send(`${manage}/new`, other, definition())).status, 403)
     assert.equal((await send(`${manage}/new`, owner, definition({ labels: ['Creator', 'creator'] }))).status, 400)
     const created = await send(`${manage}/new`, owner, definition({ help: ['Person or team who created it.', ''] }))
     assert.equal(created.status, 303)
-    const path = created.headers.get('location')
-    assert.equal(path, manage + '/framework')
+    assert.equal(created.headers.get('location'), manage)
+    const path = browse + '/framework'
     const { rows: [{ id }] } = await db.query("SELECT id FROM iveki.wiki_patterns WHERE origin_slug = 'pattern-workshop' AND slug = 'framework'")
-    const editPattern = path + '/edit'
+    const editPattern = manage + '/framework/edit'
     const legacy = await request('/wiki/patterns/' + id + '/1', { cookie: owner.cookie })
     assert.equal(legacy.status, 308)
     assert.equal(legacy.headers.get('location'), path + '/1')
-    assert.equal((await request(manage + '/' + id + '/edit', { cookie: owner.cookie })).headers.get('location'), editPattern)
+    assert.equal((await request(browse + '/' + id + '/edit', { cookie: owner.cookie })).headers.get('location'), editPattern)
     const first = `${id}/1`
     assert.match(await read(path, owner), /Edit pattern/)
-    assert.match(await read(manage), /Framework/)
+    const workspace = await read(manage, owner)
+    assert.ok(workspace.includes(`href="${editPattern}"`))
+    assert.match(workspace, /aria-label="Edit Framework"/)
+    assert.match(await read(browse), /Framework/)
+    assert.equal((await request(editPattern, { cookie: other.cookie })).status, 403)
     assert.doesNotMatch(await read(library), /Framework/)
     assert.equal((await send(target, other, definition({ source: first }))).status, 404)
     assert.equal((await send(editPattern, other, definition({ revision: '1' }))).status, 403)
@@ -2932,12 +2951,13 @@ test('local account, authorization, profile and social workflows', async t => {
 
     const shared = await send(editPattern, owner, definition({ revision: '1', shared: true, labels: ['Maintainer', 'Website'] }))
     assert.equal(shared.status, 303)
+    assert.equal(shared.headers.get('location'), manage)
     assert.equal((await send(editPattern, owner, definition({ revision: '1' }))).status, 409)
     assert.match(await read(`${library}?q=workshop`), /Framework/)
     const suggestions = await request(`${library}/options?q=p%2Fpattern-workshop`, { cookie: other.cookie })
     assert.deepEqual((await suggestions.json()).map(item => [item.address, item.fields, item.portalName]), [[`${id}/2`, ['Maintainer', 'Website'], 'p/pattern-workshop']])
     const pinnedEditor = await read(editArticlePath, other)
-    assert.match(pinnedEditor, />Creator<\/span><input[^>]*value="Sam"/)
+    assert.match(pinnedEditor, /<label for="pattern\.0\.value\.0">Creator<\/label>.*<input[^>]*id="pattern\.0\.value\.0"[^>]*value="Sam"/s)
     assert.match(pinnedEditor, /Person or team who created it\./)
     assert.match(await read(path + '/1'), /Person or team who created it\./)
     assert.equal((await send('/wiki/new', other, articleDraft(`${id}/2`, ['A Team', 'https://example.org']))).status, 303)
@@ -2988,7 +3008,20 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(updated, /wiki-horizontal-patterns/)
     assert.match(await read(mixedPath + '/history/1'), /wiki-horizontal-patterns.*Rails and Hanami/s)
 
-    assert.equal((await send(editPattern, owner, definition({ revision: '2' }))).status, 303)
+    const revisedGuidance = definition({
+      revision: '2', labels: ['License', 'Creator', 'Maintainer'],
+      help: ['Enter the license identifier.', '', 'Portal-only maintainer guidance.'],
+    })
+    assert.equal((await send(editPattern, owner, revisedGuidance)).status, 303)
+    const updatedEditor = await read(editArticlePath, other)
+    assert.ok(updatedEditor.includes('value="' + first + '" selected=""'))
+    assert.match(updatedEditor, /<label for="pattern\.0\.value\.0">Creator<\/label>.*<input[^>]*id="pattern\.0\.value\.0"[^>]*value="Sam"/s)
+    assert.match(updatedEditor, /<button[^>]*aria-label="Help for License"[^>]*aria-describedby="pattern\.0\.help\.1"/)
+    assert.match(updatedEditor, /<span[^>]*id="pattern\.0\.help\.1"[^>]*role="tooltip"[^>]*hidden="">Enter the license identifier\./)
+    assert.doesNotMatch(updatedEditor, /Person or team who created it\.|Portal-only maintainer guidance\./)
+    assert.doesNotMatch(await read(mixedEdit, other), /Portal-only maintainer guidance\./)
+    assert.match(await read(path + '/1'), /Person or team who created it\./)
+    assert.doesNotMatch(await read(articlePath), /Enter the license identifier\./)
     assert.doesNotMatch(await read(library), /Framework/)
     assert.equal((await send(`${portal}/settings/wiki`, owner, { wiki: 'disable' })).status, 303)
     assert.equal((await request(path)).status, 404)
@@ -2999,7 +3032,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await send('/portals/new', owner, { name: 'Pattern Collection' })).headers.get('location'), otherOwned)
     assert.equal((await send(`${otherOwned}/settings/wiki`, owner, { wiki: 'enable' })).status, 303)
     const chooser = await read(create, owner)
-    assert.match(chooser, /href="\/p\/pattern-collection\/wiki\/patterns\/new">Create pattern/)
+    assert.match(chooser, /href="\/p\/pattern-collection\/settings\/wiki\/patterns\/new">Create pattern/)
     assert.match(chooser, /href="\/p\/pattern-workshop\/settings\/wiki">Enable Wiki/)
     assert.doesNotMatch(chooser, /p\/pattern-reference/)
     await transaction(db, client => recordPrivilege(client, { accountId: owner.id, action: 'portal.update', decision: 'restrict', reason: 'Test restriction' }))
@@ -3467,6 +3500,147 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await read(`${portal}/forum`), /class="ui-badge issue-status" data-tone="success"[^>]*>Resolved/)
     const question = await send('/posts', opener, { body: 'Why do images compress?', designation: 'question' })
     assert.equal((await send(`${question.headers.get('location')}/resolve`, opener)).status, 404)
+  })
+
+  await t.test('saves private Wiki drafts and publishes them through the article editor', async () => {
+    const author = await fixture('draft-writer', 'Draft Writer')
+    const reader = await fixture('draft-reader', 'Draft Reader')
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const send = (path, form, owner = author) => request(path, { cookie: owner.cookie, form })
+    const html = async (path, owner) => (await request(path, { cookie: owner?.cookie })).text()
+    const list = '/wiki/articles/drafts'
+    const save = { wikiAction: 'save-draft' }
+    const key = randomUUID()
+    const saveButton = (await html('/wiki/new', author)).match(/<button\b[^>]*>Save draft<\/button>/)?.[0] ?? ''
+    assert.match(saveButton, /name="wikiAction"/)
+    assert.match(saveButton, /value="save-draft"/)
+    assert.match(saveButton, /formnovalidate/i)
+    assert.match(await html('/wiki', author), /href="\/wiki\/articles\/drafts">My drafts/)
+    assert.doesNotMatch(await html('/wiki'), /My drafts/)
+    assert.match(await html('/'), /rel="icon" type="image\/svg\+xml" href="\/assets\/iveki-favicon.svg"/)
+    assert.match(await html('/assets/iveki-favicon.svg'), /fill: #ba0210/)
+
+    const created = await send('/wiki/new', { ...save, draftKey: key, title: 'Private draft example' })
+    assert.equal(created.status, 303)
+    const draft = created.headers.get('location')
+    assert.equal(draft, list + '/' + key)
+    assert.equal((await send('/wiki/new', { ...save, draftKey: key, title: 'Repeated save' })).headers.get('location'), draft)
+    assert.match(await html(list, author), /Private draft example/)
+    assert.doesNotMatch(await html(list, reader), /Private draft example/)
+    assert.equal((await request(draft)).headers.get('location'), '/login')
+    assert.equal((await request(draft, { cookie: reader.cookie })).status, 404)
+    assert.equal((await send(draft, { ...save, draftVersion: '1', title: 'Unauthorized change' }, reader)).status, 404)
+    assert.match(await html(draft, author), /value="Private draft example"/)
+    assert.equal((await request('/wiki/private-draft-example')).status, 404)
+    assert.doesNotMatch(await html('/wiki?q=Private+draft+example'), /Private draft example<\/a>/)
+    assert.equal((await send(draft, { draftVersion: '1', title: 'Private draft example' })).status, 400)
+    assert.match(await html(draft, author), /value="Private draft example"/)
+
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const upload = await request('/forum-images/article', { cookie: author.cookie, upload: png })
+    assert.equal(upload.status, 201)
+    const { url } = await upload.json()
+    const richBody = JSON.stringify({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Ready to publish.' }] },
+      { type: 'image', attrs: { src: url, alt: 'Draft image' } },
+    ] })
+    const ready = { title: 'Private draft example', richBody, categoryId: category.id }
+    assert.equal((await send(draft, { ...save, ...ready, draftVersion: '1' })).headers.get('location'), draft)
+    assert.equal((await send(draft, { ...save, title: 'Stale change', draftVersion: '1' })).status, 409)
+    assert.match(await html(draft, author), /Ready to publish\./)
+    await db.query("UPDATE iveki.forum_images SET created_at = now() - interval '2 days' WHERE id = $1", [url.split('/').at(-1)])
+    assert.equal((await request('/forum-images/article', { cookie: author.cookie, upload: png })).status, 201)
+    assert.equal((await request(url)).status, 404)
+    assert.equal((await request(url, { cookie: author.cookie })).status, 200)
+
+    const published = await send(draft, { ...ready, draftVersion: '2' })
+    assert.equal(published.status, 303)
+    const article = published.headers.get('location')
+    assert.equal(article, '/wiki/private-draft-example')
+    assert.match(await html(article), /Ready to publish\./)
+    assert.equal((await request(url)).status, 200)
+    assert.equal((await send(draft, { ...ready, draftVersion: '2' })).status, 404)
+    assert.doesNotMatch(await html(list, author), /Private draft example/)
+
+    const id = await wikiId(article)
+    const edits = { title: 'A revised draft title', body: 'Private edit text', categoryId: category.id, revision: '1' }
+    const savedEdit = await send('/wiki/' + id + '/edit', { ...save, ...edits })
+    assert.equal(savedEdit.status, 303)
+    const editDraft = savedEdit.headers.get('location')
+    assert.match(await html(editDraft, author), /Private edit text/)
+    assert.equal((await request(editDraft, { cookie: reader.cookie })).status, 404)
+    assert.match(await html(article), /Ready to publish\./)
+    assert.doesNotMatch(await html(article), /Private edit text/)
+    assert.match(await html(article + '/history/1'), /Ready to publish\./)
+    assert.match(await html('/wiki?q=Private+draft+example'), /Private draft example<\/a>/)
+    assert.equal((await request(url)).status, 200)
+    assert.equal((await send(editDraft, { ...edits, body: '', draftVersion: '1' })).status, 400)
+    assert.match(await html(article), /Ready to publish\./)
+    assert.equal((await send(editDraft, { ...edits, draftVersion: '1' })).headers.get('location'), article)
+    assert.match(await html(article), /Private edit text/)
+    assert.match(await html(article + '/history/1'), /Ready to publish\./)
+    assert.equal((await request(url)).status, 200)
+    assert.doesNotMatch(await html(list, author), /A revised draft title/)
+  })
+
+  await t.test('publishes a portal Wiki draft back to its originating Wiki', async () => {
+    const author = await fixture('portal-draft-writer', 'Portal Draft Writer')
+    const owner = await fixture('portal-draft-owner', 'Portal Draft Owner')
+    const send = (path, form, actor = author) => request(path, { cookie: actor.cookie, form })
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const created = await send('/portals/new', { name: 'Portal Draft Workspace' }, owner)
+    assert.equal(created.status, 303)
+    const portal = created.headers.get('location')
+    assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' }, owner)).status, 303)
+    const fields = { title: 'Portal notes from a draft', body: 'Portal article body.', categoryId: category.id }
+    const saved = await send(portal + '/wiki/new', { ...fields, wikiAction: 'save-draft' })
+    assert.equal(saved.status, 303)
+    const draft = saved.headers.get('location')
+    const privatePage = await (await request(draft, { cookie: author.cookie })).text()
+    assert.match(privatePage, /p\/portal-draft-workspace/)
+    assert.doesNotMatch(await (await request(portal + '/wiki')).text(), /Portal notes from a draft/)
+    const published = await send(draft, { ...fields, draftVersion: '1' })
+    assert.equal(published.status, 303)
+    const article = published.headers.get('location')
+    assert.equal(article, portal + '/wiki/portal-notes-from-a-draft')
+    const id = await wikiId(article)
+    const updated = { ...fields, revision: '1', body: 'Revised portal article.' }
+    assert.equal((await send('/wiki/' + id + '/edit', { ...updated, wikiAction: 'save-draft' }, owner)).status, 403)
+    const editDraft = await send('/wiki/' + id + '/edit', { ...updated, wikiAction: 'save-draft' })
+    assert.equal(editDraft.status, 303)
+    assert.doesNotMatch(await (await request(article)).text(), /Revised portal article\./)
+    assert.match(await (await request(portal + '/wiki')).text(), /Portal notes from a draft/)
+    const republished = await send(editDraft.headers.get('location'), { ...updated, draftVersion: '1' })
+    assert.equal(republished.headers.get('location'), article)
+    assert.match(await (await request(article)).text(), /Revised portal article\./)
+  })
+
+  await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {
+    const author = await fixture('legacy-draft-writer', 'Legacy Draft Writer')
+    const send = (path, form) => request(path, { cookie: author.cookie, form })
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const fields = { body: 'Published content before the upgrade.', categoryId: category.id }
+    const current = (await send('/wiki/new', { ...fields, title: 'Current draft before upgrade' })).headers.get('location')
+    const stale = (await send('/wiki/new', { ...fields, title: 'Outdated draft before upgrade' })).headers.get('location')
+    const currentId = await wikiId(current)
+    const staleId = await wikiId(stale)
+    const draftId = randomUUID()
+    const staged = { ...fields, title: 'Current draft before upgrade', body: 'My private saved work.', revision: '1' }
+    await db.query('INSERT INTO iveki.wiki_drafts (id, owner_id, article_id, fields) VALUES ($1, $2, $3, $4), ($5, $2, $6, $4)',
+      [draftId, author.id, currentId, staged, randomUUID(), staleId])
+    assert.equal((await send('/wiki/' + staleId + '/edit', { ...fields, title: 'Outdated draft before upgrade', revision: '1' })).status, 303)
+    assert.equal((await request(current)).status, 200)
+    await db.query("DELETE FROM iveki.migrations WHERE name = '036_unpublish_saved_wiki_drafts.sql'")
+    await migrate(db, migrations)
+    await migrate(db, migrations)
+    assert.equal((await request(current)).status, 200)
+    assert.equal((await request(stale)).status, 200)
+    const draftPath = '/wiki/articles/drafts/' + draftId
+    const draft = await request(draftPath, { cookie: author.cookie })
+    assert.equal(draft.status, 200)
+    assert.match(await draft.text(), /My private saved work/)
+    assert.equal((await send(draftPath, { ...staged, draftVersion: '1' })).headers.get('location'), current)
+    assert.match(await (await request(current)).text(), /My private saved work/)
   })
 
   await t.test('claims a free starter handle after repeated clashes', async () => {

@@ -3,13 +3,12 @@
   const root = document.documentElement
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
   let preference = readPreference()
-  let toggle
-  let systemControl
+  const controls = []
 
   function readPreference() {
     try {
       const saved = localStorage.getItem(storageKey)
-      if (saved === 'dark' || saved === 'light') return saved
+      if (['light', 'dark', 'red'].includes(saved)) return saved
     } catch {
       // The site can still use the system setting when storage is unavailable.
     }
@@ -17,16 +16,10 @@
   }
 
   function applyPreference() {
-    const theme = preference === 'system'
+    root.dataset.theme = preference === 'system'
       ? (systemDark.matches ? 'dark' : 'light')
       : preference
-    root.dataset.theme = theme
-    if (toggle) {
-      const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-      toggle.setAttribute('aria-label', label)
-      toggle.title = label
-    }
-    if (systemControl) systemControl.checked = preference === 'system'
+    for (const control of controls) control.value = preference
   }
 
   function savePreference(choice) {
@@ -49,19 +42,15 @@
   })
 
   document.addEventListener('DOMContentLoaded', () => {
-    toggle = document.querySelector('[data-appearance-toggle]')
-    const systemSetting = document.querySelector('[data-appearance-system]')
-    systemControl = systemSetting?.querySelector('input')
-    applyPreference()
-    toggle.hidden = false
-    toggle.addEventListener('click', () => {
-      savePreference(root.dataset.theme === 'dark' ? 'light' : 'dark')
-    })
-    if (systemControl) {
-      systemSetting.hidden = false
-      systemControl.addEventListener('change', () => {
-        savePreference(systemControl.checked ? 'system' : root.dataset.theme)
-      })
+    for (const field of document.querySelectorAll('[data-appearance-field]')) {
+      const control = field.querySelector('select')
+      controls.push(control)
+      control.addEventListener('change', () => savePreference(control.value))
+      field.hidden = false
     }
+    applyPreference()
+
+    const menu = document.querySelector('[data-appearance-menu]')
+    if (menu) menu.hidden = false
   })
 })()

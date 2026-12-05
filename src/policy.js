@@ -10,6 +10,10 @@ export const publicContent = alias => `${published(alias)} AND (
     WHERE article_parent.id = ${alias}.parent_article_id AND ${published('article_parent')}
   ))`
 
+export const wikiDraftContent = alias =>
+  `${alias}.kind = 'article' AND ${alias}.publication = 'draft' AND
+    ${alias}.visibility = 'public' AND ${alias}.moderation = 'visible'`
+
 export const readableReply = alias => `(${publicContent(alias)} OR (
   ${alias}.deleted_at IS NOT NULL AND ${alias}.publication = 'withdrawn'
   AND ${alias}.visibility = 'public' AND ${alias}.moderation = 'visible'))`

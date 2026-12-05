@@ -88,6 +88,22 @@ export function canUsePattern(pattern, portalId, previous) {
     || (pattern.id === previous?.id && pattern.revision === previous.revision)))
 }
 
+export async function findEditorPattern(db, address, portalId, attached) {
+  if (!address) return null
+  const pattern = await findPattern(db, address.id, address.revision)
+  if (!canUsePattern(pattern, portalId, attached)) return null
+  if (pattern.revision === pattern.current_revision || !canUsePattern(pattern, portalId)) return pattern
+
+  // Match guidance by label while keeping the attached version's field order and values.
+  const current = await findPattern(db, pattern.id)
+  if (!canUsePattern(current, portalId)) return pattern
+  const currentHelp = new Map(current.fields.map((label, index) => [label.toLowerCase(), current.field_help[index] ?? '']))
+  return {
+    ...pattern,
+    field_help: pattern.fields.map((label, index) => currentHelp.get(label.toLowerCase()) ?? pattern.field_help[index] ?? ''),
+  }
+}
+
 export async function patternPortals(db, actor, { enabledOnly = true } = {}) {
   const { rows } = await db.query(`SELECT slug, name, wiki_enabled FROM iveki.portals
     WHERE (owner_id = $1 OR $3::boolean) AND (wiki_enabled OR NOT $2) ORDER BY lower(name), slug`,

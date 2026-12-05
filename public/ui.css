@@ -1,7 +1,7 @@
 a { color: var(--blue); text-decoration: none; text-underline-offset: .18em; }
 :where(.post-body, .wiki-infobox dd, .forum-editor .tiptap) a[href]:where(:not(.profile-preview a)) { color: var(--ui-accent); }
+a.wiki-missing-link { color: var(--ui-danger-ink); text-decoration: var(--ui-missing-link-decoration, none); }
 a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: underline; }
-a.wiki-missing-link { color: var(--ui-danger-ink); }
 .ui-copy-reference { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; min-height: 28px; max-width: 100%; padding: 0 .25rem; border: 0; background: transparent; color: var(--muted); font-size: .82rem; }
 .ui-copy-reference span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-copy-reference svg { flex: none; }

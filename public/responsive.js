@@ -1,3 +1,15 @@
+for (const menu of document.querySelectorAll('.header-menu')) {
+  document.addEventListener('click', event => {
+    if (menu.open && (!menu.contains(event.target) || event.target.closest('a[href]'))) menu.open = false
+  })
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.key !== 'Escape' || !menu.open) return
+    const hadFocus = menu.contains(document.activeElement)
+    menu.open = false
+    if (hadFocus) menu.querySelector('summary').focus()
+  })
+}
+
 for (const toggle of document.querySelectorAll('[data-mobile-disclosure]')) {
   toggle.addEventListener('click', () => {
     toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))

@@ -51,18 +51,16 @@
 .wiki-editor-form .ui-column-aside :is(.field, input, select) { min-inline-size: 0; }
 .wiki-editor-form .wiki-infobox-fact-fields { grid-template-columns: minmax(0, 1fr) auto; }
 .wiki-editor-form .wiki-infobox-fact-fields > :first-child { grid-column: 1 / -1; }
-.wiki-editor-form > .ui-editor-actions { padding-inline: .85rem; }
+.wiki-editor-form > .ui-editor-actions { flex-wrap: wrap; padding-inline: .85rem; }
 @media (min-width: 901px) {
   .wiki-editor-settings-link { display: none; }
 }
-.wiki-category-settings-heading, .wiki-category-settings-list > li {
+.wiki-category-settings-list > li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: .5rem 1rem;
 }
-.wiki-category-settings-heading { flex-wrap: wrap; }
-.wiki-category-settings-heading h2 { margin: 0; }
 .wiki-category-settings-list { list-style: none; margin: 0; padding: 0; }
 .wiki-category-settings-list > li { padding-block: .45rem; border-block-start: 1px solid var(--line); }
 .wiki-category-settings-list > li > a { min-width: 0; overflow-wrap: anywhere; }
@@ -284,10 +282,46 @@
 .wiki-infobox-facts > legend { margin-bottom: .35rem; padding: 0; color: var(--ink); font-weight: 650; font-size: .875rem; }
 .wiki-infobox-fact-list { display: grid; gap: .5rem; }
 .wiki-infobox-fact-list:empty { display: none; }
+.wiki-pattern-value-heading { position: relative; display: flex; align-items: center; gap: .25rem; }
+.wiki-pattern-value-heading label { overflow-wrap: anywhere; }
+.wiki-pattern-help-button:not([hidden]) {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-button-radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.wiki-pattern-help-button:is(:hover, :focus-visible) { background: var(--ui-surface-hover); color: var(--ink); }
+.wiki-pattern-tooltip {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  inline-size: max-content;
+  max-inline-size: min(100%, 18rem);
+  padding: .4rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-button-radius);
+  background: var(--surface);
+  box-shadow: 0 4px 12px var(--ui-shadow-color);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .wiki-infobox-fact-fields { display: grid; align-items: end; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: .5rem; }
 .wiki-infobox-fact-fields .button { min-height: 40px; padding-inline: .55rem; }
 
 .wiki-pattern-picker-info { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; font-size: .83rem; }
+.wiki-pattern-edit { margin-inline-start: auto; }
 .wiki-pattern-search-field input { padding-inline-start: .85rem; }
 .wiki-pattern-byline { margin-block: .5rem 1rem; }
 .wiki-pattern-field-preview { margin-block: .5rem .9rem; }

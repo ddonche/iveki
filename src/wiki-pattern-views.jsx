@@ -1,6 +1,7 @@
 import React from 'react'
-import { portalPath, portalReference, wikiPath, wikiPatternPath, wikiPatternsPath } from './links.js'
+import { portalPath, portalPatternSettingsPath, portalReference, portalWikiSettingsPath, wikiPath, wikiPatternPath, wikiPatternsPath } from './links.js'
 import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, PageHeading, Panel } from './ui.jsx'
+import { PortalSettingsShell } from './views.jsx'
 import { infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
 
 function PatternBreadcrumbs({ portal, label }) {
@@ -19,19 +20,20 @@ function PatternOrigin({ pattern }) {
     : patternPortalLabel(pattern)
 }
 
-export function PatternLibrary({ portal, items, next, query, canCreate }) {
-  const path = wikiPatternsPath(portal?.slug)
-  return <div className="container wiki-layout wiki-directory">
-    <PatternBreadcrumbs portal={portal} />
-    <PageHeading title={portal ? `${portalReference(portal.slug)} patterns` : 'Wiki patterns'}
+export function PatternLibrary({ portal, items, next, query, canCreate, workspace }) {
+  const path = workspace ? portalPatternSettingsPath(portal.slug) : wikiPatternsPath(portal?.slug)
+  const content = <>
+    <PageHeading title={workspace ? 'Patterns' : portal ? `${portalReference(portal.slug)} patterns` : 'Wiki patterns'}
       description="Reusable layouts for article infoboxes and navigation."
       actions={<div className="wiki-actions">
         {portal && <Action href={wikiPatternsPath()}>Site-wide patterns</Action>}
-        {canCreate && <Action href={`${path}/new`} tone="primary">Create pattern</Action>}
+        {portal && canCreate && !workspace && <Action href={portalPatternSettingsPath(portal.slug)}>Manage patterns</Action>}
+        {(workspace || (!portal && canCreate)) && <Action href={path + '/new'} tone="primary">Create pattern</Action>}
       </div>} />
     <form className="wiki-search" action={path} role="search" aria-label="Search patterns">
       <div className="wiki-search-field wiki-pattern-search-field">
-        <input type="search" name="q" aria-label="Pattern name or portal" placeholder="Search names or portals"
+        <input type="search" name="q" aria-label={workspace ? 'Pattern name' : 'Pattern name or portal'}
+          placeholder={workspace ? 'Search patterns' : 'Search names or portals'}
           maxLength={100} defaultValue={query} />
       </div>
       <Action>Search</Action>
@@ -39,16 +41,24 @@ export function PatternLibrary({ portal, items, next, query, canCreate }) {
     <div className="wiki-articles">
       {items.map(pattern => <ContentCard key={pattern.id} className="ui-panel-inset wiki-article-card">
         <h3><CardTitleLink href={wikiPatternPath(pattern)}>{pattern.name}</CardTitleLink></h3>
-        <div className="wiki-byline"><PatternOrigin pattern={pattern} />
+        <div className="wiki-byline">
+          {!workspace && <PatternOrigin pattern={pattern} />}
           <span>{patternPlacement(pattern.orientation)}</span>
           {portal && <span>{pattern.shared ? 'Shared site-wide' : 'This portal only'}</span>}
           <CopyReference href={wikiPatternPath(pattern)} kind="pattern" />
+          {workspace && <Action href={path + '/' + pattern.slug + '/edit'} size="small" className="wiki-pattern-edit"
+            icon="edit" aria-label={'Edit ' + pattern.name}>Edit</Action>}
         </div>
         {pattern.description && <p>{pattern.description}</p>}
       </ContentCard>)}
       {!items.length && <Panel as="p" className="empty">{query ? 'No patterns match this search.' : 'No patterns here yet.'}</Panel>}
       {next && <Action tone="more" href={`${path}?${new URLSearchParams({ q: query, after: next })}`}>More patterns</Action>}
     </div>
+  </>
+  if (workspace) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="patterns">{content}</PortalSettingsShell>
+  return <div className="container wiki-layout wiki-directory">
+    <PatternBreadcrumbs portal={portal} />
+    {content}
   </div>
 }
 
@@ -59,7 +69,7 @@ export function PatternPortalPicker({ portals }) {
     <div className="wiki-articles">
       {portals.map(portal => <ContentCard key={portal.slug} className="ui-panel-inset wiki-article-card">
         <h2>{portalReference(portal.slug)}</h2>
-        <div><Action href={portal.wiki_enabled ? `${wikiPatternsPath(portal.slug)}/new` : `${portalPath(portal.slug)}/settings/wiki`}>
+        <div><Action href={portal.wiki_enabled ? portalPatternSettingsPath(portal.slug) + '/new' : portalWikiSettingsPath(portal.slug)}>
           {portal.wiki_enabled ? 'Create pattern' : 'Enable Wiki'}
         </Action></div>
       </ContentCard>)}
@@ -80,7 +90,7 @@ export function PatternPage({ pattern, manage, destinations, source }) {
     <PageHeading title={pattern.name} description={pattern.description} actions={<div className="wiki-actions">
       <CopyReference href={wikiPatternPath(pattern, current ? undefined : pattern.revision)} kind="pattern" showReference />
       {!current && <Action href={wikiPatternPath(pattern)}>Current pattern</Action>}
-      {manage && current && <Action href={wikiPatternPath(pattern) + '/edit'}>Edit pattern</Action>}
+      {manage && current && <Action href={portalPatternSettingsPath(pattern.origin_slug) + '/' + pattern.slug + '/edit'}>Edit pattern</Action>}
     </div>} />
     <div className="wiki-byline wiki-pattern-byline">
       <PatternOrigin pattern={pattern} />
@@ -123,18 +133,17 @@ function PatternField({ label, help }) {
   </div>
 }
 
-export function PatternForm({ portal, pattern, source, draft, error }) {
-  const path = wikiPatternsPath(portal.slug)
+export function PatternForm({ portal, pattern, source, draft, error, workspace }) {
+  const path = portalPatternSettingsPath(portal.slug)
   const title = pattern ? 'Edit pattern' : source ? 'Fork pattern' : 'Create pattern'
   const fields = draft ? listFields(draft.fieldLabel) : (pattern ?? source)?.fields ?? ['']
   const help = draft ? listFields(draft.fieldHelp) : (pattern ?? source)?.field_help ?? []
-  return <div className="container narrow wiki-layout">
-    <PatternBreadcrumbs portal={portal} label={title} />
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="patterns" current={title}>
     <Panel className="form-card">
-      <PageHeading title={title} />
+      <PageHeading title={title} description={pattern?.name} />
       {source && <p className="wiki-pattern-byline">From <a href={wikiPatternPath(source, source.revision)}>{source.name}</a> · {patternPortalLabel(source)}</p>}
       {error && <p className="form-error" role="alert">{error.message}</p>}
-      <form method="post" action={pattern ? wikiPatternPath(pattern) + '/edit' : `${path}/new`} data-pattern-builder="" data-max-fields={infoboxLimits.facts}>
+      <form method="post" action={pattern ? path + '/' + pattern.slug + '/edit' : path + '/new'} data-pattern-builder="" data-max-fields={infoboxLimits.facts}>
         {pattern && <input type="hidden" name="revision" value={draft?.revision ?? pattern.revision} />}
         {source && <input type="hidden" name="source" value={wikiPatternPath(source, source.revision)} />}
         <label className="field">Pattern name
@@ -166,11 +175,11 @@ export function PatternForm({ portal, pattern, source, draft, error }) {
           Share in the site-wide Wiki pattern library
         </label>
         <EditorActions>
-          <Action href={pattern ? wikiPatternPath(pattern) : path}>Cancel</Action>
+          <Action href={path}>Cancel</Action>
           <Action tone="primary">{pattern ? 'Save pattern' : title}</Action>
         </EditorActions>
       </form>
     </Panel>
-    <script type="module" src="/assets/wiki.js" />
-  </div>
+    {!workspace && <script type="module" src="/assets/wiki.js" />}
+  </PortalSettingsShell>
 }

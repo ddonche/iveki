@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { fail } from './accounts.js'
 import { defaultAvatars } from './avatars.js'
 import { transaction } from './db.js'
-import { authorizeWrite, publicContent, reachableReplies } from './policy.js'
+import { authorizeWrite, publicContent, reachableReplies, wikiDraftContent } from './policy.js'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const slots = new Set(['avatar', 'banner'])
@@ -182,8 +182,10 @@ export async function saveForumImage(db, store, actor, mode, body, requestedMime
     await authorizeWrite(client, actor, editorActions[mode], { accountId: actor.id })
   }, (client, id, mime) => client.query('INSERT INTO iveki.forum_images (id, uploader_id, mime) VALUES ($1, $2, $3)',
     [id, actor.id, mime]))
-  const { rows } = await db.query(`DELETE FROM iveki.forum_images
-    WHERE uploader_id = $1 AND content_id IS NULL AND created_at < now() - interval '1 day' RETURNING id`, [actor.id])
+  const { rows } = await db.query(`DELETE FROM iveki.forum_images image
+    WHERE uploader_id = $1 AND content_id IS NULL AND created_at < now() - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM iveki.wiki_draft_images held WHERE held.image_id = image.id)
+    RETURNING id`, [actor.id])
     .catch(error => { console.error('Draft image cleanup failed', error.code ?? error.name); return { rows: [] } })
   await Promise.all(rows.map(row => discardImage(store, row.id)))
   return id
@@ -209,6 +211,9 @@ export async function getForumImage(db, store, id, actorId) {
     SELECT i.mime FROM selected i LEFT JOIN iveki.content c ON c.id = i.content_id
     WHERE (i.content_id IS NULL AND i.uploader_id = $2)
       OR (c.kind IN ('post', 'topic', 'article') AND ${publicContent('c')})
+      OR (${wikiDraftContent('c')} AND EXISTS (
+        SELECT 1 FROM iveki.wiki_drafts d WHERE d.article_id = i.content_id AND d.owner_id = $2
+      ))
       OR i.content_id IN (SELECT reply_id FROM reachable_replies)`, [id, actorId ?? null])
   if (!record) return null
   const body = await store.get(id)

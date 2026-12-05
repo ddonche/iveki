@@ -1,7 +1,7 @@
 import { fail, inputText } from './accounts.js'
 import { documentLimits, forumDocumentText, forumLinkNodes, forumTag, parseForumDocument } from './forum-document.js'
 
-export function forumWriting(input, label) {
+export function forumWriting(input, label, { allowEmpty = false } = {}) {
   const limits = documentLimits(label)
   let body = inputText(input.body)
   let document = null
@@ -15,7 +15,7 @@ export function forumWriting(input, label) {
     imageIds = rich.imageIds
     body = forumDocumentText(document).trim() || (imageIds.length ? 'Image attachment' : '')
   }
-  if (!body || body.length > limits.text) throw fail(400, `Enter ${label === 'article' ? 'an' : 'a'} ${label} of up to ${limits.text.toLocaleString('en-US')} characters or attach an image.`, 'body')
+  if ((!allowEmpty && !body) || body.length > limits.text) throw fail(400, `Enter ${label === 'article' ? 'an' : 'a'} ${label} of up to ${limits.text.toLocaleString('en-US')} characters or attach an image.`, 'body')
   const linkText = document ? [...forumLinkNodes(document)].map(node => node.text).join('\n') : body
   return { body, document, imageIds, linkText }
 }

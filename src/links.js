@@ -25,8 +25,14 @@ export const postPath = id => `/post/${id}`
 export const articlePath = (id, slug) => `/article/${id}${slug ? '/' + slug : ''}`
 export const portalReference = slug => `p/${slug}`
 export const portalPath = slug => `/${portalReference(slug)}`
+export const portalSettingsPath = slug => portalPath(slug) + '/settings'
+export const portalWikiSettingsPath = slug => portalSettingsPath(slug) + '/wiki'
+export const portalCategorySettingsPath = slug => portalWikiSettingsPath(slug) + '/categories'
+export const portalPatternSettingsPath = slug => portalWikiSettingsPath(slug) + '/patterns'
 export const forumPath = portal => `${portalPath(portal)}/forum`
 export const wikiPath = portal => portal ? `${portalPath(portal)}/wiki` : '/wiki'
+export const wikiDraftsPath = '/wiki/articles/drafts'
+export const wikiDraftPath = id => wikiDraftsPath + '/' + id
 export const wikiArticlePath = ({ address_scope, slug }) => `${wikiPath(address_scope)}/${slug}`
 export const wikiDiscussionPath = article => `${wikiArticlePath(article)}/discussion`
 export const wikiPatternsPath = portal => `${wikiPath(portal)}/patterns`

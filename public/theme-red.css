@@ -1,0 +1,37 @@
+/* Red preview palette from the scenic Iveki home mockup. */
+:root[data-theme="red"] {
+  --background: #eeeff1;
+  --ink: #1f2328;
+  --muted: #626770;
+  --ui-body-text: #4a4f57;
+  --line: #dcdde0;
+  --blue: #9d1923;
+  --ui-accent: #b8141b;
+  --ui-on-accent: #fff;
+  --ui-surface-hover: #f3f0f1;
+  --ui-surface-inset: #f6f6f7;
+  --ui-header-bg: #2b1114;
+  --ui-header-scene: url("/assets/red-masthead.png");
+  --ui-header-scene-offset: -.13;
+  --ui-header-mobile-offset: -.13;
+  --ui-header-scene-scrim: linear-gradient(90deg, #17080c3b, transparent 60%, #0b101a55);
+  --ui-header-mobile-bg: #211820;
+  --ui-header-mobile-scrim: linear-gradient(90deg, #18090ebf, #170a1226 42%, #10131cbd);
+  --ui-header-nav-bg: linear-gradient(#2c3239, #1d232a);
+  --ui-header-nav-shadow: 0 2px 5px #13171b55;
+  --ui-header-active-bg: linear-gradient(#cc242b, var(--ui-accent));
+  --ui-header-search-toggle-bg: #18131bb3;
+  --ui-header-search-toggle-hover: #352834;
+  --ui-header-search-bg: #f6f6f7;
+  --ui-header-focus: #ffd4cd;
+  --ui-footer-bg: #2a2e35;
+  --ui-focus: #a51d29;
+  --ui-control-border: #a58d92;
+  --ui-thread-line: #b6a4a9;
+  --ui-context-border: #ddb7b9;
+  --ui-target-bg: #fdf0eb;
+  --ui-marked-bg: #fbe9ea;
+  --ui-shadow-color: #2a192529;
+  --ui-card-hover-shadow: 0 2px 6px #2a19250d;
+  --ui-missing-link-decoration: underline dotted;
+}

@@ -97,6 +97,7 @@ function setupArticlePattern(box, syncRows) {
   const pickerLabel = box.querySelector('[data-pattern-picker-label]')
   const searchStatus = box.querySelector('[data-pattern-search-status]')
   const patternValues = box.querySelector('[data-pattern-values]')
+  const valueTemplate = box.closest('[data-article-patterns]').querySelector('[data-pattern-value-template]')
   const imageInputs = box.querySelector('[data-infobox-image-inputs]')
   const legacy = box.querySelector('[data-infobox-legacy]')
   const choices = new Map()
@@ -111,8 +112,8 @@ function setupArticlePattern(box, syncRows) {
       name: summaryName.textContent,
       placement: summaryPlacement.textContent,
       hasImage: picker.dataset.patternImage === 'yes',
-      fields: [...patternValues.querySelectorAll('label')].map(label => label.firstChild.textContent),
-      fieldHelp: [...patternValues.querySelectorAll('label')].map(label => label.querySelector('[data-pattern-help]')?.textContent),
+      fields: [...patternValues.querySelectorAll('label')].map(label => label.textContent),
+      fieldHelp: [...patternValues.querySelectorAll('[data-pattern-help]')].map(help => help.textContent),
       values: [],
     })
   }
@@ -164,24 +165,25 @@ function setupArticlePattern(box, syncRows) {
     legacy.hidden = legacy.disabled = selected !== 'legacy'
     imageInputs.hidden = imageInputs.disabled = selected !== 'legacy' && !next?.hasImage
     patternValues.replaceChildren(...(next?.fields ?? []).map((text, index) => {
-      const label = document.createElement('label')
-      label.className = 'field'
+      const field = valueTemplate.content.firstElementChild.cloneNode(true)
+      const label = field.querySelector('label')
+      const input = field.querySelector('input')
       label.textContent = text
-      const input = document.createElement('input')
+      input.id = label.htmlFor = prefix + 'value.' + index
       input.name = prefix + 'infoboxValue'
-      input.maxLength = Number(box.dataset.maxValue)
       input.value = next.values[index] ?? priorValues.get(text.toLowerCase()) ?? ''
-      label.append(input)
       const help = next.fieldHelp?.[index]
       if (help) {
-        const guidance = document.createElement('span')
-        guidance.className = 'field-message'
-        guidance.id = prefix + 'help.' + index
-        guidance.textContent = help
-        input.setAttribute('aria-describedby', guidance.id)
-        label.append(guidance)
+        const button = field.querySelector('[data-pattern-help-button]')
+        const tooltip = field.querySelector('[data-pattern-help]')
+        tooltip.id = prefix + 'help.' + index
+        tooltip.textContent = help
+        button.hidden = false
+        button.setAttribute('aria-label', 'Help for ' + text)
+        button.setAttribute('aria-describedby', tooltip.id)
+        input.setAttribute('aria-describedby', tooltip.id)
       }
-      return label
+      return field
     }))
     const nextField = patternValues.querySelector('input') ?? pickImage
     nextField.focus()
@@ -221,6 +223,48 @@ for (const panel of document.querySelectorAll('[data-article-patterns]')) {
   const add = panel.querySelector('[data-add-pattern]')
   const template = panel.querySelector('[data-article-pattern-template]')
   let nextSlot = Math.max(-1, ...Array.from(list.children, box => Number(box.dataset.slot))) + 1
+  let helpButton
+
+  function closeHelp() {
+    if (!helpButton) return
+    helpButton.nextElementSibling.hidden = true
+    helpButton = undefined
+  }
+
+  function openHelp(button) {
+    if (!button || button === helpButton) return
+    closeHelp()
+    helpButton = button
+    button.nextElementSibling.hidden = false
+  }
+
+  panel.addEventListener('pointerover', event => {
+    if (event.pointerType === 'touch') return
+    const button = event.target.closest('[data-pattern-help-button]')
+    if (button && !button.contains(event.relatedTarget)) openHelp(button)
+  })
+
+  panel.addEventListener('pointerout', event => {
+    const heading = helpButton?.parentElement
+    if (event.pointerType !== 'touch' && heading?.contains(event.target) && !heading.contains(event.relatedTarget)
+      && !helpButton.matches(':focus-visible')) closeHelp()
+  })
+
+  panel.addEventListener('click', event => openHelp(event.target.closest('[data-pattern-help-button]')))
+  document.addEventListener('pointerdown', event => {
+    if (helpButton && !helpButton.parentElement.contains(event.target)) closeHelp()
+  })
+  document.addEventListener('focusin', event => {
+    const button = event.target.closest('[data-pattern-help-button]')
+    if (button && panel.contains(button) && button.matches(':focus-visible')) openHelp(button)
+    else if (event.target !== helpButton) closeHelp()
+  })
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && helpButton) {
+      event.preventDefault()
+      closeHelp()
+    }
+  })
 
   function syncRows() {
     add.disabled = list.childElementCount >= Number(panel.dataset.limit)
@@ -255,36 +299,40 @@ for (const panel of document.querySelectorAll('[data-article-patterns]')) {
   syncRows()
 }
 
-for (const form of document.querySelectorAll('[data-pattern-builder]')) {
-  const fields = form.querySelector('[data-pattern-fields]')
-  const template = form.querySelector('[data-pattern-field-template]')
-  const add = form.querySelector('[data-add-field]')
-  function syncFields() {
-    const rows = [...fields.children]
-    add.disabled = rows.length >= Number(form.dataset.maxFields)
-    for (const [index, row] of rows.entries()) {
-      row.querySelector('[data-move-field=up]').disabled = index === 0
-      row.querySelector('[data-move-field=down]').disabled = index === rows.length - 1
-      row.querySelector('[data-remove-field]').disabled = rows.length < 2
+export function setupPatternBuilders(root = document) {
+  for (const form of root.querySelectorAll('[data-pattern-builder]')) {
+    const fields = form.querySelector('[data-pattern-fields]')
+    const template = form.querySelector('[data-pattern-field-template]')
+    const add = form.querySelector('[data-add-field]')
+    function syncFields() {
+      const rows = [...fields.children]
+      add.disabled = rows.length >= Number(form.dataset.maxFields)
+      for (const [index, row] of rows.entries()) {
+        row.querySelector('[data-move-field=up]').disabled = index === 0
+        row.querySelector('[data-move-field=down]').disabled = index === rows.length - 1
+        row.querySelector('[data-remove-field]').disabled = rows.length < 2
+      }
     }
+    add.addEventListener('click', () => {
+      fields.append(template.content.cloneNode(true))
+      syncFields()
+      fields.lastElementChild.querySelector('input').focus()
+    })
+    fields.addEventListener('click', event => {
+      const button = event.target.closest('[data-move-field], [data-remove-field]')
+      if (!button) return
+      const row = button.closest('[data-pattern-field]')
+      const before = row.previousElementSibling
+      const after = row.nextElementSibling
+      if (button.dataset.moveField === 'up' && before) before.before(row)
+      else if (button.dataset.moveField === 'down' && after) after.after(row)
+      else if (button.hasAttribute('data-remove-field')) row.remove()
+      syncFields()
+      const focusRow = row.isConnected ? row : after ?? before
+      focusRow?.querySelector('input').focus()
+    })
+    syncFields()
   }
-  add.addEventListener('click', () => {
-    fields.append(template.content.cloneNode(true))
-    syncFields()
-    fields.lastElementChild.querySelector('input').focus()
-  })
-  fields.addEventListener('click', event => {
-    const button = event.target.closest('[data-move-field], [data-remove-field]')
-    if (!button) return
-    const row = button.closest('[data-pattern-field]')
-    const before = row.previousElementSibling
-    const after = row.nextElementSibling
-    if (button.dataset.moveField === 'up' && before) before.before(row)
-    else if (button.dataset.moveField === 'down' && after) after.after(row)
-    else if (button.hasAttribute('data-remove-field')) row.remove()
-    syncFields()
-    const focusRow = row.isConnected ? row : after ?? before
-    focusRow?.querySelector('input').focus()
-  })
-  syncFields()
 }
+
+setupPatternBuilders()

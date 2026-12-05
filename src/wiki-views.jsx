@@ -1,5 +1,5 @@
 import React from 'react'
-import { articlePatterns, portalPath, portalReference, profilePath, wikiArticlePath, wikiDiscussionPath, wikiPath, wikiPatternsPath } from './links.js'
+import { articlePatterns, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath } from './links.js'
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon } from './icons.jsx'
 import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
@@ -12,10 +12,9 @@ const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC
 const count = new Intl.NumberFormat('en')
 export const categoryPath = (base, category, local = false) => `${base}/${local ? 'local' : 'category'}/${category.slug}`
 export const categorySettingsPath = (portal, category) => {
-  const base = portal ? `${portalPath(portal.slug)}/settings/wiki/categories` : `${wikiPath()}/categories`
+  const base = portal ? portalCategorySettingsPath(portal.slug) : `${wikiPath()}/categories`
   return `${base}/${category ? `${category.slug}/edit` : 'new'}`
 }
-export const portalWikiSettingsPath = portal => `${portalPath(portal.slug)}/settings/wiki`
 const portalClassificationPath = (portal, item) => `${wikiPath(portal.slug)}/articles/${item.id}/category`
 const pathFor = wikiArticlePath
 const articleActionPath = (item, action) => `${wikiPath()}/${item.id}/${action}`
@@ -89,7 +88,7 @@ function WikiTotals({ stats }) {
   </dl>
 }
 
-export function ArticleDirectory({ portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories, query, stats }) {
+export function ArticleDirectory({ portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories, query, stats, showDrafts }) {
   const base = wikiPath(portal?.slug)
   const path = active ? categoryPath(base, active, local) : base
   const activeCategories = local ? portalCategories : categories
@@ -104,6 +103,7 @@ export function ArticleDirectory({ portal, categories, portalCategories, active,
     : portal && [{ label: portalReference(portal.slug), href: portalPath(portal.slug) }, { label: 'Wiki' }]
 
   const writeArticle = canCreate && <Action href={`${base}/new${newSelection}`} tone="primary">Write article</Action>
+  const draftsLink = showDrafts && <Action href={wikiDraftsPath}>My drafts</Action>
   const search = <form className="wiki-search" action={path} role="search" aria-label="Wiki search">
       <label className="visually-hidden" htmlFor="wiki-search">Search article titles</label>
       <div className="wiki-search-field"><Icon name="search" size={18} />
@@ -143,7 +143,8 @@ export function ArticleDirectory({ portal, categories, portalCategories, active,
 
   if (portal) return <div className="container wiki-layout wiki-portal-directory">
     {active && <Breadcrumbs items={crumbs} />}
-    <PageHeading title={heading} description={active?.description} actions={writeArticle} {...headingStats} />
+    <PageHeading title={heading} description={active?.description} {...headingStats}
+      actions={(draftsLink || writeArticle) && <div className="wiki-actions">{draftsLink}{writeArticle}</div>} />
     <PageColumns asideBeforeMain aside={<MobileDisclosure label="Wiki navigation">
       <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query }} />
     </MobileDisclosure>}>
@@ -161,11 +162,29 @@ export function ArticleDirectory({ portal, categories, portalCategories, active,
       {canEditCategories && <Action href={categorySettingsPath(null, editCategory)}>
         {editCategory ? 'Edit category' : 'Add category'}
       </Action>}
+      {draftsLink}
       {writeArticle}
     </div>} />
     {search}
     {categoryBrowser}
     {results}
+  </div>
+}
+
+export function WikiDraftList({ drafts }) {
+  return <div className="container narrow wiki-layout">
+    <Breadcrumbs items={[...wikiBreadcrumbs(), { label: 'My drafts' }]} />
+    <PageHeading title="My Wiki drafts" />
+    {drafts.items.length ? <div className="wiki-articles">
+      {drafts.items.map(draft => <ContentCard key={draft.id} className="ui-panel-inset wiki-article-card">
+        <h2><CardTitleLink href={wikiDraftPath(draft.id)}>{draft.title || 'Untitled draft'}</CardTitleLink></h2>
+        <p className="wiki-byline">
+          {draft.article_id ? 'Unpublished edit' : draft.portal_slug ? portalReference(draft.portal_slug) + ' Wiki' : 'Site-wide Wiki'}
+          <time dateTime={new Date(draft.updated_at).toISOString()}>Saved {date.format(new Date(draft.updated_at))}</time>
+        </p>
+      </ContentCard>)}
+      {drafts.before && <Action tone="more" href={wikiDraftsPath + '?' + new URLSearchParams({ before: drafts.before })}>Older drafts</Action>}
+    </div> : <Panel as="p" className="empty">You have no saved Wiki drafts.</Panel>}
   </div>
 }
 
@@ -217,6 +236,23 @@ function InfoboxFactFields({ fact, prefix }) {
   </div>
 }
 
+function PatternValueField({ prefix = '', index = 0, label, value, help }) {
+  const fieldId = prefix + 'value.' + index
+  const helpId = prefix + 'help.' + index
+  return <div className="field">
+    <div className="wiki-pattern-value-heading">
+      <label htmlFor={fieldId}>{label}</label>
+      <button type="button" className="wiki-pattern-help-button" data-pattern-help-button="" hidden={!help}
+        aria-label={'Help for ' + (label ?? '')} aria-describedby={help ? helpId : undefined}>
+        <Icon name="info" size={16} />
+      </button>
+      <span className="wiki-pattern-tooltip" id={helpId} role="tooltip" data-pattern-help="" hidden>{help}</span>
+    </div>
+    <input id={fieldId} name={prefix + 'infoboxValue'} maxLength={infoboxLimits.value} defaultValue={value}
+      aria-describedby={help ? helpId : undefined} />
+  </div>
+}
+
 function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, draft }) {
   const prefix = 'pattern.' + slot + '.'
   const fields = draft ? readInfoboxFields(draft) : box
@@ -228,7 +264,7 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
     ? listFields(draft.infoboxValue) : Object.fromEntries(facts.map(fact => [fact.index, fact.value]))
   const showImage = pattern ? pattern.has_image : address === 'legacy'
   return <Panel as="details" className="wiki-infobox-fields" data-wiki-infobox="" data-slot={slot} data-upload-mode={mode}
-    data-max-facts={infoboxLimits.facts} data-max-value={infoboxLimits.value} data-pattern-portal={patternPortalSlug ?? ''}
+    data-max-facts={infoboxLimits.facts} data-pattern-portal={patternPortalSlug ?? ''}
     open={Boolean(error?.field?.startsWith('infobox'))}>
     <summary>
       <span data-pattern-row-name="">{pattern?.name ?? (useLegacy ? 'Custom infobox' : 'Choose a pattern')}</span>
@@ -270,15 +306,8 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
         <p className="field-message wiki-infobox-status" role="status" data-infobox-status="" />
       </fieldset>
       <div className="wiki-infobox-fact-list" data-pattern-values="">
-        {pattern?.fields.map((label, index) => {
-          const help = pattern.field_help[index]
-          const helpId = prefix + 'help.' + index
-          return <label key={label} className="field"><span>{label}</span>
-            <input name={prefix + 'infoboxValue'} maxLength={infoboxLimits.value} defaultValue={values[index]}
-              aria-describedby={help ? helpId : undefined} />
-            {help && <span className="field-message" id={helpId} data-pattern-help="">{help}</span>}
-          </label>
-        })}
+        {pattern?.fields.map((label, index) => <PatternValueField key={label} {...{ prefix, label, index }}
+          value={values[index]} help={pattern.field_help[index]} />)}
       </div>
       <fieldset className="wiki-infobox-facts" data-infobox-legacy="" hidden={address !== 'legacy'} disabled={address !== 'legacy'}>
         <legend>Facts</legend>
@@ -321,6 +350,7 @@ function ArticlePatternEditor({ patterns, mode, error, patternPortalSlug }) {
     </div>
     <a href={wikiPatternsPath(patternPortalSlug)} target="_blank" rel="noopener">Browse patterns</a>
     <template data-article-pattern-template=""><InfoboxFields {...props} slot="slot" error={null} /></template>
+    <template data-pattern-value-template=""><PatternValueField /></template>
   </Panel>
 }
 
@@ -469,18 +499,22 @@ function WikiImageDialog() {
   </dialog>
 }
 
-export function ArticleForm({ categories, portal, portalCategories, item, classification, draft, selection, error,
+export function ArticleForm({ categories, portal, portalCategories, item, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
   patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId }) {
   const base = wikiPath(portal?.slug)
-  const action = item ? articleActionPath(item, classification ? 'category' : 'edit') : `${base}/new`
-  const title = classification ? 'Change article category' : item ? 'Edit article' : 'Write article'
+  const action = savedDraft ? wikiDraftPath(savedDraft.id)
+    : item ? articleActionPath(item, classification ? 'category' : 'edit') : `${base}/new`
+  const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : 'Write article'
   const breadcrumbs = <Breadcrumbs items={[...wikiBreadcrumbs(portal),
     ...(item ? [{ href: pathFor(item), label: item.title }] : []), { label: title }]} />
   const errorMessage = error && <p className="form-error" role="alert">{error.message}</p>
   const categoryFields = <CategoryFields categories={categories} selection={draft ?? selection ?? {}} error={error} portal={portal} />
   const actions = <EditorActions>
-    <Action href={item ? pathFor(item) : base}>Cancel</Action>
-    <Action type="submit" tone="primary">{item ? 'Save changes' : 'Publish article'}</Action>
+    <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : base}>{savedDraft ? 'Back to drafts' : 'Cancel'}</Action>
+    {classification ? <Action type="submit" tone="primary">Save changes</Action> : <div className="wiki-actions">
+      <Action type="submit" name="wikiAction" value="save-draft" formNoValidate>Save draft</Action>
+      <Action type="submit" tone="primary">{item ? savedDraft ? 'Publish changes' : 'Save changes' : 'Publish article'}</Action>
+    </div>}
   </EditorActions>
 
   if (classification) return <div className="container narrow wiki-layout">
@@ -519,6 +553,8 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
         aria-haspopup="dialog" aria-controls="sheriff-import-dialog">Import from Sheriff</Action>
     </div>} />
     <form className="ui-form-stack wiki-editor-form" method="post" action={action}>
+      {draftKey && <input type="hidden" name="draftKey" value={draftKey} />}
+      {savedDraft && <input type="hidden" name="draftVersion" value={draftVersion} />}
       {requestedSlug && <input type="hidden" name="requestedSlug" value={requestedSlug} />}
       {item && <input type="hidden" name="revision" value={draft?.revision ?? item.current_revision} />}
       {errorMessage}
@@ -540,12 +576,11 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
   </div>
 }
 
-export function PortalWikiSettings({ portal, categories }) {
-  const settings = portalWikiSettingsPath(portal)
-  const wiki = wikiPath(portal.slug)
+export function PortalWikiSettings({ portal }) {
+  const settings = portalWikiSettingsPath(portal.slug)
   return <PortalSettingsShell portal={portal} section="wiki">
     <Panel className="form-card">
-      <PageHeading title="Wiki settings" />
+      <PageHeading title="Wiki settings" actions={portal.wiki_enabled && <Action href={wikiPath(portal.slug)}>View wiki</Action>} />
       <p className="muted">{portal.wiki_enabled
         ? 'Turning off this wiki keeps its published articles in the site-wide Wiki.'
         : 'Enable a wiki to collect articles and organize them with your own categories.'}</p>
@@ -554,15 +589,28 @@ export function PortalWikiSettings({ portal, categories }) {
           <Action name="wiki" value={portal.wiki_enabled ? 'disable' : 'enable'}>
             {portal.wiki_enabled ? 'Disable wiki' : 'Enable wiki'}
           </Action>
-          {portal.wiki_enabled && <Action href={wikiPatternsPath(portal.slug)}>Manage patterns</Action>}
         </div>
       </form>
     </Panel>
-    {portal.wiki_enabled && <Panel className="form-card" aria-labelledby="portal-wiki-categories">
-      <div className="wiki-category-settings-heading">
-        <h2 id="portal-wiki-categories">Portal categories</h2>
-        <Action href={categorySettingsPath(portal)} tone="primary" icon="plus">Add category</Action>
-      </div>
+  </PortalSettingsShell>
+}
+
+export function PortalWikiDisabled({ portal, wikiPanel, title }) {
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel={wikiPanel}>
+    <Panel className="form-card">
+      <PageHeading title={title} />
+      <p className="muted">Enable this portal’s wiki to manage {title.toLowerCase()}.</p>
+      <Action href={portalWikiSettingsPath(portal.slug)}>Wiki general settings</Action>
+    </Panel>
+  </PortalSettingsShell>
+}
+
+export function PortalWikiCategories({ portal, categories }) {
+  const wiki = wikiPath(portal.slug)
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories">
+    <Panel className="form-card">
+      <PageHeading title="Categories"
+        actions={<Action href={categorySettingsPath(portal)} tone="primary" icon="plus">Add category</Action>} />
       {categories.length ? <ul className="wiki-category-settings-list">
         {categories.map(category => <li key={category.id}>
           <a href={categoryPath(wiki, category, true)}>{category.trail.join(' › ')}</a>
@@ -574,7 +622,7 @@ export function PortalWikiSettings({ portal, categories }) {
           </div>
         </li>)}
       </ul> : <p className="muted">Add a category to organize articles in this wiki.</p>}
-    </Panel>}
+    </Panel>
   </PortalSettingsShell>
 }
 
@@ -582,7 +630,7 @@ export function CategoryForm({ portal, categories, category, parent, draft, erro
   const title = category ? 'Edit category' : 'Add category'
   const fields = draft ?? category ?? {}
   const root = wikiPath(portal?.slug)
-  const current = portal ? portalWikiSettingsPath(portal) : category ? categoryPath(root, category) : root
+  const current = portal ? portalCategorySettingsPath(portal.slug) : category ? categoryPath(root, category) : root
   const excluded = new Set(category ? [category.id] : [])
   const parents = categories.filter(entry => {
     if (excluded.has(entry.parent_id)) excluded.add(entry.id)
@@ -607,7 +655,7 @@ export function CategoryForm({ portal, categories, category, parent, draft, erro
         <EditorActions><Action href={current}>Cancel</Action><Action tone="primary">Save category</Action></EditorActions>
       </form>
   </Panel>
-  if (portal) return <PortalSettingsShell portal={portal} section="wiki" current={title}>{content}</PortalSettingsShell>
+  if (portal) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories" current={title}>{content}</PortalSettingsShell>
   return <div className="container narrow wiki-layout">
     <Breadcrumbs items={[...wikiBreadcrumbs(portal), ...(category ? [{ href: current, label: category.name }] : []), { label: title }]} />
     {content}

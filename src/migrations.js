@@ -27,7 +27,8 @@ export async function migrate(database, directory, siteOrigin = 'http://localhos
         if (applied.get(name) !== checksum) throw new Error(`Applied migration changed: ${name}`)
         continue
       }
-      await client.query(sql)
+      // Preserve 036's checksum for installations that ran it. Saving a draft must not unpublish work.
+      if (name !== '036_unpublish_saved_wiki_drafts.sql') await client.query(sql)
       if (name === '028_wiki_backlinks.sql') await backfillWikiBacklinks(client, siteOrigin)
       if (name === '029_wiki_media_counts.sql') await backfillWikiMediaCounts(client, siteOrigin)
       await client.query('INSERT INTO iveki.migrations (name, checksum) VALUES ($1, $2)', [name, checksum])

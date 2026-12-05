@@ -18,8 +18,14 @@
   --ui-hero-bg: var(--ui-surface-inset);
   --ui-header-bg: var(--ui-surface-inset);
   --ui-header-ink: var(--ink);
-  --ui-header-line: 1px solid var(--ui-border-light);
-  --ui-header-hover: var(--ui-surface-hover);
+  --ui-header-scene-scrim: linear-gradient(90deg, #050d1c92, #08132248 60%, #050a16a3);
+  --ui-header-mobile-bg: #0d1728;
+  --ui-header-mobile-scrim: linear-gradient(90deg, #071022d9, #07102352 42%, #050d1dde);
+  --ui-header-nav-bg: linear-gradient(#192942, #0d1829);
+  --ui-header-nav-shadow: 0 2px 5px #0008;
+  --ui-header-active-bg: linear-gradient(#315783, #203c63);
+  --ui-header-search-toggle-bg: #0d192eb3;
+  --ui-header-search-toggle-hover: #233653;
   --ui-header-search-bg: var(--ui-surface-raised);
   --ui-header-search-border: var(--ui-control-border);
   --ui-header-focus: var(--ui-focus);

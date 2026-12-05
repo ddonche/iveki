@@ -2,7 +2,7 @@ import React, { createContext, useContext } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiPath } from './links.js'
 import { designations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
@@ -19,7 +19,7 @@ const InlineActions = createContext({})
 
 function Wordmark() {
   return <a className="wordmark" href="/">
-    <img className="wordmark-icon" src="/assets/iveki-logo.png" width={30} height={30} alt="" />
+    <span className="wordmark-icon" aria-hidden="true" />
     Iveki
   </a>
 }
@@ -34,12 +34,12 @@ function Avatar({ user, size = '' }) {
 }
 
 function AccountMenu({ actor }) {
-  return <details className="account-menu">
+  return <details className="header-menu account-menu">
     <summary className="account-toggle" aria-label="Account menu">
       <Avatar user={actor} />
       <Icon name="chevronDown" size={14} />
     </summary>
-    <div className="account-panel">
+    <div className="header-menu-panel header-menu-list account-panel">
       <p className="account-menu-name">{actor.display_name}</p>
       <a href={profilePath(actor.username ?? actor.id)}>Profile</a>
       <a href="/saved">Saved</a>
@@ -49,40 +49,77 @@ function AccountMenu({ actor }) {
   </details>
 }
 
-function Header({ actor, path, searchQuery, unread }) {
+function AppearanceField() {
+  return <label className="field appearance-field" data-appearance-field hidden>
+    Theme
+    <select defaultValue="system">
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+      <option value="red">Red (preview)</option>
+    </select>
+  </label>
+}
+
+function HeaderNavigation({ path }) {
+  const inWiki = /^\/(?:p\/[^/]+\/)?wiki(?:\/|$)/i.test(path)
+  const inPortal = /^\/(?:portals|p)(?:\/|$)/i.test(path) && !inWiki
+  return <nav className="header-navigation" aria-label="Main navigation">
+    <div className="header-navigation-inner">
+      <NavLink href="/" current={path === '/' || /^\/following(?:\/|$)/i.test(path)}><Icon name="feed" size={19} />Home</NavLink>
+      <NavLink href="/portals" current={inPortal}><Icon name="portals" size={19} />Portals</NavLink>
+      <NavLink href={wikiPath()} current={inWiki}><Icon name="citation" size={19} />Wiki</NavLink>
+      <NavLink href="/people" current={/^\/(?:people|u)(?:\/|$)/i.test(path)}><Icon name="members" size={19} />Members</NavLink>
+    </div>
+  </nav>
+}
+
+function Header({ actor, path, searchQuery, unread, creation }) {
   return <header className="site-header">
-    <div className="header-inner">
-      <div className="header-brand">
-        <Wordmark />
-        <nav aria-label="Main navigation"><NavLink href="/portals" current={path === '/portals'} aria-label="Portals">
-          <Icon name="portals" size={18} className="header-portals-icon" /><span>Portals</span>
-        </NavLink></nav>
-      </div>
-      <button type="button" className="header-search-toggle" data-header-search-toggle
-        aria-label="Search Iveki" aria-controls="header-search" aria-expanded="false" hidden>
-        <Icon name="search" size={19} />
-      </button>
-      <form className="header-search" id="header-search" action="/search" role="search">
-        <label className="visually-hidden" htmlFor="site-search">Search Iveki</label>
-        <input id="site-search" name="q" type="search" enterKeyHint="search" placeholder="Search..." defaultValue={searchQuery} maxLength={160} required />
-        <button className="header-search-button" aria-label="Search"><Icon name="search" /></button>
-      </form>
-      <div className="header-user">
-        <button type="button" className="appearance-toggle" data-appearance-toggle hidden>
-          <Icon name="moon" size={18} className="appearance-moon" />
-          <Icon name="sun" size={18} className="appearance-sun" />
+    <div className="header-masthead">
+      <div className="header-inner">
+        <div className="header-brand">
+          <Wordmark />
+          <p className="header-tagline">Teach What You Know. Learn What You Don’t.</p>
+        </div>
+        <button type="button" className="header-search-toggle" data-header-search-toggle
+          aria-label="Search Iveki" aria-controls="header-search" aria-expanded="false" hidden>
+          <Icon name="search" size={19} />
         </button>
-        {actor ? <>
-          <a className="notification-bell" href="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} title="Notifications">
-            <Icon name="notifications" size={18} />{unread > 0 && <span className="notification-count" aria-hidden="true">{unread}</span>}
-          </a>
-          <AccountMenu actor={actor} />
-        </> : <>
-          <a href="/login">Sign in</a>
-          <a className="button primary small" href="/register">Join Iveki</a>
-        </>}
+        <form className="header-search" id="header-search" action="/search" role="search">
+          <label className="visually-hidden" htmlFor="site-search">Search Iveki</label>
+          <input id="site-search" name="q" type="search" enterKeyHint="search" placeholder="Search Iveki…" defaultValue={searchQuery} maxLength={160} required />
+          <button className="header-search-button" aria-label="Search"><Icon name="search" /></button>
+        </form>
+        <div className="header-user">
+          {(creation?.post || creation?.portal) && <details className="header-menu header-create-menu">
+            <summary className="button primary header-create-toggle" aria-label="Create" title="Create">
+              <Icon name="plus" size={23} />
+            </summary>
+            <div className="header-menu-panel header-menu-list">
+              {creation.post && <a href="/#body">Write a post</a>}
+              {creation.portal && <a href="/portals/new">Create a portal</a>}
+            </div>
+          </details>}
+          <details className="header-menu appearance-menu" data-appearance-menu hidden>
+            <summary className="appearance-toggle" aria-label="Appearance" title="Appearance">
+              <Icon name="palette" size={18} />
+            </summary>
+            <div className="header-menu-panel appearance-panel"><AppearanceField /></div>
+          </details>
+          {actor ? <>
+            <a className="notification-bell" href="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} title="Notifications">
+              <Icon name="notifications" size={18} />{unread > 0 && <span className="notification-count" aria-hidden="true">{unread}</span>}
+            </a>
+            <AccountMenu actor={actor} />
+          </> : <>
+            <a href="/login">Sign in</a>
+            <a className="button primary small" href="/register">Join Iveki</a>
+          </>}
+        </div>
       </div>
     </div>
+    <HeaderNavigation path={path} />
   </header>
 }
 
@@ -186,25 +223,29 @@ function SiteFooter() {
 export function page(res, title, actor, content, status = 200) {
   const path = res.req?.path ?? ''
   const { portal, portalSection, portalHeader } = res.locals
+  const settingsWorkspace = portal && /^\/p\/[^/]+\/settings(?:\/|$)/i.test(path)
   const markup = renderToStaticMarkup(<html lang="en" data-theme="light">
     <head>
       <meta charSet="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{title ? `${title} · Iveki` : 'Iveki'}</title>
       {res.locals.canonicalUrl && <link rel="canonical" href={res.locals.canonicalUrl} />}
-      <link rel="icon" type="image/png" href="/assets/iveki-logo.png" />
+      <link rel="icon" type="image/svg+xml" href="/assets/iveki-favicon.svg" />
       <script src="/assets/appearance.js" />
       <link rel="stylesheet" href="/assets/theme-light.css" />
       <link rel="stylesheet" href="/assets/theme-dark.css" />
+      <link rel="stylesheet" href="/assets/theme-red.css" />
       <link rel="stylesheet" href="/assets/app.css" />
       <link rel="stylesheet" href="/assets/ui.css" />
-      {res.locals.forumStyles && <link rel="stylesheet" href="/assets/forum.css" />}
-      {res.locals.wikiStyles && <link rel="stylesheet" href="/assets/wiki.css" />}
+      <link rel="stylesheet" href="/assets/header.css" />
+      {(settingsWorkspace || res.locals.forumStyles) && <link rel="stylesheet" href="/assets/forum.css" />}
+      {(settingsWorkspace || res.locals.wikiStyles) && <link rel="stylesheet" href="/assets/wiki.css" />}
     </head>
     <body>
       <a className="skip" href="#main">Skip to content</a>
       <div className="page-header">
-        <Header actor={actor} path={path} searchQuery={res.locals.searchQuery} unread={res.locals.unreadNotifications} />
+        <Header actor={actor} path={path} searchQuery={res.locals.searchQuery} unread={res.locals.unreadNotifications}
+          creation={res.locals.headerCreation} />
         {portal && <PortalHeader portal={portal} path={path} section={portalSection}
           header={portalHeader} returnTo={res.req?.originalUrl} />}
       </div>
@@ -233,6 +274,10 @@ export function page(res, title, actor, content, status = 200) {
       <script type="module" src="/assets/post-expansion.js" />
       {actor && <script type="module" src="/assets/reply-reading.js" />}
       {portal && <script src="/assets/portal-colors.js" defer />}
+      {settingsWorkspace && <>
+        <script src="/assets/upload.js" defer />
+        <script type="module" src="/assets/portal-settings.js" />
+      </>}
       <script type="module" src="/assets/profile-preview.js" />
     </body>
   </html>)
@@ -1565,7 +1610,6 @@ function PortalImageEditor({ portal }) {
   return <>
     <ImageEditor slot="portal" image={portalImage} imageId={portal.image_id} portalId={portal.id} endpoint={`/portals/${portal.id}/image`} />
     <RemoveImageDialog />
-    <script src="/assets/upload.js" defer />
   </>
 }
 
@@ -1858,31 +1902,44 @@ export function PortalForum({ portal, category, categories = [], sections, artic
   </ForumShell>
 }
 
-export function PortalSettingsShell({ portal, section, current, children }) {
+export function PortalSettingsShell({ portal, section, wikiPanel = 'general', current, children }) {
   const path = portalPath(portal.slug)
-  const settings = `${path}/settings`
-  const sections = [
-    { id: 'general', label: 'General', href: settings },
-    { id: 'forum', label: 'Forum', href: `${settings}/forum`, view: forumPath(portal.slug) },
-    { id: 'wiki', label: 'Wiki', href: `${settings}/wiki`, view: portal.wiki_enabled ? wikiPath(portal.slug) : undefined },
+  const settings = portalSettingsPath(portal.slug)
+  const wiki = portalWikiSettingsPath(portal.slug)
+  const forum = settings + '/forum'
+  const wikiSections = [
+    { id: 'general', label: 'General', href: wiki },
+    { id: 'categories', label: 'Categories', href: portalCategorySettingsPath(portal.slug) },
+    { id: 'patterns', label: 'Patterns', href: portalPatternSettingsPath(portal.slug) },
   ]
-  const active = sections.find(item => item.id === section)
-  const rail = <Panel as="nav" className="portal-settings-nav" aria-label="Portal settings">
+  const rail = <Panel as="nav" className="portal-settings-nav" aria-label="Portal settings" data-settings-sidebar="">
     <h2 className="ui-panel-heading">Portal settings</h2>
-    {sections.map(({ id, label, href }) => <NavLink key={id} id={id === 'wiki' ? 'wiki' : undefined}
-      href={href} current={id === section}>{label}</NavLink>)}
-    {active.view && <div className="portal-settings-view"><NavLink href={active.view}>
-      {section === 'wiki' ? 'View wiki' : 'View forum'}
-    </NavLink></div>}
+    <NavLink href={settings} current={section === 'general'}>General</NavLink>
+    <NavLink href={forum} current={section === 'forum'}>Forum settings</NavLink>
+    <NavLink href={wiki} current={section === 'wiki'}>Wiki settings</NavLink>
   </Panel>
   const crumbs = [{ label: portalReference(portal.slug), href: path, portal: portal.slug },
-    { label: 'Settings', href: section === 'general' ? undefined : settings }]
-  if (section !== 'general') crumbs.push({ label: active.label, href: current ? active.href : undefined })
+    { label: 'Settings', href: section !== 'general' || current ? settings : undefined }]
+  if (section === 'forum') crumbs.push({ label: 'Forum settings', href: current ? forum : undefined })
+  if (section === 'wiki') {
+    crumbs.push({ label: 'Wiki settings', href: wikiPanel !== 'general' ? wiki : undefined })
+    if (wikiPanel !== 'general') {
+      const panel = wikiSections.find(item => item.id === wikiPanel)
+      crumbs.push({ label: panel.label, href: current ? panel.href : undefined })
+    }
+  }
   if (current) crumbs.push({ label: current })
-  return <div className={`container portal-settings-page${section === 'forum' ? ' forum-page' : ''}`}>
+  return <div className="container portal-settings-page" data-portal-settings={settings}>
+    <p className="visually-hidden" role="status" data-settings-status="" />
     <PageColumns rail={rail}>
-      <Breadcrumbs items={crumbs} />
-      {children}
+      <div data-settings-workspace="" className={section === 'forum' ? 'forum-page' : undefined}>
+        <Breadcrumbs items={crumbs} />
+        <p role="alert" className="form-error" data-settings-error="" hidden />
+        {section === 'wiki' && <Tabs panel aria-label="Wiki settings">
+          {wikiSections.map(({ id, label, href }) => <NavLink key={id} href={href} current={wikiPanel === id}>{label}</NavLink>)}
+        </Tabs>}
+        {children}
+      </div>
     </PageColumns>
   </div>
 }
@@ -1952,7 +2009,8 @@ export function ForumSettings({ portal, sections, categories, category, draft, s
     sections={sections} error={categoryError} />
   return <PortalSettingsShell portal={portal} section="forum" current={category ? 'Edit category' : undefined}>
     {category ? <Panel className="form-card"><PageHeading title="Edit category" />{fields}</Panel> : <Panel className="form-card" aria-labelledby="forum-settings-heading">
-      <PageHeading id="forum-settings-heading" title="Forum categories" />
+      <PageHeading id="forum-settings-heading" title="Forum categories"
+        actions={<Action href={forumPath(portal.slug)}>View forum</Action>} />
       <div className="forum-settings-disclosures">
         <details open={sectionError ? true : undefined}>
           <summary>Add section</summary>
@@ -2148,7 +2206,7 @@ export function PortalForm({ title, portal, draft, error }) {
           <ImageEditButton slot="portal" imageId={portal.image_id} image={portalImage} />
         </div>
       </Panel>
-      <a href={`${path}/delete`} className="portal-delete-link">Delete portal</a>
+      <a href={portalSettingsPath(portal.slug) + '/delete'} className="portal-delete-link">Delete portal</a>
       <PortalImageEditor portal={portal} />
     </>}
     {!portal && <script src="/assets/portal-colors.js" defer />}
@@ -2158,25 +2216,25 @@ export function PortalForm({ title, portal, draft, error }) {
 }
 
 export function PortalDelete({ portal, hasTopics }) {
-  const path = portalPath(portal.slug)
-  return <div className="container narrow">
+  const settings = portalSettingsPath(portal.slug)
+  return <PortalSettingsShell portal={portal} section="general" current="Delete portal">
     <section className="card form-card">
       <h1>{hasTopics ? 'Portal has forum topics' : `Delete ${portalReference(portal.slug)}?`}</h1>
       {hasTopics ? <>
         <p>Deleting this portal would remove its discussions.</p>
-        <div className="form-actions"><a href={`${path}/settings`} className="button secondary">Back to settings</a></div>
+        <div className="form-actions"><a href={settings} className="button secondary">Back to settings</a></div>
       </> : <>
       <p>This permanently removes the portal and its image. Its address will become available again.</p>
-      <form method="post" action={`${path}/delete`}>
+      <form method="post" action={settings + '/delete'}>
         <input type="hidden" name="portalId" value={portal.id} />
         <div className="form-actions">
-          <a href={`${path}/settings`} className="button secondary">Cancel</a>
+          <a href={settings} className="button secondary">Cancel</a>
           <button className="button danger">Delete portal</button>
         </div>
       </form>
       </>}
     </section>
-  </div>
+  </PortalSettingsShell>
 }
 export function SsoSignIn({ label, legacy }) {
   return <div className="container narrow auth">
@@ -2287,9 +2345,7 @@ export function Settings({ profile, settings, canEdit, canChangePassword, accoun
       {!canEdit && profile.username && <p><strong>Username</strong> <span>@{profile.username}</span></p>}
       {accountUrl && <p><strong>Sign-in</strong> Google via Sheriff</p>}
       <p><strong>Reputation</strong> {settings.reputation}</p>
-      <label className="appearance-system" data-appearance-system hidden>
-        <input type="checkbox" /> Use system appearance
-      </label>
+      <AppearanceField />
     </Panel>
     {settings.has_password && canChangePassword && <Panel className="form-card">
       <h2>Change password</h2>

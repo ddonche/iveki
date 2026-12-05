@@ -116,7 +116,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     next()
   })
   app.use('/p/:slug/forum', express.urlencoded({ extended: false, limit: '224kb' }))
-  app.use(['/wiki', '/articles', '/p/:slug/wiki'], express.urlencoded({ extended: false, limit: '4mb' }))
+  app.use(['/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns'], express.urlencoded({ extended: false, limit: '4mb' }))
   app.use(express.urlencoded({ extended: false, limit: '48kb' }))
   app.use(async (req, res, next) => {
     req.sessionToken = cookie(req, sessionName)
@@ -126,7 +126,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.siteOrigin = origin.origin
     if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !req.path.startsWith('/forum-images/') && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions') {
-      res.locals.unreadNotifications = await countUnreadNotifications(db, res.locals.actor.id)
+      const [unread, post, portal] = await Promise.all([
+        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'),
+      ])
+      res.locals.unreadNotifications = unread
+      res.locals.headerCreation = { post, portal }
     }
     next()
   })
@@ -214,7 +218,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const olderPage = typeof before === 'string' && before.length > 0
     const showRecommendations = mode === 'discover' && !filter && !olderPage
     const [feed, canPost, settings, portalCounts, recommendedPortals, canJoinPortals] = await Promise.all([
-      getFeed(db, mode, actor?.id, before, filter), mode !== 'portals' && can(db, actor, 'post.create'),
+      getFeed(db, mode, actor?.id, before, filter),
+      mode !== 'portals' && (res.locals.headerCreation?.post ?? can(db, actor, 'post.create')),
       actor && accountSettings(db, actor),
       actor && portalNavigationCounts(db, actor.id),
       showRecommendations ? recommendPortals(db, actor?.id) : [],
@@ -261,7 +266,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const view = ['active', 'new', 'joined', 'created'].includes(req.query.view) ? req.query.view : 'all'
     if (!actor && (view === 'joined' || view === 'created')) return res.redirect(303, '/login')
     const [portals, canCreate] = await Promise.all([
-      listPortals(db, req.query.after, { view, accountId: actor?.id }), can(db, actor, 'portal.create'),
+      listPortals(db, req.query.after, { view, accountId: actor?.id }),
+      res.locals.headerCreation?.portal ?? can(db, actor, 'portal.create'),
     ])
     await preparePortalActions(res, portals.items)
     return page(res, 'Portals', actor, <PortalDirectory portals={portals} actor={actor} canCreate={canCreate}
@@ -397,7 +403,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const draft = req.body ?? {}
     try {
       await updatePortal(db, res.locals.actor, portal, draft)
-      return res.redirect(303, portalPath(portal.slug))
+      return res.redirect(303, portalPath(portal.slug) + '/settings')
     } catch (error) {
       if (error.field) return showPortalForm(res, { portal, draft, error })
       throw error
@@ -579,10 +585,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   })
   app.get('/p/:slug/delete', member, async (req, res) => {
     const portal = await editablePortal(req, res)
+    return res.redirect(308, portalPath(portal.slug) + '/settings/delete')
+  })
+  app.get('/p/:slug/settings/delete', member, async (req, res) => {
+    const portal = await editablePortal(req, res)
     const hasTopics = await portalHasTopics(db, portal.id)
     return page(res, 'Delete portal', res.locals.actor, <PortalDelete portal={portal} hasTopics={hasTopics} />)
   })
-  app.post('/p/:slug/delete', member, async (req, res) => {
+  app.post(['/p/:slug/delete', '/p/:slug/settings/delete'], member, async (req, res) => {
     const portal = res.locals.portal
     const imageId = await deletePortal(db, res.locals.actor, portal, req.body?.portalId)
     await discardImage(store, imageId)

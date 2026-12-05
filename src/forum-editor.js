@@ -314,9 +314,10 @@ function mountEditor(wrapper) {
   form.addEventListener('submit', event => {
     sync()
     const rich = parseForumDocument(documentInput.value, limits)
+    const savingDraft = event.submitter?.name === 'wikiAction' && event.submitter.value === 'save-draft'
     let message = ''
     if (handlingImage) message = 'Wait for the image to finish processing.'
-    else if (editor.isEmpty) message = 'Write a message or add an image.'
+    else if (editor.isEmpty && !savingDraft) message = 'Write a message or add an image.'
     else if (!rich) message = `Use up to ${limits.images} images and the formatting in the toolbar.`
     else if (forumDocumentText(rich.document).trim().length > limits.text) message = `Use up to ${limits.text.toLocaleString('en-US')} characters.`
     if (!message) return
