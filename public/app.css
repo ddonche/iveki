@@ -754,7 +754,11 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .portal-mark { display: block; position: relative; flex: none; width: 80px; aspect-ratio: 1; overflow: hidden; background: var(--portal-accent, #6366f1); }
 .portal-mark:has(> img) { background: transparent; }
 .portal-mark > img { position: absolute; inset: 0; }
-:where(.portal-mark.portal-mark-official, .portal-bar-identity > .portal-mark.portal-mark-official, .portal-directory-item .portal-mark.portal-mark-official, .wiki-publication-avatar .portal-mark.portal-mark-official, .profile-portal-list .portal-mark.portal-mark-official) {
+.portal-mark.portal-mark-official,
+.portal-bar-identity > .portal-mark.portal-mark-official,
+.portal-directory-item .portal-mark.portal-mark-official,
+.wiki-publication-avatar .portal-mark.portal-mark-official,
+.profile-portal-list .portal-mark.portal-mark-official {
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--subject-color, var(--ui-accent)) 14%, var(--surface));
@@ -965,20 +969,81 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .portal-welcome h2 { font-size: 1rem; }
 .portal-welcome p { white-space: pre-wrap; }
 .portal-directory-page { padding-block-start: 1.5rem; }
+.portal-topics-browser {
+  margin-top: .85rem; padding: 0; overflow: hidden;
+}
+.portal-topics-browser > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .7rem .95rem; cursor: pointer; font-size: .95rem; color: var(--ink); list-style: none;
+}
+.portal-topics-browser > summary::-webkit-details-marker { display: none; }
+.portal-topics-browser > .portal-directory {
+  margin: 0; padding: .2rem .85rem .85rem;
+}
 .portal-directory {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
-  gap: .75rem; margin: .85rem 0 0; padding: 0; list-style: none;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.25rem), 1fr));
+  gap: .7rem; margin: .85rem 0 0; padding: 0; list-style: none;
 }
-.portal-directory-item { display: flex; flex-direction: column; gap: .65rem; padding: .9rem; overflow-wrap: anywhere; }
-.portal-directory-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .55rem; align-items: center; }
-.portal-directory-heading h2 { margin: 0; font-size: 1rem; }
+.portal-directory-item.portal-card {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; overflow-wrap: anywhere;
+}
+.portal-card-banner {
+  height: 26px; flex: none;
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--portal-accent, #6366f1) 34%, var(--surface)),
+    color-mix(in srgb, var(--portal-accent, #6366f1) 14%, var(--surface)));
+  border-bottom: 1px solid color-mix(in srgb, var(--portal-accent, #6366f1) 20%, var(--line));
+}
+.portal-card-banner.portal-card-banner-official {
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--subject-color, var(--ui-accent)) 30%, var(--surface)),
+    color-mix(in srgb, var(--subject-color, var(--ui-accent)) 12%, var(--surface)));
+  border-bottom: 1px solid color-mix(in srgb, var(--subject-color, var(--ui-accent)) 22%, var(--line));
+}
+.portal-card-body {
+  display: flex; flex-direction: column; gap: .38rem; flex: 1;
+  padding: 0 .75rem .7rem;
+}
+.portal-card-top {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: .5rem;
+  margin-top: -15px;
+}
+.portal-card-avatar { display: block; flex: none; text-decoration: none; }
 .portal-directory-item .portal-mark {
-  display: grid; place-items: center; width: 36px;
-  color: white; font-weight: 700; text-shadow: 0 1px 3px #0009;
+  display: grid; place-items: center; width: 38px; height: 38px;
+  border: 2px solid var(--surface); border-radius: 9px;
+  color: white; font-size: .95rem; font-weight: 700; text-shadow: 0 1px 2px #0008;
+  box-shadow: 0 1px 4px var(--ui-shadow-color);
 }
-.portal-directory-item p { margin: 0; font-size: .875rem; color: var(--muted); }
-.portal-directory-footer { display: flex; justify-content: space-between; align-items: end; gap: .5rem; margin-top: auto; }
-.portal-directory-stats { display: grid; gap: .2rem; font-size: .8rem; color: var(--muted); }
+.portal-card-avatar .portal-mark.portal-mark-official {
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--subject-color, var(--ui-accent)) 28%, transparent), 0 1px 4px var(--ui-shadow-color);
+}
+.portal-card-actions { padding-top: 16px; }
+.portal-card-actions .button { min-height: 26px; padding: .2rem .55rem; font-size: .74rem; }
+.portal-card-identity { display: grid; gap: .05rem; min-width: 0; }
+.portal-card-identity h2 { margin: 0; font-size: .92rem; line-height: 1.25; }
+.portal-card-slug { font-size: .74rem; color: var(--muted); }
+.portal-card-description {
+  margin: 0; font-size: .78rem; line-height: 1.4; color: var(--muted);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.portal-card-note { margin: 0; font-size: .74rem; color: var(--muted); }
+.portal-card-stats {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line); background: var(--ui-surface-inset);
+  margin-top: auto;
+}
+.portal-card-stat {
+  display: grid; justify-items: center; gap: .05rem; padding: .45rem .25rem;
+  text-decoration: none; color: var(--ink); font-size: .78rem;
+  transition: background-color .15s ease;
+}
+.portal-card-stat + .portal-card-stat { border-inline-start: 1px solid var(--line); }
+a.portal-card-stat:is(:hover, :focus-visible) { background: var(--ui-surface-hover); text-decoration: none; }
+.portal-card-stat strong { font-size: .84rem; font-weight: 700; color: var(--ink); line-height: 1.1; }
+.portal-card-stat span { font-size: .68rem; color: var(--muted); line-height: 1.1; }
+.portal-card-stat-muted strong { color: var(--muted); font-weight: 500; }
 .portal-directory-page .ui-tabs + .empty { margin-top: .85rem; }
 .portal-wiki-publication { display: grid; gap: .45rem; padding: .85rem .95rem; overflow-wrap: anywhere; }
 .portal-wiki-publication :is(h2, h3) { margin: 0; font-size: 1.02rem; line-height: 1.3; }

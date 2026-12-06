@@ -45,9 +45,18 @@ const portalMemberCount = `CASE WHEN p.is_official
   THEN (SELECT count(*)::int FROM iveki.portal_follows f WHERE f.portal_id = p.id)
   ELSE 1 + (SELECT count(*)::int FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id <> p.owner_id)
 END AS members`
+const portalDirectoryStats = `${portalMemberCount},
+  (SELECT count(*)::int FROM iveki.forum_topics ft
+    JOIN iveki.forum_categories fc ON fc.id = ft.category_id
+    JOIN iveki.content c ON c.id = ft.content_id AND ${publicContent('c')}
+    WHERE fc.portal_id = p.id) AS topic_count,
+  (SELECT count(*)::int FROM iveki.wiki_portal_articles wpa
+    JOIN iveki.wiki_articles wa ON wa.content_id = wpa.content_id AND wa.article_status <> 'wanted'
+    JOIN iveki.content c ON c.id = wa.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    WHERE wpa.portal_id = p.id AND p.wiki_enabled) AS article_count`
 
 export async function listOfficialPortals(db) {
-  const { rows } = await db.query(`SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalMemberCount}
+  const { rows } = await db.query(`SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalDirectoryStats}
     FROM iveki.portals p
     WHERE p.is_official
     ORDER BY lower(p.name) ASC, p.slug ASC`)
@@ -67,7 +76,7 @@ async function activePortals(db) {
     SELECT r.portal_id, count(DISTINCT r.author_id)::int AS participants, max(r.created_at) AS latest_reply
     FROM recent_replies r JOIN reachable_replies v ON v.reply_id = r.id
     GROUP BY r.portal_id ORDER BY participants DESC, latest_reply DESC, r.portal_id LIMIT $1
-  ) SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalMemberCount}, ranked.participants
+  ) SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalDirectoryStats}, ranked.participants
     FROM ranked JOIN iveki.portals p ON p.id = ranked.portal_id
     ORDER BY ranked.participants DESC, ranked.latest_reply DESC, p.id`, [portalDirectoryPageSize])
   return { items: rows, after: null }
@@ -87,7 +96,7 @@ export async function listPortals(db, after, { accountId = null, view = 'all' } 
         OR ($3 = 'joined' AND p.owner_id <> $2 AND EXISTS (
           SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $2))))
     ORDER BY ${order} LIMIT $6
-  ) SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalMemberCount},
+  ) SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalDirectoryStats},
     to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || p.id AS cursor
     FROM selected p ORDER BY ${order}`, [afterSlug, accountId, view, cursor?.stamp ?? null, cursor?.id ?? null, portalDirectoryPageSize + 1])
   const items = rows.slice(0, portalDirectoryPageSize)

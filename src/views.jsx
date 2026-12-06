@@ -1691,27 +1691,53 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
   const path = portalPath(portal.slug)
   const address = portalReference(portal.slug)
   const membership = portalFollow?.get(portal.id)
-  return <ContentCard as="li" className="portal-directory-item" key={portal.slug}>
-    <div className="portal-directory-heading">
-      <PortalMark portal={portal} showInitial />
-      <div className="portal-directory-title">
-        <h2><CardTitleLink href={path} data-portal-preview={portal.slug}>{portal.is_official ? portal.name : address}</CardTitleLink></h2>
-        {portal.is_official && <span className="muted portal-directory-subslug">{address}</span>}
+  const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
+  const bannerClass = portal.official_category_slug
+    ? 'portal-card-banner portal-card-banner-official'
+    : custom ? 'portal-card-banner' : `portal-card-banner accent-${portal.accent}`
+  const members = portal.members ?? 0
+  const topics = portal.topic_count ?? 0
+  const articles = portal.article_count ?? 0
+  return <ContentCard as="li" className="portal-directory-item portal-card" key={portal.slug}>
+    <div className={bannerClass}
+      data-subject={portal.official_category_slug || undefined}
+      data-portal-accent={custom ? portal.accent : undefined}
+      aria-hidden="true" />
+    <div className="portal-card-body">
+      <div className="portal-card-top">
+        <a className="portal-card-avatar" href={path} data-portal-preview={portal.slug} aria-label={portal.name}>
+          <PortalMark portal={portal} showInitial />
+        </a>
+        <div className="portal-card-actions">
+          {actor ? <PortalMembership portal={portal} following={membership?.following} canFollow={membership?.canToggle}
+            returnTo={returnTo} size="small" /> : <Action href="/login" size="small" aria-label={`Sign in to join ${address}`}>Join</Action>}
+        </div>
       </div>
-      {portal.is_official && <Badge tone="info">Official</Badge>}
-      <CopyReference href={path} kind="portal" />
+      <div className="portal-card-identity">
+        <h2><CardTitleLink href={path} data-portal-preview={portal.slug}>{portal.name}</CardTitleLink></h2>
+        <a className="portal-card-slug" href={path} data-portal-preview={portal.slug}>{address}</a>
+      </div>
+      {portal.description && <p className="portal-card-description">{portal.description}</p>}
+      {view === 'active' && <p className="portal-card-note">{portal.participants.toLocaleString('en-US')} {portal.participants === 1 ? 'person' : 'people'} replied this week</p>}
+      {view === 'new' && <p className="portal-card-note"><time dateTime={new Date(portal.created_at).toISOString()}>Created {date.format(new Date(portal.created_at))}</time></p>}
     </div>
-    {portal.description && <p>{portal.description}</p>}
-    <footer className="portal-directory-footer">
-      <div className="portal-directory-stats">
-        <a className="portal-member-count" href={`${path}/members`}><Icon name="members" size={14} />
-          {portal.members.toLocaleString('en-US')} {portal.members === 1 ? 'member' : 'members'}</a>
-        {view === 'active' && <span>{portal.participants.toLocaleString('en-US')} {portal.participants === 1 ? 'person' : 'people'} replied this week</span>}
-        {view === 'new' && <time dateTime={new Date(portal.created_at).toISOString()}>Created {date.format(new Date(portal.created_at))}</time>}
-      </div>
-      {actor ? <PortalMembership portal={portal} following={membership?.following} canFollow={membership?.canToggle}
-        returnTo={returnTo} size="small" /> : <Action href="/login" size="small" aria-label={`Sign in to join ${address}`}>Join</Action>}
-    </footer>
+    <div className="portal-card-stats">
+      <a className="portal-card-stat" href={`${path}/members`}>
+        <strong>{members.toLocaleString('en-US')}</strong>
+        <span>{members === 1 ? 'Member' : 'Members'}</span>
+      </a>
+      <a className="portal-card-stat" href={forumPath(portal.slug)}>
+        <strong>{topics.toLocaleString('en-US')}</strong>
+        <span>{topics === 1 ? 'Topic' : 'Topics'}</span>
+      </a>
+      {portal.wiki_enabled ? <a className="portal-card-stat" href={wikiPath(portal.slug)}>
+        <strong>{articles.toLocaleString('en-US')}</strong>
+        <span>{articles === 1 ? 'Article' : 'Articles'}</span>
+      </a> : <span className="portal-card-stat portal-card-stat-muted">
+        <strong>—</strong>
+        <span>Wiki off</span>
+      </span>}
+    </div>
   </ContentCard>
 }
 
@@ -1732,19 +1758,19 @@ export function PortalDirectory({ actor, canCreate, portals, officialPortals = [
         {label}
       </a>)}
     </Tabs>
-    {view === 'all' && officialPortals.length > 0 && <section className="portal-directory-section" aria-labelledby="official-portals-heading">
-      <div className="portal-directory-section-header">
-        <h2 id="official-portals-heading">Iveki Topic Portals</h2>
-        <span className="muted">Ready-made discussion spaces and wikis across 20 core subjects</span>
-      </div>
-      <ul className="portal-directory">
+    {view === 'all' && officialPortals.length > 0 && <Panel as="details" className="portal-topics-browser" open>
+      <summary>
+        <span><strong>Iveki Topic Portals</strong> <span className="muted">({officialPortals.length})</span></span>
+        <Icon name="chevronDown" size={15} />
+      </summary>
+      <ul className="portal-directory portal-directory-compact">
         {officialPortals.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
       </ul>
-    </section>}
+    </Panel>}
     {view === 'all' && officialPortals.length > 0 && <div className="portal-directory-section-header">
       <h2>Community &amp; Member Portals</h2>
     </div>}
-    {portals.items.length ? <ul className="portal-directory">
+    {portals.items.length ? <ul className="portal-directory portal-directory-compact">
       {portals.items.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
     </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>}
     {portals.after && <Action tone="more" href={`/portals?${next}`}>More portals</Action>}
