@@ -475,6 +475,36 @@ export async function wikiMaintenanceCounts(db, portal = null) {
   return counts
 }
 
+export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, limit = 500 }) {
+  const { rows } = await db.query(`WITH RECURSIVE branch AS (
+      SELECT id FROM iveki.wiki_categories WHERE id = $3
+      UNION ALL
+      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+    )
+    SELECT c.id, a.slug, a.address_scope, a.article_status, r.title,
+      cat.slug AS category_slug, cat.name AS category_name,
+      local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
+      origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled
+    FROM iveki.wiki_articles a
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+    LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
+    LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
+      AND ($1::uuid IS NOT NULL OR origin.wiki_enabled)
+    LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
+    WHERE a.article_status = $2
+      AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+      AND ($3::uuid IS NULL OR ($4::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $4 AND EXISTS (
+        SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
+      )))
+    ORDER BY lower(r.title) ASC, c.id ASC
+    LIMIT $5`,
+  [portal?.id ?? null, status, category?.id ?? null, local, limit])
+  return rows
+}
+
 export async function wikiCategoryCounts(db, portal = null) {
   const scope = portal?.id ?? siteCategoryScope
   const { rows } = await db.query(`WITH RECURSIVE tree AS (

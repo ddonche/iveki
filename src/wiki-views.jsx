@@ -258,20 +258,10 @@ export function ArticleDirectory({
     </section>
       {wantedInCategory.length > 0 && <section className="wiki-wanted-in-category" aria-labelledby="wiki-wanted-category-title">
         <div className="wiki-results-heading">
-          <h2 id="wiki-wanted-category-title">Wanted pages in {active?.name}</h2>
+          <h2 id="wiki-wanted-category-title">Wanted pages in {active?.name} ({count.format(wantedInCategory.length)})</h2>
           <a href={wikiWantedPath(portal?.slug)}>View all wanted</a>
         </div>
-        <ul className="wiki-wanted-compact-list">
-          {wantedInCategory.map(item => <li key={item.id}>
-            <Panel className="wiki-wanted-compact-row">
-              <div>
-                <a href={pathFor(item)}><strong>{item.title}</strong></a>
-                {item.excerpt && <p>{plainWikiExcerpt(item.excerpt)}</p>}
-              </div>
-              {canCreate && <Action href={articleActionPath(item, 'edit')} size="small" icon="edit">Write</Action>}
-            </Panel>
-          </li>)}
-        </ul>
+        <WikiAlphaIndex items={wantedInCategory} isWanted portal={portal} showCategory={false} />
       </section>}
     </>
 
@@ -1089,17 +1079,55 @@ function ArticleStatusAdmonition({ item, portal, canEdit, archived }) {
   </aside>
 }
 
-export function WikiMaintenancePage({ portal, status, articles, counts, canCreate, canSeed, seeded }) {
+function indexBucket(title) {
+  const first = (title ?? '').trim().normalize('NFKD').replace(/\p{M}/gu, '').charAt(0).toUpperCase()
+  return /[A-Z]/.test(first) ? first : '#'
+}
+
+function WikiAlphaIndex({ items, isWanted, portal, showCategory = true }) {
+  const grouped = new Map()
+  for (const item of items) {
+    const letter = indexBucket(item.title)
+    const bucket = grouped.get(letter) ?? []
+    bucket.push(item)
+    grouped.set(letter, bucket)
+  }
+  const letters = [...grouped.keys()].sort((a, b) => (a === '#' ? -1 : b === '#' ? 1 : a.localeCompare(b)))
+  const multipleCategories = showCategory && new Set(items.map(item => item.local_category_name || item.category_name || '')).size > 1
+  return <Panel className="wiki-alpha-index">
+    {letters.length > 4 && <nav className="wiki-alpha-jump" aria-label="Jump to letter">
+      {letters.map(letter => <a key={letter} href={`#wiki-index-${letter === '#' ? 'num' : letter}`}>{letter}</a>)}
+    </nav>}
+    <div className="wiki-alpha-columns">
+      {letters.map(letter => <section key={letter} className="wiki-alpha-group" id={`wiki-index-${letter === '#' ? 'num' : letter}`}>
+        <h3>{letter}</h3>
+        <ul>
+          {grouped.get(letter).map(item => {
+            const note = !portal
+              ? (item.portal_slug && item.portal_wiki_enabled ? portalReference(item.portal_slug) : 'Site-wide')
+              : (multipleCategories ? (item.local_category_name || item.category_name) : null)
+            return <li key={item.id}>
+              <a className={isWanted ? 'wiki-index-link wiki-index-wanted' : 'wiki-index-link'} href={pathFor(item)}>
+                {item.title}
+              </a>
+              {note && <span className="wiki-index-note">{note}</span>}
+            </li>
+          })}
+        </ul>
+      </section>)}
+    </div>
+  </Panel>
+}
+
+export function WikiMaintenancePage({ portal, status, items, counts, canCreate, canSeed, seeded }) {
   const isWanted = status === 'wanted'
   const title = isWanted ? 'Wanted pages' : 'Stub pages'
   const description = isWanted
     ? 'Planned articles ready to be written in this wiki.'
     : 'Starter articles that need expansion, examples, or references.'
   const base = wikiPath(portal?.slug)
-  const path = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
   const seedHref = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
-  const older = articles.before && new URLSearchParams({ before: articles.before })
-  return <div className="container narrow wiki-layout wiki-maintenance-page">
+  return <div className="container wiki-layout wiki-maintenance-page">
     <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: title }]} />
     <PageHeading title={title} description={description} actions={<div className="wiki-actions">
       {canSeed && <Action href={seedHref} tone={isWanted ? 'primary' : 'secondary'} icon="plus">Seed wiki</Action>}
@@ -1118,15 +1146,9 @@ export function WikiMaintenancePage({ portal, status, articles, counts, canCreat
         Stub pages ({count.format(counts.stubs)})
       </a>
     </Tabs>
-    <div className="wiki-articles">
-      {articles.items.map(item => <WikiPublicationCard key={item.id} item={item} showPortal={!portal} portalContext={portal?.slug} heading="h2"
-        extra={isWanted && canCreate && <Action href={articleActionPath(item, 'edit')} size="small" tone="primary" icon="edit">Write</Action>} />)}
-      {!articles.items.length && <Panel as="p" className="empty">
-        {isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
-      </Panel>}
-      {older && <Action tone="more" href={`${path}?${older}`}>Older {isWanted ? 'wanted' : 'stub'} pages</Action>}
-    </div>
-    {articles.items.some(item => item.portal_id) && <script src="/assets/portal-colors.js" defer />}
+    {items.length ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal} /> : <Panel as="p" className="empty">
+      {isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
+    </Panel>}
   </div>
 }
 
