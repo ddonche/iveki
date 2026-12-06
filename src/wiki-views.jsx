@@ -1140,18 +1140,20 @@ function SeedGroupCard({ portal, group, canRemove }) {
       <Action type="button" size="small" icon="close" data-remove-seed-group=""
         aria-label="Remove category" title="Remove category" hidden={!canRemove} />
     </div>
-    <label className="field">
-      Article titles (one per line or separated by commas)
-      <textarea name="seedTitles" rows={5}
-        placeholder={'Brazilian Jiu Jitsu\nKarate\nKung Fu\n\n(or: Brazilian Jiu Jitsu, Karate, Kung Fu)'}
-        defaultValue={group?.titles ?? ''} />
-    </label>
-    <label className="field">
-      Section headings template (optional — one per line or separated by commas)
-      <textarea name="seedHeadings" rows={4}
-        placeholder={'Introduction\nEarly Life\nCareer\nAchievements\nLegacy and Influence\nExternal Links'}
-        defaultValue={group?.headings ?? ''} />
-    </label>
+    <div className="wiki-seed-group-fields">
+      <label className="field">
+        Article titles (one per line or separated by commas)
+        <textarea name="seedTitles" rows={8}
+          placeholder={'Brazilian Jiu Jitsu\nKarate\nKung Fu\n\n(or: Brazilian Jiu Jitsu, Karate, Kung Fu)'}
+          defaultValue={group?.titles ?? ''} />
+      </label>
+      <label className="field wiki-seed-template-field">
+        Section headings template (optional — one per line or separated by commas)
+        <textarea name="seedHeadings" rows={8}
+          placeholder={'Introduction\nEarly Life\nCareer\nAchievements\nLegacy and Influence\nExternal Links'}
+          defaultValue={group?.headings ?? ''} />
+      </label>
+    </div>
   </Panel>
 }
 
@@ -1167,6 +1169,57 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
       actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
     {error && <p className="form-error" role="alert">{error.message}</p>}
     <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-builder="">
+      {preview && <section className="wiki-seed-preview" aria-labelledby="wiki-seed-preview-title">
+        <div className="wiki-seed-preview-header">
+          <div>
+            <h2 id="wiki-seed-preview-title">Preview ready</h2>
+            <div className="wiki-seed-preview-stats">
+              {portal && <span><strong>{count.format(preview.categoriesToCreate.length)}</strong> new portal {preview.categoriesToCreate.length === 1 ? 'category' : 'categories'}</span>}
+              <span><strong>{count.format(preview.toCreate.length)}</strong> wanted {preview.toCreate.length === 1 ? 'page' : 'pages'} to create</span>
+              <span><strong>{count.format(preview.skipped.length)}</strong> skipped</span>
+            </div>
+          </div>
+          {preview.toCreate.length > 0 && (
+            <Action type="submit" name="seedAction" value="apply" tone="primary" icon="plus">
+              Create {count.format(preview.toCreate.length)} wanted {preview.toCreate.length === 1 ? 'page' : 'pages'}
+            </Action>
+          )}
+        </div>
+        {preview.categoriesToCreate.length > 0 && <div className="wiki-seed-preview-group">
+          <h3>New portal categories</h3>
+          <div className="wiki-subject-aliases">
+            {preview.categoriesToCreate.map(cat => <Pill key={cat.name}>{cat.name}</Pill>)}
+          </div>
+        </div>}
+        {previewItems.length > 0 && <details className="wiki-seed-preview-details" open={preview.toCreate.length <= 24}>
+          <summary>
+            <span>Wanted pages to create ({count.format(preview.toCreate.length)})</span>
+            <Icon name="chevronDown" size={15} />
+          </summary>
+          <ul className="wiki-seed-preview-grid">
+            {previewItems.map(entry => <li key={entry.slug}>
+              <strong>{entry.title}</strong>
+              {(entry.groupName || entry.headings?.length > 0) && <small className="muted">
+                {[entry.groupName, entry.headings?.length ? `${entry.headings.length} ${entry.headings.length === 1 ? 'heading' : 'headings'}` : ''].filter(Boolean).join(' · ')}
+              </small>}
+            </li>)}
+          </ul>
+          {previewOverflow > 0 && <p className="muted wiki-seed-preview-more">…and {count.format(previewOverflow)} more wanted {previewOverflow === 1 ? 'page' : 'pages'} ready to create.</p>}
+        </details>}
+        {preview.skipped.length > 0 && <details className="wiki-seed-preview-details" open={preview.skipped.length <= 12}>
+          <summary>
+            <span>Already exists — skipped ({count.format(preview.skipped.length)})</span>
+            <Icon name="chevronDown" size={15} />
+          </summary>
+          <ul className="wiki-seed-preview-grid">
+            {preview.skipped.slice(0, previewLimit).map(entry => <li key={entry.slug}>
+              <a href={entry.href}>{entry.title}</a>
+            </li>)}
+          </ul>
+          {preview.skipped.length > previewLimit && <p className="muted wiki-seed-preview-more">…and {count.format(preview.skipped.length - previewLimit)} more skipped.</p>}
+        </details>}
+        {!preview.toCreate.length && <p className="muted">All of these articles already exist.</p>}
+      </section>}
       <CategoryFields categories={categories} selection={draft ?? {}} error={error} portal={portal} />
       {portal && portalCategories.length > 0 && <datalist id="wiki-seed-existing-categories">
         {portalCategories.map(cat => <option key={cat.id} value={cat.name} />)}
@@ -1177,7 +1230,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
       <template data-seed-group-template="">
         <SeedGroupCard portal={portal} group={{ category: '', titles: '', headings: '' }} canRemove />
       </template>
-      <div className="wiki-actions">
+      <EditorActions>
         <Action type="button" icon="plus" data-add-seed-group="">
           {portal ? 'Add portal category' : 'Add group'}
         </Action>
@@ -1187,52 +1240,12 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
             Create {count.format(preview.toCreate.length)} wanted {preview.toCreate.length === 1 ? 'page' : 'pages'}
           </Action>
         )}
-      </div>
-      {preview && <section className="wiki-seed-preview" aria-labelledby="wiki-seed-preview-title">
-        <h2 id="wiki-seed-preview-title">Preview</h2>
-        <div className="wiki-seed-preview-stats">
-          {portal && <span><strong>{count.format(preview.categoriesToCreate.length)}</strong> new portal {preview.categoriesToCreate.length === 1 ? 'category' : 'categories'}</span>}
-          <span><strong>{count.format(preview.toCreate.length)}</strong> wanted {preview.toCreate.length === 1 ? 'page' : 'pages'} to create</span>
-          <span><strong>{count.format(preview.skipped.length)}</strong> skipped</span>
-        </div>
-        {preview.categoriesToCreate.length > 0 && <div className="wiki-seed-preview-group">
-          <h3>New portal categories</h3>
-          <div className="wiki-subject-aliases">
-            {preview.categoriesToCreate.map(cat => <Pill key={cat.name}>{cat.name}</Pill>)}
-          </div>
-        </div>}
-        {previewItems.length > 0 && <div className="wiki-seed-preview-group">
-          <h3>Wanted pages to create</h3>
-          <ul className="wiki-seed-preview-list">
-            {previewItems.map(entry => <li key={entry.slug}>
-              <div className="wiki-seed-preview-row">
-                <div>
-                  <strong>{entry.title}</strong>
-                  {entry.groupName && <span className="muted"> · {entry.groupName}</span>}
-                  {entry.headings?.length > 0 && <span className="muted"> · {entry.headings.length} {entry.headings.length === 1 ? 'heading' : 'headings'}</span>}
-                </div>
-                <Badge tone="attention">Wanted</Badge>
-              </div>
-            </li>)}
-          </ul>
-          {previewOverflow > 0 && <p className="muted">…and {count.format(previewOverflow)} more wanted {previewOverflow === 1 ? 'page' : 'pages'} ready to create.</p>}
-        </div>}
-        {preview.skipped.length > 0 && <div className="wiki-seed-preview-group">
-          <h3>Already exists (skipped)</h3>
-          <ul className="wiki-seed-preview-list">
-            {preview.skipped.slice(0, previewLimit).map(entry => <li key={entry.slug}>
-              <a href={entry.href}>{entry.title}</a>
-            </li>)}
-          </ul>
-          {preview.skipped.length > previewLimit && <p className="muted">…and {count.format(preview.skipped.length - previewLimit)} more skipped.</p>}
-        </div>}
-        {!preview.toCreate.length && <p className="muted">All of these articles already exist.</p>}
-      </section>}
+      </EditorActions>
     </form>
   </Panel>
 
   if (portal) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="seed">{content}</PortalSettingsShell>
-  return <div className="container narrow wiki-layout">
+  return <div className="container wiki-layout wiki-seed-standalone">
     <Breadcrumbs items={[...wikiBreadcrumbs(), { label: 'Seed wiki' }]} />
     {content}
   </div>

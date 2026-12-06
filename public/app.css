@@ -931,7 +931,14 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .forum-settings-group-heading h2 { min-width: 0; margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
 .forum-settings-empty, .forum-remove-link { font-size: .825rem; }
 .forum-remove-link { flex: none; color: var(--ui-danger-ink); }
-.container.portal-settings-page { max-width: 1000px; padding-block: 1.375rem 4rem; }
+.container.portal-settings-page { max-width: 1380px; padding-block: 1.375rem 4rem; }
+@media (min-width: 781px) {
+  .container.portal-settings-page > .ui-columns[data-layout="two-columns"] {
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+}
 .portal-settings-nav { padding: .3rem; }
 .portal-settings-nav > .ui-panel-heading { margin: .55rem .625rem .35rem; }
 .portal-settings-page :is([data-settings-workspace], [data-settings-workspace] h1) {
