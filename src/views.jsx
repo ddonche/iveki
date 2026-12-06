@@ -2,7 +2,7 @@ import React, { createContext, useContext } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
@@ -1863,6 +1863,8 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
         <div className="forum-topic-heading">
           <Title id={titleId}><CardTitleLink href={href}>{item.title}</CardTitleLink></Title>
           <div className="content-header-actions">
+            {item.article_status === 'wanted' && <Badge tone="attention">Wanted</Badge>}
+            {item.article_status === 'stub' && <Badge tone="attention">Stub</Badge>}
             {item.is_shared && <Badge tone="neutral">
               {item.pinned_revision ? `Pinned Rev ${item.pinned_revision}` : 'Shared'}
             </Badge>}
@@ -2133,6 +2135,7 @@ export function PortalSettingsShell({ portal, section, wikiPanel = 'general', cu
     { id: 'general', label: 'General', href: wiki },
     { id: 'categories', label: 'Categories', href: portalCategorySettingsPath(portal.slug) },
     { id: 'patterns', label: 'Patterns', href: portalPatternSettingsPath(portal.slug) },
+    { id: 'seed', label: 'Seed', href: portalSeedSettingsPath(portal.slug) },
   ]
   const rail = <Panel as="nav" className="portal-settings-nav" aria-label="Portal settings" data-settings-sidebar="">
     <h2 className="ui-panel-heading">Portal settings</h2>

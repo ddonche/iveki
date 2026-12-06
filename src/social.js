@@ -89,7 +89,7 @@ function feedWikiArticles(mode) {
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
       JOIN iveki.portals portal ON portal.id = a.origin_portal_id AND portal.wiki_enabled
-      WHERE ${joinedPortal} AND EXISTS (
+      WHERE a.article_status <> 'wanted' AND ${joinedPortal} AND EXISTS (
         SELECT 1 FROM iveki.wiki_portal_articles placement
         WHERE placement.portal_id = portal.id AND placement.content_id = a.content_id
       )`
@@ -100,7 +100,7 @@ function feedWikiArticles(mode) {
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
       LEFT JOIN iveki.portals portal ON portal.id = a.origin_portal_id
-      WHERE c.author_id IN (SELECT id FROM accounts) AND (a.address_scope = '' OR portal.wiki_enabled)`
+      WHERE a.article_status <> 'wanted' AND c.author_id IN (SELECT id FROM accounts) AND (a.address_scope = '' OR portal.wiki_enabled)`
   }
   return ''
 }

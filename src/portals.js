@@ -116,7 +116,7 @@ export async function findPortal(db, address) {
   const slug = address.toLowerCase()
   if (!portalSlugPattern.test(slug)) return null
   const { rows: [portal] } = await db.query(`
-    SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.portal_type, p.wiki_enabled,
+    SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.portal_type, p.wiki_enabled, p.wiki_seed_yaml,
       owner.display_name AS owner_name, u.username AS owner_username
     FROM iveki.portals p
     JOIN iveki.profiles owner ON owner.account_id = p.owner_id

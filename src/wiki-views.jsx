@@ -1,5 +1,5 @@
 import React from 'react'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiSubjectPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon } from './icons.jsx'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
@@ -109,11 +109,15 @@ function CategoryBrowser({ base, categories, local, label, open, counts, icons =
   </Panel>
 }
 
-function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, categoryBrowser, active, query }) {
+function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }) {
+  const wantedCount = maintenanceCounts?.wanted ?? 0
+  const stubCount = maintenanceCounts?.stubs ?? 0
   return <>
     <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-nav-title">
       <h2 id="wiki-portal-nav-title" className="ui-panel-heading">Wiki navigation</h2>
       <NavLink href={base} current={!active && !query}>All articles</NavLink>
+      <NavLink href={wikiWantedPath(portal.slug)}>Wanted pages{wantedCount > 0 ? ` (${count.format(wantedCount)})` : ''}</NavLink>
+      <NavLink href={wikiStubsPath(portal.slug)}>Stub pages{stubCount > 0 ? ` (${count.format(stubCount)})` : ''}</NavLink>
       <NavLink href={wikiPatternsPath(portal.slug)}>Patterns</NavLink>
       <NavLink href={wikiPath()}>Site-wide Wiki</NavLink>
     </Panel>
@@ -121,6 +125,7 @@ function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, c
     {canEditCategories && <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-settings-title">
       <h2 id="wiki-portal-settings-title" className="ui-panel-heading">Manage Wiki</h2>
       {editCategory && <NavLink href={categorySettingsPath(portal, editCategory)}>Edit category</NavLink>}
+      <NavLink href={portalSeedSettingsPath(portal.slug)}>Seed wiki</NavLink>
       <NavLink href={portalWikiSettingsPath(portal.slug)}>Wiki settings</NavLink>
     </Panel>}
   </>
@@ -179,6 +184,7 @@ function RecentWikiEditsRail({ edits }) {
 export function ArticleDirectory({
   portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
   query, stats, showDrafts, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount = 0, matchingSubjects = [],
+  maintenanceCounts, wantedInCategory = [],
 }) {
   const base = wikiPath(portal?.slug)
   const path = active ? categoryPath(base, active, local) : base
@@ -250,6 +256,23 @@ export function ArticleDirectory({
         {older && <Action tone="more" href={`${path}?${older}`}>Older articles</Action>}
       </div>
     </section>
+      {wantedInCategory.length > 0 && <section className="wiki-wanted-in-category" aria-labelledby="wiki-wanted-category-title">
+        <div className="wiki-results-heading">
+          <h2 id="wiki-wanted-category-title">Wanted pages in {active?.name}</h2>
+          <a href={wikiWantedPath(portal?.slug)}>View all wanted</a>
+        </div>
+        <ul className="wiki-wanted-compact-list">
+          {wantedInCategory.map(item => <li key={item.id}>
+            <Panel className="wiki-wanted-compact-row">
+              <div>
+                <a href={pathFor(item)}><strong>{item.title}</strong></a>
+                {item.excerpt && <p>{plainWikiExcerpt(item.excerpt)}</p>}
+              </div>
+              {canCreate && <Action href={articleActionPath(item, 'edit')} size="small" icon="edit">Write</Action>}
+            </Panel>
+          </li>)}
+        </ul>
+      </section>}
     </>
 
   if (portal) return <div className="container wiki-layout wiki-portal-directory">
@@ -257,7 +280,7 @@ export function ArticleDirectory({
     <PageHeading title={heading} description={active?.description} {...headingStats}
       actions={(draftsLink || writeArticle) && <div className="wiki-actions">{draftsLink}{writeArticle}</div>} />
     <PageColumns asideBeforeMain aside={<MobileDisclosure label="Wiki navigation">
-      <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query }} />
+      <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }} />
     </MobileDisclosure>}>
       {search}
       {!query && <CategoryBrowser base={base} categories={localBrowse} local label={active ? 'Subcategories' : 'Portal categories'}
@@ -277,7 +300,14 @@ export function ArticleDirectory({
           {draftsLink}
         </div>
         <div className="wiki-contribute-links">
+          <NavLink href={wikiWantedPath()}>
+            <Icon name="info" size={15} />Wanted pages{(maintenanceCounts?.wanted ?? 0) > 0 ? ` (${count.format(maintenanceCounts.wanted)})` : ''}
+          </NavLink>
+          <NavLink href={wikiStubsPath()}>
+            <Icon name="edit" size={15} />Stub pages{(maintenanceCounts?.stubs ?? 0) > 0 ? ` (${count.format(maintenanceCounts.stubs)})` : ''}
+          </NavLink>
           <NavLink href={wikiPatternsPath()}><Icon name="copy" size={15} />Patterns</NavLink>
+          {canEditCategories && <NavLink href={`${wikiPath()}/seed`}><Icon name="plus" size={15} />Seed wiki</NavLink>}
           {canEditCategories && <NavLink href={categorySettingsPath(null, editCategory)}><Icon name="plus" size={15} />Add category</NavLink>}
         </div>
       </Panel>
@@ -769,6 +799,23 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
       <h2 className="ui-panel-heading" id="wiki-editor-subject-title">Subject</h2>
       <SubjectPicker subject={initialSubject} draft={draft} error={error} allowUseTitle />
     </Panel>
+    <Panel className="wiki-editor-status" aria-labelledby="wiki-editor-status-title">
+      <h2 className="ui-panel-heading" id="wiki-editor-status-title">Article status</h2>
+      <label className="field">Status
+        <select name="articleStatus"
+          defaultValue={draft?.articleStatus ?? (item?.article_status === 'wanted' ? 'published' : item?.article_status ?? 'published')}
+          aria-invalid={error?.field === 'articleStatus' || undefined}>
+          <option value="published">Complete</option>
+          <option value="stub">Stub (needs expansion)</option>
+          <option value="wanted">Wanted page (planned outline)</option>
+        </select>
+      </label>
+      <p className="field-message">
+        {item?.article_status === 'wanted'
+          ? 'Saving will graduate this wanted page into a published article, or choose Stub if it still needs more work.'
+          : 'Stub and Wanted pages display a help notice and appear in this wiki’s maintenance lists.'}
+      </p>
+    </Panel>
     <ArticlePatternEditor {...{ patterns, mode, error, patternPortalSlug }} />
   </>
   return <div className="container wiki-layout wiki-editor">
@@ -999,12 +1046,14 @@ function ArticleInfobox({ box, parts }) {
   </aside>
 }
 
-function ArticleCategories({ categories, portal }) {
+function ArticleCategories({ categories, portal, status }) {
   const { site, local } = categories
   const links = [
     ...site.map(category => ({ name: category.name, href: categoryPath(wikiPath(), category) })),
     ...(portal ? local.map(category => ({ name: category.name, href: categoryPath(wikiPath(portal.slug), category, true) })) : []),
   ]
+  if (status === 'stub') links.push({ name: 'Stub pages', href: wikiStubsPath(portal?.slug) })
+  if (status === 'wanted') links.push({ name: 'Wanted pages', href: wikiWantedPath(portal?.slug) })
   if (!links.length) return null
   return <section className="wiki-article-categories" aria-labelledby="wiki-article-categories">
     <h2 className="ui-panel-heading" id="wiki-article-categories">Categories</h2>
@@ -1012,6 +1061,145 @@ function ArticleCategories({ categories, portal }) {
       {links.map(({ name, href }) => <li key={href}><Pill href={href}>{name}</Pill></li>)}
     </ul>
   </section>
+}
+
+function ArticleStatusAdmonition({ item, portal, canEdit, archived }) {
+  if (item.article_status !== 'stub' && item.article_status !== 'wanted') return null
+  const isWanted = item.article_status === 'wanted'
+  const listHref = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
+  const listLabel = isWanted ? 'Wanted pages' : 'Stub pages'
+  return <aside className={`wiki-admonition wiki-admonition-${item.article_status}`} role="note"
+    aria-label={isWanted ? 'Wanted page notice' : 'Stub article notice'}>
+    <div className="wiki-admonition-icon" aria-hidden="true">
+      <Icon name={isWanted ? 'info' : 'edit'} size={18} />
+    </div>
+    <div className="wiki-admonition-body">
+      <strong>{isWanted ? 'This is a wanted page.' : 'This article is a stub.'}</strong>
+      <p>{isWanted
+        ? 'It is planned for this wiki and ready to be written. You can help the wiki by writing this article.'
+        : 'You can help this wiki by adding more detail, examples, or references.'}
+      </p>
+      <div className="wiki-admonition-actions">
+        {!archived && canEdit && <Action href={articleActionPath(item, 'edit')} size="small" tone={isWanted ? 'primary' : 'secondary'} icon="edit">
+          {isWanted ? 'Write this article' : 'Expand article'}
+        </Action>}
+        <Action href={listHref} size="small">View {listLabel}</Action>
+      </div>
+    </div>
+  </aside>
+}
+
+export function WikiMaintenancePage({ portal, status, articles, counts, canCreate, canSeed, seeded }) {
+  const isWanted = status === 'wanted'
+  const title = isWanted ? 'Wanted pages' : 'Stub pages'
+  const description = isWanted
+    ? 'Planned articles ready to be written in this wiki.'
+    : 'Starter articles that need expansion, examples, or references.'
+  const base = wikiPath(portal?.slug)
+  const path = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
+  const seedHref = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
+  const older = articles.before && new URLSearchParams({ before: articles.before })
+  return <div className="container narrow wiki-layout wiki-maintenance-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: title }]} />
+    <PageHeading title={title} description={description} actions={<div className="wiki-actions">
+      {canSeed && <Action href={seedHref} tone={isWanted ? 'primary' : 'secondary'} icon="plus">Seed wiki</Action>}
+      {canCreate && <Action href={`${base}/new`} tone={!canSeed ? 'primary' : 'secondary'} icon="plus">Write article</Action>}
+    </div>} />
+    {seeded && <Panel className="wiki-seed-summary-banner" role="status">
+      <strong>Seed complete:</strong> created {count.format(seeded.created)} {seeded.created === 1 ? 'page' : 'pages'}
+      {seeded.categories > 0 && <> and {count.format(seeded.categories)} portal {seeded.categories === 1 ? 'category' : 'categories'}</>}
+      {seeded.skipped > 0 && <> ({count.format(seeded.skipped)} existing {seeded.skipped === 1 ? 'article' : 'articles'} skipped without overwriting)</>}.
+    </Panel>}
+    <Tabs label="Wiki maintenance lists">
+      <a href={wikiWantedPath(portal?.slug)} aria-current={isWanted ? 'page' : undefined}>
+        Wanted pages ({count.format(counts.wanted)})
+      </a>
+      <a href={wikiStubsPath(portal?.slug)} aria-current={!isWanted ? 'page' : undefined}>
+        Stub pages ({count.format(counts.stubs)})
+      </a>
+    </Tabs>
+    <div className="wiki-articles">
+      {articles.items.map(item => <WikiPublicationCard key={item.id} item={item} showPortal={!portal} portalContext={portal?.slug} heading="h2"
+        extra={isWanted && canCreate && <Action href={articleActionPath(item, 'edit')} size="small" tone="primary" icon="edit">Write</Action>} />)}
+      {!articles.items.length && <Panel as="p" className="empty">
+        {isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
+      </Panel>}
+      {older && <Action tone="more" href={`${path}?${older}`}>Older {isWanted ? 'wanted' : 'stub'} pages</Action>}
+    </div>
+    {articles.items.some(item => item.portal_id) && <script src="/assets/portal-colors.js" defer />}
+  </div>
+}
+
+export function WikiSeedPage({ portal, categories, yamlText, draft, preview, error }) {
+  const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
+  const content = <Panel className="form-card wiki-seed-card">
+    <PageHeading title="Seed wiki"
+      description="Plan starter wanted pages with a Sheriff-style YAML blueprint. Preview before creating."
+      actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
+    <Panel className="wiki-network-note">
+      <p>Runs only when you preview and confirm. Existing articles are never overwritten, and removing an entry from this YAML never deletes an article.{portal ? ' Each group under seed: creates or matches a portal category automatically.' : ''}</p>
+    </Panel>
+    {error && <p className="form-error" role="alert">{error.message}</p>}
+    <form className="wiki-seed-form" method="post" action={action}>
+      <CategoryFields categories={categories} selection={draft ?? {}} error={error} portal={portal} />
+      <label className="field">Seed YAML
+        <textarea name="seedYaml" className="wiki-seed-textarea" rows={16} spellCheck={false} required
+          defaultValue={yamlText} aria-invalid={error?.field === 'seedYaml' || undefined} />
+      </label>
+      <div className="wiki-actions">
+        <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview seed</Action>
+        {preview && preview.toCreate.length > 0 && (
+          <Action type="submit" name="seedAction" value="apply" tone="primary" icon="plus">
+            Create {count.format(preview.toCreate.length)} {preview.toCreate.length === 1 ? 'page' : 'pages'}
+          </Action>
+        )}
+      </div>
+      {preview && <section className="wiki-seed-preview" aria-labelledby="wiki-seed-preview-title">
+        <h2 id="wiki-seed-preview-title">Seed preview</h2>
+        <div className="wiki-seed-preview-stats">
+          {portal && <span><strong>{count.format(preview.categoriesToCreate.length)}</strong> new portal {preview.categoriesToCreate.length === 1 ? 'category' : 'categories'}</span>}
+          <span><strong>{count.format(preview.toCreate.length)}</strong> {preview.toCreate.length === 1 ? 'page' : 'pages'} to create</span>
+          <span><strong>{count.format(preview.skipped.length)}</strong> skipped (already exists)</span>
+        </div>
+        {preview.categoriesToCreate.length > 0 && <div className="wiki-seed-preview-group">
+          <h3>New portal categories</h3>
+          <div className="wiki-subject-aliases">
+            {preview.categoriesToCreate.map(cat => <Pill key={cat.name}>{cat.name}</Pill>)}
+          </div>
+        </div>}
+        {preview.toCreate.length > 0 && <div className="wiki-seed-preview-group">
+          <h3>Pages to create</h3>
+          <ul className="wiki-seed-preview-list">
+            {preview.toCreate.map(entry => <li key={entry.slug}>
+              <div className="wiki-seed-preview-row">
+                <div>
+                  <strong>{entry.title}</strong>
+                  <span className="muted"> · {entry.groupName}</span>
+                  {entry.summary && <p>{entry.summary}</p>}
+                </div>
+                <Badge tone="attention">{entry.status === 'stub' ? 'Stub' : 'Wanted'}</Badge>
+              </div>
+            </li>)}
+          </ul>
+        </div>}
+        {preview.skipped.length > 0 && <div className="wiki-seed-preview-group">
+          <h3>Skipped (already exists — will not be overwritten)</h3>
+          <ul className="wiki-seed-preview-list">
+            {preview.skipped.map(entry => <li key={entry.slug}>
+              <a href={entry.href}>{entry.title}</a> <span className="muted">({entry.status})</span>
+            </li>)}
+          </ul>
+        </div>}
+        {!preview.toCreate.length && <p className="muted">Everything in this seed plan already exists in this wiki.</p>}
+      </section>}
+    </form>
+  </Panel>
+
+  if (portal) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="seed">{content}</PortalSettingsShell>
+  return <div className="container narrow wiki-layout">
+    <Breadcrumbs items={[...wikiBreadcrumbs(), { label: 'Seed wiki' }]} />
+    {content}
+  </div>
 }
 
 function ArticleBacklinks({ path, backlinks }) {
@@ -1482,12 +1670,13 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
           {backlinks && <ArticleBacklinks path={path} backlinks={backlinks} />}
         </aside>
         <Panel as="div" className="ui-panel-inset wiki-document">
+          <ArticleStatusAdmonition item={item} portal={portal} canEdit={canEdit} archived={archived} />
           {beside.length > 0 && <div className="wiki-vertical-patterns">{beside.map(renderPattern)}</div>}
           <DiscussionBody item={item} forum headings={headings} annotationMarker={citations.marker} />
           <ArticleFootnotes notes={citations.notes} />
           <ArticleReferences references={citations.references} style={item.citations?.style} />
           {below.length > 0 && <div className="wiki-horizontal-patterns">{below.map(renderPattern)}</div>}
-          <ArticleCategories categories={categories} portal={portal} />
+          <ArticleCategories categories={categories} portal={portal} status={item.article_status} />
         </Panel>
       </div>
     </>}

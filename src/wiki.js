@@ -204,6 +204,15 @@ async function saveRevision(client, actor, { id, address_scope }, revision, writ
   await saveWikiBacklinks(client, { id, address_scope, body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
 }
 
+const validArticleStatuses = new Set(['published', 'stub', 'wanted'])
+
+function readArticleStatus(value, fallback = 'published') {
+  const clean = inputText(value).toLowerCase()
+  if (!clean) return fallback
+  if (!validArticleStatuses.has(clean)) throw fail(400, 'Choose an available article status.', 'articleStatus')
+  return clean
+}
+
 export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'article.create')
@@ -211,6 +220,7 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     if (portal) await requireEnabledWiki(client, portal)
     const categoryId = await chooseCategory(client, input)
     const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
+    const articleStatus = readArticleStatus(input.articleStatus, 'published')
     const writing = await articleDraft(client, portal?.id, input)
     const forkSourceId = inputText(input.forkSourceId)
     const forkSourceRevRaw = inputText(input.forkSourceRevision)
@@ -246,9 +256,9 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     let slug = preferred
     for (let copy = 2; ; copy++) {
       const inserted = await client.query(`INSERT INTO iveki.wiki_articles
-        (content_id, slug, current_revision, origin_portal_id, address_scope, subject_id, forked_from_article_id, forked_from_revision)
-        VALUES ($1, $2, 1, $3, $4, $5, $6, $7) ON CONFLICT (address_scope, slug) DO NOTHING`,
-      [id, slug, portal?.id ?? null, address_scope, subjectId, forkSource?.content_id ?? null, forkSource?.revision ?? null])
+        (content_id, slug, current_revision, origin_portal_id, address_scope, subject_id, forked_from_article_id, forked_from_revision, article_status)
+        VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8) ON CONFLICT (address_scope, slug) DO NOTHING`,
+      [id, slug, portal?.id ?? null, address_scope, subjectId, forkSource?.content_id ?? null, forkSource?.revision ?? null, articleStatus])
       if (inserted.rowCount) break
       if (requested) throw fail(409, 'That Wiki address is already in use.', 'title')
       const suffix = `-${copy}`
@@ -265,7 +275,8 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
 export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
   return transaction(db, async client => {
     // Acquire the account lock before the article lock, like other protected writes.
-    await authorizeWrite(client, actor, 'article.edit', { accountId: item.owner_id })
+    const adoptingWanted = item.article_status === 'wanted' && !hasOwnershipAccess(actor, item.owner_id)
+    await authorizeWrite(client, actor, adoptingWanted ? 'article.create' : 'article.edit', { accountId: item.owner_id })
     if (draft) await consumeWikiDraft(client, actor, draft, input)
     const changesPortalCategory = input.portalCategoryId !== undefined && input.portalCategoryId !== input.originalPortalCategoryId
     if (changesPortalCategory) {
@@ -274,22 +285,37 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
       await requireEnabledWiki(client, portal)
     }
     const article = await lockWikiArticle(client, item.id, { allowDraft: Boolean(draft) })
-    if (!hasOwnershipAccess(actor, article.owner_id)) throw fail(403, 'You do not have permission to edit this article.')
+    const isWanted = article.article_status === 'wanted'
+    if (!isWanted && !hasOwnershipAccess(actor, article.owner_id)) {
+      throw fail(403, 'You do not have permission to edit this article.')
+    }
     if (inputText(input.revision) !== String(article.current_revision)) {
       throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
     }
     const categoryId = await chooseCategory(client, input)
     if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
     const writing = await articleDraft(client, item.origin_portal_id, input, item)
+    const nextStatus = input.articleStatus !== undefined
+      ? readArticleStatus(input.articleStatus, isWanted ? 'published' : article.article_status)
+      : (isWanted ? 'published' : article.article_status)
     const updatesSubject = input.subjectId !== undefined || input.subjectName !== undefined
     const subjectId = updatesSubject ? await resolveArticleSubject(client, actor, input) : undefined
     const revision = article.current_revision + 1
     await saveRevision(client, actor, item, revision, writing, siteOrigin)
     await setArticleCategory(client, item.id, categoryId)
     if (updatesSubject) {
-      await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, subject_id = $3 WHERE content_id = $1', [item.id, revision, subjectId])
+      await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, subject_id = $3, article_status = $4 WHERE content_id = $1',
+        [item.id, revision, subjectId, nextStatus])
     } else {
-      await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, revision])
+      await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, article_status = $3 WHERE content_id = $1',
+        [item.id, revision, nextStatus])
+    }
+    if (isWanted && nextStatus !== 'wanted') {
+      if (actor.id !== article.owner_id) {
+        await client.query('UPDATE iveki.content SET author_id = $2, owner_id = $2, created_at = now() WHERE id = $1', [item.id, actor.id])
+      } else {
+        await client.query('UPDATE iveki.content SET created_at = now() WHERE id = $1', [item.id])
+      }
     }
     if (article.publication === 'draft') {
       await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [item.id])
@@ -356,7 +382,7 @@ const articleNetworkCounts = `
   (SELECT count(*)::int FROM iveki.wiki_articles fa
     JOIN iveki.content fc ON fc.id = fa.content_id AND fc.kind = 'article' AND ${publicContent('fc')}
     WHERE fa.forked_from_article_id = a.content_id) AS fork_count`
-const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, a.slug, a.address_scope, a.current_revision,
+const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, a.slug, a.address_scope, a.current_revision, a.article_status,
   a.subject_id, subj.slug AS subject_slug, subj.name AS subject_name,
   a.forked_from_article_id, a.forked_from_revision,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
@@ -393,7 +419,7 @@ async function readArticle(db, lookup, values, visibility) {
   return item
 }
 
-export async function listArticles(db, { portal, category, local, before, query, titleOnly = false }) {
+export async function listArticles(db, { portal, category, local, before, query = '', titleOnly = false, status = null }) {
   const cursor = readActivityCursor(before)
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
     SELECT id FROM iveki.wiki_categories WHERE id = $2
@@ -418,6 +444,7 @@ export async function listArticles(db, { portal, category, local, before, query,
   LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
   LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
   WHERE c.kind = 'article' AND ${publicContent('c')}
+    AND ($8::text IS NOT NULL AND a.article_status = $8 OR ($8::text IS NULL AND ($5::text <> '' OR a.article_status <> 'wanted')))
     AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
     AND ($2::uuid IS NULL OR ($6::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $6 AND EXISTS (
       SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
@@ -431,8 +458,21 @@ export async function listArticles(db, { portal, category, local, before, query,
       ))
     )))
     ORDER BY ($5::text <> '' AND (strpos(lower(r.title), lower($5)) > 0 OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($5)) > 0))) DESC, c.created_at DESC, c.id DESC LIMIT 21`,
-  [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local, titleOnly])
+  [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local, titleOnly, status])
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].cursor : null }
+}
+
+export async function wikiMaintenanceCounts(db, portal = null) {
+  const { rows: [counts] } = await db.query(`SELECT
+      count(*) FILTER (WHERE a.article_status = 'wanted')::int AS wanted,
+      count(*) FILTER (WHERE a.article_status = 'stub')::int AS stubs
+    FROM iveki.wiki_articles a
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    WHERE a.article_status IN ('wanted', 'stub')
+      AND ($1::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM iveki.wiki_portal_articles wpa WHERE wpa.portal_id = $1 AND wpa.content_id = a.content_id
+      ))`, [portal?.id ?? null])
+  return counts
 }
 
 export async function wikiCategoryCounts(db, portal = null) {
@@ -447,7 +487,8 @@ export async function wikiCategoryCounts(db, portal = null) {
   LEFT JOIN ${portal
     ? 'iveki.wiki_portal_articles entry ON entry.category_id = t.descendant_id AND entry.portal_id = $2'
     : 'iveki.wiki_article_categories entry ON entry.category_id = t.descendant_id'}
-  LEFT JOIN iveki.content c ON c.id = entry.content_id AND c.kind = 'article' AND ${publicContent('c')}
+  LEFT JOIN iveki.wiki_articles a ON a.content_id = entry.content_id AND a.article_status <> 'wanted'
+  LEFT JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
   GROUP BY t.ancestor_id`, portal ? [scope, portal.id] : [scope])
   return new Map(rows.map(row => [row.id, row.total]))
 }
@@ -460,7 +501,8 @@ export async function wikiPortalSummaries(db, actorId = null) {
     ))) AS is_member
   FROM iveki.portals p
   LEFT JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = p.id
-  LEFT JOIN iveki.content c ON c.id = wpa.content_id AND c.kind = 'article' AND ${publicContent('c')}
+  LEFT JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.article_status <> 'wanted'
+  LEFT JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
   WHERE p.wiki_enabled
   GROUP BY p.id
   ORDER BY article_count DESC, p.created_at DESC, lower(p.name) ASC`, [actorId])
@@ -475,7 +517,7 @@ export async function recentWikiEdits(db, limit = 6) {
     p.display_name, u.username, r.author_id AS account_id,
     origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled
   FROM iveki.wiki_article_revisions r
-  JOIN iveki.wiki_articles a ON a.content_id = r.content_id
+  JOIN iveki.wiki_articles a ON a.content_id = r.content_id AND a.article_status <> 'wanted'
   JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
   JOIN iveki.profiles p ON p.account_id = r.author_id
   LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
@@ -528,7 +570,7 @@ export async function articleCategoryPaths(db, item) {
 }
 
 const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'article' AS kind,
-  a.address_scope, a.slug, a.current_revision, r.title, left(r.body, 600) AS excerpt,
+  a.address_scope, a.slug, a.current_revision, a.article_status, r.title, left(r.body, 600) AS excerpt,
   r.rich_body AS article_document, r.infobox,
   a.forked_from_article_id, a.forked_from_revision,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
@@ -563,7 +605,7 @@ export async function getWikiArticleCardsById(db, ids) {
 export async function listRecentWikiArticles(db, before) {
   const cursor = readActivityCursor(before)
   const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
-    WHERE c.kind = 'article' AND ${publicContent('c')}
+    WHERE c.kind = 'article' AND ${publicContent('c')} AND a.article_status <> 'wanted'
       AND ($1::timestamptz IS NULL OR (c.created_at, c.id) < ($1, $2::uuid))
     ORDER BY c.created_at DESC, c.id DESC LIMIT 21`, [cursor?.stamp ?? null, cursor?.id ?? null])
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].feed_cursor : null }

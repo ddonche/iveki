@@ -49,9 +49,9 @@ export async function wikiStats(db, portal, siteOrigin) {
     FROM iveki.wiki_articles a
     JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-    WHERE $1::uuid IS NULL OR EXISTS (
+    WHERE a.article_status <> 'wanted' AND ($1::uuid IS NULL OR EXISTS (
       SELECT 1 FROM iveki.wiki_portal_articles placement WHERE placement.portal_id = $1 AND placement.content_id = a.content_id
-    )`, [portal?.id ?? null])
+    ))`, [portal?.id ?? null])
   const { uncatalogued, ...counts } = totals
   counts.images = BigInt(counts.images)
   counts.videos = BigInt(counts.videos)

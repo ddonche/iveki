@@ -52,9 +52,9 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
       LEFT JOIN iveki.portals p ON p.id = a.origin_portal_id
-      WHERE ($1::uuid IS NOT NULL AND p.id = $1 AND p.wiki_enabled AND EXISTS (
+      WHERE a.article_status <> 'wanted' AND (($1::uuid IS NOT NULL AND p.id = $1 AND p.wiki_enabled AND EXISTS (
         SELECT 1 FROM iveki.wiki_portal_articles placement WHERE placement.portal_id = p.id AND placement.content_id = a.content_id
-      )) OR ($4::uuid IS NOT NULL AND c.author_id = $4 AND (a.address_scope = '' OR p.wiki_enabled))
+      )) OR ($4::uuid IS NOT NULL AND c.author_id = $4 AND (a.address_scope = '' OR p.wiki_enabled)))
     ), page AS (
       SELECT * FROM activity
       WHERE $2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid)

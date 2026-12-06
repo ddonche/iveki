@@ -2,7 +2,7 @@ export const usernamePattern = /^[a-z0-9][a-z0-9_-]{2,29}$/
 export const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 export const portalSlugPattern = /^(?=.{1,60}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const wikiArticleSlugPattern = /^(?=.{1,80}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
-export const reservedWikiArticleSlugs = new Set(['articles', 'categories', 'category', 'local', 'new', 'patterns', 'subject', 'subjects'])
+export const reservedWikiArticleSlugs = new Set(['articles', 'categories', 'category', 'local', 'new', 'patterns', 'seed', 'stubs', 'subject', 'subjects', 'wanted'])
 
 export const slugifyWikiTitle = value => value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
   .replaceAll('&', ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80).replace(/-$/, '')
@@ -29,8 +29,11 @@ export const portalSettingsPath = slug => portalPath(slug) + '/settings'
 export const portalWikiSettingsPath = slug => portalSettingsPath(slug) + '/wiki'
 export const portalCategorySettingsPath = slug => portalWikiSettingsPath(slug) + '/categories'
 export const portalPatternSettingsPath = slug => portalWikiSettingsPath(slug) + '/patterns'
+export const portalSeedSettingsPath = slug => portalWikiSettingsPath(slug) + '/seed'
 export const forumPath = portal => `${portalPath(portal)}/forum`
 export const wikiPath = portal => portal ? `${portalPath(portal)}/wiki` : '/wiki'
+export const wikiWantedPath = portal => `${wikiPath(portal)}/wanted`
+export const wikiStubsPath = portal => `${wikiPath(portal)}/stubs`
 export const wikiDraftsPath = '/wiki/articles/drafts'
 export const wikiDraftPath = id => wikiDraftsPath + '/' + id
 export const wikiSubjectPath = slug => '/wiki/subject/' + slug

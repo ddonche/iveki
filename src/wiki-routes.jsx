@@ -1,7 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiSubjectPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal } from './portals.js'
@@ -9,14 +9,15 @@ import { prepareContentBodies } from './profile-links.js'
 import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social.js'
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
-import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
+import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
+import { applyWikiSeed, previewWikiSeed, starterSeedYaml } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiPortalSummaries } from './wiki.js'
+import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -98,7 +99,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const query = inputText(req.query.q).slice(0, 150)
     const actor = res.locals.actor
     const siteHome = !portal && !active && !query && !req.query.before
-    const [articles, canCreate, canEditCategories, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount, matchingSubjects] = await Promise.all([
+    const [articles, canCreate, canEditCategories, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount, matchingSubjects, maintenanceCounts, wantedInCategory] = await Promise.all([
       listArticles(db, { portal, category: active, local, query, before: req.query.before }),
       can(db, actor, 'article.create'),
       canManageCategories(actor, portal),
@@ -109,6 +110,8 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       siteHome ? recentWikiEdits(db) : null,
       actor && !portal ? countWikiDrafts(db, actor.id) : 0,
       !portal && query ? searchSubjects(db, query) : [],
+      wikiMaintenanceCounts(db, portal),
+      active && !query && !req.query.before ? listArticles(db, { portal, category: active, local, status: 'wanted' }).then(res => res.items) : [],
     ])
     if (!query && !req.query.before) {
       const base = wikiPath(portal?.slug)
@@ -118,6 +121,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       <ArticleDirectory {...{
         portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
         query, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount, matchingSubjects,
+        maintenanceCounts, wantedInCategory,
       }} showDrafts={Boolean(actor)} />)
   }
 
@@ -137,7 +141,11 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       res.locals.portalSection = 'wiki'
     }
     if (item) useWikiOrigin(res, item)
-    const allowed = item ? await can(db, actor, classification ? taxonomyPrivilege : 'article.edit', { accountId: item.owner_id })
+    const allowed = item
+      ? (classification
+        ? await can(db, actor, taxonomyPrivilege)
+        : (await can(db, actor, 'article.edit', { accountId: item.owner_id }) ||
+          (item.article_status === 'wanted' && await can(db, actor, 'article.create'))))
       : await can(db, actor, 'article.create')
     if (!allowed) throw fail(403, 'You do not have permission to perform this action.')
     if (item && !classification) portal = await prepareWikiPortal(res)
@@ -354,7 +362,8 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       const actor = res.locals.actor
       const actionable = !historyPage && !revision
       const [canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, contributors, categories, backlinks, discussionCount] = await Promise.all([
-        actionable && can(db, actor, 'article.edit', { accountId: item.owner_id }),
+        actionable && (await can(db, actor, 'article.edit', { accountId: item.owner_id }) ||
+          (item.article_status === 'wanted' && await can(db, actor, 'article.create'))),
         actionable && can(db, actor, taxonomyPrivilege),
         actionable && can(db, actor, subjectCuratePrivilege),
         !historyPage && can(db, actor, 'article.create'),
@@ -470,6 +479,45 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       : <PortalWikiDisabled portal={portal} wikiPanel="categories" title="Categories" />
     return wikiPage(res, 'Categories', content)
   })
+
+  async function wikiSeedView(req, res) {
+    const actor = res.locals.actor
+    const portal = res.locals.portal ?? null
+    if (!await canManageCategories(actor, portal)) throw fail(403, 'You do not have permission to seed this wiki.')
+    if (portal && !portal.wiki_enabled) {
+      return wikiPage(res, 'Seed wiki', <PortalWikiDisabled portal={portal} wikiPanel="seed" title="Seed wiki" />)
+    }
+    const categories = await wikiCategories(db)
+    const posted = req.method === 'POST' ? req.body ?? {} : undefined
+    const yamlText = posted ? (typeof posted.seedYaml === 'string' ? posted.seedYaml : '') : (portal?.wiki_seed_yaml || starterSeedYaml)
+    let preview = null
+    let error
+    if (posted) {
+      try {
+        if (posted.seedAction === 'apply') {
+          const result = await applyWikiSeed(db, actor, {
+            portal, yamlText, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
+          })
+          const summary = new URLSearchParams({
+            seeded: String(result.createdCount),
+            skipped: String(result.skippedCount),
+            ...(result.categoriesCreatedCount ? { categories: String(result.categoriesCreatedCount) } : {}),
+          })
+          return res.redirect(303, `${wikiWantedPath(portal?.slug)}?${summary}`)
+        }
+        preview = await previewWikiSeed(db, {
+          portal, yamlText, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
+        })
+      } catch (failure) {
+        if (!failure.field) throw failure
+        error = failure
+      }
+    }
+    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, yamlText, draft: posted, preview, error }} />, error?.status)
+  }
+
+  app.get([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)
+  app.post([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)
   app.get(categoryForms, member, categorySettings)
   app.post([...categoryForms, ...legacyPaths(siteCategories)], member, categorySettings)
   app.get(wikiDraftsPath, member, async (req, res) => {
@@ -634,6 +682,32 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     }
   }
 
+  function maintenanceList(status) {
+    return async (req, res) => {
+      const portal = res.locals.portal && wikiPortal(res.locals.portal)
+      const actor = res.locals.actor
+      const [articles, counts, canCreate, canSeed] = await Promise.all([
+        listArticles(db, { portal, local: false, before: req.query.before, status }),
+        wikiMaintenanceCounts(db, portal),
+        can(db, actor, 'article.create'),
+        canManageCategories(actor, portal),
+      ])
+      const seeded = req.query.seeded !== undefined ? {
+        created: Number(req.query.seeded) || 0,
+        skipped: Number(req.query.skipped) || 0,
+        categories: Number(req.query.categories) || 0,
+      } : null
+      const title = status === 'wanted' ? 'Wanted pages' : 'Stub pages'
+      if (!req.query.before && !seeded) {
+        res.locals.canonicalUrl = new URL(status === 'wanted' ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug), origin).href
+      }
+      return wikiPage(res, portal ? `${title} · ${portalReference(portal.slug)} Wiki` : `${title} · Iveki Wiki`,
+        <WikiMaintenancePage {...{ portal, status, articles, counts, canCreate, canSeed, seeded }} />)
+    }
+  }
+
+  app.get([wikiWantedPath(), '/p/:slug/wiki/wanted'], maintenanceList('wanted'))
+  app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)
   const articleReads = [`${siteWiki}/:articleSlug`, '/p/:slug/wiki/:articleSlug']
   app.get(articleReads.map(path => `${path}/shares`), articleNetwork('shares'))

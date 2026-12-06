@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 40)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 41)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -4094,6 +4094,114 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(forksHtml, /Consensus Protocols in Practice/)
     assert.match(forksHtml, /Consensus Study Guide/)
     assert.match(await htmlAs(null, articlePath), new RegExp(`href="${articlePath}/forks"[^>]*>1<`))
+  })
+
+  await t.test('marks stub and wanted Wiki pages, lists them per wiki, seeds from Sheriff YAML, and lets members fulfill wanted pages', async () => {
+    const owner = await fixture('seed-owner', 'Seed Owner')
+    const writer = await fixture('seed-writer', 'Seed Writer')
+    const sendAs = (actor, path, form) => request(path, { cookie: actor.cookie, form })
+    const htmlAs = async (actor, path) => {
+      const response = await request(path, { cookie: actor?.cookie })
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    const { rows: [comp] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+
+    const portalPath = (await sendAs(owner, '/portals/new', { name: 'Seed Programming' })).headers.get('location')
+    assert.equal((await sendAs(owner, `${portalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
+
+    // 1. Publish a Stub article and verify admonition, Stub pages category pill, and /stubs listing
+    const stubPath = (await sendAs(owner, `${portalPath}/wiki/new`, {
+      title: 'Express',
+      body: 'Minimalist Node.js web framework.',
+      categoryId: comp.id,
+      articleStatus: 'stub',
+    })).headers.get('location')
+    const stubHtml = await htmlAs(null, stubPath)
+    assert.match(stubHtml, /This article is a stub\./)
+    assert.match(stubHtml, new RegExp(`href="${portalPath}/wiki/stubs"[^>]*>Stub pages<`))
+    assert.match(await htmlAs(null, `${portalPath}/wiki/stubs`), /Express/)
+    assert.match(await htmlAs(null, '/wiki/stubs'), /Express/)
+
+    // 2. Non-owner is blocked from seeding another member's portal wiki
+    const seedYaml = [
+      '# Sheriff-style starter seed',
+      'seed:',
+      '  Frameworks:',
+      '    directory: content/frameworks',
+      '    "Actix Web": {}',
+      '    "Express": {}',
+      '    "FastAPI":',
+      '      summary: "Modern Python web framework built on ASGI."',
+      '      categories: ["Python", "API"]',
+    ].join('\n')
+    assert.equal((await sendAs(writer, `${portalPath}/settings/wiki/seed`, {
+      categoryId: comp.id, seedYaml, seedAction: 'preview',
+    })).status, 403)
+
+    // 3. Preview seed: creates Frameworks category, creates Actix Web + FastAPI, skips existing Express
+    const previewRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, {
+      categoryId: comp.id, seedYaml, seedAction: 'preview',
+    })
+    assert.equal(previewRes.status, 200)
+    const previewHtml = await previewRes.text()
+    assert.match(previewHtml, /<strong>1<\/strong> new portal category/)
+    assert.match(previewHtml, /<strong>2<\/strong> pages to create/)
+    assert.match(previewHtml, /<strong>1<\/strong> skipped/)
+    assert.match(previewHtml, /Actix Web/)
+    assert.match(previewHtml, /FastAPI/)
+    assert.match(previewHtml, /Frameworks/)
+
+    // 4. Apply seed: creates category + wanted pages without overwriting Express, persists blueprint
+    const applyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, {
+      categoryId: comp.id, seedYaml, seedAction: 'apply',
+    })
+    assert.equal(applyRes.status, 303)
+    const wantedRedirect = applyRes.headers.get('location')
+    assert.match(wantedRedirect, new RegExp(`^${portalPath}/wiki/wanted\\?seeded=2&skipped=1&categories=1$`))
+    const wantedListHtml = await htmlAs(writer, wantedRedirect)
+    assert.match(wantedListHtml, /Seed complete:/)
+    assert.match(wantedListHtml, /Actix Web/)
+    assert.match(wantedListHtml, /FastAPI/)
+    assert.match(wantedListHtml, /Wanted pages \(2\)/)
+
+    // Blueprint persists in portal Seed settings
+    assert.match(await htmlAs(owner, `${portalPath}/settings/wiki/seed`), /Actix Web/)
+
+    // Wanted pages stay out of Recent articles & portal All articles, while showing on /wiki/wanted & in local category
+    const portalHomeWiki = await htmlAs(null, `${portalPath}/wiki`)
+    assert.match(portalHomeWiki, /Express/)
+    assert.doesNotMatch(portalHomeWiki, /Modern Python web framework built on ASGI\./)
+    const localCatHtml = await htmlAs(writer, `${portalPath}/wiki/local/frameworks`)
+    assert.match(localCatHtml, /Wanted pages in Frameworks/)
+    assert.match(localCatHtml, /FastAPI/)
+    assert.match(await htmlAs(null, '/wiki/wanted'), /FastAPI/)
+
+    // Wanted article renders admonition + Wanted pages category pill, and Express was untouched
+    const fastapiPath = `${portalPath}/wiki/fastapi`
+    const wantedPageHtml = await htmlAs(writer, fastapiPath)
+    assert.match(wantedPageHtml, /This is a wanted page\./)
+    assert.match(wantedPageHtml, /Write this article/)
+    assert.match(wantedPageHtml, new RegExp(`href="${portalPath}/wiki/wanted"[^>]*>Wanted pages<`))
+    assert.match(await htmlAs(null, stubPath), /Minimalist Node\.js web framework\./)
+
+    // 5. Another community member adopts & writes the wanted page -> graduates out of Wanted pages!
+    const fastapiId = await wikiId(fastapiPath)
+    const editFormHtml = await htmlAs(writer, `/wiki/${fastapiId}/edit`)
+    assert.match(editFormHtml, /graduate this wanted page/)
+    assert.equal((await sendAs(writer, `/wiki/${fastapiId}/edit`, {
+      title: 'FastAPI',
+      body: 'FastAPI is a high-performance Python web framework using standard type hints.',
+      categoryId: comp.id,
+      articleStatus: 'published',
+      revision: '1',
+    })).status, 303)
+
+    const writtenHtml = await htmlAs(null, fastapiPath)
+    assert.doesNotMatch(writtenHtml, /This is a wanted page\./)
+    assert.match(writtenHtml, /high-performance Python web framework/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki`), /FastAPI/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(1\)/)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

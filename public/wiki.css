@@ -787,3 +787,63 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   margin-inline-start: 1.25rem; padding-inline-start: .95rem;
   border-inline-start: 2px solid var(--line);
 }
+
+/* Stub & Wanted admonitions, maintenance lists, and YAML Wiki Seeder */
+.wiki-editor-status { display: grid; gap: .6rem; padding: .85rem; min-width: 0; }
+.wiki-editor-status .ui-panel-heading { margin: 0; }
+
+.wiki-admonition {
+  display: flex; align-items: start; gap: .75rem;
+  padding: .85rem 1rem; margin-block-end: 1.15rem;
+  border: 1px solid var(--ui-context-border, var(--line));
+  border-inline-start: 4px solid var(--ui-accent);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-marked-bg, var(--ui-surface-inset));
+  color: var(--ink);
+}
+.wiki-admonition-wanted { border-inline-start-color: var(--ui-accent); }
+.wiki-admonition-stub { border-inline-start-color: var(--blue); }
+.wiki-admonition-icon {
+  display: inline-grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); color: var(--ui-accent);
+}
+.wiki-admonition-stub .wiki-admonition-icon { color: var(--blue); }
+.wiki-admonition-body { display: grid; gap: .3rem; min-width: 0; }
+.wiki-admonition-body strong { font-size: .95rem; color: var(--ink); }
+.wiki-admonition-body p { margin: 0; font-size: .875rem; color: var(--muted); line-height: 1.45; }
+.wiki-admonition-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-block-start: .25rem; }
+
+.wiki-maintenance-page { display: grid; gap: 1rem; }
+.wiki-wanted-in-category { display: grid; gap: .65rem; margin-block-start: 1.4rem; }
+.wiki-wanted-compact-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.wiki-wanted-compact-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .7rem .9rem;
+}
+.wiki-wanted-compact-row p { margin: .15rem 0 0; font-size: .84rem; color: var(--muted); }
+
+.wiki-seed-summary-banner {
+  padding: .75rem 1rem; border-inline-start: 4px solid var(--ui-success-border, var(--ui-accent));
+  background: var(--ui-success-bg, var(--ui-surface-inset)); color: var(--ink); font-size: .9rem;
+}
+.wiki-seed-card { display: grid; gap: 1rem; }
+.wiki-seed-form { display: grid; gap: .9rem; }
+.wiki-seed-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .85rem; line-height: 1.5; tab-size: 2;
+}
+.wiki-seed-preview { display: grid; gap: .85rem; padding-block-start: .9rem; border-top: 1px solid var(--line); }
+.wiki-seed-preview h2 { margin: 0; font-size: 1.05rem; }
+.wiki-seed-preview h3 { margin: 0 0 .4rem; font-size: .88rem; color: var(--ink); }
+.wiki-seed-preview-stats { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .88rem; color: var(--muted); }
+.wiki-seed-preview-stats strong { color: var(--ink); }
+.wiki-seed-preview-list {
+  margin: 0; padding: 0; list-style: none;
+  border: 1px solid var(--line); border-radius: var(--ui-control-radius);
+  max-block-size: 22rem; overflow-y: auto;
+}
+.wiki-seed-preview-list li { padding: .55rem .75rem; font-size: .87rem; }
+.wiki-seed-preview-list li + li { border-top: 1px solid var(--line); }
+.wiki-seed-preview-row { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
+.wiki-seed-preview-row p { margin: .2rem 0 0; font-size: .82rem; color: var(--muted); }

@@ -9,7 +9,7 @@ import { articlePatternInputs } from './wiki-patterns.js'
 const textFields = [
   'title', 'body', 'richBody', 'citations', 'categoryId', 'subcategoryId', 'portalCategoryId',
   'originalPortalCategoryId', 'requestedSlug', 'revision', 'subjectId', 'subjectName', 'subjectDescription',
-  'forkSourceId', 'forkSourceRevision',
+  'forkSourceId', 'forkSourceRevision', 'articleStatus',
 ]
 const infoboxFields = ['infoboxPattern', 'infoboxLabel', 'infoboxValue', 'infoboxImageId', 'infoboxImageAlt']
 const repeatedFields = new Set(['infoboxLabel', 'infoboxValue'])
@@ -65,7 +65,7 @@ export async function listWikiDrafts(db, ownerId, before) {
 export async function lockWikiArticle(client, id, { allowDraft = false } = {}) {
   const publication = publicContent('c')
   const allowed = allowDraft ? `(${publication} OR ${wikiDraftContent('c')})` : publication
-  const { rows: [article] } = await client.query(`SELECT c.owner_id, c.publication, a.current_revision
+  const { rows: [article] } = await client.query(`SELECT c.owner_id, c.publication, a.current_revision, a.article_status
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
     WHERE c.id = $1 AND ${allowed} FOR UPDATE OF a, c`, [id])
   if (!article) throw fail(404, 'That article is unavailable.')
@@ -98,7 +98,8 @@ export function saveWikiDraft(db, actor, item, portal, input, draft) {
   return transaction(db, async client => {
     const articleId = item?.id ?? null
     const portalId = portal?.id ?? null
-    await authorizeWrite(client, actor, item ? 'article.edit' : 'article.create', { accountId: item?.owner_id })
+    const adoptingWanted = item?.article_status === 'wanted' && !hasOwnershipAccess(actor, item.owner_id)
+    await authorizeWrite(client, actor, item && !adoptingWanted ? 'article.edit' : 'article.create', { accountId: item?.owner_id })
     const fields = draftFields(input)
     if (inputText(fields.title).length > 150) throw fail(400, 'Enter an article title of up to 150 characters.', 'title')
     const writing = forumWriting(fields, 'article', { allowEmpty: true })
@@ -124,7 +125,9 @@ export function saveWikiDraft(db, actor, item, portal, input, draft) {
     }
     if (item) {
       const article = await lockWikiArticle(client, item.id, { allowDraft: Boolean(draft) })
-      if (!hasOwnershipAccess(actor, article.owner_id)) throw fail(403, 'You do not have permission to edit this article.')
+      if (article.article_status !== 'wanted' && !hasOwnershipAccess(actor, article.owner_id)) {
+        throw fail(403, 'You do not have permission to edit this article.')
+      }
     }
     await retainImages(client, actor.id, id, articleId, fields, writing.imageIds)
     return id
