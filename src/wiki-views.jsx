@@ -239,12 +239,11 @@ export function ArticleDirectory({
     </>
 
   if (portal) return <div className="container wiki-layout wiki-portal-directory portal-page">
-    <PageColumns rail={<div className="profile-rail">
-      <PortalCard portal={portal} section="wiki" />
-      <MobileDisclosure label="Wiki navigation">
+    <PageColumns
+      rail={<div className="profile-rail"><PortalCard portal={portal} section="wiki" /></div>}
+      aside={<MobileDisclosure label="Wiki navigation">
         <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }} />
-      </MobileDisclosure>
-    </div>}>
+      </MobileDisclosure>}>
       {active && <Breadcrumbs items={crumbs} />}
       <PageHeading title={heading} description={active?.description} {...headingStats}
         actions={(draftsLink || writeArticle) && <div className="wiki-actions">{draftsLink}{writeArticle}</div>} />

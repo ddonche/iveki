@@ -501,8 +501,12 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
 .banner img, .image-preview img { position: absolute; inset: 0; object-position: center; }
 .profile-main { padding-block: 24px 45px; }
 .profile-page, .portal-page { max-width: 1160px; }
+.portal-page:has(> .ui-columns[data-layout="three-columns"]) { max-width: var(--ui-page-width); }
 @media (min-width: 781px) {
   :is(.profile-page, .portal-page) > .ui-columns { grid-template-columns: 336px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+}
+@media (min-width: 1060px) {
+  .portal-page > .ui-columns[data-layout="three-columns"] { grid-template-columns: 300px minmax(0, 1fr) 248px; gap: 1.35rem; align-items: start; }
 }
 @media (max-width: 780px) {
   :is(.profile-page, .portal-page) > .ui-columns { grid-template-columns: minmax(0, 1fr); gap: 1rem; }

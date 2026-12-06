@@ -2173,10 +2173,10 @@ function ForumShell({ portal, category, categories, sections, canManage, article
   </MobileDisclosure>
   const rail = portal ? <div className="profile-rail">
     <PortalCard portal={portal} section={article ? 'wiki' : 'forum'} />
-    {subNav}
   </div> : subNav
+  const aside = portal ? subNav : undefined
   return <div className={portal ? 'container forum-page portal-page' : 'container forum-page'} data-forum-index={!thread && !category ? '' : undefined}>
-    <PageColumns rail={rail}>
+    <PageColumns rail={rail} aside={aside}>
       <ForumBreadcrumb {...{ portal, category, article, thread }} />
       {children}
     </PageColumns>
