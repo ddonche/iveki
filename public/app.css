@@ -500,7 +500,7 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
 .banner { position: relative; max-width: var(--ui-page-width); margin: 0 auto; background: var(--background); }
 .banner img, .image-preview img { position: absolute; inset: 0; object-position: center; }
 .profile-main { padding-block: 24px 45px; }
-.profile-page, .portal-page { max-width: 1400px; }
+.container.profile-page, .container.portal-page { max-width: 1400px; }
 @media (min-width: 781px) {
   .container:is(.profile-page, .portal-page) > .ui-columns[data-layout="two-columns"] {
     grid-template-columns: 340px minmax(0, 1fr);
