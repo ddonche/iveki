@@ -15,7 +15,7 @@ import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPatte
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
-import { applyWikiSeed, exampleSeedYaml, previewWikiSeed } from './wiki-seed.js'
+import { applyWikiSeed, previewWikiSeed } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
 
@@ -513,7 +513,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         error = failure
       }
     }
-    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, yamlText, exampleYaml: exampleSeedYaml, draft: posted, preview, error }} />, error?.status)
+    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, yamlText, draft: posted, preview, error }} />, error?.status)
   }
 
   app.get([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)

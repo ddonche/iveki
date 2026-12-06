@@ -10,16 +10,10 @@ const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const maxSeedEntries = 200
 const groupMetaKeys = new Set(['directory', 'description', 'site_category', 'siteCategory', 'status'])
 
-export const exampleSeedYaml = `seed:
-  Frameworks:
-    - Actix Web
-    - FastAPI
-    - Phoenix
-
-  Guides:
-    "Getting Started":
-      summary: "Beginner walkthrough covering installation and first steps."
-      status: wanted
+export const exampleSeedYaml = `Frameworks:
+  - Actix Web
+  - FastAPI
+  - Phoenix
 `
 
 function plainDoc(paragraphs) {

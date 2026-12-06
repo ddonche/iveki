@@ -1130,94 +1130,41 @@ export function WikiMaintenancePage({ portal, status, articles, counts, canCreat
   </div>
 }
 
-export function WikiSeedPage({ portal, categories, yamlText, exampleYaml, draft, preview, error }) {
+export function WikiSeedPage({ portal, categories, yamlText, draft, preview, error }) {
   const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
-  const simpleExample = `seed:\n  Frameworks:\n    - Actix Web\n    - FastAPI\n    - Phoenix`
-  const detailedExample = `seed:\n  Vaults:\n    "Vault 101": {}\n    "Vault 111":\n      summary: "A Vault-Tec shelter featured in Fallout 4."\n      subject: "Vault 111"\n      status: wanted`
+  const example = `Frameworks:\n  - Actix Web\n  - FastAPI\n  - Phoenix`
   const content = <Panel className="form-card wiki-seed-card">
     <PageHeading title="Seed wiki"
-      description="Batch-create planned Wanted pages (and portal categories) from a YAML outline."
+      description={portal
+        ? 'Add categories and the wanted article titles you want under each one. Existing articles are never overwritten.'
+        : 'Add groups and the wanted article titles you want created. Existing articles are never overwritten.'}
       actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
-    <Panel className="wiki-seed-steps" aria-label="How wiki seeding works">
-      <ol>
-        <li><strong>Pick a default site-wide category</strong> below. Every seeded page uses it unless overridden.</li>
-        <li><strong>Write a YAML list, paste a Sheriff seed file, or upload a <code>.yaml</code> file</strong> into the box below.</li>
-        <li><strong>Click Preview seed</strong> to review what will be created, then confirm. Existing articles are <strong>never</strong> overwritten, and removing a line never deletes an article.</li>
-      </ol>
-    </Panel>
-    <Panel as="details" className="wiki-seed-guide" open={!preview && !yamlText.trim()}>
-      <summary>How to format your seed YAML<Icon name="chevronDown" size={15} /></summary>
-      <div className="wiki-seed-guide-body">
-        <div className="wiki-seed-examples">
-          <div>
-            <h3>Quick list (easiest to type)</h3>
-            <pre><code>{simpleExample}</code></pre>
-          </div>
-          <div>
-            <h3>With summaries &amp; Sheriff options</h3>
-            <pre><code>{detailedExample}</code></pre>
-          </div>
-        </div>
-        <dl className="wiki-seed-reference">
-          <div>
-            <dt>Group name (e.g. <code>Frameworks:</code>)</dt>
-            <dd>{portal ? 'Automatically creates or matches a portal category in this wiki.' : 'Organizes your entries inside the seed file.'}</dd>
-          </div>
-          <div>
-            <dt><code>- Title</code> or <code>"Title": {'{}'}</code></dt>
-            <dd>Creates a <strong>Wanted page</strong> with that title. Wrap titles containing punctuation (like <code>"ASP.NET Core"</code> or <code>"C#: Overview"</code>) in double quotes.</dd>
-          </div>
-          <div>
-            <dt><code>summary</code> (optional)</dt>
-            <dd>Starter note shown on the wanted page so contributors know what to write.</dd>
-          </div>
-          <div>
-            <dt><code>subject</code> (optional)</dt>
-            <dd>Links the page to an existing shared Subject (or creates one with that name).</dd>
-          </div>
-          <div>
-            <dt><code>status</code> (optional)</dt>
-            <dd><code>wanted</code> (default) or <code>stub</code>.</dd>
-          </div>
-          <div>
-            <dt><code>categories</code> &amp; <code>directory</code> (Sheriff compatible)</dt>
-            <dd>Extra topic tags are noted on the starter page; <code>directory</code> is ignored cleanly so Sheriff seed files paste straight in. Use <strong>2 spaces</strong> for indentation (no tabs).</dd>
-          </div>
-        </dl>
-      </div>
-    </Panel>
+    <div className="wiki-seed-example">
+      <p className="muted">Format: put a {portal ? 'portal category' : 'group'} name, then indent each article title with <code>- </code> below it.</p>
+      <pre><code>{example}</code></pre>
+    </div>
     {error && <p className="form-error" role="alert">{error.message}</p>}
-    <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-form="">
+    <form className="wiki-seed-form" method="post" action={action}>
       <CategoryFields categories={categories} selection={draft ?? {}} error={error} portal={portal} />
-      <div className="field">
-        <div className="wiki-seed-toolbar">
-          <label htmlFor="wiki-seed-yaml">Seed YAML</label>
-          <div className="wiki-seed-toolbar-actions">
-            <input type="file" accept=".yaml,.yml,.txt,text/yaml,text/plain" data-seed-file="" hidden />
-            <Action type="button" size="small" data-seed-upload="">Upload .yaml</Action>
-            <Action type="button" size="small" data-seed-example={exampleYaml}>Insert example</Action>
-            <Action type="button" size="small" data-seed-clear="">Clear</Action>
-          </div>
-        </div>
-        <textarea id="wiki-seed-yaml" name="seedYaml" className="wiki-seed-textarea" rows={16} spellCheck={false} required
-          placeholder={simpleExample} defaultValue={yamlText}
-          aria-invalid={error?.field === 'seedYaml' || undefined} data-seed-textarea="" />
-        <p className="field-message" role="status" data-seed-status="" />
-      </div>
+      <label className="field">Categories and article titles (YAML)
+        <textarea name="seedYaml" className="wiki-seed-textarea" rows={14} spellCheck={false} required
+          placeholder={example} defaultValue={yamlText}
+          aria-invalid={error?.field === 'seedYaml' || undefined} />
+      </label>
       <div className="wiki-actions">
-        <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview seed</Action>
+        <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview</Action>
         {preview && preview.toCreate.length > 0 && (
           <Action type="submit" name="seedAction" value="apply" tone="primary" icon="plus">
-            Create {count.format(preview.toCreate.length)} {preview.toCreate.length === 1 ? 'page' : 'pages'}
+            Create {count.format(preview.toCreate.length)} wanted {preview.toCreate.length === 1 ? 'page' : 'pages'}
           </Action>
         )}
       </div>
       {preview && <section className="wiki-seed-preview" aria-labelledby="wiki-seed-preview-title">
-        <h2 id="wiki-seed-preview-title">Seed preview</h2>
+        <h2 id="wiki-seed-preview-title">Preview</h2>
         <div className="wiki-seed-preview-stats">
           {portal && <span><strong>{count.format(preview.categoriesToCreate.length)}</strong> new portal {preview.categoriesToCreate.length === 1 ? 'category' : 'categories'}</span>}
           <span><strong>{count.format(preview.toCreate.length)}</strong> {preview.toCreate.length === 1 ? 'page' : 'pages'} to create</span>
-          <span><strong>{count.format(preview.skipped.length)}</strong> skipped (already exists)</span>
+          <span><strong>{count.format(preview.skipped.length)}</strong> skipped</span>
         </div>
         {preview.categoriesToCreate.length > 0 && <div className="wiki-seed-preview-group">
           <h3>New portal categories</h3>
@@ -1226,29 +1173,28 @@ export function WikiSeedPage({ portal, categories, yamlText, exampleYaml, draft,
           </div>
         </div>}
         {preview.toCreate.length > 0 && <div className="wiki-seed-preview-group">
-          <h3>Pages to create</h3>
+          <h3>Wanted pages to create</h3>
           <ul className="wiki-seed-preview-list">
             {preview.toCreate.map(entry => <li key={entry.slug}>
               <div className="wiki-seed-preview-row">
                 <div>
                   <strong>{entry.title}</strong>
                   <span className="muted"> · {entry.groupName}</span>
-                  {entry.summary && <p>{entry.summary}</p>}
                 </div>
-                <Badge tone="attention">{entry.status === 'stub' ? 'Stub' : 'Wanted'}</Badge>
+                <Badge tone="attention">Wanted</Badge>
               </div>
             </li>)}
           </ul>
         </div>}
         {preview.skipped.length > 0 && <div className="wiki-seed-preview-group">
-          <h3>Skipped (already exists — will not be overwritten)</h3>
+          <h3>Already exists (skipped)</h3>
           <ul className="wiki-seed-preview-list">
             {preview.skipped.map(entry => <li key={entry.slug}>
-              <a href={entry.href}>{entry.title}</a> <span className="muted">({entry.status})</span>
+              <a href={entry.href}>{entry.title}</a>
             </li>)}
           </ul>
         </div>}
-        {!preview.toCreate.length && <p className="muted">Everything in this seed plan already exists in this wiki.</p>}
+        {!preview.toCreate.length && <p className="muted">All of these articles already exist.</p>}
       </section>}
     </form>
   </Panel>

@@ -828,36 +828,12 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   background: var(--ui-success-bg, var(--ui-surface-inset)); color: var(--ink); font-size: .9rem;
 }
 .wiki-seed-card { display: grid; gap: 1rem; }
-.wiki-seed-steps { padding: .85rem 1rem; background: var(--ui-surface-inset); font-size: .88rem; color: var(--ink); }
-.wiki-seed-steps ol { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: .35rem; line-height: 1.45; }
-.wiki-seed-guide { padding: 0; }
-.wiki-seed-guide > summary {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-  padding: .75rem 1rem; cursor: pointer; font-weight: 650; color: var(--ink); list-style: none;
+.wiki-seed-example { display: grid; gap: .4rem; font-size: .88rem; }
+.wiki-seed-example p { margin: 0; }
+.wiki-seed-example pre {
+  margin: 0; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset); overflow-x: auto; font-size: .82rem; line-height: 1.45;
 }
-.wiki-seed-guide > summary::-webkit-details-marker { display: none; }
-.wiki-seed-guide-body {
-  display: grid; gap: .9rem; padding: .9rem 1rem 1rem;
-  border-top: 1px solid var(--line); font-size: .86rem;
-}
-.wiki-seed-examples {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem;
-}
-.wiki-seed-examples h3 { margin: 0 0 .35rem; font-size: .84rem; color: var(--ink); }
-.wiki-seed-examples pre {
-  margin: 0; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: var(--ui-control-radius);
-  background: var(--ui-surface-inset); overflow-x: auto; font-size: .8rem; line-height: 1.45;
-}
-.wiki-seed-reference { margin: 0; display: grid; gap: .45rem; }
-.wiki-seed-reference > div { display: grid; gap: .12rem; }
-.wiki-seed-reference dt { font-weight: 650; color: var(--ink); font-size: .83rem; }
-.wiki-seed-reference dd { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.4; }
-.wiki-seed-toolbar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
-}
-.wiki-seed-toolbar label { font-size: .875rem; font-weight: 650; color: var(--ink); }
-.wiki-seed-toolbar-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
-.wiki-seed-form [data-seed-status]:empty { display: none; }
 .wiki-seed-form { display: grid; gap: .9rem; }
 .wiki-seed-textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
