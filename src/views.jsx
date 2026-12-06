@@ -346,6 +346,7 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
     return text
   }
   if (node.type === 'hardBreak') return <br />
+  if (node.type === 'horizontalRule') return <hr />
   if (node.type === 'citation' || node.type === 'footnote') {
     const marker = annotationMarker?.(node)
     if (!marker) return null
@@ -866,7 +867,7 @@ function EmojiPicker() {
 const forumToolbar = [
   ['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline'],
   ['heading', 'Heading'], ['bulletList', 'Bulleted list'], ['orderedList', 'Numbered list'],
-  ['blockquote', 'Quote'], ['codeBlock', 'Code block'], ['link', 'Link'], ['image', 'Upload image'],
+  ['blockquote', 'Quote'], ['codeBlock', 'Code block'], ['horizontalRule', 'Divider'], ['link', 'Link'], ['image', 'Upload image'],
 ]
 
 function EditorLinkDialog() {
@@ -924,7 +925,7 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
         {forumToolbar.map(([command, name]) => <button type="button" key={command} data-editor-command={command}
           aria-haspopup={command === 'link' ? 'dialog' : undefined}
           aria-controls={command === 'link' ? 'editor-link-dialog' : undefined}
-          aria-label={name} title={name} aria-pressed={command === 'image' ? undefined : false}><Icon name={command} /></button>)}
+          aria-label={name} title={name} aria-pressed={command === 'image' || command === 'horizontalRule' ? undefined : false}><Icon name={command} /></button>)}
         <EmojiButton />
         {limits.wikiImages && <button type="button" data-editor-command="editImage" aria-haspopup="dialog"
           aria-controls="wiki-image-dialog" aria-label="Edit selected image" title="Edit selected image" disabled><Icon name="edit" /></button>}

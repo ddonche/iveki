@@ -3836,10 +3836,18 @@ test('local account, authorization, profile and social workflows', async t => {
     const { rows: [space] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'physical-and-space-sciences'")
     const { rows: [eng] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'engineering-industry-and-infrastructure'")
 
-    // 1. First article auto-creates a Subject
+    // 1. First article auto-creates a Subject (and renders horizontal rules cleanly)
     const firstRes = await sendAs(author, '/wiki/new', {
       title: 'Bruce Lee',
       body: 'Martial artist, actor, and founder of Jeet Kune Do.',
+      richBody: JSON.stringify({
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Martial artist, actor, and founder of Jeet Kune Do.' }] },
+          { type: 'horizontalRule' },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Legacy section after a divider.' }] },
+        ],
+      }),
       categoryId: bio.id,
       subjectName: 'Bruce Lee',
       subjectDescription: 'Hong Kong-American martial artist and actor',
@@ -3871,6 +3879,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const articleHtml = await htmlAs(null, firstArticlePath)
     assert.match(articleHtml, /href="\/wiki\/subject\/bruce-lee"/)
     assert.match(articleHtml, /The Little Dragon/)
+    assert.match(articleHtml, /<hr\/>/)
     assert.match(await htmlAs(author, '/wiki/new?subject=bruce-lee'), new RegExp(`value="${bruceSubject.id}"`))
 
     // 3. Standalone article with blank Subject works cleanly

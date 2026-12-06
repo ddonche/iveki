@@ -148,6 +148,8 @@ export function importSheriffSource(value) {
       stack.push(node.content)
     } else if (type && token.nesting === -1) {
       stack.pop()
+    } else if (token.type === 'hr') {
+      content.push({ type: 'horizontalRule' })
     } else if (token.type === 'inline') {
       content.push(...inlineContent(token, () => { hasRaw = true }))
     } else if (token.type === 'code_block' || (token.type === 'fence' && /^(?:[a-z0-9_+-]{1,30})?$/i.test(token.info.trim()))) {

@@ -411,7 +411,8 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-reading-rail { display: grid; gap: .75rem; }
 .wiki-reading-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .wiki-reading-actions .button { min-width: 36px; min-height: 36px; padding: 0 .45rem; }
-.wiki-contents { max-height: 13rem; overflow: auto; }
+.wiki-contents { max-height: 13rem; overflow-y: auto; scrollbar-width: none; }
+.wiki-contents::-webkit-scrollbar { display: none; }
 .wiki-contents ul { display: grid; gap: .25rem; list-style: none; margin: 0; padding: 0; }
 .wiki-contents li { font-size: .85rem; overflow-wrap: anywhere; }
 .wiki-contents a { display: block; padding-block: .2rem; }
@@ -469,10 +470,15 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
     position: sticky;
     top: var(--page-header-clearance, var(--header-clearance));
     max-height: calc(100dvh - var(--page-header-clearance, var(--header-clearance)) - 1rem);
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
     padding: 2px;
   }
+  .wiki-reading-rail::-webkit-scrollbar { display: none; }
   .wiki-contents { max-height: none; overflow: visible; }
+  .wiki-contents ul { max-height: min(22rem, 42dvh); overflow-y: auto; scrollbar-width: none; }
+  .wiki-contents ul::-webkit-scrollbar { display: none; }
   .wiki-document { grid-area: 1 / 1; }
 }
 

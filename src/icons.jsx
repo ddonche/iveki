@@ -27,6 +27,7 @@ import Link2 from 'lucide-react/icons/link-2'
 import List from 'lucide-react/icons/list'
 import ListOrdered from 'lucide-react/icons/list-ordered'
 import MessageSquare from 'lucide-react/icons/message-square'
+import Minus from 'lucide-react/icons/minus'
 import Palette from 'lucide-react/icons/palette'
 import Pencil from 'lucide-react/icons/pencil'
 import Plus from 'lucide-react/icons/plus'
@@ -69,7 +70,7 @@ const icons = {
   arrowUp: ArrowUp, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
   chevronUp: ChevronUp, chevronDown: ChevronDown, chevronRight: ChevronRight, replies: MessageSquare,
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
-  heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code,
+  heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
 }
 

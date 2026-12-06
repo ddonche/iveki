@@ -22,7 +22,7 @@ export function forumLink(value) {
   } catch { return null }
 }
 
-const blocks = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'image']
+const blocks = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'image', 'horizontalRule']
 const inline = ['text', 'hardBreak']
 const childrenOf = {
   doc: blocks, paragraph: inline, heading: inline, blockquote: blocks, bulletList: ['listItem'],
@@ -54,7 +54,7 @@ export function parseForumDocument(value, limits = discussionLimits) {
       })
       return marks.length ? { type, text: node.text, marks } : { type, text: node.text }
     }
-    if (type === 'hardBreak') return { type }
+    if (type === 'hardBreak' || type === 'horizontalRule') return { type }
     if (type === 'citation') {
       const { sourceId, locator } = node.attrs ?? {}
       if (typeof sourceId !== 'string' || !uuidPattern.test(sourceId) ||
@@ -107,6 +107,7 @@ export function readFootnoteText(value) {
 export function forumDocumentText(node) {
   if (node.type === 'text') return node.text
   if (node.type === 'hardBreak') return '\n'
+  if (node.type === 'horizontalRule') return ''
   if (node.type === 'image') return node.attrs.caption || node.attrs.alt
   const separator = ['paragraph', 'heading', 'codeBlock'].includes(node.type) ? '' : '\n'
   return (node.content ?? []).map(forumDocumentText).join(separator)

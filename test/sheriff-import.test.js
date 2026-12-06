@@ -8,14 +8,14 @@ test('converts Sheriff article text into the existing Wiki editor format', () =>
     '^^^^', 'title: Actions', 'summary: A sample', '^^^^This starts on the closing delimiter.',
     '', '## Declaring actions', '### Syntax', '',
     '**Bold** and *italic* with [[Ruby|the language]] and [[https://rubyonrails.org|Rails]].',
-    '', '- One', '- Two', '', '4. Four', '5. Five', '', '> Quoted text',
+    '', '- One', '- Two', '', '4. Four', '5. Five', '', '> Quoted text', '', '---',
     '', '\x60\x60\x60goblin', 'act hello() => "hello"', '\x60\x60\x60',
   ].join('\r\n')
   const { title, document, hasRaw } = importSheriffSource(source)
   assert.equal(title, 'Actions')
   assert.equal(hasRaw, true)
   assert.ok(parseForumDocument(JSON.stringify(document), documentLimits('article')))
-  const [metadata, intro, heading, subheading, paragraph, list, ordered, quote, code] = document.content
+  const [metadata, intro, heading, subheading, paragraph, list, ordered, quote, divider, code] = document.content
   assert.equal(metadata.content[0].text, '^^^^\ntitle: Actions\nsummary: A sample\n^^^^')
   assert.equal(intro.content[0].text, 'This starts on the closing delimiter.')
   assert.equal(heading.attrs.level, 2)
@@ -26,6 +26,7 @@ test('converts Sheriff article text into the existing Wiki editor format', () =>
   assert.equal(list.type, 'bulletList')
   assert.equal(ordered.attrs.start, 4)
   assert.equal(quote.type, 'blockquote')
+  assert.equal(divider.type, 'horizontalRule')
   assert.equal(code.attrs.language, 'goblin')
   assert.equal(code.content[0].text, 'act hello() => "hello"')
 })

@@ -13,6 +13,7 @@ const lowlight = createLowlight(common)
 const commands = {
   bold: 'toggleBold', italic: 'toggleItalic', underline: 'toggleUnderline', bulletList: 'toggleBulletList',
   orderedList: 'toggleOrderedList', blockquote: 'toggleBlockquote', codeBlock: 'toggleCodeBlock',
+  horizontalRule: 'setHorizontalRule',
 }
 const editors = new WeakMap()
 const tagFields = new WeakSet()
@@ -193,7 +194,7 @@ function mountEditor(wrapper) {
     injectCSS: false,
     extensions: [
       StarterKit.configure({
-        codeBlock: false, heading: { levels: [2, 3] }, horizontalRule: false, strike: false,
+        codeBlock: false, heading: { levels: [2, 3] }, strike: false,
         link: { openOnClick: false, isAllowedUri: url => Boolean(forumLink(url)) },
       }),
       limits.wikiImages ? WikiImage.configure({ openEditor: openImageEditor }) : Image,
