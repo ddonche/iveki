@@ -432,6 +432,7 @@ export async function listArticles(db, { portal, category, local, before, query 
     p.default_avatar, m.object_id AS avatar_id,
     CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,
     origin.owner_id AS creator_id, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
+    origin.official_category_slug AS portal_official_category_slug,
     local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
     (SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}) AS discussion_count,
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
@@ -525,6 +526,7 @@ export async function wikiCategoryCounts(db, portal = null) {
 
 export async function wikiPortalSummaries(db, actorId = null) {
   const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.image_id, p.accent, p.owner_id,
+    p.is_official, p.official_category_slug,
     count(c.id)::int AS article_count,
     ($1::uuid IS NOT NULL AND (p.owner_id = $1 OR EXISTS (
       SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1
@@ -535,7 +537,7 @@ export async function wikiPortalSummaries(db, actorId = null) {
   LEFT JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
   WHERE p.wiki_enabled
   GROUP BY p.id
-  ORDER BY article_count DESC, p.created_at DESC, lower(p.name) ASC`, [actorId])
+  ORDER BY article_count DESC, p.is_official ASC, p.created_at DESC, lower(p.name) ASC`, [actorId])
   return {
     mine: rows.filter(row => row.is_member).slice(0, 6),
     active: rows.slice(0, 8),
@@ -612,6 +614,7 @@ const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'arti
   CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,
   origin.slug AS portal_slug, origin.name AS portal_name, origin.owner_id AS creator_id,
   origin.image_id AS portal_image_id, origin.accent AS portal_accent,
+  origin.official_category_slug AS portal_official_category_slug,
   COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled,
   p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id,
   (SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}) AS discussion_count,

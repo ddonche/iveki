@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 41)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 42)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -273,7 +273,7 @@ test('local account, authorization, profile and social workflows', async t => {
   await t.test('publishes wiki articles with optional subcategories and protects taxonomy changes', async () => {
     const writer = await fixture('wiki-writer', 'Wiki Writer')
     const curator = await fixture('wiki-curator', 'Wiki Curator')
-    const { rows: categories } = await db.query('SELECT id, slug, parent_id FROM iveki.wiki_categories')
+    const { rows: categories } = await db.query('SELECT id, slug, parent_id FROM iveki.wiki_categories WHERE portal_id IS NULL')
     assert.equal(categories.filter(category => !category.parent_id).length, 20)
     assert.equal(categories.filter(category => category.parent_id).length, 159)
     const bySlug = slug => categories.find(category => category.slug === slug).id
@@ -402,7 +402,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const localPath = `${wiki}/local/programming`
     assert.equal((await send(addLocal, writer, { name: 'Programming' })).headers.get('location'), categorySettings)
     assert.equal((await send(addLocal, writer, { name: 'Workshop projects' })).status, 303)
-    const { rows: [{ id: localId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id IS NOT NULL', ['programming'])
+    const { rows: [{ id: localId }] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id = (SELECT id FROM iveki.portals WHERE slug = 'wiki-workshop')", ['programming'])
     const { rows: [{ id: projectId }] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND portal_id IS NOT NULL', ['workshop-projects'])
     const childPath = `${wiki}/local/guides`
     assert.match(await html(settings, writer), /data-settings-workspace.*aria-label="Wiki settings">.*aria-current="page"[^>]*>General<\/a>/s)
@@ -4200,6 +4200,48 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(writtenHtml, /high-performance Python web framework/)
     assert.match(await htmlAs(null, `${portalPath}/wiki`), /FastAPI/)
     assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(2\)/)
+  })
+
+  await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {
+    const member = await fixture('official-portal-member', 'Official Portal Member')
+    const htmlAs = async (actor, path) => {
+      const response = await request(path, { cookie: actor?.cookie })
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+
+    // All 20 official topic portals exist with wikis enabled, starter forum categories, and domain wiki subcategories
+    const { rows: official } = await db.query('SELECT id, slug, name, wiki_enabled, portal_type, official_category_slug FROM iveki.portals WHERE is_official ORDER BY slug')
+    assert.equal(official.length, 20)
+    assert.ok(official.every(portal => portal.wiki_enabled && portal.portal_type === 'community' && portal.official_category_slug))
+
+    // Directory shows dedicated Iveki Topic Portals section and Topic portals tab
+    const directoryHtml = await htmlAs(null, '/portals')
+    assert.match(directoryHtml, /Iveki Topic Portals/)
+    assert.match(directoryHtml, /Philosophy, Religion &amp; Belief/)
+    assert.match(directoryHtml, /p\/philosophy/)
+    assert.match(await htmlAs(null, '/portals?view=official'), /History &amp; Archaeology/)
+
+    // Individual official portal has Official badge, starter forum categories, and domain wiki subcategories
+    const philosophyHome = await htmlAs(member, '/p/philosophy')
+    assert.match(philosophyHome, /Official Iveki topic portal/)
+    assert.match(philosophyHome, /0<\/strong> members/)
+    const philosophyForum = await htmlAs(member, '/p/philosophy/forum')
+    assert.match(philosophyForum, /General Discussion/)
+    assert.match(philosophyForum, /Questions &amp; Help/)
+    assert.match(philosophyForum, /Wiki Coordination/)
+    const historyWiki = await htmlAs(member, '/p/history/wiki')
+    assert.match(historyWiki, /Ancient history/)
+    assert.match(historyWiki, /Archaeology/)
+
+    // Joining an official portal increments human member count to 1 (excluding system steward account)
+    assert.equal((await request('/p/philosophy/follow', { cookie: member.cookie, form: {} })).status, 303)
+    assert.match(await htmlAs(member, '/p/philosophy'), /1<\/strong> member/)
+
+    // System steward account is excluded from human people search and @mention suggestions
+    assert.doesNotMatch(await htmlAs(null, '/people?q=iveki'), /href="\/u\/iveki"/)
+    const mentions = await (await request('/mentions/suggestions?q=ive', { cookie: member.cookie })).json()
+    assert.ok(!mentions.some(entry => entry.username === 'iveki'))
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

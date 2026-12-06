@@ -39,12 +39,12 @@ export async function shareablePortals(db, actor, article) {
 }
 
 export async function forkDestinationPortals(db, actor) {
-  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.image_id, p.accent,
+  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.image_id, p.accent, p.is_official, p.official_category_slug,
       (p.owner_id = $1) AS is_owner,
       EXISTS (SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1) AS is_joined
     FROM iveki.portals p
     WHERE p.wiki_enabled
-    ORDER BY is_owner DESC, is_joined DESC, lower(p.name) ASC
+    ORDER BY is_owner DESC, is_joined DESC, p.is_official ASC, lower(p.name) ASC
     LIMIT 60`, [actor.id])
   return rows
 }

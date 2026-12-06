@@ -47,13 +47,13 @@ const joinedPortal = `(portal.owner_id = $1 OR EXISTS (
 
 function portalActivity(mode) {
   const scope = {
-    profile: 'WHERE portal.owner_id = $1',
-    portals: `WHERE ${joinedPortal}`,
-    following: 'WHERE portal.owner_id IN (SELECT id FROM accounts)',
+    profile: 'AND portal.owner_id = $1',
+    portals: `AND ${joinedPortal}`,
+    following: 'AND portal.owner_id IN (SELECT id FROM accounts)',
   }
   return `SELECT NULL::uuid AS post_id, portal.id AS feed_id, portal.created_at AS feed_at,
       NULL::uuid AS reposter_id, portal.id AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id
-    FROM iveki.portals portal ${scope[mode] ?? ''}`
+    FROM iveki.portals portal WHERE NOT portal.is_official ${scope[mode] ?? ''}`
 }
 
 function discoveryFilter(filter, table) {
@@ -367,6 +367,7 @@ export async function searchPeople(db, query) {
   const { rows } = await db.query(`
     SELECT p.account_id, u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id
     FROM iveki.profiles p
+    JOIN iveki.accounts a ON a.id = p.account_id AND NOT a.is_system
     LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
     LEFT JOIN iveki.profile_media m ON m.account_id = u.account_id AND m.slot = 'avatar'
     WHERE strpos(u.username, lower($1)) > 0 OR strpos(lower(p.display_name), lower($1)) > 0
@@ -379,6 +380,7 @@ export async function searchPeople(db, query) {
 export async function suggestMentions(db, query) {
   if (typeof query !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,29}$/i.test(query)) return []
   const { rows } = await db.query(`SELECT u.username, p.display_name FROM iveki.usernames u
+    JOIN iveki.accounts a ON a.id = u.account_id AND NOT a.is_system
     JOIN iveki.profiles p ON p.account_id = u.account_id
     WHERE u.is_current AND starts_with(u.username, lower($1))
     ORDER BY (u.username = lower($1)) DESC, u.username LIMIT 6`, [query])

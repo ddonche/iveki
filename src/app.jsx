@@ -13,7 +13,7 @@ import { loadLinkPreview, loadLinkThumbnail } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiDiscussionPath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess } from './policy.js'
-import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, recommendPortals, updatePortal } from './portals.js'
+import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listOfficialPortals, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, recommendPortals, updatePortal } from './portals.js'
 import { listPortalActivity } from './portal-activity.js'
 import { categoryHasTopics, createForumCategory, createForumSection, deleteForumCategory, deleteForumSection, findForumCategory,
   getForumSection, getForumTopic, listForumCategories, listForumSections, listForumTopics, moveForumCategory, publishForumTopic, updateForumCategory,
@@ -266,14 +266,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
 
   app.get('/portals', async (req, res) => {
     const actor = res.locals.actor
-    const view = ['active', 'new', 'joined', 'created'].includes(req.query.view) ? req.query.view : 'all'
+    const view = ['official', 'active', 'new', 'joined', 'created'].includes(req.query.view) ? req.query.view : 'all'
     if (!actor && (view === 'joined' || view === 'created')) return res.redirect(303, '/login')
-    const [portals, canCreate] = await Promise.all([
+    const [portals, officialPortals, canCreate] = await Promise.all([
       listPortals(db, req.query.after, { view, accountId: actor?.id }),
+      view === 'all' && !req.query.after ? listOfficialPortals(db) : [],
       res.locals.headerCreation?.portal ?? can(db, actor, 'portal.create'),
     ])
-    await preparePortalActions(res, portals.items)
-    return page(res, 'Portals', actor, <PortalDirectory portals={portals} actor={actor} canCreate={canCreate}
+    await preparePortalActions(res, [...officialPortals, ...portals.items])
+    return page(res, 'Portals', actor, <PortalDirectory portals={portals} officialPortals={officialPortals} actor={actor} canCreate={canCreate}
       view={view} returnTo={req.originalUrl} />)
   })
 

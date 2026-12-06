@@ -47,26 +47,6 @@
   color: var(--subject-color);
 }
 .wiki-subject-icon[data-size="42"] { width: 42px; height: 42px; }
-.wiki-subject-icon[data-subject="art-design-and-architecture"] { --subject-color: #db2777; }
-.wiki-subject-icon[data-subject="computing-and-information"] { --subject-color: #2563eb; }
-.wiki-subject-icon[data-subject="earth-environment-and-agriculture"] { --subject-color: #16a34a; }
-.wiki-subject-icon[data-subject="economics-business-and-work"] { --subject-color: #ca8a04; }
-.wiki-subject-icon[data-subject="education-and-learning"] { --subject-color: #7c3aed; }
-.wiki-subject-icon[data-subject="engineering-industry-and-infrastructure"] { --subject-color: #475569; }
-.wiki-subject-icon[data-subject="everyday-life-and-practical-skills"] { --subject-color: #ea580c; }
-.wiki-subject-icon[data-subject="geography-and-places"] { --subject-color: #0f766e; }
-.wiki-subject-icon[data-subject="health-medicine-and-psychology"] { --subject-color: #dc2626; }
-.wiki-subject-icon[data-subject="history-and-archaeology"] { --subject-color: #b45309; }
-.wiki-subject-icon[data-subject="language-literature-and-writing"] { --subject-color: #9333ea; }
-.wiki-subject-icon[data-subject="life-sciences"] { --subject-color: #059669; }
-.wiki-subject-icon[data-subject="mathematics-and-statistics"] { --subject-color: #0284c7; }
-.wiki-subject-icon[data-subject="music-performance-and-media"] { --subject-color: #e11d48; }
-.wiki-subject-icon[data-subject="people-and-biography"] { --subject-color: #0891b2; }
-.wiki-subject-icon[data-subject="philosophy-religion-and-belief"] { --subject-color: #6366f1; }
-.wiki-subject-icon[data-subject="physical-and-space-sciences"] { --subject-color: #1d4ed8; }
-.wiki-subject-icon[data-subject="politics-law-and-public-affairs"] { --subject-color: #334155; }
-.wiki-subject-icon[data-subject="society-and-culture"] { --subject-color: #c2410c; }
-.wiki-subject-icon[data-subject="sports-games-and-recreation"] { --subject-color: #d97706; }
 .wiki-masthead {
   background: var(--surface);
   border-block-end: 1px solid var(--line);

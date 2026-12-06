@@ -41,8 +41,18 @@ function portalDetails(input) {
 }
 
 const portalDirectoryPageSize = 24
-const portalMemberCount = `1 + (SELECT count(*)::int FROM iveki.portal_follows f
-  WHERE f.portal_id = p.id AND f.account_id <> p.owner_id) AS members`
+const portalMemberCount = `CASE WHEN p.is_official
+  THEN (SELECT count(*)::int FROM iveki.portal_follows f WHERE f.portal_id = p.id)
+  ELSE 1 + (SELECT count(*)::int FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id <> p.owner_id)
+END AS members`
+
+export async function listOfficialPortals(db) {
+  const { rows } = await db.query(`SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalMemberCount}
+    FROM iveki.portals p
+    WHERE p.is_official
+    ORDER BY lower(p.name) ASC, p.slug ASC`)
+  return rows
+}
 
 async function activePortals(db) {
   const { rows } = await db.query(`WITH RECURSIVE recent_replies AS (
@@ -65,14 +75,15 @@ async function activePortals(db) {
 
 export async function listPortals(db, after, { accountId = null, view = 'all' } = {}) {
   if (view === 'active') return activePortals(db)
+  if (view === 'official') return { items: await listOfficialPortals(db), after: null }
   const newest = view === 'new'
   const cursor = newest ? readActivityCursor(after) : null
   const afterSlug = typeof after === 'string' && portalSlugPattern.test(after) ? after : ''
   const order = newest ? 'p.created_at DESC, p.id DESC' : 'p.slug'
   const { rows } = await db.query(`WITH selected AS (
     SELECT p.* FROM iveki.portals p
-    WHERE ($3 = 'new' AND ($4::timestamptz IS NULL OR (p.created_at, p.id) < ($4, $5::uuid)))
-      OR (p.slug > $1 AND ($3 = 'all' OR ($3 = 'created' AND p.owner_id = $2)
+    WHERE ($3 = 'new' AND NOT p.is_official AND ($4::timestamptz IS NULL OR (p.created_at, p.id) < ($4, $5::uuid)))
+      OR (p.slug > $1 AND (($3 = 'all' AND NOT p.is_official) OR ($3 = 'created' AND p.owner_id = $2)
         OR ($3 = 'joined' AND p.owner_id <> $2 AND EXISTS (
           SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $2))))
     ORDER BY ${order} LIMIT $6
@@ -93,15 +104,15 @@ export async function portalNavigationCounts(db, accountId) {
 }
 
 export async function recommendPortals(db, accountId) {
-  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.description, p.accent, p.image_id, ${portalMemberCount}
+  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.description, p.accent, p.image_id, p.is_official, p.official_category_slug, ${portalMemberCount}
     FROM iveki.portals p WHERE p.owner_id IS DISTINCT FROM $1 AND NOT EXISTS (
       SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1
-    ) ORDER BY p.created_at DESC, p.id DESC LIMIT 3`, [accountId ?? null])
+    ) ORDER BY p.is_official ASC, p.created_at DESC, p.id DESC LIMIT 3`, [accountId ?? null])
   return rows
 }
 
 export async function memberPortals(db, accountId, limit = 8) {
-  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.accent, p.image_id,
+  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.accent, p.image_id, p.is_official, p.official_category_slug,
       (p.owner_id = $1) AS is_owner
     FROM iveki.portals p
     WHERE p.owner_id = $1 OR EXISTS (
@@ -116,7 +127,8 @@ export async function findPortal(db, address) {
   const slug = address.toLowerCase()
   if (!portalSlugPattern.test(slug)) return null
   const { rows: [portal] } = await db.query(`
-    SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.portal_type, p.wiki_enabled, p.wiki_seed_yaml,
+    SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.portal_type,
+      p.wiki_enabled, p.wiki_seed_yaml, p.is_official, p.official_category_slug,
       owner.display_name AS owner_name, u.username AS owner_username
     FROM iveki.portals p
     JOIN iveki.profiles owner ON owner.account_id = p.owner_id
@@ -137,6 +149,10 @@ const portalMemberIds = `SELECT $2::uuid AS account_id
   UNION ALL SELECT account_id FROM iveki.portal_follows WHERE portal_id = $1 AND account_id <> $2`
 
 export async function countPortalMembers(db, portal) {
+  if (portal.is_official) {
+    const { rows: [result] } = await db.query('SELECT count(*)::int AS members FROM iveki.portal_follows WHERE portal_id = $1', [portal.id])
+    return result.members
+  }
   const { rows: [result] } = await db.query(`SELECT count(*)::int AS members FROM (${portalMemberIds}) members`,
     [portal.id, portal.owner_id])
   return result.members
@@ -144,8 +160,11 @@ export async function countPortalMembers(db, portal) {
 
 export async function listPortalMembers(db, portal, { after, limit = 24 } = {}) {
   const cursor = typeof after === 'string' && uuidPattern.test(after) ? after : null
+  const memberSource = portal.is_official
+    ? 'SELECT account_id FROM iveki.portal_follows WHERE portal_id = $1'
+    : portalMemberIds
   const { rows } = await db.query(`SELECT p.account_id, p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id
-    FROM (${portalMemberIds}) members
+    FROM (${memberSource}) members
     JOIN iveki.profiles p ON p.account_id = members.account_id
     LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
     LEFT JOIN iveki.profile_media m ON m.account_id = p.account_id AND m.slot = 'avatar'
