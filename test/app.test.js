@@ -4125,7 +4125,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     // 2. Non-owner is blocked from seeding another member's portal wiki
     const seedYaml = [
-      '# Sheriff-style starter seed',
+      '# Sheriff-style starter seed (supports both map and simple bullet list syntax)',
       'seed:',
       '  Frameworks:',
       '    directory: content/frameworks',
@@ -4134,36 +4134,40 @@ test('local account, authorization, profile and social workflows', async t => {
       '    "FastAPI":',
       '      summary: "Modern Python web framework built on ASGI."',
       '      categories: ["Python", "API"]',
+      '  Languages:',
+      '    - Rust',
     ].join('\n')
     assert.equal((await sendAs(writer, `${portalPath}/settings/wiki/seed`, {
       categoryId: comp.id, seedYaml, seedAction: 'preview',
     })).status, 403)
 
-    // 3. Preview seed: creates Frameworks category, creates Actix Web + FastAPI, skips existing Express
+    // 3. Preview seed: creates Frameworks + Languages categories, creates Actix Web + FastAPI + Rust, skips existing Express
     const previewRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, {
       categoryId: comp.id, seedYaml, seedAction: 'preview',
     })
     assert.equal(previewRes.status, 200)
     const previewHtml = await previewRes.text()
-    assert.match(previewHtml, /<strong>1<\/strong> new portal category/)
-    assert.match(previewHtml, /<strong>2<\/strong> pages to create/)
+    assert.match(previewHtml, /<strong>2<\/strong> new portal categories/)
+    assert.match(previewHtml, /<strong>3<\/strong> pages to create/)
     assert.match(previewHtml, /<strong>1<\/strong> skipped/)
     assert.match(previewHtml, /Actix Web/)
     assert.match(previewHtml, /FastAPI/)
+    assert.match(previewHtml, /Rust/)
     assert.match(previewHtml, /Frameworks/)
 
-    // 4. Apply seed: creates category + wanted pages without overwriting Express, persists blueprint
+    // 4. Apply seed: creates categories + wanted pages without overwriting Express, persists blueprint
     const applyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, {
       categoryId: comp.id, seedYaml, seedAction: 'apply',
     })
     assert.equal(applyRes.status, 303)
     const wantedRedirect = applyRes.headers.get('location')
-    assert.match(wantedRedirect, new RegExp(`^${portalPath}/wiki/wanted\\?seeded=2&skipped=1&categories=1$`))
+    assert.match(wantedRedirect, new RegExp(`^${portalPath}/wiki/wanted\\?seeded=3&skipped=1&categories=2$`))
     const wantedListHtml = await htmlAs(writer, wantedRedirect)
     assert.match(wantedListHtml, /Seed complete:/)
     assert.match(wantedListHtml, /Actix Web/)
     assert.match(wantedListHtml, /FastAPI/)
-    assert.match(wantedListHtml, /Wanted pages \(2\)/)
+    assert.match(wantedListHtml, /Rust/)
+    assert.match(wantedListHtml, /Wanted pages \(3\)/)
 
     // Blueprint persists in portal Seed settings
     assert.match(await htmlAs(owner, `${portalPath}/settings/wiki/seed`), /Actix Web/)
@@ -4201,7 +4205,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(writtenHtml, /This is a wanted page\./)
     assert.match(writtenHtml, /high-performance Python web framework/)
     assert.match(await htmlAs(null, `${portalPath}/wiki`), /FastAPI/)
-    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(1\)/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(2\)/)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

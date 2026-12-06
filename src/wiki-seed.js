@@ -10,16 +10,16 @@ const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const maxSeedEntries = 200
 const groupMetaKeys = new Set(['directory', 'description', 'site_category', 'siteCategory', 'status'])
 
-export const starterSeedYaml = `# Plan starter articles here, then click Preview seed.
-# Runs only when explicitly requested. Existing articles are never overwritten.
-# Removing an entry does not delete its article. Keep this plan for reference.
-# Each group under seed: creates or matches a portal category automatically.
+export const exampleSeedYaml = `seed:
+  Frameworks:
+    - Actix Web
+    - FastAPI
+    - Phoenix
 
-seed:
-  Core Concepts:
-    "Overview":
-      summary: "High-level introduction to this topic."
-    "Key Terminology": {}
+  Guides:
+    "Getting Started":
+      summary: "Beginner walkthrough covering installation and first steps."
+      status: wanted
 `
 
 function plainDoc(paragraphs) {
@@ -73,18 +73,29 @@ export function parseWikiSeedYaml(rawText) {
   for (const [rawGroup, groupValue] of Object.entries(root)) {
     const groupName = inputText(rawGroup).slice(0, 80)
     if (!groupName) continue
-    if (!groupValue || typeof groupValue !== 'object' || Array.isArray(groupValue)) {
-      throw fail(400, `Group "${groupName}" must map article titles to settings (e.g. "${groupName}": { "Article": {} }).`, 'seedYaml')
+    if (!groupValue || typeof groupValue !== 'object') {
+      throw fail(400, `Group "${groupName}" must list article titles (either "- Title" bullets or "Title": {} entries).`, 'seedYaml')
     }
-    const groupDescription = typeof groupValue.description === 'string' ? inputText(groupValue.description).slice(0, 400) : ''
-    const groupSiteCategory = typeof (groupValue.site_category ?? groupValue.siteCategory) === 'string'
+    const isList = Array.isArray(groupValue)
+    const groupDescription = !isList && typeof groupValue.description === 'string' ? inputText(groupValue.description).slice(0, 400) : ''
+    const groupSiteCategory = !isList && typeof (groupValue.site_category ?? groupValue.siteCategory) === 'string'
       ? inputText(groupValue.site_category ?? groupValue.siteCategory)
       : ''
-    const groupStatus = groupValue.status === 'stub' ? 'stub' : 'wanted'
+    const groupStatus = !isList && groupValue.status === 'stub' ? 'stub' : 'wanted'
     groups.push({ name: groupName, description: groupDescription })
 
-    for (const [rawTitle, config] of Object.entries(groupValue)) {
-      if (groupMetaKeys.has(rawTitle)) continue
+    const rawItems = isList
+      ? groupValue.flatMap(item => {
+          if (typeof item === 'string') return [[item, {}]]
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            if (typeof item.title === 'string') return [[item.title, item]]
+            return Object.entries(item)
+          }
+          return []
+        })
+      : Object.entries(groupValue).filter(([key]) => !groupMetaKeys.has(key))
+
+    for (const [rawTitle, config] of rawItems) {
       const title = inputText(rawTitle)
       if (!title || title.length > 150) {
         throw fail(400, `Article titles must be between 1 and 150 characters (check "${rawTitle.slice(0, 40)}").`, 'seedYaml')

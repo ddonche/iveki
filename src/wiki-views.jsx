@@ -1130,22 +1130,80 @@ export function WikiMaintenancePage({ portal, status, articles, counts, canCreat
   </div>
 }
 
-export function WikiSeedPage({ portal, categories, yamlText, draft, preview, error }) {
+export function WikiSeedPage({ portal, categories, yamlText, exampleYaml, draft, preview, error }) {
   const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
+  const simpleExample = `seed:\n  Frameworks:\n    - Actix Web\n    - FastAPI\n    - Phoenix`
+  const detailedExample = `seed:\n  Vaults:\n    "Vault 101": {}\n    "Vault 111":\n      summary: "A Vault-Tec shelter featured in Fallout 4."\n      subject: "Vault 111"\n      status: wanted`
   const content = <Panel className="form-card wiki-seed-card">
     <PageHeading title="Seed wiki"
-      description="Plan starter wanted pages with a Sheriff-style YAML blueprint. Preview before creating."
+      description="Batch-create planned Wanted pages (and portal categories) from a YAML outline."
       actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
-    <Panel className="wiki-network-note">
-      <p>Runs only when you preview and confirm. Existing articles are never overwritten, and removing an entry from this YAML never deletes an article.{portal ? ' Each group under seed: creates or matches a portal category automatically.' : ''}</p>
+    <Panel className="wiki-seed-steps" aria-label="How wiki seeding works">
+      <ol>
+        <li><strong>Pick a default site-wide category</strong> below. Every seeded page uses it unless overridden.</li>
+        <li><strong>Write a YAML list, paste a Sheriff seed file, or upload a <code>.yaml</code> file</strong> into the box below.</li>
+        <li><strong>Click Preview seed</strong> to review what will be created, then confirm. Existing articles are <strong>never</strong> overwritten, and removing a line never deletes an article.</li>
+      </ol>
+    </Panel>
+    <Panel as="details" className="wiki-seed-guide" open={!preview && !yamlText.trim()}>
+      <summary>How to format your seed YAML<Icon name="chevronDown" size={15} /></summary>
+      <div className="wiki-seed-guide-body">
+        <div className="wiki-seed-examples">
+          <div>
+            <h3>Quick list (easiest to type)</h3>
+            <pre><code>{simpleExample}</code></pre>
+          </div>
+          <div>
+            <h3>With summaries &amp; Sheriff options</h3>
+            <pre><code>{detailedExample}</code></pre>
+          </div>
+        </div>
+        <dl className="wiki-seed-reference">
+          <div>
+            <dt>Group name (e.g. <code>Frameworks:</code>)</dt>
+            <dd>{portal ? 'Automatically creates or matches a portal category in this wiki.' : 'Organizes your entries inside the seed file.'}</dd>
+          </div>
+          <div>
+            <dt><code>- Title</code> or <code>"Title": {'{}'}</code></dt>
+            <dd>Creates a <strong>Wanted page</strong> with that title. Wrap titles containing punctuation (like <code>"ASP.NET Core"</code> or <code>"C#: Overview"</code>) in double quotes.</dd>
+          </div>
+          <div>
+            <dt><code>summary</code> (optional)</dt>
+            <dd>Starter note shown on the wanted page so contributors know what to write.</dd>
+          </div>
+          <div>
+            <dt><code>subject</code> (optional)</dt>
+            <dd>Links the page to an existing shared Subject (or creates one with that name).</dd>
+          </div>
+          <div>
+            <dt><code>status</code> (optional)</dt>
+            <dd><code>wanted</code> (default) or <code>stub</code>.</dd>
+          </div>
+          <div>
+            <dt><code>categories</code> &amp; <code>directory</code> (Sheriff compatible)</dt>
+            <dd>Extra topic tags are noted on the starter page; <code>directory</code> is ignored cleanly so Sheriff seed files paste straight in. Use <strong>2 spaces</strong> for indentation (no tabs).</dd>
+          </div>
+        </dl>
+      </div>
     </Panel>
     {error && <p className="form-error" role="alert">{error.message}</p>}
-    <form className="wiki-seed-form" method="post" action={action}>
+    <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-form="">
       <CategoryFields categories={categories} selection={draft ?? {}} error={error} portal={portal} />
-      <label className="field">Seed YAML
-        <textarea name="seedYaml" className="wiki-seed-textarea" rows={16} spellCheck={false} required
-          defaultValue={yamlText} aria-invalid={error?.field === 'seedYaml' || undefined} />
-      </label>
+      <div className="field">
+        <div className="wiki-seed-toolbar">
+          <label htmlFor="wiki-seed-yaml">Seed YAML</label>
+          <div className="wiki-seed-toolbar-actions">
+            <input type="file" accept=".yaml,.yml,.txt,text/yaml,text/plain" data-seed-file="" hidden />
+            <Action type="button" size="small" data-seed-upload="">Upload .yaml</Action>
+            <Action type="button" size="small" data-seed-example={exampleYaml}>Insert example</Action>
+            <Action type="button" size="small" data-seed-clear="">Clear</Action>
+          </div>
+        </div>
+        <textarea id="wiki-seed-yaml" name="seedYaml" className="wiki-seed-textarea" rows={16} spellCheck={false} required
+          placeholder={simpleExample} defaultValue={yamlText}
+          aria-invalid={error?.field === 'seedYaml' || undefined} data-seed-textarea="" />
+        <p className="field-message" role="status" data-seed-status="" />
+      </div>
       <div className="wiki-actions">
         <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview seed</Action>
         {preview && preview.toCreate.length > 0 && (

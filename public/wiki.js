@@ -466,3 +466,36 @@ for (const picker of document.querySelectorAll('[data-wiki-subject-picker]')) {
     void fetchSuggestions()
   })
 }
+
+for (const seedForm of document.querySelectorAll('[data-wiki-seed-form]')) {
+  const textarea = seedForm.querySelector('[data-seed-textarea]')
+  const fileInput = seedForm.querySelector('[data-seed-file]')
+  const uploadButton = seedForm.querySelector('[data-seed-upload]')
+  const exampleButton = seedForm.querySelector('[data-seed-example]')
+  const clearButton = seedForm.querySelector('[data-seed-clear]')
+  const status = seedForm.querySelector('[data-seed-status]')
+
+  uploadButton?.addEventListener('click', () => fileInput?.click())
+  fileInput?.addEventListener('change', async () => {
+    const file = fileInput.files?.[0]
+    fileInput.value = ''
+    if (!file) return
+    if (file.size > 100000) {
+      status.textContent = 'Choose a YAML file under 100 KB.'
+      return
+    }
+    textarea.value = await file.text()
+    status.textContent = `Loaded ${file.name}. Click Preview seed to check your plan.`
+    textarea.focus()
+  })
+  exampleButton?.addEventListener('click', () => {
+    textarea.value = exampleButton.dataset.seedExample ?? ''
+    status.textContent = 'Inserted example YAML. Edit it to match your wiki, then click Preview seed.'
+    textarea.focus()
+  })
+  clearButton?.addEventListener('click', () => {
+    textarea.value = ''
+    status.textContent = ''
+    textarea.focus()
+  })
+}
