@@ -1130,28 +1130,51 @@ export function WikiMaintenancePage({ portal, status, articles, counts, canCreat
   </div>
 }
 
-export function WikiSeedPage({ portal, categories, yamlText, draft, preview, error }) {
+function SeedGroupCard({ portal, group, canRemove }) {
+  return <Panel className="wiki-seed-group" data-seed-group="">
+    <div className="wiki-seed-group-header">
+      <label className="field">
+        {portal ? 'Portal category' : 'Group name (optional)'}
+        <input name="seedCategory" maxLength={80} required={Boolean(portal)}
+          list={portal ? 'wiki-seed-existing-categories' : undefined}
+          placeholder={portal ? 'e.g. Styles, Frameworks, Vaults' : 'e.g. Core Topics'}
+          defaultValue={group?.category ?? ''} />
+      </label>
+      <Action type="button" size="small" icon="close" data-remove-seed-group=""
+        aria-label="Remove category" title="Remove category" hidden={!canRemove} />
+    </div>
+    <label className="field">
+      Article titles (one per line or separated by commas)
+      <textarea name="seedTitles" rows={5}
+        placeholder={'Brazilian Jiu Jitsu\nKarate\nKung Fu\n\n(or: Brazilian Jiu Jitsu, Karate, Kung Fu)'}
+        defaultValue={group?.titles ?? ''} />
+    </label>
+  </Panel>
+}
+
+export function WikiSeedPage({ portal, categories, portalCategories = [], groups, draft, preview, error }) {
   const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
-  const example = `Frameworks:\n  - Actix Web\n  - FastAPI\n  - Phoenix`
+  const list = groups?.length ? groups : [{ category: '', titles: '' }]
   const content = <Panel className="form-card wiki-seed-card">
     <PageHeading title="Seed wiki"
-      description={portal
-        ? 'Add categories and the wanted article titles you want under each one. Existing articles are never overwritten.'
-        : 'Add groups and the wanted article titles you want created. Existing articles are never overwritten.'}
+      description="Quickly queue up Wanted pages by category. Existing articles are never overwritten."
       actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
-    <div className="wiki-seed-example">
-      <p className="muted">Format: put a {portal ? 'portal category' : 'group'} name, then indent each article title with <code>- </code> below it.</p>
-      <pre><code>{example}</code></pre>
-    </div>
     {error && <p className="form-error" role="alert">{error.message}</p>}
-    <form className="wiki-seed-form" method="post" action={action}>
+    <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-builder="">
       <CategoryFields categories={categories} selection={draft ?? {}} error={error} portal={portal} />
-      <label className="field">Categories and article titles (YAML)
-        <textarea name="seedYaml" className="wiki-seed-textarea" rows={14} spellCheck={false} required
-          placeholder={example} defaultValue={yamlText}
-          aria-invalid={error?.field === 'seedYaml' || undefined} />
-      </label>
+      {portal && portalCategories.length > 0 && <datalist id="wiki-seed-existing-categories">
+        {portalCategories.map(cat => <option key={cat.id} value={cat.name} />)}
+      </datalist>}
+      <div className="wiki-seed-groups" data-seed-groups="">
+        {list.map((group, index) => <SeedGroupCard key={index} portal={portal} group={group} canRemove={list.length > 1} />)}
+      </div>
+      <template data-seed-group-template="">
+        <SeedGroupCard portal={portal} group={{ category: '', titles: '' }} canRemove />
+      </template>
       <div className="wiki-actions">
+        <Action type="button" icon="plus" data-add-seed-group="">
+          {portal ? 'Add portal category' : 'Add group'}
+        </Action>
         <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview</Action>
         {preview && preview.toCreate.length > 0 && (
           <Action type="submit" name="seedAction" value="apply" tone="primary" icon="plus">
@@ -1163,7 +1186,7 @@ export function WikiSeedPage({ portal, categories, yamlText, draft, preview, err
         <h2 id="wiki-seed-preview-title">Preview</h2>
         <div className="wiki-seed-preview-stats">
           {portal && <span><strong>{count.format(preview.categoriesToCreate.length)}</strong> new portal {preview.categoriesToCreate.length === 1 ? 'category' : 'categories'}</span>}
-          <span><strong>{count.format(preview.toCreate.length)}</strong> {preview.toCreate.length === 1 ? 'page' : 'pages'} to create</span>
+          <span><strong>{count.format(preview.toCreate.length)}</strong> wanted {preview.toCreate.length === 1 ? 'page' : 'pages'} to create</span>
           <span><strong>{count.format(preview.skipped.length)}</strong> skipped</span>
         </div>
         {preview.categoriesToCreate.length > 0 && <div className="wiki-seed-preview-group">
@@ -1179,7 +1202,7 @@ export function WikiSeedPage({ portal, categories, yamlText, draft, preview, err
               <div className="wiki-seed-preview-row">
                 <div>
                   <strong>{entry.title}</strong>
-                  <span className="muted"> · {entry.groupName}</span>
+                  {entry.groupName && <span className="muted"> · {entry.groupName}</span>}
                 </div>
                 <Badge tone="attention">Wanted</Badge>
               </div>

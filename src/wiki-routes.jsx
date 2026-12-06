@@ -15,7 +15,7 @@ import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPatte
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
-import { applyWikiSeed, previewWikiSeed } from './wiki-seed.js'
+import { applyWikiSeed, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
 
@@ -487,16 +487,19 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     if (portal && !portal.wiki_enabled) {
       return wikiPage(res, 'Seed wiki', <PortalWikiDisabled portal={portal} wikiPanel="seed" title="Seed wiki" />)
     }
-    const categories = await wikiCategories(db)
+    const [categories, portalCategories] = await Promise.all([
+      wikiCategories(db),
+      portal ? wikiCategories(db, portal) : [],
+    ])
     const posted = req.method === 'POST' ? req.body ?? {} : undefined
-    const yamlText = posted ? (typeof posted.seedYaml === 'string' ? posted.seedYaml : '') : (portal?.wiki_seed_yaml || '')
+    const groups = posted ? seedGroupsFromInput(posted) : seedGroupsFromStored(portal?.wiki_seed_yaml)
     let preview = null
     let error
     if (posted) {
       try {
         if (posted.seedAction === 'apply') {
           const result = await applyWikiSeed(db, actor, {
-            portal, yamlText, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
+            portal, groups, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
           })
           const summary = new URLSearchParams({
             seeded: String(result.createdCount),
@@ -506,14 +509,14 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
           return res.redirect(303, `${wikiWantedPath(portal?.slug)}?${summary}`)
         }
         preview = await previewWikiSeed(db, {
-          portal, yamlText, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
+          portal, groups, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
         })
       } catch (failure) {
         if (!failure.field) throw failure
         error = failure
       }
     }
-    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, yamlText, draft: posted, preview, error }} />, error?.status)
+    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, portalCategories, groups, draft: posted, preview, error }} />, error?.status)
   }
 
   app.get([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)

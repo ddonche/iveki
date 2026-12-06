@@ -4124,41 +4124,35 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await htmlAs(null, '/wiki/stubs'), /Express/)
 
     // 2. Non-owner is blocked from seeding another member's portal wiki
-    const seedYaml = [
-      '# Sheriff-style starter seed (supports both map and simple bullet list syntax)',
-      'seed:',
-      '  Frameworks:',
-      '    directory: content/frameworks',
-      '    "Actix Web": {}',
-      '    "Express": {}',
-      '    "FastAPI":',
-      '      summary: "Modern Python web framework built on ASGI."',
-      '      categories: ["Python", "API"]',
-      '  Languages:',
-      '    - Rust',
-    ].join('\n')
-    assert.equal((await sendAs(writer, `${portalPath}/settings/wiki/seed`, {
-      categoryId: comp.id, seedYaml, seedAction: 'preview',
-    })).status, 403)
+    const seedForm = [
+      ['categoryId', comp.id],
+      ['seedCategory', 'Frameworks'],
+      ['seedTitles', 'Actix Web, Express\nFastAPI'],
+      ['seedCategory', 'Languages'],
+      ['seedTitles', 'Rust'],
+    ]
+    assert.equal((await sendAs(writer, `${portalPath}/settings/wiki/seed`, [
+      ...seedForm, ['seedAction', 'preview'],
+    ])).status, 403)
 
     // 3. Preview seed: creates Frameworks + Languages categories, creates Actix Web + FastAPI + Rust, skips existing Express
-    const previewRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, {
-      categoryId: comp.id, seedYaml, seedAction: 'preview',
-    })
+    const previewRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ...seedForm, ['seedAction', 'preview'],
+    ])
     assert.equal(previewRes.status, 200)
     const previewHtml = await previewRes.text()
     assert.match(previewHtml, /<strong>2<\/strong> new portal categories/)
-    assert.match(previewHtml, /<strong>3<\/strong> pages to create/)
+    assert.match(previewHtml, /<strong>3<\/strong> wanted pages to create/)
     assert.match(previewHtml, /<strong>1<\/strong> skipped/)
     assert.match(previewHtml, /Actix Web/)
     assert.match(previewHtml, /FastAPI/)
     assert.match(previewHtml, /Rust/)
     assert.match(previewHtml, /Frameworks/)
 
-    // 4. Apply seed: creates categories + wanted pages without overwriting Express, persists blueprint
-    const applyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, {
-      categoryId: comp.id, seedYaml, seedAction: 'apply',
-    })
+    // 4. Apply seed: creates categories + wanted pages without overwriting Express, persists groups
+    const applyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ...seedForm, ['seedAction', 'apply'],
+    ])
     assert.equal(applyRes.status, 303)
     const wantedRedirect = applyRes.headers.get('location')
     assert.match(wantedRedirect, new RegExp(`^${portalPath}/wiki/wanted\\?seeded=3&skipped=1&categories=2$`))
@@ -4169,13 +4163,13 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(wantedListHtml, /Rust/)
     assert.match(wantedListHtml, /Wanted pages \(3\)/)
 
-    // Blueprint persists in portal Seed settings
+    // Saved groups persist in portal Seed settings
     assert.match(await htmlAs(owner, `${portalPath}/settings/wiki/seed`), /Actix Web/)
 
     // Wanted pages stay out of Recent articles & portal All articles, while showing on /wiki/wanted & in local category
     const portalHomeWiki = await htmlAs(null, `${portalPath}/wiki`)
     assert.match(portalHomeWiki, /Express/)
-    assert.doesNotMatch(portalHomeWiki, /Modern Python web framework built on ASGI\./)
+    assert.doesNotMatch(portalHomeWiki, /Planned article for FastAPI/)
     const localCatHtml = await htmlAs(writer, `${portalPath}/wiki/local/frameworks`)
     assert.match(localCatHtml, /Wanted pages in Frameworks/)
     assert.match(localCatHtml, /FastAPI/)
