@@ -221,7 +221,7 @@ export async function getForumTopicsById(db, ids) {
 export function topicInput(input, { newTopic = false } = {}) {
   const title = inputText(input.title)
   if (!title || title.length > 150) throw fail(400, 'Enter a topic title of up to 150 characters.', 'title')
-  const designation = newTopic ? readDesignation(input.designation ?? 'opinion')
+  const designation = newTopic ? readDesignation(input.designation ?? 'post')
     : input.designation == null || input.designation === '' ? null : readDesignation(input.designation)
   return { title, designation, tags: forumTags(input), ...forumWriting(input, 'topic') }
 }

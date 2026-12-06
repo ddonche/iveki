@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
 import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiPath } from './links.js'
-import { designations } from './designations.js'
+import { designations, forumDesignations, postDesignations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
 import { documentLimits, forumImagePath, forumMedia, parseForumDocument } from './forum-document.js'
@@ -602,12 +602,15 @@ function NeedsReply() {
   return <p className="needs-reply" data-needs-reply="">Needs a reply</p>
 }
 
-const designationTones = { opinion: 'success', claim: 'info', question: 'question', issue: 'attention' }
+const designationTones = { quote: 'info', question: 'question', issue: 'attention', opinion: 'success', claim: 'info' }
 
 function DiscussionBadges({ item, href }) {
   const { designation, resolution } = item
-  if (!designation) return null
-  const badge = <Badge tone={designationTones[designation]} data-designation={designation}>{designations[designation]}</Badge>
+  if (!designation || designation === 'post') return null
+  const badge = <Badge tone={designationTones[designation]} data-designation={designation}>
+    {designation === 'quote' && <Icon name="blockquote" size={12} />}
+    {designations[designation]}
+  </Badge>
   if (designation !== 'issue') return badge
   return <div className="discussion-badges">
     {badge}
@@ -713,7 +716,16 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
           <ContentActions item={item} kind={kind} href={href} />
         </div>
       </header>
-      <DiscussionBody item={item} forum={topic} listOnly={!topic} />
+      {item.designation === 'quote' && !topic ? (
+        <figure className="quote-post-figure">
+          <blockquote className="quote-post-body">
+            <DiscussionBody item={item} forum={false} listOnly />
+          </blockquote>
+          {item.quote_attribution && <figcaption className="quote-post-attribution">— {item.quote_attribution}</figcaption>}
+        </figure>
+      ) : (
+        <DiscussionBody item={item} forum={topic} listOnly={!topic} />
+      )}
       {topic && <TopicTags tags={item.tags} path={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
         : forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
@@ -938,10 +950,14 @@ function ForumTagsField({ value }) {
   </div>
 }
 
-export function DesignationSelect({ unclassified = false, ...props }) {
-  return <select name="designation" {...props}>
+export function DesignationSelect({ unclassified = false, options = postDesignations, defaultValue, ...props }) {
+  const entries = Object.entries(options)
+  if (defaultValue && Object.hasOwn(designations, defaultValue) && !Object.hasOwn(options, defaultValue)) {
+    entries.push([defaultValue, designations[defaultValue]])
+  }
+  return <select name="designation" defaultValue={defaultValue} {...props}>
     {unclassified && <option value="">Unspecified</option>}
-    {Object.entries(designations).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    {entries.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
   </select>
 }
 
@@ -952,19 +968,58 @@ function QuestionFilters({ pathFor, filter }) {
   </nav>
 }
 
-function Composer({ mode, filter, compactTools }) {
+const composerModes = [
+  { value: 'post', label: 'Post', icon: 'edit', placeholder: 'Share a thought, question, quote, or link…' },
+  { value: 'question', label: 'Question', icon: 'question', placeholder: 'Ask a question…' },
+  { value: 'quote', label: 'Quote', icon: 'blockquote', placeholder: 'Enter a quote…' },
+]
+
+function Composer({ actor, mode, filter }) {
   const question = ['questions', 'unanswered'].includes(filter)
-  const source = question || filter === 'needs-reply' ? filter : mode
-  return <Panel as="form" className="ui-panel-inset composer" action="/posts" method="post">
+  const quote = filter === 'quote'
+  const initialMode = question ? 'question' : quote ? 'quote' : 'post'
+  const initialPlaceholder = composerModes.find(entry => entry.value === initialMode).placeholder
+  const source = question || quote || filter === 'needs-reply' ? filter : mode
+  return <Panel as="form" className="ui-panel-inset composer" action="/posts" method="post" data-post-composer>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
-    <label className="visually-hidden" htmlFor="body">Create a post</label>
-    <MentionInput rows={2} id="body" name="body" placeholder="What would you like to discuss?" required maxLength={5000} />
-    <MediaComposer mode="post" compactTools={compactTools} />
-    <EditorActions>
-      <label className="visually-hidden" htmlFor="designation">Post type</label>
-      <DesignationSelect id="designation" defaultValue={question ? 'question' : 'opinion'} />
-      <Action tone="primary">Post</Action>
-    </EditorActions>
+    <input type="hidden" name="designation" defaultValue={initialMode} data-composer-designation />
+    <div className="composer-top">
+      {actor && <Avatar user={actor} />}
+      <div className="composer-fields">
+        <label className="visually-hidden" htmlFor="body">Create a post</label>
+        <MentionInput rows={2} id="body" name="body" placeholder={initialPlaceholder} required maxLength={5000} />
+        <div className="composer-attribution" data-quote-attribution-row hidden={!quote}>
+          <span className="composer-attribution-dash" aria-hidden="true">—</span>
+          <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
+            placeholder="Attribution (optional, e.g. Nathaniel Hawthorne)" aria-label="Quote attribution" />
+        </div>
+      </div>
+    </div>
+    <div className="media-composer composer-media" data-media-composer="post">
+      <input type="hidden" name="images" defaultValue="[]" />
+      <input type="hidden" name="hidePreview" defaultValue="0" />
+      <input type="file" data-media-file accept="image/png,image/jpeg,image/webp" multiple hidden />
+      <div className="media-drafts" data-media-drafts />
+      <p className="media-status" data-media-status role="status"></p>
+      <div className="composer-toolbar">
+        <div className="composer-tools" role="group" aria-label="Post options">
+          {composerModes.map(({ value, label, icon, placeholder }) => (
+            <button key={value} type="button" className="composer-pill" data-composer-mode={value}
+              data-composer-placeholder={placeholder} aria-pressed={initialMode === value ? 'true' : 'false'}>
+              <Icon name={icon} size={15} />
+              <span>{label}</span>
+            </button>
+          ))}
+          <button type="button" className="composer-pill" data-add-image aria-label="Add images">
+            <Icon name="image" size={15} />
+            <span>Media</span>
+          </button>
+          <EmojiButton className="composer-pill composer-emoji-pill" />
+          <button type="button" className="composer-pill" data-toggle-preview hidden>Hide link preview</button>
+        </div>
+        <Action tone="primary">Post</Action>
+      </div>
+    </div>
   </Panel>
 }
 
@@ -1029,9 +1084,9 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
   const portals = mode === 'portals'
   const path = portals ? '/following/portals' : following ? '/following' : discoverPath(filter)
   const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
-    : ({ opinion: 'There are no public opinions yet.', questions: 'There are no public questions yet.',
-      unanswered: 'No unanswered questions.', 'needs-reply': 'No posts or topics need a reply.',
-      wiki: 'There are no public Wiki articles yet.' })[filter] ?? 'There are no public posts yet.'
+    : ({ opinion: 'There are no public opinions yet.', quote: 'There are no public quotes yet.',
+      questions: 'There are no public questions yet.', unanswered: 'No unanswered questions.',
+      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.' })[filter] ?? 'There are no public posts yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label="Explore Iveki">
       <HomeSidebar {...{ actor, portalCounts, recommendedPortals, canJoinPortals }} />
@@ -1050,7 +1105,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
           <Tabs aria-label="Feed filters">
             <a href="/" aria-current={path === '/' ? 'page' : undefined}>Hot Content</a>
             <a href={discoverPath('questions')} aria-current={filter === 'questions' ? 'page' : undefined}>Questions</a>
-            <a href={discoverPath('opinion')} aria-current={filter === 'opinion' ? 'page' : undefined}>Opinions</a>
+            <a href={discoverPath('quote')} aria-current={filter === 'quote' ? 'page' : undefined}>Quotes</a>
             <a href={discoverPath('unanswered')} aria-current={filter === 'unanswered' ? 'page' : undefined}>Unanswered</a>
             <a href={discoverPath('wiki')} aria-current={filter === 'wiki' ? 'page' : undefined}>Wiki</a>
           </Tabs>
@@ -1062,7 +1117,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
             {actor && <a href="/following/portals" aria-current={portals ? 'page' : undefined}>Portals</a>}
           </nav>
         </Panel>
-        {canPost && <Composer mode={mode} filter={filter} compactTools />}
+        {canPost && <Composer actor={actor} mode={mode} filter={filter} />}
         {actor && <p className="visually-hidden" role="status" data-portal-follow-status />}
         <ActivityList feed={feed} empty={empty} path={path} featured={featured}
           moreLabel={filter === 'wiki' ? 'Older articles' : mode === 'discover' ? 'Older posts' : 'Older activity'} />
@@ -1255,7 +1310,7 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
             {direction === 'followers' ? 'Followers' : direction === 'following' ? 'Following' : 'Activity'}
           </h2>
           <div data-own-posts={!direction && own ? profile.id : undefined}>
-            {canPost && <Composer mode="profile" />}
+            {canPost && <Composer actor={actor} mode="profile" />}
             {direction
               ? <PeopleList people={items} label={direction}
                 empty={direction === 'followers' ? 'No followers yet.' : 'This member isn’t following anyone yet.'} />
@@ -1520,8 +1575,19 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
             </>}
           {topic && <ForumTagsField value={draft?.tags ?? item.tags?.join(', ')} />}
           {kind !== 'reply' && <label className="field">{topic ? 'Topic type' : 'Post type'}
-            <DesignationSelect unclassified={kind === 'topic' && !item.designation} defaultValue={draft?.designation ?? item.designation ?? ''} />
+            <DesignationSelect options={topic ? forumDesignations : postDesignations}
+              unclassified={kind === 'topic' && !item.designation}
+              defaultValue={draft?.designation ?? item.designation ?? ''}
+              data-edit-designation={!topic ? '' : undefined} />
           </label>}
+          {!topic && kind === 'post' && <div className="composer-attribution" data-quote-attribution-row
+            hidden={(draft?.designation ?? item.designation) !== 'quote'}>
+            <span className="composer-attribution-dash" aria-hidden="true">—</span>
+            <input type="text" name="quoteAttribution" maxLength={160}
+              disabled={(draft?.designation ?? item.designation) !== 'quote'}
+              defaultValue={draft?.quoteAttribution ?? item.quote_attribution ?? ''}
+              placeholder="Attribution (optional, e.g. Nathaniel Hawthorne)" aria-label="Quote attribution" />
+          </div>}
         </> : <p>{kind === 'reply' ? 'Your reply will be removed. Any responses below it will stay visible.' : `This ${kind} and its discussion will be removed.`}</p>}
         <p className="form-error" role="alert" data-content-action-error>{error}</p>
         {editing ? <EditorActions alignEnd>
@@ -1545,7 +1611,7 @@ export function QuotePage({ original, draft, error }) {
       <MediaComposer mode="post" draft={draft} />
       <QuotePreview original={original} />
       <label className="field">Post type
-        <DesignationSelect defaultValue={draft?.designation ?? 'opinion'} />
+        <DesignationSelect options={postDesignations} defaultValue={draft?.designation ?? 'post'} />
       </label>
       <p className="form-error" role="alert" data-content-action-error>{error}</p>
       <EditorActions alignEnd>
@@ -2215,7 +2281,7 @@ export function ForumTopicForm({ portal, article, categories = [], sections, sel
           </select>
         </label>}
         <label className="field">Topic type
-          <DesignationSelect defaultValue={draft?.designation ?? (question ? 'question' : 'opinion')}
+          <DesignationSelect options={forumDesignations} defaultValue={draft?.designation ?? (question ? 'question' : 'post')}
             aria-invalid={error?.field === 'designation' || undefined}
             aria-describedby={error?.field === 'designation' ? errorId : undefined} />
         </label>

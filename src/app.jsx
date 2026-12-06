@@ -39,6 +39,7 @@ function forumPage(res, ...args) {
 function discoveryView({ type, filter }) {
   if (type === 'question') return filter === 'unanswered' ? 'unanswered' : 'questions'
   if (type === 'opinion') return 'opinion'
+  if (type === 'quote') return 'quote'
   if (type === 'wiki') return 'wiki'
   return filter === 'needs-reply' ? 'needs-reply' : undefined
 }
@@ -236,7 +237,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const featured = mode === 'discover' && !filter && !olderPage
       ? selectDiscussionNeedingReply(feed.items.filter(item => item.id), activity) : null
     const title = ({ following: 'Following', portals: 'Portals' })[mode]
-      ?? ({ opinion: 'Opinions', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply', wiki: 'Wiki articles' })[filter] ?? 'Discover'
+      ?? ({ opinion: 'Opinions', quote: 'Quotes', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply', wiki: 'Wiki articles' })[filter] ?? 'Discover'
     return page(res, title, actor,
       <Home actor={actor} feed={feed} mode={mode} canPost={canPost} filter={filter} title={title}
         featured={featured} reputation={settings?.reputation} portalCounts={portalCounts}
@@ -637,7 +638,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const id = await publishPost(db, actor, input, origin.origin)
     if (input.source === 'profile') return res.redirect(303, profilePath(actor.username ?? actor.id))
     const isQuestion = inputText(input.designation) === 'question'
+    const isQuote = inputText(input.designation) === 'quote'
     if (['questions', 'unanswered'].includes(input.source)) return res.redirect(303, discoverPath(isQuestion ? input.source : undefined))
+    if (input.source === 'quote') return res.redirect(303, discoverPath(isQuote ? 'quote' : undefined))
     if (input.source === 'needs-reply') return res.redirect(303, discoverPath(isQuestion ? 'questions' : 'needs-reply'))
     res.redirect(303, input.source === 'discover' ? '/' : postPath(id))
   })

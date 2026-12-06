@@ -1,10 +1,29 @@
 import { fail } from './accounts.js'
 
-export const designations = { opinion: 'Opinion', claim: 'Claim', question: 'Question', issue: 'Issue' }
+export const designations = {
+  post: 'Post',
+  quote: 'Quote',
+  question: 'Question',
+  issue: 'Issue',
+  opinion: 'Opinion',
+  claim: 'Claim',
+}
 
-export function readDesignation(value) {
-  if (typeof value !== 'string' || !Object.hasOwn(designations, value.trim())) {
-    throw fail(400, 'Choose Opinion, Claim, Question, or Issue.', 'designation')
+export const postDesignations = { post: 'Post', question: 'Question', quote: 'Quote' }
+export const forumDesignations = { post: 'Discussion', question: 'Question', issue: 'Issue' }
+
+export function readDesignation(value, allowed = designations) {
+  const clean = typeof value === 'string' ? value.trim() : ''
+  if (!clean) return 'post'
+  if (!Object.hasOwn(allowed, clean)) {
+    throw fail(400, 'Choose a valid post type.', 'designation')
   }
-  return value.trim()
+  return clean
+}
+
+export function readQuoteAttribution(value) {
+  if (typeof value !== 'string') return ''
+  const clean = value.trim()
+  if (clean.length > 160) throw fail(400, 'Use up to 160 characters for the attribution.', 'quoteAttribution')
+  return clean
 }

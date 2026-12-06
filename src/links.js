@@ -56,6 +56,7 @@ export function forumTopicListPath(path, { filter, tag, before }) {
 }
 export function discoverPath(filter) {
   if (filter === 'opinion') return '/?type=opinion'
+  if (filter === 'quote') return '/?type=quote'
   if (filter === 'questions') return '/?type=question'
   if (filter === 'unanswered') return '/?type=question&filter=unanswered'
   if (filter === 'wiki') return '/?type=wiki'

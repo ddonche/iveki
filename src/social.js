@@ -5,7 +5,7 @@ import { readActivityCursor, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
-import { readDesignation } from './designations.js'
+import { readDesignation, readQuoteAttribution } from './designations.js'
 import { withoutExternalReply } from './replies.js'
 import { withoutVisibleAnswer } from './answers.js'
 import { withoutResolution } from './issues.js'
@@ -15,7 +15,7 @@ import { listProfileContributions, portalWikiTopicRelations } from './portal-act
 import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
-  p.body, p.designation, p.title, p.rich_body, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
+  p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
   q.post_id IS NOT NULL AS is_quote, q.original_id AS quoted_post_id`
 const postRelations = `iveki.content c JOIN iveki.posts p ON p.content_id = c.id
   JOIN iveki.profiles a ON a.account_id = c.author_id
@@ -174,9 +174,9 @@ async function getTimeline(db, accountId, before, mode, filter) {
 
 export async function getFeed(db, mode, accountId = null, before = null, filter) {
   if (filter === 'wiki') return listRecentWikiArticles(db, before)
-  if (filter !== 'opinion') return getTimeline(db, accountId, before, mode, filter)
-  const values = []
-  let sql = `${postSelect} AND c.parent_article_id IS NULL AND p.designation = 'opinion'`
+  if (filter !== 'opinion' && filter !== 'quote') return getTimeline(db, accountId, before, mode, filter)
+  const values = [filter]
+  let sql = `${postSelect} AND c.parent_article_id IS NULL AND p.designation = $1`
   if (typeof before === 'string' && uuidPattern.test(before)) {
     values.push(before)
     sql += ` AND (c.created_at, c.id) < (
@@ -277,7 +277,9 @@ export async function listWikiDiscussions(db, articleId, { before, tag, filter }
 export function postInput(input, media) {
   const body = inputText(input.body)
   if ((!body && !media?.images.length) || body.length > 5000) throw fail(400, 'Enter a post of up to 5,000 characters or attach an image.')
-  return { body: body || 'Image attachment', designation: readDesignation(input.designation) }
+  const designation = readDesignation(input.designation)
+  const quoteAttribution = designation === 'quote' ? readQuoteAttribution(input.quoteAttribution) : ''
+  return { body: body || 'Image attachment', designation, quoteAttribution }
 }
 
 export function wikiTopicInput(input, media) {
@@ -288,7 +290,7 @@ export function wikiTopicInput(input, media) {
 export async function publishPost(db, actor, input, siteOrigin, { quoteId, articleId } = {}) {
   const media = readPostMedia(input)
   const writing = articleId ? wikiTopicInput(input, media) : postInput(input, media)
-  const { body, designation, title, document, imageIds, tags, linkText = body } = writing
+  const { body, designation, quoteAttribution = '', title, document, imageIds, tags, linkText = body } = writing
   return transaction(db, async client => {
     await authorizeWrite(client, actor, articleId ? 'discussion.reply' : 'post.create')
     if (quoteId) await lockPublicPost(client, quoteId)
@@ -303,8 +305,8 @@ export async function publishPost(db, actor, input, siteOrigin, { quoteId, artic
     const { rows: [content] } = await client.query(`
       INSERT INTO iveki.content (kind, author_id, owner_id, parent_article_id)
       VALUES ('post', $1, $1, $2) RETURNING id`, [actor.id, articleId ?? null])
-    await client.query('INSERT INTO iveki.posts (content_id, designation, body, title, rich_body, tags) VALUES ($1, $2, $3, $4, $5, $6)',
-      [content.id, designation, body, title ?? null, document ? JSON.stringify(document) : null, tags ?? []])
+    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, title, rich_body, tags) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [content.id, designation, quoteAttribution, body, title ?? null, document ? JSON.stringify(document) : null, tags ?? []])
     await savePostMedia(client, actor.id, content.id, media)
     if (imageIds?.length) await attachForumImages(client, actor.id, content.id,
       [...new Set([...imageIds, ...media.images.map(image => image.id)])])

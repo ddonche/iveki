@@ -59,8 +59,9 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
         RETURNING content_id`, [id, topic.body, topic.designation, topic.title, topic.document && JSON.stringify(topic.document), topic.tags])
     } else {
       const post = writing = postInput(input, media)
-      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3 WHERE content_id = $1
-        AND (body, designation) IS DISTINCT FROM ($2, $3) RETURNING content_id`, [id, post.body, post.designation])
+      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, quote_attribution = $4 WHERE content_id = $1
+        AND (body, designation, quote_attribution) IS DISTINCT FROM ($2, $3, $4) RETURNING content_id`,
+      [id, post.body, post.designation, post.quoteAttribution])
     }
     const mediaChanged = media && await savePostMedia(client, actor.id, id, media, content.postMedia)
     if (!result.rowCount && !mediaChanged) return

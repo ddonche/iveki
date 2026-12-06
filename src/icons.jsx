@@ -52,11 +52,20 @@ function PortalGrid({ size, className, joined = false }) {
   </svg>
 }
 
+function QuestionCircle({ size, className, strokeWidth = 1.8 }) {
+  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="10" />
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+    <path d="M12 17h.01" />
+  </svg>
+}
+
 const icons = {
   search: Search, feed: House, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
   options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck,
   follow: UserPlus, following: UserCheck, join: PortalGrid, joined: (props) => <PortalGrid {...props} joined />,
-  history: History, edit: Pencil, settings: Settings, emoji: Smile, info: Info,
+  history: History, edit: Pencil, settings: Settings, emoji: Smile, info: Info, question: QuestionCircle,
   arrowUp: ArrowUp, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
   chevronUp: ChevronUp, chevronDown: ChevronDown, chevronRight: ChevronRight, replies: MessageSquare,
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,

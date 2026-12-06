@@ -139,6 +139,46 @@ function initComposer(shell) {
   }))
   render()
   shell.hidden = false
+  initComposerModes(form)
+}
+
+const modeForms = new WeakSet()
+
+function initComposerModes(form) {
+  if (!form || modeForms.has(form)) return
+  modeForms.add(form)
+  const designation = form.querySelector('[data-composer-designation]')
+  const modes = [...form.querySelectorAll('[data-composer-mode]')]
+  const attributionRow = form.querySelector('[data-quote-attribution-row]')
+  const attributionInput = attributionRow?.querySelector('input[name="quoteAttribution"]')
+  const body = form.elements.namedItem('body')
+
+  function syncAttribution(value) {
+    if (!attributionRow || !attributionInput) return
+    const isQuote = value === 'quote'
+    attributionRow.hidden = !isQuote
+    attributionInput.disabled = !isQuote
+  }
+
+  if (designation && modes.length) {
+    for (const button of modes) {
+      button.addEventListener('click', () => {
+        const next = button.dataset.composerMode
+        designation.value = next
+        for (const pill of modes) pill.setAttribute('aria-pressed', pill === button ? 'true' : 'false')
+        if (body && button.dataset.composerPlaceholder) body.placeholder = button.dataset.composerPlaceholder
+        syncAttribution(next)
+        if (next === 'quote' && body && !body.value) body.focus()
+      })
+    }
+    syncAttribution(designation.value)
+  }
+
+  const editSelect = form.querySelector('[data-edit-designation]')
+  if (editSelect) {
+    editSelect.addEventListener('change', () => syncAttribution(editSelect.value))
+    syncAttribution(editSelect.value)
+  }
 }
 
 const previewObserver = new IntersectionObserver(entries => {

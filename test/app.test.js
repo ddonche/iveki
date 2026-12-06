@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 37)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 38)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -700,7 +700,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const footer = /<\/main><footer class="site-footer">.*<nav aria-labelledby="footer-learn">.*>Learn<\/h2><a href="\/portals">Portals<\/a><a href="\/wiki">Wiki<\/a>/
     assert.match(home, footer)
     assert.match(await (await request('/portals')).text(), footer)
-    assert.match(home, /<nav class="ui-tabs" aria-label="Feed filters">.*>Hot Content<\/a>.*>Questions<\/a>.*>Opinions<\/a>.*>Unanswered<\/a>/)
+    assert.match(home, /<nav class="ui-tabs" aria-label="Feed filters">.*>Hot Content<\/a>.*>Questions<\/a>.*>Quotes<\/a>.*>Unanswered<\/a>/)
     assert.match(home, /<form\b(?=[^>]*\brole="search")(?=[^>]*\baction="\/search")[^>]*>/)
     assert.match(await (await request('/REGISTER/')).text(), /<form action="\/register" method="post">/)
     assert.equal((await request('/posts', { form: { body: 'No', designation: 'claim' } })).status, 401)
@@ -917,9 +917,8 @@ test('local account, authorization, profile and social workflows', async t => {
     const discover = await (await request('/')).text()
     assert.match(discover, /A later public post/)
     assert.match(discover, /&lt;script&gt;example/)
-    assert.match(discover, /<a href="\/\?type=opinion">Opinions<\/a>/)
+    assert.match(discover, /<a href="\/\?type=quote">Quotes<\/a>/)
     const opinions = await (await request('/?type=opinion')).text()
-    assert.match(opinions, /<a href="\/\?type=opinion" aria-current="page">Opinions<\/a>/)
     assert.match(opinions, /A later public post/)
     assert.doesNotMatch(opinions, /&lt;script&gt;example/)
     const following = await (await request('/following/', { cookie: alex })).text()
@@ -3768,6 +3767,60 @@ test('local account, authorization, profile and social workflows', async t => {
 
     const searchPeopleEmpty = await html('/search?q=uniquezebra&tab=people', reader)
     assert.match(searchPeopleEmpty, /No matching people\./)
+  })
+
+  await t.test('publishes plain posts and attributed Quote posts through the redesigned Composer', async () => {
+    const writer = await fixture('quote-writer', 'Quote Writer')
+    const send = (path, form) => request(path, { cookie: writer.cookie, form })
+    const html = async (path, actor = writer) => (await request(path, { cookie: actor?.cookie })).text()
+
+    const home = await html('/')
+    assert.match(home, /data-composer-mode="post"/)
+    assert.match(home, /data-composer-mode="question"/)
+    assert.match(home, /data-composer-mode="quote"/)
+    assert.match(home, /data-add-image/)
+    assert.doesNotMatch(home, /<option value="opinion">|<option value="claim">/)
+
+    const plainRes = await send('/posts', { body: 'Just a regular everyday thought.' })
+    assert.equal(plainRes.status, 303)
+    const plainUrl = plainRes.headers.get('location')
+    const plainHtml = await html(plainUrl, null)
+    assert.match(plainHtml, /Just a regular everyday thought\./)
+    assert.doesNotMatch(plainHtml, /data-designation=/)
+
+    const quoteRes = await send('/posts', {
+      body: 'Every individual has a place to fill in the world.',
+      designation: 'quote',
+      quoteAttribution: 'Nathaniel Hawthorne',
+      source: 'quote',
+    })
+    assert.equal(quoteRes.status, 303)
+    assert.equal(quoteRes.headers.get('location'), '/?type=quote')
+    const quotesFeed = await html('/?type=quote', null)
+    assert.match(quotesFeed, /class="quote-post-figure"/)
+    assert.match(quotesFeed, /Every individual has a place to fill in the world\./)
+    assert.match(quotesFeed, /— Nathaniel Hawthorne/)
+    assert.match(quotesFeed, /data-designation="quote"/)
+    assert.doesNotMatch(quotesFeed, /Just a regular everyday thought\./)
+
+    const quoteId = quotesFeed.match(/id="discussion-([0-9a-f-]+)"/)?.[1]
+    assert.ok(quoteId)
+    const edited = await send(`/post/${quoteId}/edit`, {
+      body: 'Every individual has a place to fill in the world.',
+      designation: 'quote',
+      quoteAttribution: 'N. Hawthorne',
+    })
+    assert.equal(edited.status, 303)
+    assert.match(await html(`/post/${quoteId}`, null), /— N\. Hawthorne/)
+
+    const portalRes = await send('/portals/new', { name: 'Forum Type Check' })
+    const portal = portalRes.headers.get('location')
+    assert.equal((await send(`${portal}/settings/forum`, { name: 'General', accent: 'blue' })).status, 303)
+    const newTopicHtml = await html(`${portal}/forum/new`)
+    assert.match(newTopicHtml, /<option value="post"[^>]*>Discussion<\/option>/)
+    assert.match(newTopicHtml, /<option value="question">Question<\/option>/)
+    assert.match(newTopicHtml, /<option value="issue">Issue<\/option>/)
+    assert.doesNotMatch(newTopicHtml, /<option value="opinion">|<option value="claim">/)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {
