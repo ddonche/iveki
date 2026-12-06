@@ -30,7 +30,7 @@
 .header-brand { display: flex; align-items: center; gap: 1rem; }
 .wordmark { display: inline-flex; align-items: center; gap: 8px; font-size: 1.1rem; font-weight: 750; letter-spacing: -.5px; }
 .wordmark:hover { text-decoration: none; }
-.wordmark-icon { flex: none; width: 51px; height: 51px; background: var(--ui-wordmark-icon) center / contain no-repeat; }
+.wordmark-icon { flex: none; display: block; width: 51px; height: 51px; color: currentColor; }
 
 .header-tagline {
   display: block;

@@ -9,7 +9,7 @@ import { replyOrders } from './replies.js'
 import { documentLimits, forumImagePath, forumMedia, parseForumDocument } from './forum-document.js'
 import { choosePreview } from './post-media.js'
 import { hasOwnershipAccess } from './policy.js'
-import { Icon } from './icons.jsx'
+import { Icon, IvekiMark } from './icons.jsx'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, ReferenceClipboard, Tabs } from './ui.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -19,7 +19,7 @@ const InlineActions = createContext({})
 
 function Wordmark() {
   return <a className="wordmark" href="/">
-    <span className="wordmark-icon" aria-hidden="true" />
+    <IvekiMark className="wordmark-icon" />
     Iveki
   </a>
 }
