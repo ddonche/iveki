@@ -87,8 +87,11 @@
   display: block;
   width: 44px;
   height: 44px;
-  color: var(--ui-accent);
+  object-fit: contain;
 }
+.wiki-masthead-mark-red { display: none; }
+html[data-theme="red"] .wiki-masthead-mark-default { display: none; }
+html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-masthead h1 {
   margin: 0;
   font-size: clamp(1.75rem, 3.5vw, 2.45rem);

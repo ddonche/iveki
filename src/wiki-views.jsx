@@ -1,7 +1,7 @@
 import React from 'react'
 import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath } from './links.js'
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
-import { Icon, IvekiMark } from './icons.jsx'
+import { Icon } from './icons.jsx'
 import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
 import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
@@ -265,7 +265,8 @@ export function ArticleDirectory({
       <section className="wiki-masthead" aria-labelledby="wiki-masthead-title">
         <div className="container wiki-masthead-inner">
           <div className="wiki-masthead-brand">
-            <IvekiMark className="wiki-masthead-mark" />
+            <img className="wiki-masthead-mark wiki-masthead-mark-default" src="/assets/iveki-rocket-orange.png" alt="" width={44} height={44} decoding="async" />
+            <img className="wiki-masthead-mark wiki-masthead-mark-red" src="/assets/iveki-rocket-red.png" alt="" width={44} height={44} decoding="async" />
             <h1 id="wiki-masthead-title">Iveki Wiki</h1>
           </div>
           <p className="wiki-masthead-tagline">Not one encyclopedia. Many in one.</p>
