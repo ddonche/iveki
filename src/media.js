@@ -191,10 +191,20 @@ export async function saveForumImage(db, store, actor, mode, body, requestedMime
   return id
 }
 
-export async function claimForumImages(client, actorId, contentId, ids, field = 'body') {
-  const attached = await client.query(`UPDATE iveki.forum_images SET content_id = $2
-    WHERE id = ANY($3::uuid[]) AND (content_id = $2 OR (content_id IS NULL AND uploader_id = $1))`, [actorId, contentId, ids])
-  if (attached.rowCount !== ids.length) throw fail(400, 'An image is unavailable. Remove it or upload it again.', field)
+export async function claimForumImages(client, actorId, contentId, ids, field = 'body', { allowPublicArticleImages = false } = {}) {
+  if (!ids.length) return
+  const { rows: claimed } = await client.query(`UPDATE iveki.forum_images SET content_id = $2
+    WHERE id = ANY($3::uuid[]) AND (content_id = $2 OR (content_id IS NULL AND uploader_id = $1))
+    RETURNING id`, [actorId, contentId, ids])
+  if (claimed.length === ids.length) return
+  if (allowPublicArticleImages) {
+    const remaining = ids.filter(id => !claimed.some(row => row.id === id))
+    const { rowCount } = await client.query(`SELECT 1 FROM iveki.forum_images i
+      JOIN iveki.content c ON c.id = i.content_id
+      WHERE i.id = ANY($1::uuid[]) AND c.kind = 'article' AND ${publicContent('c')}`, [remaining])
+    if (rowCount === remaining.length) return
+  }
+  throw fail(400, 'An image is unavailable. Remove it or upload it again.', field)
 }
 
 export async function attachForumImages(client, actorId, contentId, ids) {

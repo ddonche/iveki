@@ -1,8 +1,8 @@
 import React from 'react'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath, wikiSubjectPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiSubjectPath } from './links.js'
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon } from './icons.jsx'
-import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
+import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
 import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { articleCitations, citationDraft, citationFields, citationKinds, citationStyles, citationTitle, emptyCitations } from './wiki-citations.js'
@@ -241,9 +241,10 @@ export function ArticleDirectory({
         {query && <span className="muted">{articleCountLabel(articles.items.length)}</span>}
       </div>
       <div className="wiki-articles">
-        {articles.items.map(item => <WikiPublicationCard key={item.id} item={item} showPortal={!portal} heading="h3"
-          extra={portal && canEditCategories && portalCategories.length > 0 && (
-            <Action href={portalClassificationPath(portal, item)} size="small">Change portal category</Action>
+        {articles.items.map(item => <WikiPublicationCard key={item.id} item={item} showPortal={!portal} portalContext={portal?.slug} heading="h3"
+          extra={portal && canEditCategories && (item.is_shared
+            ? <Action href={articleActionPath(item, 'share')} size="small">Manage share</Action>
+            : portalCategories.length > 0 && <Action href={portalClassificationPath(portal, item)} size="small">Change portal category</Action>
           )} />)}
         {!articles.items.length && <Panel as="p" className="empty">{query ? 'No articles match this search.' : 'No articles here yet.'}</Panel>}
         {older && <Action tone="more" href={`${path}?${older}`}>Older articles</Action>}
@@ -716,24 +717,24 @@ function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
   </div>
 }
 
-export function ArticleForm({ categories, portal, portalCategories, item, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
+export function ArticleForm({ categories, portal, portalCategories, item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
   patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject }) {
   const base = wikiPath(portal?.slug)
   const action = savedDraft ? wikiDraftPath(savedDraft.id)
     : item ? articleActionPath(item, classification ? 'category' : 'edit') : `${base}/new`
-  const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : 'Write article'
+  const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : forkSource ? 'Fork article' : 'Write article'
   const breadcrumbs = <Breadcrumbs items={[...wikiBreadcrumbs(portal),
     ...(item ? [{ href: pathFor(item), label: item.title }] : []), { label: title }]} />
   const errorMessage = error && <p className="form-error" role="alert">{error.message}</p>
   const categoryFields = <CategoryFields categories={categories} selection={draft ?? selection ?? {}} error={error} portal={portal} />
   const actions = <EditorActions>
     <div className="wiki-actions">
-      <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : base}>{savedDraft ? 'Back to drafts' : 'Cancel'}</Action>
+      <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : forkSource ? pathFor(forkSource) : base}>{savedDraft ? 'Back to drafts' : 'Cancel'}</Action>
       {savedDraft && !classification && <Action type="submit" tone="danger" formAction={wikiDraftPath(savedDraft.id) + '/delete'} formNoValidate>Delete draft</Action>}
     </div>
     {classification ? <Action type="submit" tone="primary">Save changes</Action> : <div className="wiki-actions">
       <Action type="submit" name="wikiAction" value="save-draft" formNoValidate>Save draft</Action>
-      <Action type="submit" tone="primary">{item ? savedDraft ? 'Publish changes' : 'Save changes' : 'Publish article'}</Action>
+      <Action type="submit" tone="primary">{item ? savedDraft ? 'Publish changes' : 'Save changes' : forkSource ? 'Publish fork' : 'Publish article'}</Action>
     </div>}
   </EditorActions>
 
@@ -750,7 +751,8 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
   </div>
 
   const mode = item ? 'edit-article' : 'article'
-  const citations = draft?.citations === undefined ? item?.citations ?? emptyCitations : citationDraft(draft.citations)
+  const sourceItem = item ?? forkSource
+  const citations = draft?.citations === undefined ? sourceItem?.citations ?? emptyCitations : citationDraft(draft.citations)
   const sidebar = <>
     <Panel className="wiki-editor-categories" id="wiki-article-settings" tabIndex={-1} aria-labelledby="wiki-editor-categories-title">
       <h2 className="ui-panel-heading" id="wiki-editor-categories-title">Categories</h2>
@@ -776,20 +778,32 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
       <Action type="button" data-open-sheriff-import hidden
         aria-haspopup="dialog" aria-controls="sheriff-import-dialog">Import from Sheriff</Action>
     </div>} />
+    {forkSource && <Panel className="wiki-fork-banner">
+      <Icon name="fork" size={16} />
+      <span>
+        Forking <a href={`${pathFor(forkSource)}/history/${forkSource.revision}`}><strong>{forkSource.title}</strong></a>
+        {' '}({forkSource.portal_slug && forkSource.portal_wiki_enabled ? `${portalReference(forkSource.portal_slug)} Wiki` : 'Site-wide Wiki'} · Rev {forkSource.revision}).
+        {!forkSource.subject_id && ' Publishing without a custom subject will automatically group both articles under a shared subject.'}
+      </span>
+    </Panel>}
     <form className="ui-form-stack wiki-editor-form" method="post" action={action}>
       {draftKey && <input type="hidden" name="draftKey" value={draftKey} />}
       {savedDraft && <input type="hidden" name="draftVersion" value={draftVersion} />}
       {requestedSlug && <input type="hidden" name="requestedSlug" value={requestedSlug} />}
+      {forkSource && <>
+        <input type="hidden" name="forkSourceId" value={forkSource.id} />
+        <input type="hidden" name="forkSourceRevision" value={forkSource.revision} />
+      </>}
       {item && <input type="hidden" name="revision" value={draft?.revision ?? item.current_revision} />}
       {errorMessage}
       <PageColumns aside={sidebar}>
         <Panel className="form-card wiki-editor-writing">
           <label className="field">Title
-            <input name="title" maxLength={150} required defaultValue={draft?.title ?? item?.title ?? missingTitle}
+            <input name="title" maxLength={150} required defaultValue={draft?.title ?? sourceItem?.title ?? missingTitle}
               aria-invalid={error?.field === 'title' || undefined} />
           </label>
           <ForumEditor id="article-body" label="Article" mode={mode} placeholder="Write your article…"
-            body={draft?.body ?? item?.body} document={item?.rich_body} richDraft={draft?.richBody}
+            body={draft?.body ?? sourceItem?.body} document={sourceItem?.rich_body} richDraft={draft?.richBody}
             invalid={error?.field === 'body'} citationControls={<CitationControls initial={citations} />} />
         </Panel>
       </PageColumns>
@@ -1136,7 +1150,237 @@ export function SubjectPage({ subject, articles, canCurate, canCreate, draft, er
   </div>
 }
 
-export function ArticlePage({ item, canEdit, canClassify, canCurateSubjects, subject, history, contributors, categories, backlinks, discussionCount }) {
+export function ArticleSharePage({ item, portals, draft, error }) {
+  const path = pathFor(item)
+  const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
+  const revisions = Array.from({ length: item.current_revision }, (_, idx) => item.current_revision - idx)
+  return <div className="container narrow wiki-layout wiki-network-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: 'Share' }]} />
+    <PageHeading title="Share article" description={item.title} actions={<div className="wiki-actions">
+      <Action href={wikiSharesPath(item)}>Shared in ({count.format(item.share_count ?? 0)})</Action>
+      <Action href={path}>Back to article</Action>
+    </div>} />
+    <Panel className="wiki-network-note">
+      <p>Sharing adds this article to your portal’s wiki while keeping its authorship, revision history, and discussion linked to the original. Edits or suggestions stay upstream—to write your own divergent version, <a href={articleActionPath(item, 'fork')}>fork this article</a> instead.</p>
+    </Panel>
+    {error && <p className="form-error" role="alert">{error.message}</p>}
+    {portals.length ? <div className="wiki-share-portal-list">
+      {portals.map(portal => {
+        const isDraftPortal = draft?.portalId === portal.id
+        const mode = isDraftPortal ? (draft.shareMode || 'latest') : (portal.pinned_revision ? 'pin' : 'latest')
+        const pinValue = isDraftPortal && draft.pinnedRevision ? draft.pinnedRevision : String(portal.pinned_revision ?? item.current_revision)
+        const categoryValue = isDraftPortal ? (draft.portalCategoryId ?? '') : (portal.category_id ?? '')
+        return <Panel key={portal.id} className="wiki-share-portal-card">
+          <div className="wiki-share-portal-header">
+            <div className="wiki-share-portal-identity">
+              <PortalMark portal={portal} showInitial />
+              <div>
+                <h2><a href={wikiPath(portal.slug)}>{portal.name}</a></h2>
+                <span className="muted">{portalReference(portal.slug)} Wiki</span>
+              </div>
+            </div>
+            {portal.is_shared && <Badge tone="info">
+              {portal.pinned_revision ? `Pinned Rev ${portal.pinned_revision}` : 'Following latest'}
+            </Badge>}
+          </div>
+          <form className="wiki-share-portal-form" method="post" action={articleActionPath(item, 'share')}>
+            <input type="hidden" name="portalId" value={portal.id} />
+            <fieldset className="wiki-share-mode-group">
+              <legend>Version to display</legend>
+              <label className="wiki-share-radio">
+                <input type="radio" name="shareMode" value="latest" defaultChecked={mode !== 'pin'} />
+                <span><strong>Follow latest</strong> <small>Automatically updates when the original changes (currently Rev {item.current_revision}).</small></span>
+              </label>
+              <label className="wiki-share-radio">
+                <input type="radio" name="shareMode" value="pin" defaultChecked={mode === 'pin'} />
+                <span><strong>Pin exact revision</strong> <small>Always show this exact version in your portal’s wiki.</small></span>
+              </label>
+              <label className="field wiki-share-pin-select">Revision to pin
+                <select name="pinnedRevision" defaultValue={pinValue}>
+                  {revisions.map(rev => <option key={rev} value={rev}>
+                    Revision {rev}{rev === item.current_revision ? ' (latest)' : ''}
+                  </option>)}
+                </select>
+              </label>
+            </fieldset>
+            {portal.categories.length > 0 && <label className="field">Portal category (optional)
+              <select name="portalCategoryId" defaultValue={categoryValue}>
+                <option value="">No portal category</option>
+                {portal.categories.map(category => <option key={category.id} value={category.id}>{category.trail.join(' / ')}</option>)}
+              </select>
+            </label>}
+            <div className="wiki-share-portal-actions">
+              <Action type="submit" size="small" tone="primary">{portal.is_shared ? 'Update share' : 'Share to portal'}</Action>
+            </div>
+          </form>
+          {portal.is_shared && <form className="wiki-share-remove-form" method="post" action={articleActionPath(item, 'unshare')}>
+            <input type="hidden" name="portalId" value={portal.id} />
+            <Action type="submit" size="small" tone="danger">Remove share</Action>
+          </form>}
+        </Panel>
+      })}
+    </div> : <Panel className="empty">
+      <p>You don’t manage any other portals with an active wiki yet. Enable a wiki in Portal settings to share articles into it.</p>
+    </Panel>}
+    {portals.length > 0 && <script src="/assets/portal-colors.js" defer />}
+  </div>
+}
+
+export function ArticleForkPage({ item, revision, portals }) {
+  const path = pathFor(item)
+  const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
+  const query = `?${new URLSearchParams({ fork: item.id, rev: String(revision) })}`
+  const mine = portals.filter(portal => portal.is_owner || portal.is_joined)
+  const others = portals.filter(portal => !portal.is_owner && !portal.is_joined)
+  return <div className="container narrow wiki-layout wiki-network-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: 'Fork' }]} />
+    <PageHeading title="Fork article" description={`Choose where to fork “${item.title}” (Rev ${revision})`}
+      actions={<Action href={path}>Back to article</Action>} />
+    <Panel className="wiki-network-note">
+      <p>Forking opens the article editor pre-filled with Revision {revision} so you can customize it before publishing. Your fork will have its own revision history, link back to the original, and stay grouped under the same subject.</p>
+    </Panel>
+    <Panel className="wiki-fork-destination-card">
+      <div>
+        <h2>Site-wide Wiki</h2>
+        <p className="muted">Publish an independent fork directly in the site-wide Wiki.</p>
+      </div>
+      <Action href={`${wikiPath()}/new${query}`} tone="primary" icon="fork">Fork to Site-wide Wiki</Action>
+    </Panel>
+    {mine.length > 0 && <section className="wiki-fork-destination-group" aria-labelledby="wiki-fork-your-portals">
+      <h2 id="wiki-fork-your-portals" className="ui-panel-heading">Your portal wikis</h2>
+      <div className="wiki-fork-destination-list">
+        {mine.map(portal => <Panel key={portal.id} className="wiki-fork-destination-card">
+          <div className="wiki-share-portal-identity">
+            <PortalMark portal={portal} showInitial />
+            <div>
+              <h3>{portal.name}</h3>
+              <span className="muted">{portalReference(portal.slug)} Wiki</span>
+            </div>
+          </div>
+          <Action href={`${wikiPath(portal.slug)}/new${query}`} icon="fork">Fork here</Action>
+        </Panel>)}
+      </div>
+    </section>}
+    {others.length > 0 && <section className="wiki-fork-destination-group" aria-labelledby="wiki-fork-other-portals">
+      <h2 id="wiki-fork-other-portals" className="ui-panel-heading">Other active portal wikis</h2>
+      <div className="wiki-fork-destination-list">
+        {others.map(portal => <Panel key={portal.id} className="wiki-fork-destination-card">
+          <div className="wiki-share-portal-identity">
+            <PortalMark portal={portal} showInitial />
+            <div>
+              <h3>{portal.name}</h3>
+              <span className="muted">{portalReference(portal.slug)} Wiki</span>
+            </div>
+          </div>
+          <Action href={`${wikiPath(portal.slug)}/new${query}`} size="small" icon="fork">Fork here</Action>
+        </Panel>)}
+      </div>
+    </section>}
+    {portals.length > 0 && <script src="/assets/portal-colors.js" defer />}
+  </div>
+}
+
+function ForkTree({ nodes }) {
+  return <ul className="wiki-fork-tree">
+    {nodes.map(node => {
+      const nodePortal = node.portal_id && node.portal_wiki_enabled
+        ? { id: node.portal_id, slug: node.portal_slug, name: node.portal_name, image_id: node.portal_image_id, accent: node.portal_accent }
+        : null
+      return <li key={node.id} className="wiki-fork-node">
+        <Panel className="wiki-network-row">
+          <div className="wiki-network-row-main">
+            {nodePortal
+              ? <a className="wiki-network-portal-mark" href={wikiPath(nodePortal.slug)} data-portal-preview={nodePortal.slug}><PortalMark portal={nodePortal} showInitial /></a>
+              : <span className="wiki-network-site-mark" aria-hidden="true"><Icon name="fork" size={16} /></span>}
+            <div className="wiki-network-row-text">
+              <div className="wiki-network-row-title">
+                <a href={pathFor(node)}><strong>{node.title}</strong></a>
+                <span className="muted">in {nodePortal ? `${portalReference(nodePortal.slug)} Wiki` : 'Site-wide Wiki'}</span>
+              </div>
+              <div className="wiki-network-row-meta">
+                <span>Forked from Rev {node.forked_from_revision ?? 1}</span>
+                <span>·</span>
+                <span>Rev {node.current_revision}</span>
+                <span>·</span>
+                <span>by <ArticleAuthor item={node} /> on {date.format(new Date(node.created_at))}</span>
+              </div>
+            </div>
+          </div>
+          <div className="wiki-network-row-counts">
+            {node.share_count > 0 && <a href={wikiSharesPath(node)}><Icon name="share" size={13} />{count.format(node.share_count)}</a>}
+            {node.fork_count > 0 && <a href={wikiForksPath(node)}><Icon name="fork" size={13} />{count.format(node.fork_count)}</a>}
+          </div>
+        </Panel>
+        {node.children.length > 0 && <ForkTree nodes={node.children} />}
+      </li>
+    })}
+  </ul>
+}
+
+export function ArticleNetworkPage({ item, tab, shares, forks, actor, canCreate }) {
+  const path = pathFor(item)
+  const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
+  const hasPortals = shares.length > 0 || forks.items.some(node => node.portal_id)
+  return <div className="container narrow wiki-layout wiki-network-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: tab === 'shares' ? 'Shared in' : 'Forks' }]} />
+    <PageHeading title={item.title} description={tab === 'shares' ? 'Portal wikis sharing this article' : 'Forks and lineage of this article'}
+      actions={<div className="wiki-actions">
+        <Action href={path}>Back to article</Action>
+        {actor && <Action href={articleActionPath(item, 'share')} icon="share">Share</Action>}
+        {canCreate && <Action href={articleActionPath(item, 'fork')} tone="primary" icon="fork">Fork</Action>}
+      </div>} />
+    <Tabs label="Article network">
+      <a href={wikiSharesPath(item)} aria-current={tab === 'shares' ? 'page' : undefined}>
+        Shared in ({count.format(shares.length)})
+      </a>
+      <a href={wikiForksPath(item)} aria-current={tab === 'forks' ? 'page' : undefined}>
+        Forks ({count.format(forks.total)})
+      </a>
+    </Tabs>
+    {tab === 'shares' ? (shares.length ? <ul className="wiki-network-list">
+      {shares.map(share => {
+        const portal = { id: share.portal_id, slug: share.portal_slug, name: share.portal_name, image_id: share.portal_image_id, accent: share.portal_accent }
+        const shareHref = share.pinned_revision
+          ? `${path}/history/${share.pinned_revision}?sharedBy=${encodeURIComponent(share.portal_slug)}`
+          : `${path}?sharedBy=${encodeURIComponent(share.portal_slug)}`
+        return <li key={share.portal_id}>
+          <Panel className="wiki-network-row">
+            <div className="wiki-network-row-main">
+              <a className="wiki-network-portal-mark" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}>
+                <PortalMark portal={portal} showInitial />
+              </a>
+              <div className="wiki-network-row-text">
+                <div className="wiki-network-row-title">
+                  <a href={wikiPath(portal.slug)}><strong>{portal.name}</strong></a>
+                  <span className="muted">{portalReference(portal.slug)} Wiki</span>
+                  {share.category_slug && <Pill href={`${wikiPath(portal.slug)}/local/${share.category_slug}`}>{share.category_name}</Pill>}
+                </div>
+                <div className="wiki-network-row-meta">
+                  <span>Shared by <ArticleAuthor item={share} /> on {date.format(new Date(share.added_at))}</span>
+                </div>
+              </div>
+            </div>
+            <div className="wiki-network-row-aside">
+              {share.pinned_revision ? <a className="wiki-pin-badge-link" href={shareHref}>
+                <Badge tone="neutral"><Icon name="pin" size={12} /> Pinned Rev {share.pinned_revision}</Badge>
+              </a> : <a className="wiki-pin-badge-link" href={shareHref}>
+                <Badge tone="info">Follows latest</Badge>
+              </a>}
+              {share.pinned_revision && item.current_revision > share.pinned_revision && (
+                <small className="muted">Latest is Rev {item.current_revision}</small>
+              )}
+            </div>
+          </Panel>
+        </li>
+      })}
+    </ul> : <Panel as="p" className="empty">No other portal wikis are sharing this article yet.</Panel>)
+      : (forks.tree.length ? <ForkTree nodes={forks.tree} />
+        : <Panel as="p" className="empty">No forks of this article have been published yet.</Panel>)}
+    {hasPortals && <script src="/assets/portal-colors.js" defer />}
+  </div>
+}
+
+export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount }) {
   const visiblePatterns = articlePatterns(item.infobox)
     .map((box, index) => ({ box, index }))
     .filter(({ box }) => box.imageId || box.facts.length)
@@ -1166,6 +1410,27 @@ export function ArticlePage({ item, canEdit, canClassify, canCurateSubjects, sub
       : <div className="wiki-article-reference">
           <CopyReference href={archived ? `${historyPath}/${item.revision}` : path} kind="article" showReference />
         </div>} />
+    {!history && item.forked_from_article_id && item.fork_parent_slug && <p className="wiki-fork-origin">
+      <Icon name="fork" size={14} />
+      <span>Forked from{' '}
+        <a href={`${wikiArticlePath({ address_scope: item.fork_parent_scope, slug: item.fork_parent_slug })}${item.forked_from_revision ? `/history/${item.forked_from_revision}` : ''}`}>
+          {item.fork_parent_scope ? `${portalReference(item.fork_parent_scope)} / ` : ''}{item.fork_parent_title ?? item.fork_parent_slug}
+        </a>
+        {item.forked_from_revision && <span className="muted"> (Rev {item.forked_from_revision})</span>}
+      </span>
+    </p>}
+    {!history && sharedBy && <Panel className="wiki-share-banner">
+      <span>
+        Shared in <a href={wikiPath(sharedBy.portal_slug)}><strong>{portalReference(sharedBy.portal_slug)} Wiki</strong></a>
+        {sharedBy.pinned_revision
+          ? <> · Pinned to Revision {sharedBy.pinned_revision}{item.current_revision > sharedBy.pinned_revision ? ` (latest is Rev ${item.current_revision})` : ''}</>
+          : ' · Following latest revision'}
+      </span>
+      <div className="wiki-share-banner-actions">
+        {archived && <Action href={path} size="small">View latest (Rev {item.current_revision})</Action>}
+        <Action href={wikiDiscussionPath(item)} size="small">Suggest edits upstream</Action>
+      </div>
+    </Panel>}
     {history ? <Panel as="ol" className="wiki-history">
       {history.items.map(entry => <li key={entry.revision}>
         <span><a href={`${historyPath}/${entry.revision}`}>Revision {entry.revision}</a> · <ArticleAuthor item={entry} /></span>
@@ -1189,6 +1454,26 @@ export function ArticlePage({ item, canEdit, canClassify, canCurateSubjects, sub
               aria-label="Edit article" title="Edit article" />}
             {!archived && !canEdit && canClassify && <Action href={articleActionPath(item, 'category')} size="small" icon="edit"
               aria-label="Change category" title="Change category" />}
+          </div>
+          <div className="wiki-network-buttons" role="group" aria-label="Share and fork">
+            {!archived && <div className="wiki-split-button">
+              <a className="wiki-split-action" href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)}>
+                <Icon name="share" size={14} /><span>Share</span>
+              </a>
+              <a className="wiki-split-count" href={wikiSharesPath(item)}
+                aria-label={`Shared in ${item.share_count ?? 0} ${(item.share_count ?? 0) === 1 ? 'portal' : 'portals'}`}>
+                {count.format(item.share_count ?? 0)}
+              </a>
+            </div>}
+            <div className="wiki-split-button">
+              <a className="wiki-split-action" href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)}>
+                <Icon name="fork" size={14} /><span>{archived ? `Fork Rev ${item.revision}` : 'Fork'}</span>
+              </a>
+              <a className="wiki-split-count" href={wikiForksPath(item)}
+                aria-label={`${item.fork_count ?? 0} ${(item.fork_count ?? 0) === 1 ? 'fork' : 'forks'}`}>
+                {count.format(item.fork_count ?? 0)}
+              </a>
+            </div>
           </div>
           {hasContents && <MobileDisclosure label="On this page">
             <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} />

@@ -13,7 +13,7 @@ import { emptyCitations, readArticleCitations } from './wiki-citations.js'
 import { articlePatternInputs, canUsePattern, findPattern, infoboxLimits, listFields, patternAddress, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiMediaCounts } from './wiki-stats.js'
 import { consumeWikiDraft, lockWikiArticle } from './wiki-drafts.js'
-import { resolveArticleSubject, subjectCuratePrivilege } from './wiki-subjects.js'
+import { insertSubject, resolveArticleSubject, subjectCuratePrivilege } from './wiki-subjects.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 
@@ -189,11 +189,11 @@ async function articleDraft(client, portalId, input, previous) {
 }
 
 async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin) {
-  await claimForumImages(client, actor.id, id, writing.imageIds)
+  await claimForumImages(client, actor.id, id, writing.imageIds, 'body', { allowPublicArticleImages: true })
   const patterns = articlePatterns(writing.infobox)
   const patternImages = new Set(patterns.map(box => box.imageId).filter(Boolean))
   for (const image of writing.imageIds) patternImages.delete(image)
-  if (patternImages.size) await claimForumImages(client, actor.id, id, [...patternImages], 'infoboxImageId')
+  if (patternImages.size) await claimForumImages(client, actor.id, id, [...patternImages], 'infoboxImageId', { allowPublicArticleImages: true })
   const { images, videos } = wikiMediaCounts({ body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
   await client.query(`INSERT INTO iveki.wiki_article_revisions
     (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
@@ -212,7 +212,30 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     const categoryId = await chooseCategory(client, input)
     const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
     const writing = await articleDraft(client, portal?.id, input)
-    const subjectId = await resolveArticleSubject(client, actor, input)
+    const forkSourceId = inputText(input.forkSourceId)
+    const forkSourceRevRaw = inputText(input.forkSourceRevision)
+    let forkSource = null
+    if (forkSourceId) {
+      const rev = /^[1-9]\d{0,9}$/.test(forkSourceRevRaw) && Number(forkSourceRevRaw) <= 2147483647 ? Number(forkSourceRevRaw) : null
+      if (!uuidPattern.test(forkSourceId) || !rev) throw fail(400, 'Choose an available source article revision to fork.')
+      const { rows: [source] } = await client.query(`SELECT a.content_id, a.subject_id, r.title, r.revision
+        FROM iveki.wiki_articles a
+        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = $2
+        WHERE a.content_id = $1 FOR UPDATE OF a`, [forkSourceId, rev])
+      if (!source) throw fail(404, 'That source article revision is unavailable.')
+      forkSource = source
+    }
+    let subjectId = await resolveArticleSubject(client, actor, input)
+    if (forkSource) {
+      if (!subjectId) {
+        subjectId = forkSource.subject_id || (await insertSubject(client, actor.id, { name: forkSource.title })).id
+      }
+      if (!forkSource.subject_id && subjectId) {
+        await client.query('UPDATE iveki.wiki_articles SET subject_id = $2 WHERE content_id = $1 AND subject_id IS NULL',
+          [forkSource.content_id, subjectId])
+      }
+    }
     const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
     const address_scope = portal?.slug ?? ''
     const requested = inputText(input.requestedSlug)
@@ -222,8 +245,10 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     const preferred = requested || wikiTitleSlug(writing.title) || 'article'
     let slug = preferred
     for (let copy = 2; ; copy++) {
-      const inserted = await client.query(`INSERT INTO iveki.wiki_articles (content_id, slug, current_revision, origin_portal_id, address_scope, subject_id)
-        VALUES ($1, $2, 1, $3, $4, $5) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal?.id ?? null, address_scope, subjectId])
+      const inserted = await client.query(`INSERT INTO iveki.wiki_articles
+        (content_id, slug, current_revision, origin_portal_id, address_scope, subject_id, forked_from_article_id, forked_from_revision)
+        VALUES ($1, $2, 1, $3, $4, $5, $6, $7) ON CONFLICT (address_scope, slug) DO NOTHING`,
+      [id, slug, portal?.id ?? null, address_scope, subjectId, forkSource?.content_id ?? null, forkSource?.revision ?? null])
       if (inserted.rowCount) break
       if (requested) throw fail(409, 'That Wiki address is already in use.', 'title')
       const suffix = `-${copy}`
@@ -319,9 +344,25 @@ const articleJoins = `
   LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
   LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
   LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
-  LEFT JOIN iveki.wiki_subjects subj ON subj.id = a.subject_id`
+  LEFT JOIN iveki.wiki_subjects subj ON subj.id = a.subject_id
+  LEFT JOIN iveki.wiki_articles fork_parent ON fork_parent.content_id = a.forked_from_article_id
+  LEFT JOIN iveki.content fork_parent_content ON fork_parent_content.id = fork_parent.content_id AND ${publicContent('fork_parent_content')}
+  LEFT JOIN iveki.wiki_article_revisions fork_parent_rev ON fork_parent_rev.content_id = fork_parent_content.id
+    AND fork_parent_rev.revision = COALESCE(a.forked_from_revision, fork_parent.current_revision)`
+const articleNetworkCounts = `
+  (SELECT count(*)::int FROM iveki.wiki_portal_articles wpa
+    JOIN iveki.portals sp ON sp.id = wpa.portal_id AND sp.wiki_enabled
+    WHERE wpa.content_id = a.content_id AND wpa.portal_id IS DISTINCT FROM a.origin_portal_id) AS share_count,
+  (SELECT count(*)::int FROM iveki.wiki_articles fa
+    JOIN iveki.content fc ON fc.id = fa.content_id AND fc.kind = 'article' AND ${publicContent('fc')}
+    WHERE fa.forked_from_article_id = a.content_id) AS fork_count`
 const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, a.slug, a.address_scope, a.current_revision,
   a.subject_id, subj.slug AS subject_slug, subj.name AS subject_name,
+  a.forked_from_article_id, a.forked_from_revision,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,
+  fork_parent_rev.title AS fork_parent_title,
+  ${articleNetworkCounts},
   p.display_name, u.username, cat.id AS category_id, cat.name AS category_name, cat.slug AS category_slug,
   a.origin_portal_id, origin.slug AS portal_slug, origin.name AS portal_name, origin.wiki_enabled AS portal_wiki_enabled`
 
@@ -360,7 +401,8 @@ export async function listArticles(db, { portal, category, local, before, query,
     SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
   )
   SELECT ${articleColumns}, 'article' AS kind, r.title, left(r.body, 600) AS excerpt,
-    r.rich_body AS article_document, r.infobox,
+    r.rich_body AS article_document, r.infobox, r.revision AS shown_revision,
+    placement.pinned_revision, ($1::uuid IS NOT NULL AND a.origin_portal_id IS DISTINCT FROM $1::uuid) AS is_shared,
     p.default_avatar, m.object_id AS avatar_id,
     CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,
     origin.owner_id AS creator_id, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
@@ -368,11 +410,12 @@ export async function listArticles(db, { portal, category, local, before, query,
     (SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}) AS discussion_count,
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
   FROM iveki.content c JOIN iveki.wiki_articles a ON a.content_id = c.id
-  JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+  LEFT JOIN iveki.portals origin_check ON origin_check.id = a.origin_portal_id
+  LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
+    AND ($1::uuid IS NOT NULL OR origin_check.wiki_enabled)
+  JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(placement.pinned_revision, a.current_revision)
   ${articleJoins}
   LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
-  LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
-    AND ($1::uuid IS NOT NULL OR origin.wiki_enabled)
   LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
   WHERE c.kind = 'article' AND ${publicContent('c')}
     AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
@@ -485,8 +528,13 @@ export async function articleCategoryPaths(db, item) {
 }
 
 const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'article' AS kind,
-  a.address_scope, a.slug, r.title, left(r.body, 600) AS excerpt,
+  a.address_scope, a.slug, a.current_revision, r.title, left(r.body, 600) AS excerpt,
   r.rich_body AS article_document, r.infobox,
+  a.forked_from_article_id, a.forked_from_revision,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,
+  fork_parent_rev.title AS fork_parent_title,
+  ${articleNetworkCounts},
   cat.slug AS category_slug, cat.name AS category_name,
   local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
   CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,

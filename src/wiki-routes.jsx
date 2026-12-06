@@ -1,7 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSubjectPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiSubjectPath } from './links.js'
 import { forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal } from './portals.js'
@@ -9,11 +9,12 @@ import { prepareContentBodies } from './profile-links.js'
 import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social.js'
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
-import { ArticleDirectory, ArticleForm, ArticlePage, WikiDraftList, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
+import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
+import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiPortalSummaries } from './wiki.js'
 
@@ -167,12 +168,17 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const patternPortalId = portal?.id ?? item?.origin_portal_id
     const canManagePortalCategories = Boolean(portal && await canManageCategories(actor, portal))
     const showPortalCategory = Boolean(portal && (!item || canManagePortalCategories))
-    const attached = articlePatterns(item?.infobox)
+    const forkSourceId = !item && !classification ? inputText(draft?.forkSourceId ?? req.query.fork) : ''
+    const forkSourceRev = !item && !classification ? revisionNumber(inputText(draft?.forkSourceRevision ?? req.query.rev)) : null
+    const forkSource = forkSourceId ? await findArticle(db, forkSourceId, forkSourceRev) : null
+    if (forkSourceId && !forkSource) throw fail(404, 'That source article revision is unavailable.')
+    const sourceForPrefill = item ?? forkSource
+    const attached = articlePatterns(sourceForPrefill?.infobox)
     const remaining = [...attached]
     const patternInputs = classification ? [] : draft?.articlePatterns === 'yes'
       ? articlePatternInputs(draft).map(({ slot, input }) => ({ slot, input, box: takeAttachedPattern(remaining, input.infoboxPattern) }))
       : attached.map((box, slot) => ({ box, slot }))
-    const [categories, portalCategories, placement, patterns, initialSubject] = await Promise.all([
+    const [categories, portalCategories, placement, rawPatterns, initialSubject] = await Promise.all([
       wikiCategories(db),
       showPortalCategory ? wikiCategories(db, portal) : [],
       showPortalCategory && item && portalArticlePlacement(db, portal, item.id),
@@ -188,8 +194,8 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
           const found = await findSubject(db, subjectIdInput)
           return found && !found.redirected ? found.subject : null
         }
-        if (!draft && item?.subject_id) {
-          const found = await findSubject(db, item.subject_id)
+        if (!draft && sourceForPrefill?.subject_id) {
+          const found = await findSubject(db, sourceForPrefill.subject_id)
           return found && !found.redirected ? found.subject : null
         }
         if (!draft && !item && req.query.subject) {
@@ -200,16 +206,19 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         return null
       })(),
     ])
+    const patterns = forkSource && !draft
+      ? rawPatterns.filter(({ box, pattern }) => !box?.pattern || canUsePattern(pattern, patternPortalId))
+      : rawPatterns
     const patternPortalSlug = portal?.slug ?? (item?.portal_wiki_enabled ? item.portal_slug : null)
     const preselected = categories.find(category => category.slug === req.query.category)
     const localSelection = !item && portalCategories.find(category => category.slug === req.query.portalCategory)
-    const selection = !item && preselected ? { category_id: preselected.id } : item
+    const selection = !item && preselected ? { category_id: preselected.id } : sourceForPrefill
     const portalCategoryId = placement?.category_id ?? localSelection?.id ?? ''
-    const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : 'Write article'
+    const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : forkSource ? 'Fork article' : 'Write article'
     const draftKey = !classification && !savedDraft && (uuidPattern.test(posted?.draftKey ?? '') ? posted.draftKey : randomUUID())
     const draftVersion = posted?.draftVersion ?? savedDraft?.version
     res.locals.forumEditor = !classification
-    return wikiPage(res, title, <ArticleForm {...{ categories, portal, portalCategories, item, classification,
+    return wikiPage(res, title, <ArticleForm {...{ categories, portal, portalCategories, item, forkSource, classification,
       draft, savedDraft, draftKey, draftVersion, selection, error, patterns, patternPortalSlug, requestedSlug, missingTitle,
       showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject }} />, error?.status)
   }
@@ -344,11 +353,13 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       const history = historyPage && await articleHistory(db, item.id, revisionNumber(req.query.before))
       const actor = res.locals.actor
       const actionable = !historyPage && !revision
-      const [canEdit, canClassify, canCurateSubjects, subject, contributors, categories, backlinks, discussionCount] = await Promise.all([
+      const [canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, contributors, categories, backlinks, discussionCount] = await Promise.all([
         actionable && can(db, actor, 'article.edit', { accountId: item.owner_id }),
         actionable && can(db, actor, taxonomyPrivilege),
         actionable && can(db, actor, subjectCuratePrivilege),
+        !historyPage && can(db, actor, 'article.create'),
         !historyPage && item.subject_id ? findSubjectForArticle(db, item.subject_id, item.id) : null,
+        !historyPage && req.query.sharedBy ? findPortalShareBanner(db, item.id, req.query.sharedBy) : null,
         !historyPage && articleContributors(db, item),
         !historyPage && articleCategoryPaths(db, item),
         actionable && articleBacklinks(db, item, req.query.linkedBefore),
@@ -357,7 +368,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       ])
       if (!historyPage) res.locals.canonicalUrl = new URL(canonical, origin).href
       return wikiPage(res, history ? `Revision history for ${item.title}` : item.title,
-        <ArticlePage {...{ item, canEdit, canClassify, canCurateSubjects, subject, history, contributors, categories, backlinks, discussionCount }} />)
+        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount }} />)
     }
   }
 
@@ -562,8 +573,71 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     return res.redirect(303, wikiArticlePath(item))
   })
 
+  async function articleShareView(req, res) {
+    const actor = res.locals.actor
+    const item = await findArticle(db, req.params.id)
+    if (!item) throw fail(404, 'That article is unavailable.')
+    useWikiOrigin(res, item)
+    const posted = req.method === 'POST' ? req.body ?? {} : undefined
+    let error
+    if (posted) {
+      try {
+        await shareArticleToPortal(db, actor, item.id, posted)
+        return res.redirect(303, wikiSharesPath(item))
+      } catch (failure) {
+        if (!failure.field) throw failure
+        error = failure
+      }
+    }
+    const portals = await shareablePortals(db, actor, item)
+    return wikiPage(res, `Share ${item.title}`, <ArticleSharePage {...{ item, portals, draft: posted, error }} />, error?.status)
+  }
+
+  app.get(`${siteWiki}/:id/share`, member, articleShareView)
+  app.post(`${siteWiki}/:id/share`, member, articleShareView)
+  app.post(`${siteWiki}/:id/unshare`, member, async (req, res) => {
+    const item = await findArticle(db, req.params.id)
+    if (!item) throw fail(404, 'That article is unavailable.')
+    await unshareArticleFromPortal(db, res.locals.actor, item.id, req.body?.portalId)
+    return res.redirect(303, wikiSharesPath(item))
+  })
+
+  app.get(`${siteWiki}/:id/fork`, member, async (req, res) => {
+    const actor = res.locals.actor
+    if (!await can(db, actor, 'article.create')) throw fail(403, 'You do not have permission to create articles.')
+    const rev = revisionNumber(req.query.rev)
+    if (req.query.rev && !rev) throw fail(404, 'That article revision is unavailable.')
+    const item = await findArticle(db, req.params.id, rev)
+    if (!item) throw fail(404, 'That article is unavailable.')
+    useWikiOrigin(res, item)
+    const portals = await forkDestinationPortals(db, actor)
+    return wikiPage(res, `Fork ${item.title}`, <ArticleForkPage {...{ item, revision: item.revision, portals }} />)
+  })
+
+  function articleNetwork(tab) {
+    return async (req, res) => {
+      const address = { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }
+      const item = await findArticle(db, address)
+      if (!item) throw fail(404, 'That article is unavailable.')
+      const canonical = tab === 'shares' ? wikiSharesPath(item) : wikiForksPath(item)
+      if (req.path !== canonical) return res.redirect(308, canonical)
+      useWikiOrigin(res, item)
+      const actor = res.locals.actor
+      const [shares, forks, canCreate] = await Promise.all([
+        listArticleShares(db, item.id),
+        listArticleForks(db, item.id),
+        can(db, actor, 'article.create'),
+      ])
+      res.locals.canonicalUrl = new URL(canonical, origin).href
+      return wikiPage(res, `${tab === 'shares' ? 'Shared in' : 'Forks'} · ${item.title}`,
+        <ArticleNetworkPage {...{ item, tab, shares, forks, actor, canCreate }} />)
+    }
+  }
+
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)
   const articleReads = [`${siteWiki}/:articleSlug`, '/p/:slug/wiki/:articleSlug']
+  app.get(articleReads.map(path => `${path}/shares`), articleNetwork('shares'))
+  app.get(articleReads.map(path => `${path}/forks`), articleNetwork('forks'))
   const discussions = articleReads.map(path => `${path}/discussion`)
   const discussionForms = discussions.map(path => `${path}/new`)
   app.get(discussions, articleDiscussion())

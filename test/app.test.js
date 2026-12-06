@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 39)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 40)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -3958,6 +3958,142 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(mergedHtml, /Siu Lung/)
     assert.match(mergedHtml, /<strong>3<\/strong> versions/)
     assert.ok(secondArticlePath)
+  })
+
+  await t.test('shares Wiki articles across portals with pinned or live revisions and forks with lineage and auto-subjects', async () => {
+    const alice = await fixture('network-alice', 'Network Alice')
+    const bob = await fixture('network-bob', 'Network Bob')
+    const carol = await fixture('network-carol', 'Network Carol')
+    const sendAs = (actor, path, form) => request(path, { cookie: actor.cookie, form })
+    const htmlAs = async (actor, path) => {
+      const response = await request(path, { cookie: actor?.cookie })
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+
+    // Create three portal wikis: Origin (Alice), Pinned (Bob), Live (Carol)
+    const originPortalPath = (await sendAs(alice, '/portals/new', { name: 'Origin Tech' })).headers.get('location')
+    const bobPortalPath = (await sendAs(bob, '/portals/new', { name: 'Bob Archive' })).headers.get('location')
+    const carolPortalPath = (await sendAs(carol, '/portals/new', { name: 'Carol Live' })).headers.get('location')
+    assert.equal((await sendAs(alice, `${originPortalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    assert.equal((await sendAs(bob, `${bobPortalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    assert.equal((await sendAs(carol, `${carolPortalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    assert.equal((await sendAs(bob, `${bobPortalPath}/settings/wiki/categories/new`, { name: 'Curated Classics' })).status, 303)
+
+    const { rows: [bobPortal] } = await db.query('SELECT id, slug FROM iveki.portals WHERE slug = $1', [bobPortalPath.slice(3)])
+    const { rows: [carolPortal] } = await db.query('SELECT id, slug FROM iveki.portals WHERE slug = $1', [carolPortalPath.slice(3)])
+    const { rows: [bobCat] } = await db.query('SELECT id FROM iveki.wiki_categories WHERE portal_id = $1', [bobPortal.id])
+
+    // Alice publishes Rev 1 (with no Subject yet) and edits to Rev 2
+    const articlePath = (await sendAs(alice, `${originPortalPath}/wiki/new`, {
+      title: 'Distributed Consensus',
+      body: 'Original revision one explanation of consensus protocols.',
+      categoryId: category.id,
+    })).headers.get('location')
+    const articleId = await wikiId(articlePath)
+    assert.equal((await sendAs(alice, `/wiki/${articleId}/edit`, {
+      title: 'Distributed Consensus',
+      body: 'Updated revision two explanation adding Raft and Paxos.',
+      categoryId: category.id,
+      revision: '1',
+    })).status, 303)
+
+    // Authorization: Alice cannot share into Bob's portal
+    assert.equal((await sendAs(alice, `/wiki/${articleId}/share`, {
+      portalId: bobPortal.id, shareMode: 'latest',
+    })).status, 403)
+
+    // Bob shares pinning Rev 1 with a local portal category; Carol shares following latest
+    assert.equal((await sendAs(bob, `/wiki/${articleId}/share`, {
+      portalId: bobPortal.id, shareMode: 'pin', pinnedRevision: '1', portalCategoryId: bobCat.id,
+    })).status, 303)
+    assert.equal((await sendAs(carol, `/wiki/${articleId}/share`, {
+      portalId: carolPortal.id, shareMode: 'latest',
+    })).status, 303)
+
+    // Bob's portal displays Rev 1 excerpt + Pinned Rev 1 badge + local category + link to pinned revision
+    const bobWikiHtml = await htmlAs(null, `${bobPortalPath}/wiki`)
+    assert.match(bobWikiHtml, /Original revision one explanation/)
+    assert.doesNotMatch(bobWikiHtml, /adding Raft and Paxos/)
+    assert.match(bobWikiHtml, /Pinned Rev 1/)
+    assert.match(bobWikiHtml, /Curated Classics/)
+    assert.match(bobWikiHtml, new RegExp(`${articlePath}/history/1\\?sharedBy=${bobPortal.slug}`))
+
+    // Pinned revision page shows provenance banner + upstream suggestion link
+    const pinnedViewHtml = await htmlAs(null, `${articlePath}/history/1?sharedBy=${bobPortal.slug}`)
+    assert.match(pinnedViewHtml, /Pinned to Revision 1 \(latest is Rev 2\)/)
+    assert.match(pinnedViewHtml, /Suggest edits upstream/)
+
+    // Carol's portal displays live Rev 2 body
+    const carolWikiHtml = await htmlAs(null, `${carolPortalPath}/wiki`)
+    assert.match(carolWikiHtml, /adding Raft and Paxos/)
+    assert.match(carolWikiHtml, /Shared from/)
+
+    // Canonical article shows Share count 2 and /shares lists both portals
+    const canonicalHtml = await htmlAs(bob, articlePath)
+    assert.match(canonicalHtml, new RegExp(`href="${articlePath}/shares"[^>]*>2<`))
+    const sharesHtml = await htmlAs(null, `${articlePath}/shares`)
+    assert.match(sharesHtml, /Shared in \(2\)/)
+    assert.match(sharesHtml, /Bob Archive/)
+    assert.match(sharesHtml, /Pinned Rev 1/)
+    assert.match(sharesHtml, /Carol Live/)
+    assert.match(sharesHtml, /Follows latest/)
+
+    // Carol unshares -> count drops to 1 and article leaves Carol's wiki
+    assert.equal((await sendAs(carol, `/wiki/${articleId}/unshare`, { portalId: carolPortal.id })).status, 303)
+    assert.doesNotMatch(await htmlAs(null, `${carolPortalPath}/wiki`), /Distributed Consensus/)
+    assert.match(await htmlAs(null, `${articlePath}/shares`), /Shared in \(1\)/)
+
+    // Deliberate editor-first fork by Bob from Rev 2 -> auto-creates Subject from original title & links both
+    const forkPickerHtml = await htmlAs(bob, `/wiki/${articleId}/fork`)
+    assert.match(forkPickerHtml, /Fork to Site-wide Wiki/)
+    assert.match(forkPickerHtml, new RegExp(`${bobPortalPath}/wiki/new\\?fork=${articleId}&amp;rev=2`))
+    const forkFormHtml = await htmlAs(bob, `${bobPortalPath}/wiki/new?fork=${articleId}&rev=2`)
+    assert.match(forkFormHtml, /name="forkSourceId" value="/)
+    assert.match(forkFormHtml, /Publish fork/)
+    assert.match(forkFormHtml, /Updated revision two explanation adding Raft and Paxos/)
+
+    const fork1Path = (await sendAs(bob, `${bobPortalPath}/wiki/new`, {
+      title: 'Consensus Protocols in Practice',
+      body: 'Bob’s customized fork focusing on engineering trade-offs.',
+      categoryId: category.id,
+      forkSourceId: articleId,
+      forkSourceRevision: '2',
+    })).headers.get('location')
+    const fork1Id = await wikiId(fork1Path)
+
+    // Both original and fork are now linked to the auto-created Subject "Distributed Consensus"
+    const { rows: [origAfterFork] } = await db.query('SELECT subject_id FROM iveki.wiki_articles WHERE content_id = $1', [articleId])
+    const { rows: [fork1Row] } = await db.query('SELECT subject_id, forked_from_article_id, forked_from_revision FROM iveki.wiki_articles WHERE content_id = $1', [fork1Id])
+    assert.ok(origAfterFork.subject_id)
+    assert.equal(fork1Row.subject_id, origAfterFork.subject_id)
+    assert.equal(fork1Row.forked_from_article_id, articleId)
+    assert.equal(fork1Row.forked_from_revision, 2)
+
+    const subjectHtml = await htmlAs(null, '/wiki/subject/distributed-consensus')
+    assert.match(subjectHtml, /<strong>2<\/strong> versions/)
+    assert.match(subjectHtml, /Consensus Protocols in Practice/)
+
+    // Forked article shows GitHub-style "Forked from" origin link
+    const fork1Html = await htmlAs(null, fork1Path)
+    assert.match(fork1Html, /Forked from/)
+    assert.match(fork1Html, new RegExp(`${articlePath}/history/2`))
+
+    // Second-level fork (Carol forks Bob's fork into Site-wide Wiki) -> lineage tree on original /forks shows both!
+    const fork2Path = (await sendAs(carol, '/wiki/new', {
+      title: 'Consensus Study Guide',
+      body: 'Carol’s classroom adaptation forked from Bob.',
+      categoryId: category.id,
+      forkSourceId: fork1Id,
+      forkSourceRevision: '1',
+    })).headers.get('location')
+    assert.ok(fork2Path)
+    const forksHtml = await htmlAs(null, `${articlePath}/forks`)
+    assert.match(forksHtml, /Forks \(2\)/)
+    assert.match(forksHtml, /Consensus Protocols in Practice/)
+    assert.match(forksHtml, /Consensus Study Guide/)
+    assert.match(await htmlAs(null, articlePath), new RegExp(`href="${articlePath}/forks"[^>]*>1<`))
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

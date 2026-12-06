@@ -2,7 +2,7 @@ import React, { createContext, useContext } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
@@ -1820,10 +1820,15 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
   </div>
 }
 
-export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra }) {
+export function WikiPublicationCard({ item, showPortal, portalContext = null, heading = 'h3', extra }) {
   const Title = heading
   const titleId = 'wiki-publication-' + item.id
-  const href = wikiArticlePath(item)
+  const canonicalHref = wikiArticlePath(item)
+  const href = item.is_shared && portalContext
+    ? (item.pinned_revision
+      ? `${canonicalHref}/history/${item.pinned_revision}?sharedBy=${encodeURIComponent(portalContext)}`
+      : `${canonicalHref}?sharedBy=${encodeURIComponent(portalContext)}`)
+    : canonicalHref
   const patternImage = articlePatterns(item.infobox).find(box => box.imageId)
   const image = patternImage ? { href: forumImagePath(patternImage.imageId), alt: patternImage.alt }
     : forumMedia(item.article_document).images[0]
@@ -1832,14 +1837,20 @@ export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra })
   const portal = item.portal_id && item.portal_slug && item.portal_wiki_enabled
     ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
     : null
-  const categoryHref = portal && item.local_category_slug
-    ? `${wikiPath(portal.slug)}/local/${item.local_category_slug}`
-    : item.category_slug ? `${wikiPath()}/category/${item.category_slug}` : null
-  const categoryName = portal && item.local_category_slug ? item.local_category_name : item.category_name
+  const categoryHref = portalContext && item.local_category_slug
+    ? `${wikiPath(portalContext)}/local/${item.local_category_slug}`
+    : portal && item.local_category_slug
+      ? `${wikiPath(portal.slug)}/local/${item.local_category_slug}`
+      : item.category_slug ? `${wikiPath()}/category/${item.category_slug}` : null
+  const categoryName = (portalContext || portal) && item.local_category_slug ? item.local_category_name : item.category_name
   const discussions = item.discussion_count ?? 0
+  const shares = item.share_count ?? 0
+  const forks = item.fork_count ?? 0
   const discussionLabel = discussions
     ? `Discussion (${discussions} ${discussions === 1 ? 'topic' : 'topics'})`
     : 'Article discussion'
+  const shareLabel = `Shared in ${shares} ${shares === 1 ? 'portal' : 'portals'}`
+  const forkLabel = `${forks} ${forks === 1 ? 'fork' : 'forks'}`
   return <ContentCard className="portal-wiki-publication" data-wiki-activity={item.kind}>
     <header className="wiki-publication-header">
       {showPortal && portal && (
@@ -1852,11 +1863,20 @@ export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra })
         <div className="forum-topic-heading">
           <Title id={titleId}><CardTitleLink href={href}>{item.title}</CardTitleLink></Title>
           <div className="content-header-actions">
+            {item.is_shared && <Badge tone="neutral">
+              {item.pinned_revision ? `Pinned Rev ${item.pinned_revision}` : 'Shared'}
+            </Badge>}
             <Badge tone="info">Wiki</Badge>
           </div>
         </div>
         <div className="forum-topic-meta forum-topic-provenance">
-          {showPortal && portal ? <span className="forum-topic-byline">
+          {item.is_shared ? <span className="forum-topic-byline">
+            <span>Shared from</span>
+            <a className="forum-topic-source" href={portal ? wikiPath(portal.slug) : wikiPath()}
+              data-portal-preview={portal?.slug}>
+              {portal ? `${portalReference(portal.slug)} Wiki` : 'Site-wide Wiki'}
+            </a>
+          </span> : showPortal && portal ? <span className="forum-topic-byline">
             <a className="forum-topic-source" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}>
               {portalReference(portal.slug)} Wiki
             </a>
@@ -1865,6 +1885,17 @@ export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra })
           {categoryHref && <>
             <span aria-hidden="true">›</span>
             <a className="forum-topic-category" href={categoryHref}>{categoryName}</a>
+          </>}
+          {item.forked_from_article_id && item.fork_parent_slug && <>
+            <span aria-hidden="true">·</span>
+            <span className="wiki-card-fork-origin">
+              <Icon name="fork" size={12} />
+              <span>Forked from{' '}
+                <a href={wikiArticlePath({ address_scope: item.fork_parent_scope, slug: item.fork_parent_slug })}>
+                  {item.fork_parent_title ?? item.fork_parent_slug}
+                </a>
+              </span>
+            </span>
           </>}
         </div>
       </div>
@@ -1887,11 +1918,19 @@ export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra })
         <time dateTime={created.toISOString()}>{date.format(created)}</time>
         <div className="wiki-publication-actions">
           {extra}
+          {shares > 0 && <a className="wiki-publication-action" href={wikiSharesPath(item)} aria-label={shareLabel} title={shareLabel}>
+            <Icon name="share" size={14} />
+            <span>{shares}</span>
+          </a>}
+          {forks > 0 && <a className="wiki-publication-action" href={wikiForksPath(item)} aria-label={forkLabel} title={forkLabel}>
+            <Icon name="fork" size={14} />
+            <span>{forks}</span>
+          </a>}
           <a className="wiki-publication-action" href={wikiDiscussionPath(item)} aria-label={discussionLabel} title={discussionLabel}>
             <Icon name="replies" size={14} />
             {discussions > 0 && <span>{discussions}</span>}
           </a>
-          <CopyReference href={href} kind="article" />
+          <CopyReference href={canonicalHref} kind="article" />
         </div>
       </div>
     </footer>

@@ -17,6 +17,7 @@ import Copy from 'lucide-react/icons/copy'
 import CornerDownRight from 'lucide-react/icons/corner-down-right'
 import Ellipsis from 'lucide-react/icons/ellipsis'
 import FileText from 'lucide-react/icons/file-text'
+import GitFork from 'lucide-react/icons/git-fork'
 import Heading from 'lucide-react/icons/heading'
 import Heart from 'lucide-react/icons/heart'
 import History from 'lucide-react/icons/history'
@@ -30,6 +31,7 @@ import MessageSquare from 'lucide-react/icons/message-square'
 import Minus from 'lucide-react/icons/minus'
 import Palette from 'lucide-react/icons/palette'
 import Pencil from 'lucide-react/icons/pencil'
+import Pin from 'lucide-react/icons/pin'
 import Plus from 'lucide-react/icons/plus'
 import Play from 'lucide-react/icons/play'
 import Quote from 'lucide-react/icons/quote'
@@ -37,6 +39,7 @@ import Repeat2 from 'lucide-react/icons/repeat-2'
 import Reply from 'lucide-react/icons/reply'
 import Search from 'lucide-react/icons/search'
 import Settings from 'lucide-react/icons/settings'
+import Share2 from 'lucide-react/icons/share-2'
 import Smile from 'lucide-react/icons/smile'
 import Star from 'lucide-react/icons/star'
 import Underline from 'lucide-react/icons/underline'
@@ -72,6 +75,7 @@ const icons = {
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
+  fork: GitFork, share: Share2, pin: Pin,
 }
 
 export function Icon({ name, size = 16, className }) {

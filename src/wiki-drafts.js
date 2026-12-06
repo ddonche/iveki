@@ -9,6 +9,7 @@ import { articlePatternInputs } from './wiki-patterns.js'
 const textFields = [
   'title', 'body', 'richBody', 'citations', 'categoryId', 'subcategoryId', 'portalCategoryId',
   'originalPortalCategoryId', 'requestedSlug', 'revision', 'subjectId', 'subjectName', 'subjectDescription',
+  'forkSourceId', 'forkSourceRevision',
 ]
 const infoboxFields = ['infoboxPattern', 'infoboxLabel', 'infoboxValue', 'infoboxImageId', 'infoboxImageAlt']
 const repeatedFields = new Set(['infoboxLabel', 'infoboxValue'])
@@ -79,9 +80,14 @@ async function retainImages(client, ownerId, draftId, articleId, fields, bodyIma
   const boxes = fields.articlePatterns === 'yes' ? articlePatternInputs(fields).map(({ input }) => input) : [fields]
   const infoboxImageIds = boxes.map(box => inputText(box.infoboxImageId).toLowerCase()).filter(id => uuidPattern.test(id))
   const ids = [...new Set([...bodyImageIds, ...infoboxImageIds])]
-  const { rows } = await client.query(`SELECT id, content_id FROM iveki.forum_images
-    WHERE id = ANY($1::uuid[]) AND (content_id = $3 OR (uploader_id = $2 AND content_id IS NULL))
-    ORDER BY id FOR UPDATE`, [ids, ownerId, articleId])
+  const { rows } = await client.query(`SELECT i.id, i.content_id FROM iveki.forum_images i
+    LEFT JOIN iveki.content c ON c.id = i.content_id
+    WHERE i.id = ANY($1::uuid[]) AND (
+      i.content_id = $3
+      OR (i.uploader_id = $2 AND i.content_id IS NULL)
+      OR (c.kind = 'article' AND ${publicContent('c')})
+    )
+    ORDER BY i.id FOR UPDATE OF i`, [ids, ownerId, articleId])
   if (rows.length !== ids.length) throw fail(400, 'An image is unavailable. Remove it or upload it again.', 'body')
   await client.query('DELETE FROM iveki.wiki_draft_images WHERE draft_id = $1', [draftId])
   await client.query(`INSERT INTO iveki.wiki_draft_images (draft_id, image_id)
