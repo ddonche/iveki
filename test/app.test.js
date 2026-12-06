@@ -1970,8 +1970,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.ok(portalOnly.includes(`src="${gardenImage}"`))
     assert.ok(portalOnly.includes(`data-follow-portal="${gardenRow.id}"`))
     assert.match(portalOnly, /aria-label="Leave p\/garden-club"/)
-    assert.match(await readerPage('/following'), /p\/garden-club/)
-    assert.doesNotMatch(await readerPage('/following'), /A personal post|p\/field-club/)
+    assert.doesNotMatch(await readerPage('/following'), /p\/garden-club|A personal post|p\/field-club/)
     assert.equal((await change(profile, true)).status, 303)
     assert.equal((await change(fieldPath, true)).status, 303)
     const combined = await readerPage('/following')
@@ -2108,11 +2107,10 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(ownerPortal, /(?:Join|Leave) portal<\/button>/)
     assert.match(await page(portal, reader), /Join portal<\/button>/)
     assert.doesNotMatch(await page('/?type=opinion'), /A workshop question/)
-    for (const path of ['/following', '/following/portals']) {
-      const feed = await page(path, owner)
-      assert.match(card(feed), /A workshop question/)
-      assert.doesNotMatch(feed, /aria-label="(?:Join|Leave) p\/forum-workshop"/)
-    }
+    const ownerPortalsFeed = await page('/following/portals', owner)
+    assert.match(card(ownerPortalsFeed), /A workshop question/)
+    assert.doesNotMatch(ownerPortalsFeed, /aria-label="(?:Join|Leave) p\/forum-workshop"/)
+    assert.doesNotMatch(await page('/following', owner), /A workshop question/)
     for (const action of ['follow', 'unfollow']) {
       const response = await send(`${portal}/${action}`, owner, {}, 'application/json')
       assert.equal(response.status, 200)
@@ -3447,13 +3445,14 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.ok((await read(issue)).includes(`href="${article}/history/1"`))
     assert.match(await read(discussion), /Resolved/)
     assert.doesNotMatch(await read(`${discussion}?filter=needs-reply`), /Missing image/)
-    for (const path of [portal, '/', '/following', '/following/portals']) {
+    for (const path of [portal, '/', '/following/portals']) {
       const feed = await read(path, owner)
       assert.ok(feed.includes(`href="${issue}">Missing image`))
       assert.ok(feed.includes(`href="${discussion}">Image guide discussion`))
       assert.match(feed, /<strong>Move the diagram into the introduction\.<\/strong>/)
       assert.match(feed, /class="ui-badge" data-tone="attention" data-designation="issue">Issue/)
     }
+    assert.doesNotMatch(await read('/following', owner), /Missing image/)
     assert.doesNotMatch(await read(`${portal}/forum`), /Missing image/)
     assert.match(await read('/u/wiki-issue-opener'), /<strong>Move the diagram into the introduction\.<\/strong>/)
 
@@ -3725,7 +3724,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await html('/wiki?q=uniquezebra', null), /Zebra Portal Guide/)
     assert.match(await html('/wiki', author), /My drafts \(1\)/)
 
-    // Reader joins portal (not yet following author): Portals & Following show portal article, not standalone
+    // Reader joins portal (not yet following author): Portals shows portal article, Following stays people-only
     assert.equal((await send(portal + '/follow', {}, reader)).status, 303)
     assert.match(await html('/wiki', reader), /Your portal wikis/)
     const readerProfile = await html('/u/wiki-feed-reader', reader)
@@ -3737,10 +3736,10 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(portalsFeed, /Zebra Portal Guide/)
     assert.doesNotMatch(portalsFeed, /Standalone Reference Note/)
     const followingJoinedOnly = await html('/following', reader)
-    assert.match(followingJoinedOnly, /Zebra Portal Guide/)
-    assert.doesNotMatch(followingJoinedOnly, /Standalone Reference Note/)
+    assert.doesNotMatch(followingJoinedOnly, /Zebra Portal Guide|Standalone Reference Note/)
+    assert.doesNotMatch(await html('/following', author), /Zebra Portal Guide|Standalone Reference Note/)
 
-    // Reader also follows author: Following shows both without duplicating the portal article
+    // Reader also follows author: Following shows author's articles (portal + standalone) without duplicates
     assert.equal((await send('/u/wiki-feed-author/follow', {}, reader)).status, 303)
     const followingBoth = await html('/following', reader)
     assert.equal([...followingBoth.matchAll(/data-wiki-activity="article"/g)].length, 2)

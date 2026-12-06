@@ -49,7 +49,7 @@ function portalActivity(mode) {
   const scope = {
     profile: 'WHERE portal.owner_id = $1',
     portals: `WHERE ${joinedPortal}`,
-    following: `WHERE ${joinedPortal} OR portal.owner_id IN (SELECT id FROM accounts)`,
+    following: 'WHERE portal.owner_id IN (SELECT id FROM accounts)',
   }
   return `SELECT NULL::uuid AS post_id, portal.id AS feed_id, portal.created_at AS feed_at,
       NULL::uuid AS reposter_id, portal.id AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id
@@ -70,7 +70,7 @@ function discoveryFilter(filter, table) {
 function portalDiscussions(mode, filter) {
   if (mode === 'profile') return ''
   const scope = {
-    following: `AND (${joinedPortal} OR c.author_id IN (SELECT id FROM accounts))`,
+    following: 'AND c.author_id IN (SELECT id FROM accounts)',
     portals: `AND ${joinedPortal}`,
   }
   return `UNION ALL SELECT NULL::uuid, c.id, c.created_at, NULL::uuid, portal.id, c.id, NULL::uuid
@@ -100,11 +100,7 @@ function feedWikiArticles(mode) {
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
       LEFT JOIN iveki.portals portal ON portal.id = a.origin_portal_id
-      WHERE (portal.id IS NOT NULL AND portal.wiki_enabled AND ${joinedPortal} AND EXISTS (
-          SELECT 1 FROM iveki.wiki_portal_articles placement
-          WHERE placement.portal_id = portal.id AND placement.content_id = a.content_id
-        ))
-        OR (c.author_id IN (SELECT id FROM accounts) AND (a.address_scope = '' OR portal.wiki_enabled))`
+      WHERE c.author_id IN (SELECT id FROM accounts) AND (a.address_scope = '' OR portal.wiki_enabled)`
   }
   return ''
 }
