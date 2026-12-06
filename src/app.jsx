@@ -13,7 +13,7 @@ import { loadLinkPreview, loadLinkThumbnail } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiDiscussionPath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess } from './policy.js'
-import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listOfficialPortals, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, recommendPortals, updatePortal } from './portals.js'
+import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listOfficialPortals, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, portalSectionCounts, recommendPortals, updatePortal } from './portals.js'
 import { listPortalActivity } from './portal-activity.js'
 import { categoryHasTopics, createForumCategory, createForumSection, deleteForumCategory, deleteForumSection, findForumCategory,
   getForumSection, getForumTopic, listForumCategories, listForumSections, listForumTopics, moveForumCategory, publishForumTopic, updateForumCategory,
@@ -333,11 +333,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
 
   async function preparePortalHeader(res, portal) {
     const actor = res.locals.actor
-    const [membership, memberCount, canManage] = await Promise.all([
-      portalMembership(actor, portal), countPortalMembers(db, portal),
+    const [membership, counts, canManage] = await Promise.all([
+      portalMembership(actor, portal), portalSectionCounts(db, portal),
       can(db, actor, 'portal.update', { accountId: portal.owner_id }),
     ])
-    res.locals.portalHeader = { ...membership, memberCount, canManage }
+    res.locals.portalHeader = { ...membership, ...counts, canManage }
   }
 
   app.get('/portals/preview/:slug', async (req, res) => {
@@ -747,7 +747,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         listForumCategories(db, item.portal_id), listForumSections(db, item.portal_id),
         can(db, actor, 'topic.create'),
       ])
-      forumNav = { portal: { slug: item.portal_slug, description: item.portal_description },
+      forumNav = { portal: res.locals.portal,
         category: { slug: item.category_slug, name: item.category_name, accent: item.category_accent },
         categories, sections, canCreate, canManage: res.locals.portalHeader.canManage }
     } else if (item.wiki_article) {

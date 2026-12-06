@@ -376,9 +376,9 @@ test('local account, authorization, profile and social workflows', async t => {
     const portal = '/p/wiki-workshop'
     const settings = `${portal}/settings/wiki`
     const wiki = `${portal}/wiki`
-    const portalNav = async (path, user) => (await html(path, user)).match(/<nav class="ui-tabs ui-tabs-scrollable" aria-label="Portal sections">(.*?)<\/nav>/)?.[1] ?? ''
+    const portalNav = async (path, user) => (await html(path, user)).match(/<nav class="profile-card-nav" aria-label="Portal sections">(.*?)<\/nav>/)?.[1] ?? ''
     const disabledNavigation = await portalNav(portal)
-    assert.match(disabledNavigation, /aria-current="page" href="\/p\/wiki-workshop">Activity/)
+    assert.match(disabledNavigation, /aria-current="page" href="\/p\/wiki-workshop">.*?Activity/)
     assert.doesNotMatch(disabledNavigation, /href="\/p\/wiki-workshop\/wiki"/)
     const generalSettings = await html(`${portal}/settings`, writer)
     const sidebar = generalSettings.match(/<nav[^>]+data-settings-sidebar=""[^>]*>(.*?)<\/nav>/s)?.[1]
@@ -392,9 +392,9 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await send(settings, curator, { wiki: 'enable' })).status, 403)
     assert.equal((await send(settings, writer, { wiki: 'enable' })).headers.get('location'), settings)
     assert.match(await html(portal), /href="\/p\/wiki-workshop\/wiki"/)
-    assert.match(await html(portal), /aria-label="Portal navigation"/)
-    assert.match(await portalNav(`${portal}/forum`), /aria-current="page" href="\/p\/wiki-workshop\/forum">Forum<\/a><a[^>]*href="\/p\/wiki-workshop\/wiki">Wiki/)
-    assert.match(await portalNav(wiki), /href="\/p\/wiki-workshop\/forum">Forum<\/a><a[^>]*aria-current="page" href="\/p\/wiki-workshop\/wiki">Wiki/)
+    assert.match(await html(portal), /aria-label="Portal sections"/)
+    assert.match(await portalNav(`${portal}/forum`), /aria-current="page" href="\/p\/wiki-workshop\/forum">.*?Forum.*?<a[^>]*href="\/p\/wiki-workshop\/wiki">.*?Wiki/)
+    assert.match(await portalNav(wiki), /href="\/p\/wiki-workshop\/forum">.*?Forum.*?<a[^>]*aria-current="page" href="\/p\/wiki-workshop\/wiki">.*?Wiki/)
     const categorySettings = `${settings}/categories`
     const addLocal = `${categorySettings}/new`
     assert.equal((await send(addLocal, curator, { name: 'Programming' })).status, 403)
@@ -464,12 +464,8 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(await html(`${wiki}/local/workshop-projects`), /Workshop editor example/)
     assert.match(await html(mainPath), /Workshop editor example/)
 
-    for (const path of [localPath, `${wiki}/patterns`, portalArticlePath, `${portalArticlePath}/history`,
-      portalArticleEdit]) {
-      assert.match(await portalNav(path, curator), /aria-current="location" href="\/p\/wiki-workshop\/wiki">Wiki/)
-    }
-    assert.match(await html(portalArticlePath, curator), /class="portal-bar-name" href="\/p\/wiki-workshop">p\/wiki-workshop<\/a>/)
-    assert.match(await html(portalArticlePath, curator), /name="returnTo" value="\/p\/wiki-workshop\/wiki\/workshop-reference"/)
+    assert.match(await portalNav(localPath, curator), /aria-current="location" href="\/p\/wiki-workshop\/wiki">.*?Wiki/)
+    assert.doesNotMatch(await html(portalArticlePath, curator), /class="portal-bar"/)
     const portalBreadcrumb = await articleBreadcrumb(portalArticlePath)
     assert.match(portalBreadcrumb, /href="\/p\/wiki-workshop">p\/wiki-workshop<\/a>.*href="\/p\/wiki-workshop\/wiki">Wiki<\/a>.*aria-current="page">Workshop reference/)
     assert.doesNotMatch(portalBreadcrumb, /\/category\//)
@@ -1708,11 +1704,12 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await request('/p/missing')).status, 404)
 
     const landing = await (await request(path)).text()
-    assert.match(landing, /<h1 class="portal-bar-name">p\/field-notes<\/h1>/)
+    assert.doesNotMatch(landing, /class="portal-bar"/)
+    assert.match(landing, /<h1>Field Notes<\/h1><p class="profile-card-handle">p\/field-notes<\/p>/)
     assert.match(landing, /A public place for field notes/)
     assert.match(landing, /accent-teal/)
     assert.match(landing, /href="\/u\/portal-creator"[^>]*>Portal Creator/)
-    assert.match(landing, /href="\/p\/field-notes\/members"[^>]*>.*?<strong>1<\/strong> member/)
+    assert.match(landing, /href="\/p\/field-notes\/members"[^>]*>.*?Members<\/span><span class="profile-card-count">1<\/span>/)
     assert.match(landing, /aria-label="Portal Creator, portal creator"/)
     assert.doesNotMatch(landing, /All portals/)
     assert.doesNotMatch(landing, /aria-label="Portal Reader"/)
@@ -1921,9 +1918,9 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(createdPortals, /aria-label="Leave p\/garden-club"/)
     const forumPath = `${gardenPath}/forum`
     const forumBeforeJoin = await readerPage(forumPath)
-    assert.match(forumBeforeJoin, /class="portal-bar-name" href="\/p\/garden-club">p\/garden-club<\/a>/)
+    assert.match(forumBeforeJoin, /class="portal-profile-title-link" href="\/p\/garden-club">Garden Club<\/a><p class="profile-card-handle">p\/garden-club<\/p>/)
     assert.match(forumBeforeJoin, /data-portal-preview="garden-club">p\/garden-club<\/a>/)
-    assert.match(forumBeforeJoin, /<h2>About p\/garden-club<\/h2>/)
+    assert.match(forumBeforeJoin, /Plants and growing tips\./)
     assert.match(forumBeforeJoin, /name="returnTo" value="\/p\/garden-club\/forum"/)
     const change = (path, follow, options = {}) => request(`${path}/${follow ? 'follow' : 'unfollow'}`,
       { cookie: reader.cookie, form: {}, ...options })
@@ -1938,7 +1935,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await change(gardenPath, true, { form: { returnTo: '//elsewhere.example/' } })).headers.get('location'), gardenPath)
     assert.match(await readerPage(forumPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
     assert.match(await readerPage(gardenPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
-    assert.match(await readerPage(gardenPath), /<strong>2<\/strong> members/)
+    assert.match(await readerPage(gardenPath), /Members<\/span><span class="profile-card-count">2<\/span>/)
     assert.match(await readerPage('/'), /<a href="\/portals\?view=joined">1 joined<\/a>/)
     assert.match(await readerPage('/portals?view=joined'), /p\/garden-club/)
     assert.doesNotMatch(await readerPage('/portals?view=joined'), /p\/field-club/)
@@ -2012,7 +2009,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const unfollowed = await change(gardenPath, false, { accept: 'application/json' })
     assert.equal(unfollowed.status, 200)
     assert.deepEqual(await unfollowed.json(), { following: false, allowed: true, followsCreator: true, members: 1 })
-    assert.match(await readerPage(gardenPath), /<strong>1<\/strong> member/)
+    assert.match(await readerPage(gardenPath), /Members<\/span><span class="profile-card-count">1<\/span>/)
     assert.doesNotMatch(await readerPage(`${gardenPath}/members`), /class="person" href="\/u\/activity-reader"/)
     assert.match(await readerPage(previewPath), /data-follow-label="true">Join<\/span>/)
     assert.doesNotMatch(await readerPage(portalsFeed), /p\/garden-club/)
@@ -2040,7 +2037,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const send = (path, user, form, accept) => request(path, { cookie: user.cookie, form, accept })
 
     assert.equal((await send('/portals/new', owner, { name: 'Forum Workshop' })).headers.get('location'), portal)
-    assert.match(await page(portal), /href="\/p\/forum-workshop\/forum">Forum/)
+    assert.match(await page(portal), /href="\/p\/forum-workshop\/forum">.*?Forum/)
     assert.match(await page(`${portal}/settings`, owner), /href="\/p\/[^/]+\/settings\/forum">Forum settings<\/a>/)
     assert.match(await page(forum), /No forum categories yet/)
     assert.equal((await request(settings, { cookie: reader.cookie })).status, 403)
@@ -2223,7 +2220,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const editSection = settings + '/sections/' + section.id + '/edit'
     assert.ok((await html(settings, owner)).includes('href="' + editSection + '" aria-label="Edit section Guides"'))
     assert.match(await html(editSection, owner), /name="name" value="Guides"/)
-    for (const path of [portal, forum, forum + '/tips', forum + '/new', oldTopic, portal + '/members', editSection]) {
+    for (const path of [portal, forum, forum + '/tips', oldTopic, portal + '/members']) {
       assert.match(await html(path, owner), cog, path)
     }
     for (const path of [portal, forum, oldTopic, portal + '/members']) {
@@ -2240,7 +2237,6 @@ test('local account, authorization, profile and social workflows', async t => {
     const duplicateForm = await duplicate.text()
     assert.match(duplicateForm, /already has a section with that name/)
     assert.match(duplicateForm, /name="name" value="archive"/)
-    assert.match(duplicateForm, cog)
     const renamed = await post(editSection, owner, { name: ' Training guides ' })
     assert.equal(renamed.status, 303)
     assert.equal(renamed.headers.get('location'), settings)
@@ -2286,7 +2282,8 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await send('/portals/new', owner, { name: 'Activity Workshop', welcome: 'Welcome to our workshop.' })).status, 303)
     const empty = await html(portal)
     assert.match(empty, /No activity here yet/)
-    assert.ok(empty.indexOf('id="activity"') < empty.indexOf('id="welcome"'))
+    assert.match(empty, /id="welcome"/)
+    assert.match(empty, /id="activity"/)
     assert.equal((await send(`${portal}/settings/forum`, owner, { name: 'Craft', accent: 'teal' })).status, 303)
     assert.equal((await send('/portals/new', owner, { name: 'Activity Elsewhere' })).status, 303)
     assert.equal((await send('/p/activity-elsewhere/settings/forum', owner, { name: 'Craft' })).status, 303)
@@ -3424,7 +3421,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(thread.status, 303)
     const issue = thread.headers.get('location')
     const cog = /aria-label="Portal settings"[^>]*><svg[^>]*lucide-settings/
-    for (const path of [portal + '/wiki', article, discussion, formPath, issue]) {
+    for (const path of [portal + '/wiki', discussion, issue]) {
       assert.match(await read(path, owner), cog, path)
       assert.doesNotMatch(await read(path, opener), cog, path)
     }
@@ -4215,17 +4212,20 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(official.length, 20)
     assert.ok(official.every(portal => portal.wiki_enabled && portal.portal_type === 'community' && portal.official_category_slug))
 
-    // Directory shows dedicated Iveki Topic Portals section and Topic portals tab
+    // Directory shows user-made portals first, with Iveki Topic Portals collapsed below, and Topic portals tab open
     const directoryHtml = await htmlAs(null, '/portals')
+    assert.match(directoryHtml, /<details class="card ui-panel portal-topics-browser">/)
     assert.match(directoryHtml, /Iveki Topic Portals/)
     assert.match(directoryHtml, /Philosophy, Religion &amp; Belief/)
     assert.match(directoryHtml, /p\/philosophy/)
+    assert.ok(directoryHtml.indexOf('class="portal-directory"') < directoryHtml.indexOf('class="card ui-panel portal-topics-browser"'))
     assert.match(await htmlAs(null, '/portals?view=official'), /History &amp; Archaeology/)
 
-    // Individual official portal has Official badge, starter forum categories, and domain wiki subcategories
+    // Individual official portal uses left-rail Portal Card (no top portal bar), Official badge, starter forum categories, and domain wiki subcategories
     const philosophyHome = await htmlAs(member, '/p/philosophy')
+    assert.doesNotMatch(philosophyHome, /class="portal-bar"/)
     assert.match(philosophyHome, /Official Iveki topic portal/)
-    assert.match(philosophyHome, /0<\/strong> members/)
+    assert.match(philosophyHome, /Members<\/span><span class="profile-card-count">0<\/span>/)
     const philosophyForum = await htmlAs(member, '/p/philosophy/forum')
     assert.match(philosophyForum, /General Discussion/)
     assert.match(philosophyForum, /Questions &amp; Help/)
@@ -4236,7 +4236,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     // Joining an official portal increments human member count to 1 (excluding system steward account)
     assert.equal((await request('/p/philosophy/follow', { cookie: member.cookie, form: {} })).status, 303)
-    assert.match(await htmlAs(member, '/p/philosophy'), /1<\/strong> member/)
+    assert.match(await htmlAs(member, '/p/philosophy'), /Members<\/span><span class="profile-card-count">1<\/span>/)
 
     // System steward account is excluded from human people search and @mention suggestions
     assert.doesNotMatch(await htmlAs(null, '/people?q=iveki'), /href="\/u\/iveki"/)

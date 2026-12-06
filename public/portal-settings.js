@@ -19,24 +19,6 @@ if (shell) {
     alert.hidden = false
   }
 
-  function refreshPortalHeader(page, saved) {
-    const sections = '.portal-section-bar nav'
-    document.querySelector(sections)?.replaceChildren(...(page.querySelector(sections)?.childNodes ?? []))
-    const returnTo = document.querySelector('.portal-actions input[name="returnTo"]')
-    if (returnTo) returnTo.value = location.pathname + location.search
-    if (!saved) return
-
-    // Keep the elements observed by portal-header.js connected.
-    const intro = '.portal-bar-intro'
-    document.querySelector(intro)?.replaceChildren(...(page.querySelector(intro)?.childNodes ?? []))
-    const currentMarks = document.querySelectorAll('.page-header [data-portal-mark]')
-    const nextMarks = page.querySelectorAll('.page-header [data-portal-mark]')
-    currentMarks.forEach((mark, index) => {
-      if (nextMarks[index]) mark.replaceWith(nextMarks[index])
-    })
-    document.dispatchEvent(new CustomEvent('iveki:settings-workspace', { detail: document.querySelector('.page-header') }))
-  }
-
   async function open(url, { body, historyMode = 'push', signal } = {}) {
     const previous = location.href
     workspace.setAttribute('aria-busy', 'true')
@@ -69,7 +51,6 @@ if (shell) {
       workspace = nextWorkspace
       document.title = page.title
       const saved = Boolean(body && response.ok)
-      refreshPortalHeader(page, saved)
       if (saved) status.textContent = 'Settings saved.' 
       setupPatternBuilders(workspace)
       document.dispatchEvent(new CustomEvent('iveki:settings-workspace', { detail: workspace }))

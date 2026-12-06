@@ -123,20 +123,83 @@ function Header({ actor, path, searchQuery, unread, creation }) {
   </header>
 }
 
-const portalSections = [
-  { id: 'activity', label: 'Activity', href: portalPath },
-  { id: 'forum', label: 'Forum', href: forumPath },
-  { id: 'wiki', label: 'Wiki', href: wikiPath, enabled: portal => portal.wiki_enabled },
-]
+export function PortalCard({ portal, section, isHome = false }) {
+  const { portalHeader, portalSection, currentPath = '', returnTo } = useContext(InlineActions)
+  const home = portalPath(portal.slug)
+  const address = portalReference(portal.slug)
+  const { following, canFollow, memberCount = 0, topicCount = 0, articleCount = 0, canManage } = portalHeader ?? {}
+  const type = portalTypes[portal.portal_type]
+  const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
+  const heroClass = portal.official_category_slug
+    ? 'profile-card-hero portal-profile-hero portal-profile-hero-official'
+    : custom
+      ? 'profile-card-hero portal-profile-hero'
+      : `profile-card-hero portal-profile-hero accent-${portal.accent}`
+  const normalizedPath = currentPath.toLowerCase().replace(/\/$/, '')
+  const [, , , segment, settingsSection] = currentPath.toLowerCase().split('/')
+  const active = section ?? portalSection ?? (segment === 'settings' ? settingsSection : segment || 'activity')
+  const navItems = [
+    { id: 'activity', label: 'Activity', icon: 'feed', href: home },
+    { id: 'members', label: 'Members', icon: 'members', href: `${home}/members`, count: memberCount },
+    { id: 'forum', label: 'Forum', icon: 'replies', href: forumPath(portal.slug), count: topicCount },
+    ...(portal.wiki_enabled ? [{ id: 'wiki', label: 'Wiki', icon: 'citation', href: wikiPath(portal.slug), count: articleCount }] : []),
+  ]
+  const currentFor = (id, href) => id === active ? (normalizedPath === href ? 'page' : 'location') : undefined
+  return <Panel as="section" className="profile-card portal-profile-card" aria-label={portal.name}>
+    <div className={heroClass}
+      data-subject={portal.official_category_slug || undefined}
+      data-portal-accent={custom ? portal.accent : undefined}>
+      <div className="profile-card-scrim" aria-hidden="true" />
+      <div className="profile-card-identity">
+        <div className="profile-card-avatar portal-profile-avatar">
+          {isHome ? <PortalMark portal={portal} showInitial />
+            : <a href={home} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>}
+        </div>
+        <div className="profile-card-title">
+          {isHome ? <h1>{portal.name}</h1>
+            : <a className="portal-profile-title-link" href={home}>{portal.name}</a>}
+          <p className="profile-card-handle">{address}</p>
+        </div>
+      </div>
+    </div>
 
-function PortalSectionLinks({ portal, path, section, link: Link = NavLink }) {
-  const [, , , segment, settingsSection] = path.toLowerCase().split('/')
-  const active = section ?? (segment === 'settings' ? settingsSection : segment === 'members' ? 'activity' : segment || 'activity')
-  return portalSections.filter(item => !item.enabled || item.enabled(portal)).map(({ id, label, href }) => {
-    const destination = href(portal.slug)
-    const current = id === active ? (path.toLowerCase().replace(/\/$/, '') === destination ? 'page' : 'location') : undefined
-    return <Link key={id} aria-current={current} href={destination}>{label}</Link>
-  })
+    <div className="profile-card-about portal-profile-about">
+      {portal.description && <p className="bio">{portal.description}</p>}
+      <p className="profile-card-meta">
+        {portal.is_official ? <>
+          <Badge tone="info">Official</Badge>
+          <span>Official Iveki topic portal</span>
+        </> : <>
+          {type && <span className="portal-kind">{type.label}</span>}
+          {portal.created_at && <>
+            {type && <span aria-hidden="true">·</span>}
+            <span>Created <time dateTime={new Date(portal.created_at).toISOString()}>{month.format(new Date(portal.created_at))}</time></span>
+          </>}
+          {portal.owner_name && <>
+            <span aria-hidden="true">·</span>
+            <span>by <a href={profilePath(portal.owner_username ?? portal.owner_id)}
+              data-profile-preview={portal.owner_id}>{portal.owner_name}</a></span>
+          </>}
+        </>}
+      </p>
+      <div className="profile-card-actions portal-profile-actions">
+        <PortalMembership {...{ portal, following, canFollow, returnTo }} />
+        <CopyReference href={home} kind="portal" showReference />
+        {canManage && <Action href={`${home}/settings`} icon="settings" className="portal-settings-action"
+          aria-label="Portal settings" title="Portal settings" />}
+      </div>
+    </div>
+
+    <nav className="profile-card-nav" aria-label="Portal sections">
+      {navItems.map(({ id, label, icon, href, count: total }) => (
+        <NavLink key={id} href={href} aria-current={currentFor(id, href)}>
+          <Icon name={icon} size={16} />
+          <span className="profile-card-nav-label">{label}</span>
+          {total !== undefined && <span className="profile-card-count">{total.toLocaleString('en-US')}</span>}
+        </NavLink>
+      ))}
+    </nav>
+  </Panel>
 }
 
 function PortalMembership({ portal, following, canFollow, returnTo, size }) {
@@ -156,58 +219,6 @@ function PortalMembership({ portal, following, canFollow, returnTo, size }) {
   </form>
 }
 
-function PortalHeader({ portal, path, section, header, returnTo }) {
-  const home = portalPath(portal.slug)
-  const address = portalReference(portal.slug)
-  const onActivity = path.toLowerCase().replace(/\/$/, '') === home
-  const { following, canFollow, memberCount, canManage } = header ?? {}
-  const type = portalTypes[portal.portal_type]
-  const settings = className => <Action href={`${home}/settings`} icon="settings" className={className}
-    aria-label="Portal settings" title="Portal settings" />
-  return <>
-    <div className="portal-bar" data-portal-home={onActivity ? '' : undefined}>
-      <div className="container portal-bar-inner">
-        <div className="portal-bar-identity">
-          <PortalMark portal={portal} showInitial />
-          <div className="portal-bar-intro">
-            {onActivity ? <h1 className="portal-bar-name">{address}</h1>
-              : <a className="portal-bar-name" href={home}>{address}</a>}
-            {portal.description && <p className="portal-bar-description">{portal.description}</p>}
-            <p className="portal-meta">
-              {memberCount !== undefined && <a className="portal-member-count" href={`${home}/members`}><Icon name="members" size={14} />
-                <span><strong>{memberCount.toLocaleString('en-US')}</strong> {memberCount === 1 ? 'member' : 'members'}</span>
-              </a>}
-              {portal.is_official && <Badge tone="info">Official</Badge>}
-              {type && <span className="portal-kind">{type.label}</span>}
-              {onActivity && (portal.is_official ? <span className="portal-creation-detail">Official Iveki topic portal</span> : <>
-                <span className="portal-creation-detail">Created <time dateTime={new Date(portal.created_at).toISOString()}>{month.format(new Date(portal.created_at))}</time></span>
-                <span className="portal-creation-detail">Created by <a href={profilePath(portal.owner_username ?? portal.owner_id)}
-                  data-profile-preview={portal.owner_id}>{portal.owner_name}</a></span>
-              </>)}
-            </p>
-          </div>
-          <div className="portal-actions">
-            <CopyReference href={home} kind="portal" showReference />
-            <PortalMembership {...{ portal, following, canFollow, returnTo }} />
-            {canManage && settings('portal-settings-action')}
-          </div>
-        </div>
-      </div>
-    </div>
-    <div className="portal-section-bar">
-      <div className="container portal-section-inner">
-        <a className="portal-section-name" href={home} title={address}>
-          <PortalMark portal={portal} showInitial /><span>{address}</span>
-        </a>
-        <Tabs scrollable aria-label="Portal sections">
-          <PortalSectionLinks {...{ portal, path, section }} link="a" />
-        </Tabs>
-        {canManage && settings('portal-settings-action portal-section-settings')}
-      </div>
-    </div>
-  </>
-}
-
 function SiteFooter() {
   return <footer className="site-footer">
     <div className="container site-footer-inner">
@@ -223,7 +234,7 @@ function SiteFooter() {
 
 export function page(res, title, actor, content, status = 200) {
   const path = res.req?.path ?? ''
-  const { portal, portalSection, portalHeader } = res.locals
+  const { portal } = res.locals
   const settingsWorkspace = portal && /^\/p\/[^/]+\/settings(?:\/|$)/i.test(path)
   const markup = renderToStaticMarkup(<html lang="en" data-theme="light">
     <head>
@@ -247,10 +258,8 @@ export function page(res, title, actor, content, status = 200) {
       <div className="page-header">
         <Header actor={actor} path={path} searchQuery={res.locals.searchQuery} unread={res.locals.unreadNotifications}
           creation={res.locals.headerCreation} />
-        {portal && <PortalHeader portal={portal} path={path} section={portalSection}
-          header={portalHeader} returnTo={res.req?.originalUrl} />}
       </div>
-      <main id="main"><InlineActions.Provider value={res.locals}>{content}</InlineActions.Provider></main>
+      <main id="main"><InlineActions.Provider value={{ ...res.locals, currentPath: path, returnTo: res.req?.originalUrl }}>{content}</InlineActions.Provider></main>
       <SiteFooter />
       <PageJumpControls />
       <script src="/assets/page-jump.js" defer />
@@ -1687,6 +1696,18 @@ export function Field({ label, name, multiline, ...props }) {
   return <label className="field">{label}<input name={name} {...props} /></label>
 }
 
+function portalFeatureMetrics(portal) {
+  const path = portalPath(portal.slug)
+  const members = portal.members ?? 0
+  const topics = portal.topic_count ?? 0
+  const articles = portal.article_count ?? 0
+  return [
+    { id: 'members', icon: 'members', href: `${path}/members`, count: members, label: members === 1 ? 'member' : 'members' },
+    { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topics, label: topics === 1 ? 'topic' : 'topics' },
+    ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articles, label: articles === 1 ? 'article' : 'articles' }] : []),
+  ]
+}
+
 function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
   const path = portalPath(portal.slug)
   const address = portalReference(portal.slug)
@@ -1695,9 +1716,6 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
   const bannerClass = portal.official_category_slug
     ? 'portal-card-banner portal-card-banner-official'
     : custom ? 'portal-card-banner' : `portal-card-banner accent-${portal.accent}`
-  const members = portal.members ?? 0
-  const topics = portal.topic_count ?? 0
-  const articles = portal.article_count ?? 0
   return <ContentCard as="li" className="portal-directory-item portal-card" key={portal.slug}>
     <div className={bannerClass}
       data-subject={portal.official_category_slug || undefined}
@@ -1721,24 +1739,43 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
       {view === 'active' && <p className="portal-card-note">{portal.participants.toLocaleString('en-US')} {portal.participants === 1 ? 'person' : 'people'} replied this week</p>}
       {view === 'new' && <p className="portal-card-note"><time dateTime={new Date(portal.created_at).toISOString()}>Created {date.format(new Date(portal.created_at))}</time></p>}
     </div>
-    <div className="portal-card-stats">
-      <a className="portal-card-stat" href={`${path}/members`}>
-        <strong>{members.toLocaleString('en-US')}</strong>
-        <span>{members === 1 ? 'Member' : 'Members'}</span>
-      </a>
-      <a className="portal-card-stat" href={forumPath(portal.slug)}>
-        <strong>{topics.toLocaleString('en-US')}</strong>
-        <span>{topics === 1 ? 'Topic' : 'Topics'}</span>
-      </a>
-      {portal.wiki_enabled ? <a className="portal-card-stat" href={wikiPath(portal.slug)}>
-        <strong>{articles.toLocaleString('en-US')}</strong>
-        <span>{articles === 1 ? 'Article' : 'Articles'}</span>
-      </a> : <span className="portal-card-stat portal-card-stat-muted">
-        <strong>—</strong>
-        <span>Wiki off</span>
-      </span>}
+    <div className="portal-card-metrics" role="list" aria-label={`${portal.name} activity`}>
+      {portalFeatureMetrics(portal).map(({ id, icon, href, count: total, label }) => (
+        <a key={id} className="portal-card-metric" role="listitem" href={href}>
+          <Icon name={icon} size={13} />
+          <strong>{total.toLocaleString('en-US')}</strong>
+          <span>{label}</span>
+        </a>
+      ))}
     </div>
   </ContentCard>
+}
+
+function OfficialPortalTile({ portal, actor, returnTo, portalFollow }) {
+  const path = portalPath(portal.slug)
+  const address = portalReference(portal.slug)
+  const membership = portalFollow?.get(portal.id)
+  const members = portal.members ?? 0
+  const topics = portal.topic_count ?? 0
+  const articles = portal.article_count ?? 0
+  const summary = [
+    `${members.toLocaleString('en-US')} ${members === 1 ? 'member' : 'members'}`,
+    ...(topics > 0 ? [`${topics.toLocaleString('en-US')} ${topics === 1 ? 'topic' : 'topics'}`] : []),
+    ...(articles > 0 ? [`${articles.toLocaleString('en-US')} ${articles === 1 ? 'article' : 'articles'}`] : []),
+  ].join(' · ')
+  return <li className="portal-topic-tile">
+    <a className="portal-topic-tile-link" href={path} data-portal-preview={portal.slug}>
+      <PortalMark portal={portal} showInitial />
+      <span className="portal-topic-tile-text">
+        <span className="portal-topic-tile-name">{portal.name}</span>
+        <small className="portal-topic-tile-meta">{address} · {summary}</small>
+      </span>
+    </a>
+    <div className="portal-topic-tile-action">
+      {actor ? <PortalMembership portal={portal} following={membership?.following} canFollow={membership?.canToggle}
+        returnTo={returnTo} size="small" /> : <Action href="/login" size="small" aria-label={`Sign in to join ${address}`}>Join</Action>}
+    </div>
+  </li>
 }
 
 export function PortalDirectory({ actor, canCreate, portals, officialPortals = [], view, returnTo }) {
@@ -1758,22 +1795,28 @@ export function PortalDirectory({ actor, canCreate, portals, officialPortals = [
         {label}
       </a>)}
     </Tabs>
-    {view === 'all' && officialPortals.length > 0 && <Panel as="details" className="portal-topics-browser" open>
-      <summary>
-        <span><strong>Iveki Topic Portals</strong> <span className="muted">({officialPortals.length})</span></span>
-        <Icon name="chevronDown" size={15} />
-      </summary>
-      <ul className="portal-directory portal-directory-compact">
-        {officialPortals.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
-      </ul>
-    </Panel>}
-    {view === 'all' && officialPortals.length > 0 && <div className="portal-directory-section-header">
-      <h2>Community &amp; Member Portals</h2>
-    </div>}
-    {portals.items.length ? <ul className="portal-directory portal-directory-compact">
-      {portals.items.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
-    </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>}
-    {portals.after && <Action tone="more" href={`/portals?${next}`}>More portals</Action>}
+    {view === 'official' ? (
+      portals.items.length ? <ul className="portal-topic-grid">
+        {portals.items.map(portal => <OfficialPortalTile key={portal.slug} {...{ portal, actor, returnTo, portalFollow }} />)}
+      </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>
+    ) : <>
+      {portals.items.length ? <ul className="portal-directory">
+        {portals.items.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
+      </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>}
+      {portals.after && <Action tone="more" href={`/portals?${next}`}>More portals</Action>}
+      {view === 'all' && officialPortals.length > 0 && <Panel as="details" className="portal-topics-browser">
+        <summary>
+          <span className="portal-topics-summary-text">
+            <strong>Iveki Topic Portals</strong>
+            <span className="muted">({officialPortals.length}) · Ready-made spaces across 20 core subjects</span>
+          </span>
+          <Icon name="chevronDown" size={15} />
+        </summary>
+        <ul className="portal-topic-grid">
+          {officialPortals.map(portal => <OfficialPortalTile key={portal.slug} {...{ portal, actor, returnTo, portalFollow }} />)}
+        </ul>
+      </Panel>}
+    </>}
     <script src="/assets/portal-colors.js" defer />
   </section>
 }
@@ -2035,26 +2078,27 @@ function PortalMemberPreview({ portal, members, count }) {
 
 export function PortalMembers({ portal, members }) {
   const path = portalPath(portal.slug)
-  return <div className="container narrow">
-    <Breadcrumbs items={[{ label: portalReference(portal.slug), href: path }, { label: 'Members' }]} />
-    <PageHeading title={`${portalReference(portal.slug)} members`} />
-    <PeopleList people={members.items} label="Portal members" empty="No more members." />
-    {members.after && <Action href={`${path}/members?after=${members.after}`} tone="more">More members</Action>}
+  return <div className="container portal-layout portal-page">
+    <PageColumns rail={<div className="profile-rail"><PortalCard portal={portal} section="members" /></div>}>
+      <Breadcrumbs items={[{ label: portalReference(portal.slug), href: path }, { label: 'Members' }]} />
+      <PageHeading title={`${portalReference(portal.slug)} members`} />
+      <PeopleList people={members.items} label="Portal members" empty="No members yet." />
+      {members.after && <Action href={`${path}/members?after=${members.after}`} tone="more">More members</Action>}
+    </PageColumns>
   </div>
 }
 
 export function PortalPage({ portal, activity, memberCount, members }) {
-  const path = portalPath(portal.slug)
-  return <div className="container portal-layout">
-    <PageColumns rail={<>
-      <Panel as="nav" className="site-rail" aria-label="Portal navigation">
-        <PortalSectionLinks portal={portal} path={path} />
-      </Panel>
-      <PortalMemberPreview portal={portal} members={members} count={memberCount} />
-    </>} aside={portal.welcome && <Panel className="ui-panel-inset ui-panel-stack portal-welcome" id="welcome" aria-labelledby="portal-welcome-title">
+  const rail = <div className="profile-rail">
+    <PortalCard portal={portal} section="activity" isHome />
+    {portal.welcome && <Panel className="ui-panel-inset ui-panel-stack portal-welcome" id="welcome" aria-labelledby="portal-welcome-title">
       <h2 id="portal-welcome-title">Welcome</h2>
       <p>{portal.welcome}</p>
-    </Panel>}>
+    </Panel>}
+    {members.items.length > 0 && <PortalMemberPreview portal={portal} members={members} count={memberCount} />}
+  </div>
+  return <div className="container portal-layout portal-page">
+    <PageColumns rail={rail}>
       <PortalActivityFeed portal={portal} activity={activity} />
     </PageColumns>
   </div>
@@ -2111,7 +2155,7 @@ function ForumCategories({ portal, category, categories, sections, canManage }) 
 }
 
 function ForumShell({ portal, category, categories, sections, canManage, article, thread, children }) {
-  const rail = article ? <MobileDisclosure label="Article">
+  const subNav = article ? <MobileDisclosure label="Article">
     <Panel as="nav" className="forum-category-panel" aria-label="Article navigation">
       <h2 className="ui-panel-heading">Article</h2>
       <NavLink href={wikiArticlePath(article)}>{article.title}</NavLink>
@@ -2120,12 +2164,12 @@ function ForumShell({ portal, category, categories, sections, canManage, article
   </MobileDisclosure> : <MobileDisclosure label="Categories">
     <ForumCategories portal={portal} category={category} categories={categories} sections={sections} canManage={canManage} />
   </MobileDisclosure>
-  const about = portal?.description && <Panel className="ui-panel-inset ui-panel-stack">
-    <h2>About {portalReference(portal.slug)}</h2>
-    <p>{portal.description}</p>
-  </Panel>
-  return <div className="container forum-page" data-forum-index={!thread && !category ? '' : undefined}>
-    <PageColumns rail={rail} aside={about}>
+  const rail = portal ? <div className="profile-rail">
+    <PortalCard portal={portal} section={article ? 'wiki' : 'forum'} />
+    {subNav}
+  </div> : subNav
+  return <div className={portal ? 'container forum-page portal-page' : 'container forum-page'} data-forum-index={!thread && !category ? '' : undefined}>
+    <PageColumns rail={rail}>
       <ForumBreadcrumb {...{ portal, category, article, thread }} />
       {children}
     </PageColumns>

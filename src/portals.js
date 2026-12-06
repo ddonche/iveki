@@ -167,6 +167,16 @@ export async function countPortalMembers(db, portal) {
   return result.members
 }
 
+export async function portalSectionCounts(db, portal) {
+  const { rows: [counts] } = await db.query(`SELECT ${portalDirectoryStats}
+    FROM iveki.portals p WHERE p.id = $1`, [portal.id])
+  return {
+    memberCount: counts?.members ?? 0,
+    topicCount: counts?.topic_count ?? 0,
+    articleCount: counts?.article_count ?? 0,
+  }
+}
+
 export async function listPortalMembers(db, portal, { after, limit = 24 } = {}) {
   const cursor = typeof after === 'string' && uuidPattern.test(after) ? after : null
   const memberSource = portal.is_official

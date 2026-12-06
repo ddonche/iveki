@@ -3,7 +3,7 @@ import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPa
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
-import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
+import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { articleCitations, citationDraft, citationFields, citationKinds, citationStyles, citationTitle, emptyCitations } from './wiki-citations.js'
 import { articlePatternLimit, infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
@@ -238,13 +238,16 @@ export function ArticleDirectory({
       </section>}
     </>
 
-  if (portal) return <div className="container wiki-layout wiki-portal-directory">
-    {active && <Breadcrumbs items={crumbs} />}
-    <PageHeading title={heading} description={active?.description} {...headingStats}
-      actions={(draftsLink || writeArticle) && <div className="wiki-actions">{draftsLink}{writeArticle}</div>} />
-    <PageColumns asideBeforeMain aside={<MobileDisclosure label="Wiki navigation">
-      <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }} />
-    </MobileDisclosure>}>
+  if (portal) return <div className="container wiki-layout wiki-portal-directory portal-page">
+    <PageColumns rail={<div className="profile-rail">
+      <PortalCard portal={portal} section="wiki" />
+      <MobileDisclosure label="Wiki navigation">
+        <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }} />
+      </MobileDisclosure>
+    </div>}>
+      {active && <Breadcrumbs items={crumbs} />}
+      <PageHeading title={heading} description={active?.description} {...headingStats}
+        actions={(draftsLink || writeArticle) && <div className="wiki-actions">{draftsLink}{writeArticle}</div>} />
       {search}
       {!query && <CategoryBrowser base={base} categories={localBrowse} local label={active ? 'Subcategories' : 'Portal categories'}
         counts={portalCategoryCounts} open={localBrowse.length <= 4} />}
