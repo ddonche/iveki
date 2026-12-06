@@ -718,10 +718,12 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
       </header>
       {item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
-          <blockquote className="quote-post-body">
-            <DiscussionBody item={item} forum={false} listOnly />
-          </blockquote>
-          {item.quote_attribution && <figcaption className="quote-post-attribution">— {item.quote_attribution}</figcaption>}
+          <div className="quote-post-content">
+            <blockquote className="quote-post-body">
+              <DiscussionBody item={item} forum={false} listOnly />
+            </blockquote>
+            {item.quote_attribution && <figcaption className="quote-post-attribution">— {item.quote_attribution}</figcaption>}
+          </div>
         </figure>
       ) : (
         <DiscussionBody item={item} forum={topic} listOnly={!topic} />

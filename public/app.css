@@ -130,39 +130,60 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .composer-pill[hidden] { display: none; }
 .composer-emoji-pill { padding-inline: .5rem; }
 .composer .button.primary { padding-inline: 1.35rem; min-height: 34px; }
+.ui-badge[data-designation="quote"] {
+  --badge-bg: var(--ui-surface-inset);
+  --badge-border: var(--line);
+  --badge-ink: var(--ink);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: .78rem;
+  font-weight: 600;
+  padding: .2rem .6rem;
+}
 .quote-post-figure {
-  position: relative;
-  margin: .35rem 0 .25rem;
-  padding: .65rem 1.35rem .65rem 1.85rem;
-  border-left: 3px solid var(--ui-accent);
-  border-radius: 0 var(--ui-control-radius) var(--ui-control-radius) 0;
-  background: var(--ui-surface-inset);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 .65rem;
+  margin: .35rem 0 0;
+  padding: .45rem .35rem .85rem;
+  border-bottom: 1px solid var(--line);
+}
+.quote-post-figure::before,
+.quote-post-figure::after {
+  color: var(--ui-accent);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2.8rem;
+  font-weight: 700;
+  line-height: .75;
+  user-select: none;
 }
 .quote-post-figure::before {
   content: "“";
-  position: absolute;
-  top: .25rem;
-  left: .45rem;
-  color: var(--ui-accent);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 2.1rem;
-  font-weight: 700;
-  line-height: 1;
+  align-self: start;
+  padding-top: .2rem;
 }
+.quote-post-figure::after {
+  content: "”";
+  align-self: end;
+  padding-bottom: .05rem;
+}
+.quote-post-content { min-width: 0; padding-top: .15rem; }
 .quote-post-body { margin: 0; }
 .quote-post-body .post-body {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.03rem;
+  font-family: inherit;
+  font-size: 1.12rem;
   font-style: italic;
-  line-height: 1.55;
+  font-weight: 450;
+  line-height: 1.5;
   color: var(--ink);
 }
 .quote-post-attribution {
-  margin-top: .4rem;
+  margin-top: .45rem;
   text-align: right;
   color: var(--muted);
-  font-size: .84rem;
-  font-weight: 550;
+  font-size: .88rem;
+  font-style: italic;
+  font-weight: 500;
 }
 .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 input, textarea, select { border: 1px solid var(--ui-control-border); border-radius: var(--ui-control-radius); padding: 9px 10px; min-width: 0; background-color: var(--ui-surface-raised); color: var(--ink); }

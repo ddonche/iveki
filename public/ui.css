@@ -46,6 +46,7 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
 .ui-badge {
   display: inline-flex;
   align-items: center;
+  gap: .3rem;
   flex: none;
   padding: 3px 8px;
   border: 1px solid var(--badge-border, var(--line));
