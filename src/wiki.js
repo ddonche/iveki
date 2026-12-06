@@ -13,6 +13,7 @@ import { emptyCitations, readArticleCitations } from './wiki-citations.js'
 import { articlePatternInputs, canUsePattern, findPattern, infoboxLimits, listFields, patternAddress, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiMediaCounts } from './wiki-stats.js'
 import { consumeWikiDraft, lockWikiArticle } from './wiki-drafts.js'
+import { resolveArticleSubject, subjectCuratePrivilege } from './wiki-subjects.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 
@@ -211,6 +212,7 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     const categoryId = await chooseCategory(client, input)
     const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
     const writing = await articleDraft(client, portal?.id, input)
+    const subjectId = await resolveArticleSubject(client, actor, input)
     const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
     const address_scope = portal?.slug ?? ''
     const requested = inputText(input.requestedSlug)
@@ -220,8 +222,8 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     const preferred = requested || wikiTitleSlug(writing.title) || 'article'
     let slug = preferred
     for (let copy = 2; ; copy++) {
-      const inserted = await client.query(`INSERT INTO iveki.wiki_articles (content_id, slug, current_revision, origin_portal_id, address_scope)
-        VALUES ($1, $2, 1, $3, $4) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal?.id ?? null, address_scope])
+      const inserted = await client.query(`INSERT INTO iveki.wiki_articles (content_id, slug, current_revision, origin_portal_id, address_scope, subject_id)
+        VALUES ($1, $2, 1, $3, $4, $5) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal?.id ?? null, address_scope, subjectId])
       if (inserted.rowCount) break
       if (requested) throw fail(409, 'That Wiki address is already in use.', 'title')
       const suffix = `-${copy}`
@@ -254,10 +256,16 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     const categoryId = await chooseCategory(client, input)
     if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
     const writing = await articleDraft(client, item.origin_portal_id, input, item)
+    const updatesSubject = input.subjectId !== undefined || input.subjectName !== undefined
+    const subjectId = updatesSubject ? await resolveArticleSubject(client, actor, input) : undefined
     const revision = article.current_revision + 1
     await saveRevision(client, actor, item, revision, writing, siteOrigin)
     await setArticleCategory(client, item.id, categoryId)
-    await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, revision])
+    if (updatesSubject) {
+      await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, subject_id = $3 WHERE content_id = $1', [item.id, revision, subjectId])
+    } else {
+      await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, revision])
+    }
     if (article.publication === 'draft') {
       await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [item.id])
     }
@@ -269,6 +277,16 @@ export function classifyArticle(db, actor, id, input) {
     await authorizeWrite(client, actor, 'wiki.category.edit')
     await lockWikiArticle(client, id)
     await setArticleCategory(client, id, await chooseCategory(client, input))
+  })
+}
+
+export function assignArticleSubject(db, actor, id, input) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, subjectCuratePrivilege)
+    await lockWikiArticle(client, id)
+    const subjectId = await resolveArticleSubject(client, actor, input)
+    await client.query('UPDATE iveki.wiki_articles SET subject_id = $2 WHERE content_id = $1', [id, subjectId])
+    return subjectId
   })
 }
 
@@ -300,8 +318,10 @@ const articleJoins = `
   LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
   LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
   LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
-  LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id`
+  LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+  LEFT JOIN iveki.wiki_subjects subj ON subj.id = a.subject_id`
 const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, a.slug, a.address_scope, a.current_revision,
+  a.subject_id, subj.slug AS subject_slug, subj.name AS subject_name,
   p.display_name, u.username, cat.id AS category_id, cat.name AS category_name, cat.slug AS category_slug,
   a.origin_portal_id, origin.slug AS portal_slug, origin.name AS portal_name, origin.wiki_enabled AS portal_wiki_enabled`
 
@@ -360,8 +380,14 @@ export async function listArticles(db, { portal, category, local, before, query,
       SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
     )))
     AND ($3::timestamptz IS NULL OR (c.created_at, c.id) < ($3, $4::uuid))
-    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0 OR (NOT $7::boolean AND strpos(lower(r.body), lower($5)) > 0))
-    ORDER BY ($5::text <> '' AND strpos(lower(r.title), lower($5)) > 0) DESC, c.created_at DESC, c.id DESC LIMIT 21`,
+    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0 OR (NOT $7::boolean AND (
+      strpos(lower(r.body), lower($5)) > 0
+      OR (subj.id IS NOT NULL AND (
+        strpos(lower(subj.name), lower($5)) > 0
+        OR EXISTS (SELECT 1 FROM iveki.wiki_subject_aliases sa WHERE sa.subject_id = subj.id AND strpos(lower(sa.alias), lower($5)) > 0)
+      ))
+    )))
+    ORDER BY ($5::text <> '' AND (strpos(lower(r.title), lower($5)) > 0 OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($5)) > 0))) DESC, c.created_at DESC, c.id DESC LIMIT 21`,
   [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local, titleOnly])
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].cursor : null }
 }
@@ -495,11 +521,22 @@ export async function listRecentWikiArticles(db, before) {
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].feed_cursor : null }
 }
 
+export async function listSubjectArticles(db, subjectId) {
+  const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
+    WHERE a.subject_id = $1 AND c.kind = 'article' AND ${publicContent('c')}
+    ORDER BY c.created_at DESC, c.id DESC`, [subjectId])
+  return rows
+}
+
 export async function searchWikiArticles(db, query) {
   if (!query) return []
   const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
     WHERE c.kind = 'article' AND ${publicContent('c')}
-      AND (strpos(lower(r.title), lower($1)) > 0 OR strpos(lower(r.body), lower($1)) > 0)
-    ORDER BY (strpos(lower(r.title), lower($1)) > 0) DESC, c.created_at DESC, c.id DESC LIMIT 20`, [query])
+      AND (strpos(lower(r.title), lower($1)) > 0 OR strpos(lower(r.body), lower($1)) > 0
+        OR (subj.id IS NOT NULL AND (
+          strpos(lower(subj.name), lower($1)) > 0
+          OR EXISTS (SELECT 1 FROM iveki.wiki_subject_aliases sa WHERE sa.subject_id = subj.id AND strpos(lower(sa.alias), lower($1)) > 0)
+        )))
+    ORDER BY (strpos(lower(r.title), lower($1)) > 0 OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($1)) > 0)) DESC, c.created_at DESC, c.id DESC LIMIT 20`, [query])
   return rows
 }

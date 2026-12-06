@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 38)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 39)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -3821,6 +3821,134 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(newTopicHtml, /<option value="question">Question<\/option>/)
     assert.match(newTopicHtml, /<option value="issue">Issue<\/option>/)
     assert.doesNotMatch(newTopicHtml, /<option value="opinion">|<option value="claim">/)
+  })
+
+  await t.test('links Wiki articles to subjects, searchable aliases, disambiguation, and curator merges', async () => {
+    const author = await fixture('subject-author', 'Subject Author')
+    const curator = await fixture('subject-curator', 'Subject Curator')
+    const sendAs = (actor, path, form) => request(path, { cookie: actor.cookie, form })
+    const htmlAs = async (actor, path) => {
+      const response = await request(path, { cookie: actor?.cookie })
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    const { rows: [bio] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'people-and-biography'")
+    const { rows: [space] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'physical-and-space-sciences'")
+    const { rows: [eng] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'engineering-industry-and-infrastructure'")
+
+    // 1. First article auto-creates a Subject
+    const firstRes = await sendAs(author, '/wiki/new', {
+      title: 'Bruce Lee',
+      body: 'Martial artist, actor, and founder of Jeet Kune Do.',
+      categoryId: bio.id,
+      subjectName: 'Bruce Lee',
+      subjectDescription: 'Hong Kong-American martial artist and actor',
+    })
+    assert.equal(firstRes.status, 303)
+    const firstArticlePath = firstRes.headers.get('location')
+    const { rows: [bruceSubject] } = await db.query("SELECT id, slug FROM iveki.wiki_subjects WHERE slug = 'bruce-lee'")
+    assert.ok(bruceSubject)
+
+    // 2. Second differently-titled article in a portal wiki links to the same Subject
+    const portalRes = await sendAs(author, '/portals/new', { name: 'Martial Arts Hub' })
+    const portalPath = portalRes.headers.get('location')
+    assert.equal((await sendAs(author, `${portalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
+    const secondRes = await sendAs(author, `${portalPath}/wiki/new`, {
+      title: 'The Little Dragon',
+      body: 'A martial arts perspective on the founder of Jeet Kune Do.',
+      categoryId: bio.id,
+      subjectId: bruceSubject.id,
+    })
+    assert.equal(secondRes.status, 303)
+    const secondArticlePath = secondRes.headers.get('location')
+
+    // Subject page lists both articles across namespaces; article rail links to Subject and sibling
+    const subjectHtml = await htmlAs(null, '/wiki/subject/bruce-lee')
+    assert.match(subjectHtml, /<h1>Bruce Lee<\/h1>/)
+    assert.match(subjectHtml, /Hong Kong-American martial artist and actor/)
+    assert.match(subjectHtml, /<strong>2<\/strong> versions/)
+    assert.match(subjectHtml, /The Little Dragon/)
+    const articleHtml = await htmlAs(null, firstArticlePath)
+    assert.match(articleHtml, /href="\/wiki\/subject\/bruce-lee"/)
+    assert.match(articleHtml, /The Little Dragon/)
+    assert.match(await htmlAs(author, '/wiki/new?subject=bruce-lee'), new RegExp(`value="${bruceSubject.id}"`))
+
+    // 3. Standalone article with blank Subject works cleanly
+    const standaloneRes = await sendAs(author, '/wiki/new', {
+      title: 'Jeet Kune Do',
+      body: 'Hybrid martial arts philosophy.',
+      categoryId: bio.id,
+      subjectName: '',
+    })
+    assert.equal(standaloneRes.status, 303)
+    const standalonePath = standaloneRes.headers.get('location')
+    const standaloneId = await wikiId(standalonePath)
+    const { rows: [standaloneRow] } = await db.query('SELECT subject_id, current_revision FROM iveki.wiki_articles WHERE content_id = $1', [standaloneId])
+    assert.equal(standaloneRow.subject_id, null)
+
+    // 4. Non-curator is blocked from subject curation endpoints
+    assert.equal((await sendAs(curator, '/wiki/subject/bruce-lee/aliases', { alias: 'Lee Jun-fan' })).status, 403)
+    assert.equal((await sendAs(curator, `/wiki/${standaloneId}/subject`, { subjectId: bruceSubject.id })).status, 403)
+
+    // 5. Grant curator privilege: add alias, verify alias search in Wiki & Global Search, link unassigned article without bumping revision
+    await transaction(db, client => recordPrivilege(client, {
+      accountId: curator.id, action: 'wiki.subject.curate', decision: 'grant', reason: 'Test subject curation',
+    }))
+    assert.equal((await sendAs(curator, '/wiki/subject/bruce-lee/aliases', { alias: 'Lee Jun-fan' })).status, 303)
+    const aliasSearchHtml = await htmlAs(null, '/wiki?q=Lee+Jun-fan')
+    assert.match(aliasSearchHtml, /href="\/wiki\/subject\/bruce-lee"/)
+    assert.match(aliasSearchHtml, /aka Lee Jun-fan/)
+    assert.match(aliasSearchHtml, /The Little Dragon/)
+    const globalAliasHtml = await htmlAs(null, '/search?q=Lee+Jun-fan')
+    assert.match(globalAliasHtml, /The Little Dragon/)
+
+    assert.equal((await sendAs(curator, `/wiki/${standaloneId}/subject`, { subjectName: 'Jeet Kune Do' })).status, 303)
+    const { rows: [linkedStandalone] } = await db.query('SELECT subject_id, current_revision FROM iveki.wiki_articles WHERE content_id = $1', [standaloneId])
+    assert.ok(linkedStandalone.subject_id)
+    assert.equal(linkedStandalone.current_revision, 1)
+
+    // 6. Disambiguation: two distinct Mercury subjects ranked by category hint in autocomplete
+    assert.equal((await sendAs(author, '/wiki/new', {
+      title: 'Mercury (planet)',
+      body: 'Smallest planet in the Solar System.',
+      categoryId: space.id,
+      subjectName: 'Mercury',
+      subjectDescription: 'Innermost planet of the Solar System',
+    })).status, 303)
+    assert.equal((await sendAs(author, '/wiki/new', {
+      title: 'Mercury (element)',
+      body: 'Heavy d-block liquid metal.',
+      categoryId: eng.id,
+      subjectName: 'Mercury',
+      subjectDescription: 'Chemical element with symbol Hg',
+    })).status, 303)
+    const suggestSpace = await request(`/wiki/subjects/suggest?q=Mercury&categoryId=${space.id}`, { cookie: author.cookie })
+    assert.equal(suggestSpace.status, 200)
+    const spaceItems = await suggestSpace.json()
+    assert.equal(spaceItems.length, 2)
+    assert.equal(spaceItems[0].description, 'Innermost planet of the Solar System')
+    assert.equal(spaceItems[1].description, 'Chemical element with symbol Hg')
+    const suggestEng = await request(`/wiki/subjects/suggest?q=Mercury&categoryId=${eng.id}`, { cookie: author.cookie })
+    const engItems = await suggestEng.json()
+    assert.equal(engItems[0].description, 'Chemical element with symbol Hg')
+
+    // 7. Merge duplicate subject: moves articles, copies name/aliases, and permanently redirects old slug
+    const dupRes = await sendAs(author, '/wiki/new', {
+      title: 'Siu Lung Profile',
+      body: 'Duplicate subject entry.',
+      categoryId: bio.id,
+      subjectName: 'Siu Lung',
+    })
+    assert.equal(dupRes.status, 303)
+    assert.equal((await sendAs(curator, '/wiki/subject/bruce-lee/merge', { mergeSlug: 'siu-lung' })).status, 303)
+    const mergedRedirect = await request('/wiki/subject/siu-lung')
+    assert.equal(mergedRedirect.status, 308)
+    assert.equal(mergedRedirect.headers.get('location'), '/wiki/subject/bruce-lee')
+    const mergedHtml = await htmlAs(null, '/wiki/subject/bruce-lee')
+    assert.match(mergedHtml, /Siu Lung Profile/)
+    assert.match(mergedHtml, /Siu Lung/)
+    assert.match(mergedHtml, /<strong>3<\/strong> versions/)
+    assert.ok(secondArticlePath)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

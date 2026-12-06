@@ -336,3 +336,133 @@ export function setupPatternBuilders(root = document) {
 }
 
 setupPatternBuilders()
+
+for (const picker of document.querySelectorAll('[data-wiki-subject-picker]')) {
+  const idField = picker.querySelector('[data-subject-id]')
+  const selectedBox = picker.querySelector('[data-subject-selected]')
+  const selectedName = picker.querySelector('[data-subject-selected-name]')
+  const selectedDesc = picker.querySelector('[data-subject-selected-desc]')
+  const clearButton = picker.querySelector('[data-subject-clear]')
+  const searchWrap = picker.querySelector('[data-subject-search-wrap]')
+  const input = picker.querySelector('[data-subject-input]')
+  const useTitleButton = picker.querySelector('[data-subject-use-title]')
+  const suggestions = picker.querySelector('[data-subject-suggestions]')
+  const status = picker.querySelector('[data-subject-status]')
+  const descWrap = picker.querySelector('[data-subject-description-wrap]')
+  const descInput = picker.querySelector('[data-subject-description]')
+  const form = picker.closest('form')
+  let timer
+  let pending
+
+  function showSelected(subject) {
+    idField.value = subject.id
+    selectedName.textContent = subject.name
+    selectedDesc.textContent = subject.description || ''
+    selectedDesc.hidden = !subject.description
+    selectedBox.hidden = false
+    searchWrap.hidden = true
+    input.value = ''
+    if (descInput) descInput.value = ''
+    descWrap.hidden = true
+    suggestions.hidden = true
+    suggestions.replaceChildren()
+    status.textContent = ''
+  }
+
+  function clearSelected() {
+    idField.value = ''
+    selectedName.textContent = ''
+    selectedDesc.textContent = ''
+    selectedDesc.hidden = true
+    selectedBox.hidden = true
+    searchWrap.hidden = false
+    descWrap.hidden = !input.value.trim()
+    input.focus()
+  }
+
+  function renderSuggestions(items, term) {
+    suggestions.replaceChildren()
+    if (!items.length) {
+      suggestions.hidden = true
+      status.textContent = term ? `No existing subject matches “${term}”. Publishing will create a new subject.` : ''
+      return
+    }
+    for (const item of items) {
+      const li = document.createElement('li')
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'wiki-subject-suggestion'
+      const titleRow = document.createElement('span')
+      titleRow.className = 'wiki-subject-suggestion-title'
+      const strong = document.createElement('strong')
+      strong.textContent = item.name
+      titleRow.append(strong)
+      if (item.matchedAlias && item.matchedAlias.toLowerCase() !== item.name.toLowerCase()) {
+        const aka = document.createElement('span')
+        aka.className = 'wiki-subject-aka'
+        aka.textContent = `aka ${item.matchedAlias}`
+        titleRow.append(aka)
+      }
+      const meta = document.createElement('small')
+      meta.className = 'wiki-subject-suggestion-meta'
+      const versions = `${item.versionCount} ${item.versionCount === 1 ? 'version' : 'versions'}`
+      meta.textContent = item.description ? `${item.description} · ${versions}` : versions
+      button.append(titleRow, meta)
+      button.addEventListener('click', () => showSelected(item))
+      li.append(button)
+      suggestions.append(li)
+    }
+    suggestions.hidden = false
+    status.textContent = 'Choose an existing subject or keep typing to create a new one.'
+  }
+
+  async function fetchSuggestions() {
+    const term = input.value.trim()
+    pending?.abort()
+    if (!term) {
+      suggestions.hidden = true
+      suggestions.replaceChildren()
+      status.textContent = ''
+      return
+    }
+    pending = new AbortController()
+    const signal = pending.signal
+    const categoryId = form?.querySelector('[name="categoryId"]')?.value ?? ''
+    const params = new URLSearchParams({ q: term, ...(categoryId && { categoryId }) })
+    try {
+      const response = await fetch(`/wiki/subjects/suggest?${params}`, { signal, headers: { Accept: 'application/json' } })
+      if (!response.ok) throw new Error()
+      const items = await response.json()
+      if (signal.aborted) return
+      renderSuggestions(items, term)
+    } catch {
+      if (!signal.aborted) status.textContent = ''
+    } finally {
+      if (pending?.signal === signal) pending = undefined
+    }
+  }
+
+  input.addEventListener('input', () => {
+    idField.value = ''
+    descWrap.hidden = !input.value.trim()
+    clearTimeout(timer)
+    pending?.abort()
+    timer = setTimeout(fetchSuggestions, 180)
+  })
+
+  clearButton?.addEventListener('click', clearSelected)
+
+  useTitleButton?.addEventListener('click', () => {
+    const titleInput = form?.querySelector('[name="title"]')
+    const title = titleInput?.value.trim()
+    if (!title) {
+      titleInput?.focus()
+      return
+    }
+    idField.value = ''
+    input.value = title
+    descWrap.hidden = false
+    input.focus()
+    void fetchSuggestions()
+  })
+}

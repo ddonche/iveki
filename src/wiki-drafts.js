@@ -8,7 +8,7 @@ import { articlePatternInputs } from './wiki-patterns.js'
 
 const textFields = [
   'title', 'body', 'richBody', 'citations', 'categoryId', 'subcategoryId', 'portalCategoryId',
-  'originalPortalCategoryId', 'requestedSlug', 'revision',
+  'originalPortalCategoryId', 'requestedSlug', 'revision', 'subjectId', 'subjectName', 'subjectDescription',
 ]
 const infoboxFields = ['infoboxPattern', 'infoboxLabel', 'infoboxValue', 'infoboxImageId', 'infoboxImageAlt']
 const repeatedFields = new Set(['infoboxLabel', 'infoboxValue'])

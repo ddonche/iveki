@@ -1,5 +1,5 @@
 import React from 'react'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiPath, wikiPatternsPath, wikiSubjectPath } from './links.js'
 import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon } from './icons.jsx'
 import { Action, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
@@ -178,7 +178,7 @@ function RecentWikiEditsRail({ edits }) {
 
 export function ArticleDirectory({
   portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
-  query, stats, showDrafts, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount = 0,
+  query, stats, showDrafts, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount = 0, matchingSubjects = [],
 }) {
   const base = wikiPath(portal?.slug)
   const path = active ? categoryPath(base, active, local) : base
@@ -211,7 +211,31 @@ export function ArticleDirectory({
         label={portal ? 'Browse site-wide categories' : 'Browse by subject'}
         counts={categoryCounts} icons={!portal} open={!portal && !active} />
     </div>
-  const results = <section className="wiki-results" aria-labelledby="wiki-results-title">
+  const subjectResults = query && matchingSubjects.length > 0 && <section className="wiki-subject-results" aria-labelledby="wiki-subject-results-title">
+      <div className="wiki-results-heading">
+        <h2 id="wiki-subject-results-title">Subjects</h2>
+        <span className="muted">{count.format(matchingSubjects.length)} {matchingSubjects.length === 1 ? 'subject' : 'subjects'}</span>
+      </div>
+      <div className="wiki-subject-cards">
+        {matchingSubjects.map(subject => <a key={subject.id} className="wiki-subject-card" href={wikiSubjectPath(subject.slug)}>
+          <div className="wiki-subject-card-main">
+            <div className="wiki-subject-card-title">
+              <strong>{subject.name}</strong>
+              {subject.matched_alias && subject.matched_alias.toLowerCase() !== subject.name.toLowerCase() && (
+                <span className="wiki-subject-aka">aka {subject.matched_alias}</span>
+              )}
+            </div>
+            {subject.description && <p>{subject.description}</p>}
+          </div>
+          <span className="wiki-subject-card-count">
+            {count.format(subject.version_count)} {subject.version_count === 1 ? 'version' : 'versions'}
+          </span>
+        </a>)}
+      </div>
+    </section>
+  const results = <>
+      {subjectResults}
+      <section className="wiki-results" aria-labelledby="wiki-results-title">
       <div className="wiki-results-heading">
         <h2 id="wiki-results-title">{query ? 'Search results' : active ? 'Articles in this category' : 'Recent articles'}</h2>
         {query && <span className="muted">{articleCountLabel(articles.items.length)}</span>}
@@ -225,6 +249,7 @@ export function ArticleDirectory({
         {older && <Action tone="more" href={`${path}?${older}`}>Older articles</Action>}
       </div>
     </section>
+    </>
 
   if (portal) return <div className="container wiki-layout wiki-portal-directory">
     {active && <Breadcrumbs items={crumbs} />}
@@ -644,8 +669,45 @@ function WikiImageDialog() {
   </dialog>
 }
 
+function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
+  const hasSelected = Boolean(subject)
+  const subjectName = draft?.subjectName ?? ''
+  const subjectDescription = draft?.subjectDescription ?? ''
+  const showDescription = !hasSelected && Boolean(subjectName.trim())
+  return <div className="wiki-subject-picker" data-wiki-subject-picker="">
+    <input type="hidden" name="subjectId" defaultValue={subject?.id ?? ''} data-subject-id="" />
+    <div className="wiki-subject-selected" data-subject-selected="" hidden={!hasSelected}>
+      <div className="wiki-subject-selected-text">
+        <strong data-subject-selected-name="">{subject?.name ?? ''}</strong>
+        <small data-subject-selected-desc="" hidden={!subject?.description}>{subject?.description ?? ''}</small>
+      </div>
+      <Action type="button" size="small" icon="close" data-subject-clear="" aria-label="Change subject" title="Change subject" />
+    </div>
+    <div className="wiki-subject-search-wrap" data-subject-search-wrap="" hidden={hasSelected}>
+      <div className="wiki-subject-label-row">
+        <label htmlFor="wiki-subject-input">Subject (optional)</label>
+        {allowUseTitle && <button type="button" className="wiki-subject-use-title" data-subject-use-title="">Use title</button>}
+      </div>
+      <input id="wiki-subject-input" name="subjectName" maxLength={120} autoComplete="off"
+        placeholder="e.g. Bruce Lee, Mercury…" defaultValue={hasSelected ? '' : subjectName}
+        aria-invalid={error?.field === 'subjectName' || error?.field === 'subjectId' || undefined}
+        data-subject-input="" />
+      <ul className="wiki-subject-suggestions" data-subject-suggestions="" hidden />
+      <p className="field-message wiki-subject-status" role="status" data-subject-status="" />
+      <label className="field wiki-subject-desc-field" data-subject-description-wrap="" hidden={!showDescription}>
+        Short description (optional)
+        <input name="subjectDescription" maxLength={300} defaultValue={hasSelected ? '' : subjectDescription}
+          placeholder="Disambiguating note, e.g. planet in the Solar System"
+          aria-invalid={error?.field === 'subjectDescription' || undefined}
+          data-subject-description="" />
+      </label>
+    </div>
+    <p className="field-message">Links versions of the same topic across portals. Leave blank for a standalone article.</p>
+  </div>
+}
+
 export function ArticleForm({ categories, portal, portalCategories, item, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
-  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId }) {
+  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject }) {
   const base = wikiPath(portal?.slug)
   const action = savedDraft ? wikiDraftPath(savedDraft.id)
     : item ? articleActionPath(item, classification ? 'category' : 'edit') : `${base}/new`
@@ -690,6 +752,10 @@ export function ArticleForm({ categories, portal, portalCategories, item, classi
         {portalCategories.length ? 'Manage portal categories' : 'Add portal categories'}
       </a>}
       {categoryFields}
+    </Panel>
+    <Panel className="wiki-editor-subject" aria-labelledby="wiki-editor-subject-title">
+      <h2 className="ui-panel-heading" id="wiki-editor-subject-title">Subject</h2>
+      <SubjectPicker subject={initialSubject} draft={draft} error={error} allowUseTitle />
     </Panel>
     <ArticlePatternEditor {...{ patterns, mode, error, patternPortalSlug }} />
   </>
@@ -948,7 +1014,119 @@ function ArticleBacklinks({ path, backlinks }) {
   </Panel>
 }
 
-export function ArticlePage({ item, canEdit, canClassify, history, contributors, categories, backlinks, discussionCount }) {
+function ArticleSubjectRail({ item, subject, canCurate, archived }) {
+  if (!subject && (!canCurate || archived)) return null
+  return <Panel as="section" className="ui-panel-inset wiki-subject-rail" aria-labelledby="wiki-article-subject-title">
+    <h2 id="wiki-article-subject-title" className="ui-panel-heading">Subject</h2>
+    {subject ? <>
+      <a className="wiki-subject-rail-link" href={wikiSubjectPath(subject.slug)}>
+        <strong>{subject.name}</strong>
+        {subject.description && <small>{subject.description}</small>}
+      </a>
+      <p className="wiki-subject-rail-meta">
+        {count.format(subject.version_count)} {subject.version_count === 1 ? 'version' : 'versions'}
+        {subject.portal_count > 0 && ` · ${count.format(subject.portal_count)} ${subject.portal_count === 1 ? 'portal' : 'portals'}`}
+      </p>
+      {subject.others.length > 0 && <ul className="wiki-subject-rail-others">
+        {subject.others.slice(0, 4).map(other => <li key={other.id}>
+          <a href={pathFor(other)}>
+            <span>{other.title}</span>
+            <small>{other.portal_slug && other.portal_wiki_enabled ? portalReference(other.portal_slug) : 'Site-wide Wiki'}</small>
+          </a>
+        </li>)}
+      </ul>}
+    </> : <p className="wiki-subject-rail-meta">Not linked to a subject yet.</p>}
+    {canCurate && !archived && <details className="wiki-subject-assign-disclosure">
+      <summary>{subject ? 'Change subject' : 'Link to a subject'}</summary>
+      <form className="wiki-subject-assign-form" method="post" action={articleActionPath(item, 'subject')}>
+        <SubjectPicker subject={subject} />
+        <Action type="submit" size="small" tone="primary">Save subject</Action>
+      </form>
+      <script type="module" src="/assets/wiki.js" />
+    </details>}
+  </Panel>
+}
+
+export function SubjectPage({ subject, articles, canCurate, canCreate, draft, error }) {
+  const path = wikiSubjectPath(subject.slug)
+  const writeAnother = canCreate && <Action href={`${wikiPath()}/new?subject=${encodeURIComponent(subject.slug)}`} tone="primary" icon="plus">Write another version</Action>
+  return <div className="container wiki-layout wiki-subject-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(), { label: subject.name }]} />
+    <PageHeading title={subject.name} description={subject.description || undefined} actions={writeAnother} />
+    <div className="wiki-subject-meta-bar">
+      <span className="wiki-subject-counts">
+        <strong>{count.format(subject.version_count)}</strong> {subject.version_count === 1 ? 'version' : 'versions'}
+        {subject.portal_count > 0 && <> · <strong>{count.format(subject.portal_count)}</strong> {subject.portal_count === 1 ? 'portal wiki' : 'portal wikis'}</>}
+      </span>
+      {subject.aliases.length > 0 && <div className="wiki-subject-aliases" aria-label="Also known as">
+        <span className="muted">Also known as:</span>
+        {subject.aliases.map(alias => <Pill key={alias.id}>{alias.alias}</Pill>)}
+      </div>}
+    </div>
+    {canCurate && <Panel as="details" className="wiki-subject-curate" open={Boolean(error)}>
+      <summary>Curate subject<Icon name="chevronDown" size={15} /></summary>
+      <div className="wiki-subject-curate-body">
+        {error && <p className="form-error" role="alert">{error.message}</p>}
+        <form className="wiki-subject-curate-section" method="post" action={`${path}/edit`}>
+          <h3>Subject details</h3>
+          <div className="wiki-subject-curate-fields">
+            <label className="field">Name
+              <input name="name" required maxLength={120} defaultValue={draft?.name ?? subject.name}
+                aria-invalid={error?.field === 'subjectName' || undefined} />
+            </label>
+            <label className="field">Short description
+              <input name="description" maxLength={300} defaultValue={draft?.description ?? subject.description}
+                placeholder="Disambiguating note" aria-invalid={error?.field === 'subjectDescription' || undefined} />
+            </label>
+          </div>
+          <Action type="submit" size="small" tone="primary">Save details</Action>
+        </form>
+        <div className="wiki-subject-curate-section">
+          <h3>Aliases</h3>
+          {subject.aliases.length > 0 && <ul className="wiki-subject-alias-list">
+            {subject.aliases.map(alias => <li key={alias.id}>
+              <span>{alias.alias}</span>
+              <form method="post" action={`${path}/aliases/${alias.id}/delete`}>
+                <Action type="submit" size="small" aria-label={`Remove alias ${alias.alias}`}>Remove</Action>
+              </form>
+            </li>)}
+          </ul>}
+          <form className="wiki-subject-inline-form" method="post" action={`${path}/aliases`}>
+            <label className="field">Add alias
+              <input name="alias" required maxLength={120} defaultValue={draft?.alias ?? ''}
+                placeholder="Alternate name, acronym, or former title"
+                aria-invalid={error?.field === 'alias' || undefined} />
+            </label>
+            <Action type="submit" size="small">Add alias</Action>
+          </form>
+        </div>
+        <form className="wiki-subject-curate-section" method="post" action={`${path}/merge`}>
+          <h3>Merge duplicate subject</h3>
+          <p className="field-message">Moves all articles, aliases, and redirects from the duplicate subject into {subject.name}.</p>
+          <div className="wiki-subject-inline-form">
+            <label className="field">Duplicate subject slug
+              <input name="mergeSlug" required maxLength={120} defaultValue={draft?.mergeSlug ?? ''}
+                placeholder="e.g. bruce-lee-2" aria-invalid={error?.field === 'mergeSlug' || undefined} />
+            </label>
+            <Action type="submit" size="small" tone="danger">Merge into this subject</Action>
+          </div>
+        </form>
+      </div>
+    </Panel>}
+    <section className="wiki-results" aria-labelledby="wiki-subject-versions-title">
+      <div className="wiki-results-heading">
+        <h2 id="wiki-subject-versions-title">Versions</h2>
+      </div>
+      <div className="wiki-articles">
+        {articles.map(item => <WikiPublicationCard key={item.id} item={item} showPortal heading="h3" />)}
+        {!articles.length && <Panel as="p" className="empty">No published articles are linked to this subject yet.</Panel>}
+      </div>
+    </section>
+    {articles.some(item => item.portal_id) && <script src="/assets/portal-colors.js" defer />}
+  </div>
+}
+
+export function ArticlePage({ item, canEdit, canClassify, canCurateSubjects, subject, history, contributors, categories, backlinks, discussionCount }) {
   const visiblePatterns = articlePatterns(item.infobox)
     .map((box, index) => ({ box, index }))
     .filter(({ box }) => box.imageId || box.facts.length)
@@ -1005,6 +1183,7 @@ export function ArticlePage({ item, canEdit, canClassify, history, contributors,
           {hasContents && <MobileDisclosure label="On this page">
             <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} />
           </MobileDisclosure>}
+          <ArticleSubjectRail item={item} subject={subject} canCurate={canCurateSubjects} archived={archived} />
           {backlinks && <ArticleBacklinks path={path} backlinks={backlinks} />}
         </aside>
         <Panel as="div" className="ui-panel-inset wiki-document">
