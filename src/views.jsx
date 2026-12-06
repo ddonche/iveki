@@ -1734,24 +1734,34 @@ export function WikiPublicationCard({ item, showPortal, heading = 'h3', extra })
     ? `Discussion (${discussions} ${discussions === 1 ? 'topic' : 'topics'})`
     : 'Article discussion'
   return <ContentCard className="portal-wiki-publication" data-wiki-activity={item.kind}>
-    <header className="forum-topic-heading">
-      <Title id={titleId}><CardTitleLink href={href}>{item.title}</CardTitleLink></Title>
-      <div className="content-header-actions">
-        <Badge tone="info">Wiki</Badge>
+    <header className="wiki-publication-header">
+      {showPortal && portal && (
+        <a className="wiki-publication-avatar" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}
+          aria-label={`${portalReference(portal.slug)} Wiki`}>
+          <PortalMark portal={portal} showInitial />
+        </a>
+      )}
+      <div className="wiki-publication-heading">
+        <div className="forum-topic-heading">
+          <Title id={titleId}><CardTitleLink href={href}>{item.title}</CardTitleLink></Title>
+          <div className="content-header-actions">
+            <Badge tone="info">Wiki</Badge>
+          </div>
+        </div>
+        <div className="forum-topic-meta forum-topic-provenance">
+          {showPortal && portal ? <span className="forum-topic-byline">
+            <a className="forum-topic-source" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}>
+              {portalReference(portal.slug)} Wiki
+            </a>
+            <InlinePortalJoin portal={portal} />
+          </span> : <a className="forum-topic-source" href={portal ? wikiPath(portal.slug) : wikiPath()}>Wiki</a>}
+          {categoryHref && <>
+            <span aria-hidden="true">›</span>
+            <a className="forum-topic-category" href={categoryHref}>{categoryName}</a>
+          </>}
+        </div>
       </div>
     </header>
-    <div className="forum-topic-meta forum-topic-provenance">
-      {showPortal && portal ? <span className="forum-topic-byline">
-        <a className="forum-topic-source" href={wikiPath(portal.slug)} data-portal-preview={portal.slug}>
-          <PortalMark portal={portal} />{portalReference(portal.slug)} Wiki
-        </a>
-        <InlinePortalJoin portal={portal} />
-      </span> : <a className="forum-topic-source" href={portal ? wikiPath(portal.slug) : wikiPath()}>Wiki</a>}
-      {categoryHref && <>
-        <span aria-hidden="true">›</span>
-        <a className="forum-topic-category" href={categoryHref}>{categoryName}</a>
-      </>}
-    </div>
     {(preview || image) && <div className="wiki-publication-body">
       {preview && <p className="forum-topic-excerpt">{preview}</p>}
       {image && <a className="wiki-publication-thumb" href={href} aria-labelledby={titleId}>

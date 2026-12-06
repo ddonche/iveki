@@ -637,9 +637,17 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
 .portal-directory-footer { display: flex; justify-content: space-between; align-items: end; gap: .5rem; margin-top: auto; }
 .portal-directory-stats { display: grid; gap: .2rem; font-size: .8rem; color: var(--muted); }
 .portal-directory-page .ui-tabs + .empty { margin-top: .85rem; }
-.portal-wiki-publication { display: grid; gap: .35rem; padding: .8rem .9rem; overflow-wrap: anywhere; }
-.portal-wiki-publication :is(h2, h3) { margin: 0; font-size: 1rem; line-height: 1.3; }
+.portal-wiki-publication { display: grid; gap: .45rem; padding: .85rem .95rem; overflow-wrap: anywhere; }
+.portal-wiki-publication :is(h2, h3) { margin: 0; font-size: 1.02rem; line-height: 1.3; }
 .portal-wiki-publication .ui-card-title { color: var(--ink); }
+.wiki-publication-header { display: flex; align-items: flex-start; gap: .7rem; }
+.wiki-publication-avatar { flex: none; display: block; border-radius: 6px; }
+.wiki-publication-avatar .portal-mark {
+  display: grid; place-items: center; width: 42px; height: 42px;
+  border-radius: 6px; color: white; font-size: 1rem; font-weight: 700; text-shadow: 0 1px 2px #0008;
+}
+.wiki-publication-avatar .portal-mark > img { width: 100%; height: 100%; object-fit: cover; }
+.wiki-publication-heading { flex: 1; min-width: 0; display: grid; gap: .2rem; }
 .wiki-publication-body {
   display: flex; justify-content: space-between; align-items: start; gap: .75rem;
 }

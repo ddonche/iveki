@@ -207,12 +207,20 @@
 .wiki-rail-portal:is(:hover, :focus-visible) strong,
 .wiki-rail-edit:is(:hover, :focus-visible) strong { color: var(--ui-accent); text-decoration: underline; }
 .wiki-rail-portal .portal-mark {
-  width: 28px;
-  height: 28px;
-  font-size: .75rem;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  font-size: .95rem;
   color: white;
   font-weight: 700;
   text-shadow: 0 1px 2px #0008;
+}
+.wiki-rail-portal .portal-mark > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .wiki-rail-portal > span, .wiki-rail-edit {
   min-width: 0;
