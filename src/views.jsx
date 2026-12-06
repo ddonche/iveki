@@ -1702,9 +1702,9 @@ function portalFeatureMetrics(portal) {
   const topics = portal.topic_count ?? 0
   const articles = portal.article_count ?? 0
   return [
-    { id: 'members', icon: 'members', href: `${path}/members`, count: members, label: members === 1 ? 'member' : 'members' },
-    { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topics, label: topics === 1 ? 'topic' : 'topics' },
-    ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articles, label: articles === 1 ? 'article' : 'articles' }] : []),
+    { id: 'members', icon: 'members', href: `${path}/members`, count: members, label: 'Members' },
+    { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topics, label: 'Forum' },
+    ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articles, label: 'Wiki' }] : []),
   ]
 }
 
@@ -1713,41 +1713,48 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
   const address = portalReference(portal.slug)
   const membership = portalFollow?.get(portal.id)
   const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
-  const bannerClass = portal.official_category_slug
-    ? 'portal-card-banner portal-card-banner-official'
-    : custom ? 'portal-card-banner' : `portal-card-banner accent-${portal.accent}`
-  return <ContentCard as="li" className="portal-directory-item portal-card" key={portal.slug}>
-    <div className={bannerClass}
+  const heroClass = portal.official_category_slug
+    ? 'profile-card-hero portal-profile-hero portal-profile-hero-official'
+    : custom
+      ? 'profile-card-hero portal-profile-hero'
+      : `profile-card-hero portal-profile-hero accent-${portal.accent}`
+  return <ContentCard as="li" className="portal-directory-item profile-card portal-profile-card portal-directory-card" key={portal.slug}>
+    <div className={heroClass}
       data-subject={portal.official_category_slug || undefined}
-      data-portal-accent={custom ? portal.accent : undefined}
-      aria-hidden="true" />
-    <div className="portal-card-body">
-      <div className="portal-card-top">
-        <a className="portal-card-avatar" href={path} data-portal-preview={portal.slug} aria-label={portal.name}>
-          <PortalMark portal={portal} showInitial />
-        </a>
-        <div className="portal-card-actions">
-          {actor ? <PortalMembership portal={portal} following={membership?.following} canFollow={membership?.canToggle}
-            returnTo={returnTo} size="small" /> : <Action href="/login" size="small" aria-label={`Sign in to join ${address}`}>Join</Action>}
+      data-portal-accent={custom ? portal.accent : undefined}>
+      <div className="profile-card-scrim" aria-hidden="true" />
+      <div className="profile-card-identity">
+        <div className="profile-card-avatar portal-profile-avatar">
+          <a href={path} data-portal-preview={portal.slug} aria-label={portal.name}>
+            <PortalMark portal={portal} showInitial />
+          </a>
+        </div>
+        <div className="profile-card-title">
+          <h2><CardTitleLink href={path} data-portal-preview={portal.slug}>{portal.name}</CardTitleLink></h2>
+          <a className="profile-card-handle" href={path} data-portal-preview={portal.slug}>{address}</a>
         </div>
       </div>
-      <div className="portal-card-identity">
-        <h2><CardTitleLink href={path} data-portal-preview={portal.slug}>{portal.name}</CardTitleLink></h2>
-        <a className="portal-card-slug" href={path} data-portal-preview={portal.slug}>{address}</a>
+    </div>
+
+    <div className="profile-card-about portal-profile-about">
+      {portal.description && <p className="bio portal-card-description">{portal.description}</p>}
+      {view === 'active' && <p className="profile-card-meta">{portal.participants.toLocaleString('en-US')} {portal.participants === 1 ? 'person' : 'people'} replied this week</p>}
+      {view === 'new' && <p className="profile-card-meta"><time dateTime={new Date(portal.created_at).toISOString()}>Created {date.format(new Date(portal.created_at))}</time></p>}
+      <div className="profile-card-actions portal-directory-actions">
+        {actor ? <PortalMembership portal={portal} following={membership?.following} canFollow={membership?.canToggle}
+          returnTo={returnTo} size="small" /> : <Action href="/login" size="small" aria-label={`Sign in to join ${address}`}>Join</Action>}
       </div>
-      {portal.description && <p className="portal-card-description">{portal.description}</p>}
-      {view === 'active' && <p className="portal-card-note">{portal.participants.toLocaleString('en-US')} {portal.participants === 1 ? 'person' : 'people'} replied this week</p>}
-      {view === 'new' && <p className="portal-card-note"><time dateTime={new Date(portal.created_at).toISOString()}>Created {date.format(new Date(portal.created_at))}</time></p>}
     </div>
-    <div className="portal-card-metrics" role="list" aria-label={`${portal.name} activity`}>
+
+    <nav className="profile-card-nav" aria-label={`${portal.name} sections`}>
       {portalFeatureMetrics(portal).map(({ id, icon, href, count: total, label }) => (
-        <a key={id} className="portal-card-metric" role="listitem" href={href}>
-          <Icon name={icon} size={13} />
-          <strong>{total.toLocaleString('en-US')}</strong>
-          <span>{label}</span>
-        </a>
+        <NavLink key={id} href={href}>
+          <Icon name={icon} size={16} />
+          <span className="profile-card-nav-label">{label}</span>
+          <span className="profile-card-count">{total.toLocaleString('en-US')}</span>
+        </NavLink>
       ))}
-    </div>
+    </nav>
   </ContentCard>
 }
 
