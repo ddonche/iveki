@@ -2,7 +2,7 @@ import React, { createContext, useContext } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiPath } from './links.js'
 import { designations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
@@ -1159,60 +1159,97 @@ function ProfileImageEditors({ profile, returnUrl }) {
   </>
 }
 
-export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation }) {
+export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, portals = [] }) {
   const own = actor?.id === profile.id
   const canManageImages = own && canEdit
   const permanentPath = profilePath(profile.id)
   const path = profile.username ? profilePath(profile.username) : permanentPath
-  return <>
-    <section className="profile-top">
-      {profile.banner_id && <div className="banner banner-ratio">
-        <img alt="" src={`/media/${profile.banner_id}`} />
+  const rail = <div className="profile-rail">
+    <Panel as="section" className="profile-card" aria-label="Profile">
+      <div className={`profile-card-hero ${profile.banner_id ? 'has-custom-banner' : ''}`}>
+        {profile.banner_id && <img className="profile-card-banner" alt="" src={`/media/${profile.banner_id}`} />}
+        <div className="profile-card-scrim" aria-hidden="true" />
         {canManageImages && <ImageEditButton slot="banner" imageId={profile.banner_id} />}
-      </div>}
-      <div className={`container profile-header ${profile.banner_id ? 'has-banner' : ''}`}>
-        <div className="profile-avatar">
-          <Avatar user={profile} size="large" />
-          {canManageImages && <ImageEditButton slot="avatar" imageId={profile.avatar_id} />}
-        </div>
-        <div className="profile-info">
-          <div className="profile-title"><div>
+        <div className="profile-card-identity">
+          <div className="profile-card-avatar">
+            <Avatar user={profile} size="large" />
+            {canManageImages && <ImageEditButton slot="avatar" imageId={profile.avatar_id} />}
+          </div>
+          <div className="profile-card-title">
             <h1>{profile.display_name}</h1>
-            <p className="profile-meta">{profile.username && <>@{profile.username} <span>·</span> </>}
-              Member since {month.format(new Date(profile.created_at))}
-            </p>
-          </div>
-            <div className="profile-actions">
-              <CopyReference href={path} kind="profile" showReference />
-              {canManageImages && <>
-                {!profile.banner_id && <ImageEditButton slot="banner" />}
-                <Action href="/settings">Edit profile</Action>
-              </>}
-              {!own && canFollow && <form method="post" action={`${path}/${follows ? 'unfollow' : 'follow'}`}>
-                <Action tone={follows ? 'secondary' : 'primary'}>{follows ? 'Unfollow' : 'Follow'}</Action>
-              </form>}
-            </div>
-          </div>
-          <div className="profile-details">
-            <div>
-              {profile.bio && <p className="bio">{profile.bio}</p>}
-              {profile.website && <ContentLink className="website" href={profile.website}>{new URL(profile.website).hostname}</ContentLink>}
-            </div>
-            <div className="profile-reputation"><strong>{reputation}</strong> reputation</div>
+            {profile.username && <p className="profile-card-handle">@{profile.username}</p>}
           </div>
         </div>
       </div>
-    </section>
+
+      <div className="profile-card-stats" role="list">
+        <div className="profile-card-stat" role="listitem">
+          <strong>{reputation.toLocaleString('en-US')}</strong>
+          <span>Reputation</span>
+        </div>
+        <a className="profile-card-stat" role="listitem" href={`${path}/followers`} aria-current={direction === 'followers' ? 'page' : undefined}>
+          <strong>{profile.followers.toLocaleString('en-US')}</strong>
+          <span>Followers</span>
+        </a>
+        <a className="profile-card-stat" role="listitem" href={`${path}/following`} aria-current={direction === 'following' ? 'page' : undefined}>
+          <strong>{profile.following.toLocaleString('en-US')}</strong>
+          <span>Following</span>
+        </a>
+      </div>
+
+      <div className="profile-card-about">
+        {profile.bio && <p className="bio">{profile.bio}</p>}
+        <p className="profile-card-meta">
+          <span>Member since {month.format(new Date(profile.created_at))}</span>
+          {profile.website && <>
+            <span aria-hidden="true">·</span>
+            <ContentLink className="website" href={profile.website}>{new URL(profile.website).hostname}</ContentLink>
+          </>}
+        </p>
+        <div className="profile-card-actions">
+          {!own && canFollow && <form method="post" action={`${path}/${follows ? 'unfollow' : 'follow'}`}>
+            <Action tone={follows ? 'secondary' : 'primary'}>{follows ? 'Unfollow' : 'Follow'}</Action>
+          </form>}
+          {canManageImages && <Action href="/settings">Edit profile</Action>}
+          <CopyReference href={path} kind="profile" showReference />
+        </div>
+      </div>
+
+      <nav className="profile-card-nav" aria-label="Profile navigation">
+        <div data-profile-post-count>
+          <NavLink href={path} current={!direction}>
+            <Icon name="feed" size={16} />
+            <span><strong>{postCount}</strong> Posts</span>
+          </NavLink>
+        </div>
+        {own && <>
+          <NavLink href="/saved"><Icon name="bookmark" size={16} /><span className="profile-card-nav-label">Bookmarks</span></NavLink>
+          <NavLink href={wikiDraftsPath}><Icon name="footnote" size={16} /><span className="profile-card-nav-label">My Wiki drafts</span></NavLink>
+          <NavLink href="/settings"><Icon name="settings" size={16} /><span className="profile-card-nav-label">Settings</span></NavLink>
+        </>}
+      </nav>
+    </Panel>
+
+    {portals.length > 0 && <Panel as="section" className="profile-widget" aria-labelledby="profile-portals-title">
+      <header className="profile-widget-header">
+        <h2 id="profile-portals-title"><Icon name="portals" size={15} />{own ? 'My Portals' : 'Portals'}</h2>
+        <a className="profile-widget-action" href={own ? '/portals/new' : '/portals'}>{own ? '+ New' : 'All'}</a>
+      </header>
+      <ul className="profile-portal-list">
+        {portals.map(portal => <li key={portal.id}>
+          <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>
+            <PortalMark portal={portal} showInitial />
+            <span className="profile-portal-name">{portal.name}</span>
+            <Icon name="chevronRight" size={15} />
+          </a>
+        </li>)}
+      </ul>
+    </Panel>}
+  </div>
+  return <>
     {canManageImages && <ProfileImageEditors profile={profile} returnUrl={direction ? `${path}/${direction}` : path} />}
-    <div className="container profile-main">
-      <PageColumns rail={<Panel as="aside" className="ui-panel-inset profile-stats" aria-labelledby="profile-stats-title">
-        <h2 className="ui-panel-heading" id="profile-stats-title">Stats</h2>
-        <ul>
-          <li data-profile-post-count><NavLink href={path} current={!direction}><strong>{postCount}</strong> Posts</NavLink></li>
-          <li><NavLink href={`${path}/followers`} current={direction === 'followers'}><strong>{profile.followers}</strong> Followers</NavLink></li>
-          <li><NavLink href={`${path}/following`} current={direction === 'following'}><strong>{profile.following}</strong> Following</NavLink></li>
-        </ul>
-      </Panel>}>
+    <div className="container profile-main profile-page">
+      <PageColumns rail={rail}>
         <section className="profile-timeline" aria-labelledby="profile-timeline-title">
           <h2 className="activity-heading" id="profile-timeline-title">
             {direction === 'followers' ? 'Followers' : direction === 'following' ? 'Following' : 'Activity'}
@@ -1226,6 +1263,7 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
           </div>
         </section>
       </PageColumns>
+      {portals.length > 0 && <script src="/assets/portal-colors.js" defer />}
     </div>
   </>
 }

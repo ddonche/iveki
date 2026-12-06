@@ -13,7 +13,7 @@ import { loadLinkPreview, loadLinkThumbnail } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiDiscussionPath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess } from './policy.js'
-import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, portalHasTopics, portalNavigationCounts, recommendPortals, updatePortal } from './portals.js'
+import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, recommendPortals, updatePortal } from './portals.js'
 import { listPortalActivity } from './portal-activity.js'
 import { categoryHasTopics, createForumCategory, createForumSection, deleteForumCategory, deleteForumSection, findForumCategory,
   getForumSection, getForumTopic, listForumCategories, listForumSections, listForumTopics, moveForumCategory, publishForumTopic, updateForumCategory,
@@ -980,11 +980,12 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return res.redirect(302, path + new URL(req.originalUrl, origin).search)
     }
     const actor = res.locals.actor
-    const [items, follows, canEdit, postCount, settings, canPost] = await Promise.all([
+    const [items, follows, canEdit, postCount, settings, canPost, portals] = await Promise.all([
       direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
       isFollowing(db, actor, profile), can(db, actor, 'profile.update', { accountId: profile.id }),
       countProfilePosts(db, profile.id), accountSettings(db, profile),
       !direction && actor?.id === profile.id && can(db, actor, 'post.create'),
+      memberPortals(db, profile.id),
     ])
     const canFollow = actor?.id !== profile.id &&
       await can(db, actor, follows ? 'follow.remove' : 'follow.create')
@@ -1000,7 +1001,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
-      canPost={canPost} postCount={postCount} reputation={settings.reputation} />)
+      canPost={canPost} postCount={postCount} reputation={settings.reputation} portals={portals} />)
   }
 
   app.get('/u/:address', (req, res) => showProfile(req, res))

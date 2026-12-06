@@ -100,6 +100,18 @@ export async function recommendPortals(db, accountId) {
   return rows
 }
 
+export async function memberPortals(db, accountId, limit = 8) {
+  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.accent, p.image_id,
+      (p.owner_id = $1) AS is_owner
+    FROM iveki.portals p
+    WHERE p.owner_id = $1 OR EXISTS (
+      SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1
+    )
+    ORDER BY (p.owner_id = $1) DESC, lower(p.name) ASC, p.slug ASC
+    LIMIT $2`, [accountId, limit])
+  return rows
+}
+
 export async function findPortal(db, address) {
   const slug = address.toLowerCase()
   if (!portalSlugPattern.test(slug)) return null
