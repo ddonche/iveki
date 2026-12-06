@@ -188,7 +188,7 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 input, textarea, select { border: 1px solid var(--ui-control-border); border-radius: var(--ui-control-radius); padding: 9px 10px; min-width: 0; background-color: var(--ui-surface-raised); color: var(--ink); }
 :is(input, textarea)::placeholder { color: var(--ui-placeholder); opacity: 1; }
-textarea { width: 100%; resize: vertical; }
+textarea { width: 100%; min-height: 4.5rem; field-sizing: content; overflow-y: hidden; resize: none; }
 .mention-field { display: block; position: relative; min-width: 0; }
 .mention-field textarea { display: block; }
 .mention-options { position: absolute; inset-block-start: calc(100% + 3px); inset-inline-start: 0; z-index: 4;

@@ -367,7 +367,7 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-citation-journal-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
 .wiki-editor :is([data-citation-dialog], [data-footnote-dialog]) [hidden] { display: none; }
 .wiki-editor [data-open-sheriff-import][hidden] { display: none; }
-.wiki-import-dialog textarea { font-family: var(--font-mono, monospace); }
+.wiki-import-dialog textarea { font-family: var(--font-mono, monospace); max-height: 50dvh; overflow-y: auto; }
 .wiki-citation-source { position: relative; display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .wiki-citation-source .field { flex: 1 1 12rem; min-width: 0; }
 .wiki-citation-source-label { display: block; font-size: .875rem; font-weight: 600; color: var(--ink); }
@@ -830,13 +830,10 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-seed-card { display: grid; gap: 1rem; }
 .wiki-seed-groups { display: grid; gap: .75rem; }
 .wiki-seed-group { display: grid; gap: .65rem; padding: .9rem; background: var(--ui-surface-inset); }
+.wiki-seed-group textarea { min-height: 6.5rem; line-height: 1.5; }
 .wiki-seed-group-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
 .wiki-seed-group-header [hidden] { display: none; }
 .wiki-seed-form { display: grid; gap: .9rem; }
-.wiki-seed-textarea {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .85rem; line-height: 1.5; tab-size: 2;
-}
 .wiki-seed-preview { display: grid; gap: .85rem; padding-block-start: .9rem; border-top: 1px solid var(--line); }
 .wiki-seed-preview h2 { margin: 0; font-size: 1.05rem; }
 .wiki-seed-preview h3 { margin: 0 0 .4rem; font-size: .88rem; color: var(--ink); }
@@ -845,7 +842,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-seed-preview-list {
   margin: 0; padding: 0; list-style: none;
   border: 1px solid var(--line); border-radius: var(--ui-control-radius);
-  max-block-size: 22rem; overflow-y: auto;
 }
 .wiki-seed-preview-list li { padding: .55rem .75rem; font-size: .87rem; }
 .wiki-seed-preview-list li + li { border-top: 1px solid var(--line); }
