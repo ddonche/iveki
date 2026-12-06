@@ -4125,8 +4125,10 @@ test('local account, authorization, profile and social workflows', async t => {
       ['categoryId', comp.id],
       ['seedCategory', 'Frameworks'],
       ['seedTitles', 'Actix Web, Express\nFastAPI'],
+      ['seedHeadings', 'Introduction\nArchitecture\nEcosystem\nExternal Links'],
       ['seedCategory', 'Languages'],
       ['seedTitles', 'Rust'],
+      ['seedHeadings', ''],
     ]
     assert.equal((await sendAs(writer, `${portalPath}/settings/wiki/seed`, [
       ...seedForm, ['seedAction', 'preview'],
@@ -4143,10 +4145,11 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(previewHtml, /<strong>1<\/strong> skipped/)
     assert.match(previewHtml, /Actix Web/)
     assert.match(previewHtml, /FastAPI/)
+    assert.match(previewHtml, /4 headings/)
     assert.match(previewHtml, /Rust/)
     assert.match(previewHtml, /Frameworks/)
 
-    // 4. Apply seed: creates categories + wanted pages without overwriting Express, persists groups
+    // 4. Apply seed: creates categories + wanted pages without overwriting Express, persists groups + template headings
     const applyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
       ...seedForm, ['seedAction', 'apply'],
     ])
@@ -4160,8 +4163,10 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(wantedListHtml, /Rust/)
     assert.match(wantedListHtml, /Wanted pages \(3\)/)
 
-    // Saved groups persist in portal Seed settings
-    assert.match(await htmlAs(owner, `${portalPath}/settings/wiki/seed`), /Actix Web/)
+    // Saved groups and template headings persist in portal Seed settings
+    const savedSeedHtml = await htmlAs(owner, `${portalPath}/settings/wiki/seed`)
+    assert.match(savedSeedHtml, /Actix Web/)
+    assert.match(savedSeedHtml, /Architecture/)
 
     // Wanted pages stay out of Recent articles & portal All articles, while showing on /wiki/wanted & in local category
     const portalHomeWiki = await htmlAs(null, `${portalPath}/wiki`)
@@ -4172,13 +4177,31 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(localCatHtml, /FastAPI/)
     assert.match(await htmlAs(null, '/wiki/wanted'), /FastAPI/)
 
-    // Wanted article renders admonition + Wanted pages category pill, and Express was untouched
+    // Wanted article renders admonition, Wanted pages category pill, and seeded template section headings + TOC; Express untouched
     const fastapiPath = `${portalPath}/wiki/fastapi`
     const wantedPageHtml = await htmlAs(writer, fastapiPath)
     assert.match(wantedPageHtml, /This is a wanted page\./)
     assert.match(wantedPageHtml, /Write this article/)
+    assert.match(wantedPageHtml, /<h2 id="section-introduction">Introduction<\/h2>/)
+    assert.match(wantedPageHtml, /<h2 id="section-architecture">Architecture<\/h2>/)
+    assert.match(wantedPageHtml, /<h2 id="section-ecosystem">Ecosystem<\/h2>/)
+    assert.match(wantedPageHtml, /<h2 id="section-external-links">External Links<\/h2>/)
+    assert.match(wantedPageHtml, /href="#section-architecture"/)
     assert.match(wantedPageHtml, new RegExp(`href="${portalPath}/wiki/wanted"[^>]*>Wanted pages<`))
     assert.match(await htmlAs(null, stubPath), /Minimalist Node\.js web framework\./)
+
+    // 4b. Large batches (>200 articles at once) seed cleanly in bulk
+    const bulkTitles = Array.from({ length: 240 }, (_, i) => `Seeded Topic ${i + 1}`).join('\n')
+    const bulkApply = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ['categoryId', comp.id],
+      ['seedCategory', 'Bulk Topics'],
+      ['seedTitles', bulkTitles],
+      ['seedHeadings', 'Overview\nHistory'],
+      ['seedAction', 'apply'],
+    ])
+    assert.equal(bulkApply.status, 303)
+    assert.match(bulkApply.headers.get('location'), /seeded=240&skipped=0&categories=1/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki/seeded-topic-240`), /<h2 id="section-overview">Overview<\/h2>/)
 
     // 5. Another community member adopts & writes the wanted page -> graduates out of Wanted pages!
     const fastapiId = await wikiId(fastapiPath)
@@ -4196,7 +4219,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(writtenHtml, /This is a wanted page\./)
     assert.match(writtenHtml, /high-performance Python web framework/)
     assert.match(await htmlAs(null, `${portalPath}/wiki`), /FastAPI/)
-    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(2\)/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(242\)/)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

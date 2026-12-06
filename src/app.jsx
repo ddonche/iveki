@@ -119,7 +119,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     next()
   })
   app.use('/p/:slug/forum', express.urlencoded({ extended: false, limit: '224kb' }))
-  app.use(['/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns'], express.urlencoded({ extended: false, limit: '4mb' }))
+  app.use(['/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
   app.use(express.urlencoded({ extended: false, limit: '48kb' }))
   app.use(async (req, res, next) => {
     req.sessionToken = cookie(req, sessionName)

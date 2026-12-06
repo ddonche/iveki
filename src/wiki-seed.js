@@ -6,7 +6,8 @@ import { reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticlePat
 import { authorizeWrite, publicContent } from './policy.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
-const maxSeedEntries = 200
+const maxSeedEntries = 5000
+const maxTemplateHeadings = 40
 const groupMetaKeys = new Set(['directory', 'description', 'site_category', 'siteCategory', 'status'])
 
 function listValues(value) {
@@ -22,25 +23,35 @@ function splitTitles(raw) {
     .filter(Boolean)
 }
 
+function splitHeadings(raw) {
+  return String(raw ?? '')
+    .split(/[\r\n,]+/)
+    .map(part => inputText(part.replace(/^\s*(?:[-*•]+|#+)\s+/, '')))
+    .filter(Boolean)
+}
+
 export function seedGroupsFromInput(input) {
   const names = listValues(input?.seedCategory)
   const lists = listValues(input?.seedTitles)
-  const count = Math.max(names.length, lists.length)
+  const headingLists = listValues(input?.seedHeadings)
+  const count = Math.max(names.length, lists.length, headingLists.length)
   if (!count) return []
   return Array.from({ length: count }, (_, index) => ({
     category: inputText(names[index] ?? '').slice(0, 80),
     titles: typeof lists[index] === 'string' ? lists[index].replace(/\r\n?/g, '\n') : '',
+    headings: typeof headingLists[index] === 'string' ? headingLists[index].replace(/\r\n?/g, '\n') : '',
   }))
 }
 
 export function seedGroupsFromStored(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) return [{ category: '', titles: '' }]
+  if (typeof raw !== 'string' || !raw.trim()) return [{ category: '', titles: '', headings: '' }]
   try {
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.length) {
       return parsed.map(group => ({
         category: inputText(group?.category ?? '').slice(0, 80),
         titles: typeof group?.titles === 'string' ? group.titles : '',
+        headings: typeof group?.headings === 'string' ? group.headings : '',
       }))
     }
   } catch {}
@@ -55,16 +66,16 @@ export function seedGroupsFromStored(raw) {
           : value && typeof value === 'object'
             ? Object.keys(value).filter(key => !groupMetaKeys.has(key))
             : []
-        if (name.trim() || titles.length) groups.push({ category: name.trim().slice(0, 80), titles: titles.join('\n') })
+        if (name.trim() || titles.length) groups.push({ category: name.trim().slice(0, 80), titles: titles.join('\n'), headings: '' })
       }
       if (groups.length) return groups
     }
   } catch {}
-  return [{ category: '', titles: '' }]
+  return [{ category: '', titles: '', headings: '' }]
 }
 
 function parseSeedPlan({ groups, portal }) {
-  const active = groups.filter(group => group.category.trim() || group.titles.trim())
+  const active = groups.filter(group => group.category.trim() || group.titles.trim() || (group.headings ?? '').trim())
   if (!active.length) throw fail(400, 'Add at least one category and article title before previewing.', 'seedTitles')
 
   const plannedGroups = []
@@ -75,11 +86,20 @@ function parseSeedPlan({ groups, portal }) {
   for (const group of active) {
     const groupName = inputText(group.category).slice(0, 80)
     const titles = splitTitles(group.titles)
+    const headings = splitHeadings(group.headings)
+    if (headings.length > maxTemplateHeadings) {
+      throw fail(400, `Use up to ${maxTemplateHeadings} template headings per category.`, 'seedHeadings')
+    }
+    for (const heading of headings) {
+      if (heading.length > 120) {
+        throw fail(400, `Template headings must be up to 120 characters (check "${heading.slice(0, 40)}").`, 'seedHeadings')
+      }
+    }
     if (portal && !groupName && titles.length) {
       throw fail(400, 'Enter a portal category name for each group of articles.', 'seedCategory')
     }
     if (!titles.length) continue
-    if (groupName) plannedGroups.push({ name: groupName, description: '' })
+    if (groupName) plannedGroups.push({ name: groupName, description: '', headings })
 
     for (const title of titles) {
       if (title.length > 150) {
@@ -90,9 +110,9 @@ function parseSeedPlan({ groups, portal }) {
       if (seenSlugs.has(slug) || seenTitles.has(titleKey)) continue
       seenSlugs.add(slug)
       seenTitles.add(titleKey)
-      entries.push({ title, slug, groupName })
+      entries.push({ title, slug, groupName, headings })
       if (entries.length > maxSeedEntries) {
-        throw fail(400, `Seed up to ${maxSeedEntries} articles at a time.`, 'seedTitles')
+        throw fail(400, `Seed up to ${maxSeedEntries.toLocaleString('en-US')} articles at a time.`, 'seedTitles')
       }
     }
   }
@@ -103,11 +123,22 @@ function parseSeedPlan({ groups, portal }) {
   return { groups: plannedGroups, entries, cleanGroups: active }
 }
 
-function starterContent(title) {
-  const text = `Planned article for ${title}. Help grow this wiki by adding an introduction, key details, and references.`
+function starterContent(title, headings = []) {
+  const intro = `Planned article for ${title}. Help grow this wiki by adding an introduction, key details, and references.`
+  if (!headings.length) {
+    return {
+      body: intro,
+      richBody: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: intro }] }] },
+    }
+  }
+  const content = [{ type: 'paragraph', content: [{ type: 'text', text: intro }] }]
+  for (const heading of headings) {
+    content.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: heading }] })
+    content.push({ type: 'paragraph', content: [] })
+  }
   return {
-    body: text,
-    richBody: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+    body: [intro, ...headings].join('\n\n'),
+    richBody: { type: 'doc', content },
   }
 }
 
@@ -210,7 +241,7 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
     }
 
     const addressScope = portal?.slug ?? ''
-    let createdCount = 0
+    const batch = []
     let skippedCount = 0
 
     for (const entry of plan.entries) {
@@ -221,35 +252,67 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
       const portalCatId = portal && entry.groupName
         ? existing.portalCategoriesByName.get(entry.groupName.toLowerCase())?.id ?? null
         : null
-
-      const { rows: [{ id }] } = await client.query(
-        "INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
-      const inserted = await client.query(`INSERT INTO iveki.wiki_articles
-        (content_id, slug, current_revision, origin_portal_id, address_scope, article_status)
-        VALUES ($1, $2, 1, $3, $4, 'wanted') ON CONFLICT (address_scope, slug) DO NOTHING`,
-      [id, entry.slug, portal?.id ?? null, addressScope])
-      if (!inserted.rowCount) {
-        await client.query('DELETE FROM iveki.content WHERE id = $1', [id])
-        skippedCount++
-        continue
-      }
-
-      const { body, richBody } = starterContent(entry.title)
-      await client.query(`INSERT INTO iveki.wiki_article_revisions
-        (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
-        VALUES ($1, 1, $2, $3, $4, $5, NULL, '{"style":"numbered","sources":[]}'::jsonb, 0, 0)`,
-      [id, actor.id, entry.title, body, richBody])
-      await client.query(
-        'INSERT INTO iveki.wiki_article_categories (content_id, category_id, is_primary) VALUES ($1, $2, true)',
-        [id, siteCatId])
-      if (portal) {
-        await client.query(
-          'INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id) VALUES ($1, $2, $3, $4)',
-          [portal.id, id, actor.id, portalCatId])
-      }
+      const { body, richBody } = starterContent(entry.title, entry.headings)
+      batch.push({
+        id: randomUUID(),
+        slug: entry.slug,
+        title: entry.title,
+        body,
+        richBody: JSON.stringify(richBody),
+        portalCatId,
+      })
       existing.bySlug.set(entry.slug, { slug: entry.slug, address_scope: addressScope, article_status: 'wanted' })
       existing.byTitle.set(entry.title.toLowerCase(), { slug: entry.slug, address_scope: addressScope, article_status: 'wanted' })
-      createdCount++
+    }
+
+    let createdCount = 0
+    if (batch.length) {
+      const ids = batch.map(item => item.id)
+      await client.query(
+        `INSERT INTO iveki.content (id, kind, author_id, owner_id)
+         SELECT id, 'article', $2, $2 FROM unnest($1::uuid[]) AS id`,
+        [ids, actor.id],
+      )
+      const insertedRes = await client.query(
+        `INSERT INTO iveki.wiki_articles
+           (content_id, slug, current_revision, origin_portal_id, address_scope, article_status)
+         SELECT id, slug, 1, $3, $4, 'wanted'
+         FROM unnest($1::uuid[], $2::text[]) AS t(id, slug)
+         ON CONFLICT (address_scope, slug) DO NOTHING
+         RETURNING content_id`,
+        [ids, batch.map(item => item.slug), portal?.id ?? null, addressScope],
+      )
+      const insertedIds = new Set(insertedRes.rows.map(row => row.content_id))
+      const conflictedIds = ids.filter(id => !insertedIds.has(id))
+      if (conflictedIds.length) {
+        await client.query('DELETE FROM iveki.content WHERE id = ANY($1::uuid[])', [conflictedIds])
+        skippedCount += conflictedIds.length
+      }
+      const kept = batch.filter(item => insertedIds.has(item.id))
+      if (kept.length) {
+        const keptIds = kept.map(item => item.id)
+        await client.query(
+          `INSERT INTO iveki.wiki_article_revisions
+             (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
+           SELECT id, 1, $2, title, body, rich_body::jsonb, NULL, '{"style":"numbered","sources":[]}'::jsonb, 0, 0
+           FROM unnest($1::uuid[], $3::text[], $4::text[], $5::text[]) AS t(id, title, body, rich_body)`,
+          [keptIds, actor.id, kept.map(item => item.title), kept.map(item => item.body), kept.map(item => item.richBody)],
+        )
+        await client.query(
+          `INSERT INTO iveki.wiki_article_categories (content_id, category_id, is_primary)
+           SELECT id, $2, true FROM unnest($1::uuid[]) AS id`,
+          [keptIds, siteCatId],
+        )
+        if (portal) {
+          await client.query(
+            `INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id)
+             SELECT $1, id, $2, cat_id
+             FROM unnest($3::uuid[], $4::uuid[]) AS t(id, cat_id)`,
+            [portal.id, actor.id, keptIds, kept.map(item => item.portalCatId)],
+          )
+        }
+        createdCount = kept.length
+      }
     }
 
     return { createdCount, skippedCount, categoriesCreatedCount }

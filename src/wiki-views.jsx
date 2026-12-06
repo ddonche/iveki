@@ -1135,7 +1135,7 @@ function SeedGroupCard({ portal, group, canRemove }) {
         {portal ? 'Portal category' : 'Group name (optional)'}
         <input name="seedCategory" maxLength={80} required={Boolean(portal)}
           list={portal ? 'wiki-seed-existing-categories' : undefined}
-          placeholder={portal ? 'e.g. Styles, Frameworks, Vaults' : 'e.g. Core Topics'}
+          placeholder={portal ? 'e.g. Styles, People, Techniques' : 'e.g. Core Topics'}
           defaultValue={group?.category ?? ''} />
       </label>
       <Action type="button" size="small" icon="close" data-remove-seed-group=""
@@ -1147,15 +1147,24 @@ function SeedGroupCard({ portal, group, canRemove }) {
         placeholder={'Brazilian Jiu Jitsu\nKarate\nKung Fu\n\n(or: Brazilian Jiu Jitsu, Karate, Kung Fu)'}
         defaultValue={group?.titles ?? ''} />
     </label>
+    <label className="field">
+      Section headings template (optional — one per line or separated by commas)
+      <textarea name="seedHeadings" rows={4}
+        placeholder={'Introduction\nEarly Life\nCareer\nAchievements\nLegacy and Influence\nExternal Links'}
+        defaultValue={group?.headings ?? ''} />
+    </label>
   </Panel>
 }
 
 export function WikiSeedPage({ portal, categories, portalCategories = [], groups, draft, preview, error }) {
   const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
-  const list = groups?.length ? groups : [{ category: '', titles: '' }]
+  const list = groups?.length ? groups : [{ category: '', titles: '', headings: '' }]
+  const previewLimit = 200
+  const previewItems = preview?.toCreate.slice(0, previewLimit) ?? []
+  const previewOverflow = (preview?.toCreate.length ?? 0) - previewItems.length
   const content = <Panel className="form-card wiki-seed-card">
     <PageHeading title="Seed wiki"
-      description="Quickly queue up Wanted pages by category. Existing articles are never overwritten."
+      description="Quickly queue up Wanted pages by category with optional starter section headings. Existing articles are never overwritten."
       actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
     {error && <p className="form-error" role="alert">{error.message}</p>}
     <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-builder="">
@@ -1167,7 +1176,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
         {list.map((group, index) => <SeedGroupCard key={index} portal={portal} group={group} canRemove={list.length > 1} />)}
       </div>
       <template data-seed-group-template="">
-        <SeedGroupCard portal={portal} group={{ category: '', titles: '' }} canRemove />
+        <SeedGroupCard portal={portal} group={{ category: '', titles: '', headings: '' }} canRemove />
       </template>
       <div className="wiki-actions">
         <Action type="button" icon="plus" data-add-seed-group="">
@@ -1193,27 +1202,30 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
             {preview.categoriesToCreate.map(cat => <Pill key={cat.name}>{cat.name}</Pill>)}
           </div>
         </div>}
-        {preview.toCreate.length > 0 && <div className="wiki-seed-preview-group">
+        {previewItems.length > 0 && <div className="wiki-seed-preview-group">
           <h3>Wanted pages to create</h3>
           <ul className="wiki-seed-preview-list">
-            {preview.toCreate.map(entry => <li key={entry.slug}>
+            {previewItems.map(entry => <li key={entry.slug}>
               <div className="wiki-seed-preview-row">
                 <div>
                   <strong>{entry.title}</strong>
                   {entry.groupName && <span className="muted"> · {entry.groupName}</span>}
+                  {entry.headings?.length > 0 && <span className="muted"> · {entry.headings.length} {entry.headings.length === 1 ? 'heading' : 'headings'}</span>}
                 </div>
                 <Badge tone="attention">Wanted</Badge>
               </div>
             </li>)}
           </ul>
+          {previewOverflow > 0 && <p className="muted">…and {count.format(previewOverflow)} more wanted {previewOverflow === 1 ? 'page' : 'pages'} ready to create.</p>}
         </div>}
         {preview.skipped.length > 0 && <div className="wiki-seed-preview-group">
           <h3>Already exists (skipped)</h3>
           <ul className="wiki-seed-preview-list">
-            {preview.skipped.map(entry => <li key={entry.slug}>
+            {preview.skipped.slice(0, previewLimit).map(entry => <li key={entry.slug}>
               <a href={entry.href}>{entry.title}</a>
             </li>)}
           </ul>
+          {preview.skipped.length > previewLimit && <p className="muted">…and {count.format(preview.skipped.length - previewLimit)} more skipped.</p>}
         </div>}
         {!preview.toCreate.length && <p className="muted">All of these articles already exist.</p>}
       </section>}

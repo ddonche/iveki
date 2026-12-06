@@ -467,35 +467,44 @@ for (const picker of document.querySelectorAll('[data-wiki-subject-picker]')) {
   })
 }
 
-for (const form of document.querySelectorAll('[data-wiki-seed-builder]')) {
-  const container = form.querySelector('[data-seed-groups]')
-  const add = form.querySelector('[data-add-seed-group]')
-  const template = form.querySelector('[data-seed-group-template]')
+function setupSeedBuilders(root = document) {
+  for (const form of root.querySelectorAll('[data-wiki-seed-builder]')) {
+    if (form.dataset.seedBuilderReady) continue
+    form.dataset.seedBuilderReady = '1'
+    const container = form.querySelector('[data-seed-groups]')
+    const add = form.querySelector('[data-add-seed-group]')
+    const template = form.querySelector('[data-seed-group-template]')
 
-  function syncRemoveButtons() {
-    const groups = [...container.querySelectorAll('[data-seed-group]')]
-    for (const group of groups) {
-      const btn = group.querySelector('[data-remove-seed-group]')
-      if (btn) btn.hidden = groups.length <= 1
+    function syncRemoveButtons() {
+      const groups = [...container.querySelectorAll('[data-seed-group]')]
+      for (const group of groups) {
+        const btn = group.querySelector('[data-remove-seed-group]')
+        if (btn) btn.hidden = groups.length <= 1
+      }
     }
+
+    add?.addEventListener('click', () => {
+      container.append(template.content.cloneNode(true))
+      syncRemoveButtons()
+      container.lastElementChild?.querySelector('input')?.focus()
+    })
+
+    container?.addEventListener('click', event => {
+      const btn = event.target.closest('[data-remove-seed-group]')
+      if (!btn) return
+      const group = btn.closest('[data-seed-group]')
+      if (!group || container.querySelectorAll('[data-seed-group]').length <= 1) return
+      const next = group.nextElementSibling ?? group.previousElementSibling
+      group.remove()
+      syncRemoveButtons()
+      next?.querySelector('input')?.focus()
+    })
+
+    syncRemoveButtons()
   }
-
-  add?.addEventListener('click', () => {
-    container.append(template.content.cloneNode(true))
-    syncRemoveButtons()
-    container.lastElementChild?.querySelector('input')?.focus()
-  })
-
-  container?.addEventListener('click', event => {
-    const btn = event.target.closest('[data-remove-seed-group]')
-    if (!btn) return
-    const group = btn.closest('[data-seed-group]')
-    if (!group || container.querySelectorAll('[data-seed-group]').length <= 1) return
-    const next = group.nextElementSibling ?? group.previousElementSibling
-    group.remove()
-    syncRemoveButtons()
-    next?.querySelector('input')?.focus()
-  })
-
-  syncRemoveButtons()
 }
+
+setupSeedBuilders()
+document.addEventListener('iveki:settings-workspace', event => {
+  setupSeedBuilders(event.detail ?? document)
+})

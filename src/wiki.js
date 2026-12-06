@@ -476,7 +476,7 @@ export async function wikiMaintenanceCounts(db, portal = null) {
   return counts
 }
 
-export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, limit = 500 }) {
+export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, limit = 2000 }) {
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
       SELECT id FROM iveki.wiki_categories WHERE id = $3
       UNION ALL
