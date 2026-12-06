@@ -11,7 +11,10 @@ export function createCitationEditor(wrapper, options) {
   const tabs = [...dialog.querySelectorAll('[data-citation-tab]')]
   const panels = [...dialog.querySelectorAll('[data-citation-panel]')]
   const common = dialog.querySelector('[data-citation-common]')
-  const chooser = dialog.querySelector('[data-citation-source]')
+  const picker = dialog.querySelector('[data-citation-picker]')
+  const trigger = dialog.querySelector('[data-citation-source-trigger]')
+  const currentLabel = dialog.querySelector('[data-citation-source-current]')
+  const menu = dialog.querySelector('[data-citation-source-menu]')
   const duplicate = dialog.querySelector('[data-citation-duplicate]')
   const reuseHint = dialog.querySelector('#wiki-citation-reuse')
   const style = dialog.querySelector('[data-citation-style]')
@@ -21,7 +24,47 @@ export function createCitationEditor(wrapper, options) {
   const save = dialog.querySelector('[data-citation-save]')
   const remove = dialog.querySelector('[data-citation-remove]')
   let data = citationDraft(input.value)
+  let selectedSourceId = ''
   let target
+
+  function closeMenu() {
+    menu.hidden = true
+    trigger.setAttribute('aria-expanded', 'false')
+  }
+
+  function renderSourceOptions() {
+    const entries = [['', 'New source'], ...data.sources.map(source => [source.id, citationTitle(source)])]
+    const active = entries.find(([id]) => id === selectedSourceId) ?? entries[0]
+    selectedSourceId = active[0]
+    currentLabel.textContent = active[1]
+    trigger.title = active[1]
+    menu.replaceChildren(...entries.map(([id, title]) => {
+      const option = document.createElement('button')
+      option.type = 'button'
+      option.role = 'option'
+      option.className = 'wiki-citation-source-option'
+      option.dataset.sourceId = id
+      option.setAttribute('aria-selected', String(id === selectedSourceId))
+      option.textContent = title
+      return option
+    }))
+  }
+
+  function openMenu() {
+    renderSourceOptions()
+    menu.hidden = false
+    trigger.setAttribute('aria-expanded', 'true')
+    const active = menu.querySelector('[aria-selected="true"]') ?? menu.firstElementChild
+    active?.focus()
+  }
+
+  function selectSource(id) {
+    selectedSourceId = id
+    renderSourceOptions()
+    closeMenu()
+    if (target) target.copying = false
+    populateSource()
+  }
 
   function report(message = '') {
     error.hidden = !message
@@ -49,7 +92,7 @@ export function createCitationEditor(wrapper, options) {
   }
 
   function populateSource() {
-    const source = data.sources.find(row => row.id === chooser.value)
+    const source = data.sources.find(row => row.id === selectedSourceId)
     updateControls()
     for (const [key, field] of fields) field.value = source?.[key] ?? (key === 'kind' ? 'web' : '')
     const advanced = source && (source.kind !== 'web' || source.authors || source.date || source.publisher)
@@ -64,8 +107,8 @@ export function createCitationEditor(wrapper, options) {
     heading.textContent = copying ? 'Duplicate source' : editing ? 'Edit citation' : 'Insert citation'
     save.textContent = copying ? 'Insert duplicate' : editing ? 'Save citation' : 'Insert citation'
     remove.hidden = copying || !editing
-    duplicate.hidden = !chooser.value
-    reuseHint.hidden = !chooser.value
+    duplicate.hidden = !selectedSourceId
+    reuseHint.hidden = !selectedSourceId
   }
 
   function refresh(document) {
@@ -86,23 +129,23 @@ export function createCitationEditor(wrapper, options) {
     if (!range) return
     target = range
     const existing = range.existing
-    chooser.replaceChildren(new Option('New source', ''), ...data.sources.map(source =>
-      new Option(citationTitle(source), source.id)))
-    chooser.value = existing?.attrs.sourceId ?? ''
+    selectedSourceId = existing?.attrs.sourceId ?? ''
+    renderSourceOptions()
+    closeMenu()
     style.value = data.style
     locator.value = existing?.attrs.locator ?? ''
     populateSource()
     dialog.showModal()
-    chooser.focus()
+    trigger.focus()
   }
 
   function saveCitation() {
     try {
       const values = Object.fromEntries([...fields].map(([key, field]) => [key, field.value]))
-      const id = chooser.value || crypto.randomUUID()
+      const id = selectedSourceId || crypto.randomUUID()
       let source = readCitationSource({ ...values, id })
       const { editor, from, to, copying } = target
-      if (!copying && !chooser.value && source.kind === 'web' && !source.title && source.url) {
+      if (!copying && !selectedSourceId && source.kind === 'web' && !source.title && source.url) {
         source = data.sources.find(row => row.kind === 'web' && row.url === source.url) ?? source
       }
       const sources = data.sources.filter(row => row.id !== source.id).concat(source)
@@ -125,13 +168,52 @@ export function createCitationEditor(wrapper, options) {
   }
 
   fields.get('kind').addEventListener('change', updateKind, options)
-  chooser.addEventListener('change', () => {
-    target.copying = false
-    populateSource()
+  trigger.addEventListener('click', () => {
+    if (menu.hidden) openMenu()
+    else closeMenu()
+  }, options)
+  trigger.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      openMenu()
+    }
+  }, options)
+  menu.addEventListener('click', event => {
+    const option = event.target.closest('[role="option"]')
+    if (!option) return
+    selectSource(option.dataset.sourceId ?? '')
+    trigger.focus()
+  }, options)
+  menu.addEventListener('keydown', event => {
+    const items = [...menu.querySelectorAll('[role="option"]')]
+    const current = items.indexOf(document.activeElement)
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu()
+      trigger.focus()
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      items[(current + 1) % items.length]?.focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      items[(current - 1 + items.length) % items.length]?.focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0]?.focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items.at(-1)?.focus()
+    }
+  }, options)
+  dialog.addEventListener('pointerdown', event => {
+    if (!menu.hidden && !picker.contains(event.target)) closeMenu()
   }, options)
   duplicate.addEventListener('click', () => {
     target.copying = true
-    chooser.value = ''
+    selectedSourceId = ''
+    renderSourceOptions()
+    closeMenu()
     updateControls()
     report()
     fields.get('title').focus()
@@ -145,6 +227,7 @@ export function createCitationEditor(wrapper, options) {
     editor.commands.focus()
   }, options)
   dialog.addEventListener('close', () => {
+    closeMenu()
     if (!dialog.open) target = null
   }, options)
   dialog.addEventListener('keydown', event => {

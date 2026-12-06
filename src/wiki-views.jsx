@@ -540,7 +540,17 @@ function CitationControls({ initial }) {
       <Panel className="form-card">
         <h2 id="wiki-citation-heading" data-citation-heading>Insert citation</h2>
         <div className="wiki-citation-source">
-          <label className="field">Source<select data-citation-source aria-describedby="wiki-citation-reuse" /></label>
+          <div className="field wiki-citation-source-field" data-citation-picker="">
+            <span className="wiki-citation-source-label" id="wiki-citation-source-label">Source</span>
+            <button type="button" className="wiki-citation-source-trigger" data-citation-source-trigger=""
+              aria-labelledby="wiki-citation-source-label wiki-citation-source-current"
+              aria-describedby="wiki-citation-reuse" aria-haspopup="listbox" aria-expanded="false">
+              <span id="wiki-citation-source-current" data-citation-source-current="">New source</span>
+              <Icon name="chevronDown" size={16} />
+            </button>
+            <div className="wiki-citation-source-menu" data-citation-source-menu="" role="listbox"
+              aria-labelledby="wiki-citation-source-label" hidden />
+          </div>
           <Action type="button" icon="copy" data-citation-duplicate hidden>Duplicate source</Action>
         </div>
         <small id="wiki-citation-reuse" hidden>Edits to the source apply to every citation that uses it in this article.</small>
