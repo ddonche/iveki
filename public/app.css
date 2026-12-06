@@ -500,16 +500,31 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
 .banner { position: relative; max-width: var(--ui-page-width); margin: 0 auto; background: var(--background); }
 .banner img, .image-preview img { position: absolute; inset: 0; object-position: center; }
 .profile-main { padding-block: 24px 45px; }
-.profile-page, .portal-page { max-width: 1160px; }
-.portal-page:has(> .ui-columns[data-layout="three-columns"]) { max-width: var(--ui-page-width); }
+.profile-page, .portal-page { max-width: 1400px; }
 @media (min-width: 781px) {
-  :is(.profile-page, .portal-page) > .ui-columns { grid-template-columns: 336px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+  .container:is(.profile-page, .portal-page) > .ui-columns[data-layout="two-columns"] {
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .container.portal-page > .ui-columns[data-layout="three-columns"] {
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
 }
 @media (min-width: 1060px) {
-  .portal-page > .ui-columns[data-layout="three-columns"] { grid-template-columns: 300px minmax(0, 1fr) 248px; gap: 1.35rem; align-items: start; }
+  .container.portal-page > .ui-columns[data-layout="three-columns"] {
+    grid-template-columns: 320px minmax(0, 1fr) 260px;
+    gap: 1.5rem;
+    align-items: start;
+  }
 }
 @media (max-width: 780px) {
-  :is(.profile-page, .portal-page) > .ui-columns { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .container:is(.profile-page, .portal-page) > .ui-columns[data-layout] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
 }
 .profile-rail { display: grid; gap: 1rem; }
 .profile-card { padding: 0; overflow: hidden; }
@@ -734,7 +749,7 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .profile-portal-list .portal-mark > img { width: 100%; height: 100%; object-fit: cover; }
 .profile-portal-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .profile-portal-list .ui-icon { color: var(--muted); flex: none; }
-.profile-timeline { max-width: 760px; }
+.profile-timeline { max-width: 880px; }
 .activity-heading { margin-bottom: .65rem; font-size: 1.2rem; }
 
 .portal-mark, .image-preview.portal-image-preview { border-radius: 10%; }
