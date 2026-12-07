@@ -42,8 +42,9 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     const media = rootKind === 'post' ? readPostMedia(input, content.postMedia) : null
     if (kind === 'reply') {
       const { rows: [prev] } = await client.query('SELECT rich_body, citations FROM iveki.replies WHERE content_id = $1', [id])
-      writing = rootKind === 'topic' ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
-      const citations = rootKind === 'topic'
+      const hasRich = input.richBody !== undefined && input.richBody !== ''
+      writing = rootKind === 'topic' || hasRich ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
+      const citations = writing.document
         ? readRichCitations(writing.document, input.citations, prev?.citations, prev?.rich_body)
         : readPlainCitations(input.citations, prev?.citations)
       result = await client.query(`UPDATE iveki.replies SET body = $2, rich_body = $3, citations = $4 WHERE content_id = $1
@@ -73,6 +74,8 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     const mediaChanged = media && await savePostMedia(client, actor.id, id, media, content.postMedia)
     if (!result.rowCount && !mediaChanged) return
     if (rootKind === 'topic') await attachForumImages(client, actor.id, id, writing.imageIds)
+    else if (kind === 'reply' && writing.imageIds) await attachForumImages(client, actor.id, id,
+      [...new Set([...writing.imageIds, ...(media?.images.map(image => image.id) ?? [])])])
     if (content.parent_article_id) await attachForumImages(client, actor.id, id,
       [...new Set([...writing.imageIds, ...media.images.map(image => image.id)])])
     await captureProfileLinks(client, id, writing.linkText ?? writing.body, siteOrigin, { actorId: actor.id, editing: true })

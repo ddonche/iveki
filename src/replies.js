@@ -268,9 +268,10 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
 
     const recipientId = parentId ? await lockReplyParent(client, discussion.id, parentId) : root.rows[0].author_id
 
+    const hasRich = input.richBody !== undefined && input.richBody !== ''
     const media = discussion.kind === 'post' ? readPostMedia(input) : null
-    const writing = discussion.kind === 'topic' ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
-    const citations = discussion.kind === 'topic'
+    const writing = discussion.kind === 'topic' || hasRich ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
+    const citations = writing.document
       ? readRichCitations(writing.document, input.citations)
       : readPlainCitations(input.citations)
     const { rows: [content] } = await client.query(`
@@ -279,8 +280,11 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
       INSERT INTO iveki.replies (content_id, discussion_id, parent_id, body, rich_body, citations)
       VALUES ($1, $2, $3, $4, $5, $6)`,
     [content.id, discussion.id, parentId, writing.body, writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
-    if (writing.imageIds?.length) await attachForumImages(client, actor.id, content.id, writing.imageIds)
     if (media) await savePostMedia(client, actor.id, content.id, media)
+    if (writing.imageIds?.length) {
+      await attachForumImages(client, actor.id, content.id,
+        [...new Set([...writing.imageIds, ...(media?.images.map(image => image.id) ?? [])])])
+    }
     await notify(client, { recipientId, actorId: actor.id, replyId: content.id })
     await captureProfileLinks(client, content.id, writing.linkText ?? writing.body, siteOrigin, { actorId: actor.id })
     return content.id

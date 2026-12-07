@@ -1735,13 +1735,10 @@ function ReplyComposer({ postId, action, order, parent, draft, compose, kind = '
     hidden={!parent && !compose && !draft}>
       {parent && <input type="hidden" name="parentId" value={parent.id} />}
       <input type="hidden" name="order" value={order} />
-      {kind === 'topic' ? <ForumEditor id={inputId} label={label} mode="reply" compact body={draft?.body}
-        richDraft={draft?.richBody} citationsDraft={draft?.citations} invalid={Boolean(draft)} describedBy={draft ? `${inputId}-error` : undefined} /> : <>
-      <label className="visually-hidden" htmlFor={inputId}>{label}</label>
-      <MentionInput id={inputId} name="body" rows={2} required maxLength={5000} defaultValue={draft?.body}
-        placeholder={parent ? 'Say your piece.' : 'Add a reply…'} aria-describedby={draft ? `${inputId}-error` : undefined}
-        autoFocus={Boolean(draft)} />
-      <MediaComposer mode="reply" draft={draft} /></>}
+      <ForumEditor id={inputId} label={label} mode="reply" compact body={draft?.body}
+        richDraft={draft?.richBody} citationsDraft={draft?.citations} invalid={Boolean(draft)}
+        describedBy={draft ? `${inputId}-error` : undefined}
+        placeholder={parent ? 'Say your piece.' : 'Add a reply…'} />
       {draft && <p id={`${inputId}-error`} className="form-error" role="alert">{draft.message}</p>}
       <p className="reply-form-status" role="alert" data-reply-form-status></p>
       <EditorActions alignEnd>
@@ -1967,6 +1964,7 @@ export function PostPage({ item, forumNav, ...discussion }) {
 export function ContentActionPage({ item, discussionUrl, kind, operation, forum, draft, error }) {
   const editing = operation === 'edit'
   const topic = kind === 'topic' || Boolean(item.parent_article_id)
+  const rich = forum || kind === 'reply'
   const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item.id) : discussionUrl
   const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.id}` : path
   return <div className={forum ? 'container forum-page forum-confirmation' : 'container narrow'}>
@@ -1975,8 +1973,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
       <form method="post" action={`${path}/${operation}`} data-content-operation={operation}>
         {editing ? <>
           {topic && <Field label="Title" name="title" required maxLength={150} defaultValue={draft?.title ?? item.title} />}
-          {forum ? <ForumEditor id="forum-edit-body" label={topic ? 'Topic' : 'Reply'} mode={`edit-${kind}`}
-            body={draft?.body ?? item.body} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')}
+          {rich ? <ForumEditor id="forum-edit-body" label={topic ? 'Topic' : 'Reply'} mode={`edit-${kind}`}
+            body={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')}
             citations={item.citations} citationsDraft={draft?.citations} compact={kind === 'reply'} /> :
             <>
               <Field label={kind === 'post' ? 'Post' : 'Reply'} name="body" multiline required maxLength={5000}

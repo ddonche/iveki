@@ -337,6 +337,7 @@ select { appearance: none; background: linear-gradient(45deg, transparent 49%, v
 .post-card-footer .post-action-status a { display: inline; color: var(--blue); }
 .post-action-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
 .content-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.content-dialog:has([data-forum-editor]) { width: min(720px, calc(100% - 32px)); }
 .content-dialog::backdrop { background: #18223299; }
 .content-dialog .form-card { margin: 0; border: 0; }
 #editor-link-dialog [role="tablist"] { padding: 0; }
@@ -950,6 +951,7 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .forum-editor [data-forum-editor-mount] { position: relative; }
 .forum-editor .tiptap { min-height: 210px; padding: .75rem; outline: none; position: relative; }
 .forum-editor-compact .tiptap { min-height: 68px; padding: .5rem .65rem; }
+.content-dialog .forum-editor .tiptap { min-height: 160px; max-height: 55dvh; overflow-y: auto; }
 .forum-editor .tiptap .is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); pointer-events: none; }
 .forum-editor .tiptap .ProseMirror-selectednode { outline: 2px solid var(--blue); }
 .forum-editor-status { padding: .4rem .7rem; color: var(--muted); font-size: .8rem; }

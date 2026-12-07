@@ -216,7 +216,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     ])
     res.locals.replyActions = { activity, canReply }
     res.locals.sharing = sharing
-    res.locals.forumEditor = topics.length > 0 || posts.some(item => item.parent_article_id)
+    res.locals.forumEditor = discussions.length > 0
     return activity
   }
 
@@ -764,7 +764,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     } else if (item.wiki_article) {
       forumNav = { portal: res.locals.portal, article: item.wiki_article, canCreate: canReply }
     }
-    res.locals.forumEditor = Boolean(forumNav)
+    res.locals.forumEditor = true
     res.locals.canonicalUrl = new URL(path, origin).href
     const renderPage = forumNav ? forumPage : page
     return renderPage(res, item.title ?? 'Post', actor, <PostPage item={item} {...discussion} forumNav={forumNav} />, draft || duplicateError ? 400 : 200)
@@ -895,7 +895,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (root.kind === 'post' && operation === 'edit') await loadPostMedia(db, [item])
     await prepareDiscussionPortal(res, root.item)
     const forum = root.kind === 'topic' || Boolean(item.parent_article_id)
-    res.locals.forumEditor = forum && operation === 'edit'
+    res.locals.forumEditor = (forum || kind === 'reply') && operation === 'edit'
     const renderPage = forum ? forumPage : page
     return renderPage(res, operation === 'edit' ? `Edit ${kind}` : `Delete ${kind}`, actor,
       <ContentActionPage item={item} discussionUrl={root.path} kind={kind} operation={operation} forum={forum}

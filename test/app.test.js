@@ -4413,9 +4413,11 @@ test('local account, authorization, profile and social workflows', async t => {
     const postUrl = postRes.headers.get('location')
     const postId = postUrl.split('/').at(-1)
 
-    // Own post has consistent disabled Trophy button + collapsed Sources drawer (no open attribute)
+    // Own post has consistent disabled Trophy button + collapsed Sources drawer (no open attribute) + rich reply editor
     const ownPostHtml = await html(postUrl)
     assert.match(ownPostHtml, /class="engagement-button award-mark"[^>]*aria-disabled="true"[^>]*title="You cannot award reputation to your own contribution\."/)
+    assert.match(ownPostHtml, /\/assets\/forum-editor\.js/)
+    assert.match(ownPostHtml, /data-forum-editor="reply"/)
     assert.match(ownPostHtml, new RegExp(`<details class="content-sources" data-content-sources="${postId}">`))
     assert.match(ownPostHtml, /Sources \(1\)/)
     assert.match(ownPostHtml, /Foundational Paper/)
@@ -4423,7 +4425,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(ownPostHtml, /p\. 12/)
     assert.doesNotMatch(ownPostHtml, /<details class="content-sources"[^>]*open/)
 
-    // 2. Plain post reply with attached sources + consistent disabled Trophy on own reply
+    // 2. Social post reply with attached sources + editing into rich TipTap document with inline citation
     const replySourceId = randomUUID()
     const replyCitations = JSON.stringify({
       style: 'numbered',
@@ -4438,6 +4440,31 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(threadHtml, new RegExp(`<details class="content-sources" data-content-sources="${replyId}">`))
     assert.match(threadHtml, /Principia/)
     assert.match(threadHtml, /Book I/)
+
+    // Edit social post reply page exposes TipTap rich editor + citations, and saves rich formatting + inline citations
+    const editReplyHtml = await html(`${postUrl}/reply/${replyId}/edit`)
+    assert.match(editReplyHtml, /\/assets\/forum-editor\.js/)
+    assert.match(editReplyHtml, /data-forum-editor="edit-reply"/)
+    assert.match(editReplyHtml, /data-citation-dialog/)
+    const richPostReplyDoc = JSON.stringify({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Historical context' }] },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Detailed explanation' },
+            { type: 'citation', attrs: { sourceId: replySourceId, locator: 'Book II' } },
+          ],
+        },
+      ],
+    })
+    assert.equal((await send(`${postUrl}/reply/${replyId}/edit`, {
+      body: 'Historical context Detailed explanation', richBody: richPostReplyDoc, citations: replyCitations,
+    }, 'application/json')).status, 204)
+    const richReplyHtml = await html(postUrl)
+    assert.match(richReplyHtml, /<h2>Historical context<\/h2>/)
+    assert.match(richReplyHtml, new RegExp(`href="#c-${replyId}-reference-${replySourceId}"[^>]*>\\[1, Book II\\]`))
 
     // Edit plain post to update its attached sources
     const updatedSourceId = randomUUID()
