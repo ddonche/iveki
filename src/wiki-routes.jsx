@@ -724,7 +724,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
   }
 
   function maintenanceList(status) {
-    const pageSize = 200
+    const pageSize = 2000
     return async (req, res) => {
       const portal = res.locals.portal && wikiPortal(res.locals.portal)
       const actor = res.locals.actor

@@ -830,7 +830,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   break-inside: avoid-column; margin-block-end: 1.1rem;
 }
 .wiki-alpha-group-single { break-inside: auto; }
-.wiki-alpha-group-single ul { column-width: 15rem; column-gap: 2rem; }
 .wiki-alpha-group h3 {
   margin: 0 0 .35rem; padding-block-end: .2rem;
   border-bottom: 1px solid var(--line);
@@ -838,6 +837,12 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 }
 .wiki-alpha-group ul {
   margin: 0; padding-inline-start: 1.1rem; display: grid; gap: .22rem;
+}
+.wiki-alpha-group-single ul {
+  display: block; column-width: 15rem; column-gap: 2rem;
+}
+.wiki-alpha-group-single li {
+  margin-block-end: .22rem; break-inside: avoid-column;
 }
 .wiki-alpha-group li { font-size: .9rem; line-height: 1.4; overflow-wrap: anywhere; }
 .wiki-index-link { color: var(--link); text-decoration: none; }

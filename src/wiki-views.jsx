@@ -1053,7 +1053,7 @@ function WikiPagination({ listPath, activeLetter, page, totalPages, pageSize, fi
   </nav>
 }
 
-function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath = null, letterCounts = null, activeLetter = 'all', totalCount = items.length, page = 1, totalPages = 1, pageSize = 200, filteredTotal = items.length }) {
+function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath = null, letterCounts = null, activeLetter = 'all', totalCount = items.length, page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length }) {
   const grouped = new Map()
   for (const item of items) {
     const letter = indexBucket(item.title)
@@ -1082,7 +1082,7 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
     <div className={singleGroup ? 'wiki-alpha-single' : 'wiki-alpha-columns'}>
       {letters.map(letter => <section key={letter} className={singleGroup ? 'wiki-alpha-group wiki-alpha-group-single' : 'wiki-alpha-group'}
         id={`wiki-index-${letter === '#' ? 'num' : letter}`}>
-        <h3>{letter}{singleGroup && <small className="muted"> ({count.format(filteredTotal)})</small>}</h3>
+        <h3>{letter}{activeLetter !== 'all' && singleGroup && <small className="muted"> ({count.format(filteredTotal)})</small>}</h3>
         <ul>
           {grouped.get(letter).map(item => {
             const note = !portal
@@ -1102,7 +1102,7 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
   </Panel>
 }
 
-export function WikiMaintenancePage({ portal, status, items, counts, letterCounts = null, activeLetter = 'all', page = 1, totalPages = 1, pageSize = 200, filteredTotal = items.length, canCreate, canSeed, seeded }) {
+export function WikiMaintenancePage({ portal, status, items, counts, letterCounts = null, activeLetter = 'all', page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length, canCreate, canSeed, seeded }) {
   const isWanted = status === 'wanted'
   const title = isWanted ? 'Wanted pages' : 'Stub pages'
   const description = isWanted

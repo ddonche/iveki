@@ -581,7 +581,7 @@ export async function wikiMaintenanceLetters(db, { portal = null, status }) {
   return rows
 }
 
-export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, letter = null, limit = 200, offset = 0 }) {
+export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, letter = null, limit = 2000, offset = 0 }) {
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
       SELECT id FROM iveki.wiki_categories WHERE id = $3
       UNION ALL
