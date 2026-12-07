@@ -1011,7 +1011,7 @@ function indexBucket(title) {
   return /[A-Z]/.test(first) ? first : '#'
 }
 
-function WikiAlphaIndex({ items, isWanted, portal, showCategory = true }) {
+function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath = null, letterCounts = null, activeLetter = 'all', totalCount = items.length }) {
   const grouped = new Map()
   for (const item of items) {
     const letter = indexBucket(item.title)
@@ -1021,13 +1021,25 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true }) {
   }
   const letters = [...grouped.keys()].sort((a, b) => (a === '#' ? -1 : b === '#' ? 1 : a.localeCompare(b)))
   const multipleCategories = showCategory && new Set(items.map(item => item.local_category_name || item.category_name || '')).size > 1
+  const filterMode = Boolean(listPath && letterCounts && (totalCount > 1000 || activeLetter !== 'all'))
+  const letterHref = letter => `${listPath}?letter=${encodeURIComponent(letter === '#' ? 'num' : letter)}`
+  const singleGroup = letters.length === 1
   return <Panel className="wiki-alpha-index">
-    {letters.length > 4 && <nav className="wiki-alpha-jump" aria-label="Jump to letter">
+    {filterMode ? <nav className="wiki-alpha-jump" aria-label="Filter by letter">
+      {letterCounts.map(({ letter, total }) => (
+        <a key={letter} href={letterHref(letter)} aria-current={activeLetter === letter ? 'page' : undefined}
+          title={`${letter} (${count.format(total)} ${total === 1 ? 'page' : 'pages'})`}>{letter}</a>
+      ))}
+      <a className="wiki-alpha-all" href={`${listPath}?letter=all`}
+        aria-current={activeLetter === 'all' ? 'page' : undefined}
+        title={`Show all ${count.format(totalCount)} pages`}>All ({count.format(totalCount)})</a>
+    </nav> : letters.length > 4 && <nav className="wiki-alpha-jump" aria-label="Jump to letter">
       {letters.map(letter => <a key={letter} href={`#wiki-index-${letter === '#' ? 'num' : letter}`}>{letter}</a>)}
     </nav>}
-    <div className="wiki-alpha-columns">
-      {letters.map(letter => <section key={letter} className="wiki-alpha-group" id={`wiki-index-${letter === '#' ? 'num' : letter}`}>
-        <h3>{letter}</h3>
+    <div className={singleGroup ? 'wiki-alpha-single' : 'wiki-alpha-columns'}>
+      {letters.map(letter => <section key={letter} className={singleGroup ? 'wiki-alpha-group wiki-alpha-group-single' : 'wiki-alpha-group'}
+        id={`wiki-index-${letter === '#' ? 'num' : letter}`}>
+        <h3>{letter}{singleGroup && <small className="muted"> ({count.format(grouped.get(letter).length)})</small>}</h3>
         <ul>
           {grouped.get(letter).map(item => {
             const note = !portal
@@ -1046,13 +1058,15 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true }) {
   </Panel>
 }
 
-export function WikiMaintenancePage({ portal, status, items, counts, canCreate, canSeed, seeded }) {
+export function WikiMaintenancePage({ portal, status, items, counts, letterCounts = null, activeLetter = 'all', canCreate, canSeed, seeded }) {
   const isWanted = status === 'wanted'
   const title = isWanted ? 'Wanted pages' : 'Stub pages'
   const description = isWanted
     ? 'Planned articles ready to be written in this wiki.'
     : 'Starter articles that need expansion, examples, or references.'
   const base = wikiPath(portal?.slug)
+  const listPath = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
+  const totalCount = isWanted ? counts.wanted : counts.stubs
   const seedHref = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
   return <div className="container wiki-layout wiki-maintenance-page">
     <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: title }]} />
@@ -1073,9 +1087,13 @@ export function WikiMaintenancePage({ portal, status, items, counts, canCreate, 
         Stub pages ({count.format(counts.stubs)})
       </a>
     </Tabs>
-    {items.length ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal} /> : <Panel as="p" className="empty">
-      {isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
-    </Panel>}
+    {items.length ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal}
+      listPath={listPath} letterCounts={letterCounts} activeLetter={activeLetter} totalCount={totalCount} />
+      : totalCount > 0 && letterCounts?.length ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal}
+        listPath={listPath} letterCounts={letterCounts} activeLetter={activeLetter} totalCount={totalCount} />
+      : <Panel as="p" className="empty">
+        {isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
+      </Panel>}
   </div>
 }
 

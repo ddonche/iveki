@@ -806,12 +806,17 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   color: var(--link); text-decoration: none;
 }
 .wiki-alpha-jump a:is(:hover, :focus-visible) { background: var(--ui-surface-hover); }
+.wiki-alpha-jump a[aria-current="page"] { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.wiki-alpha-all { margin-inline-start: auto; padding-inline: .55rem; }
 .wiki-alpha-columns {
   column-width: 15rem; column-gap: 2rem;
 }
+.wiki-alpha-single { display: block; }
 .wiki-alpha-group {
   break-inside: avoid-column; margin-block-end: 1.1rem;
 }
+.wiki-alpha-group-single { break-inside: auto; }
+.wiki-alpha-group-single ul { column-width: 15rem; column-gap: 2rem; }
 .wiki-alpha-group h3 {
   margin: 0 0 .35rem; padding-block-end: .2rem;
   border-bottom: 1px solid var(--line);

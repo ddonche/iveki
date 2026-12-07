@@ -4197,6 +4197,12 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(wantedListHtml, /FastAPI/)
     assert.match(wantedListHtml, /Rust/)
     assert.match(wantedListHtml, /Wanted pages \(3\)/)
+    const letterFHtml = await htmlAs(null, `${portalPath}/wiki/wanted?letter=F`)
+    assert.match(letterFHtml, /FastAPI/)
+    assert.doesNotMatch(letterFHtml, /Actix Web/)
+    assert.match(letterFHtml, /aria-current="page"[^>]*>F<\/a>/)
+    assert.match(letterFHtml, /\?letter=R/)
+    assert.match(letterFHtml, /\?letter=all/)
 
     // Saved groups and template headings persist in portal Seed settings
     const savedSeedHtml = await htmlAs(owner, `${portalPath}/settings/wiki/seed`)

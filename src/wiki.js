@@ -557,7 +557,31 @@ export async function wikiMaintenanceCounts(db, portal = null) {
   return counts
 }
 
-export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, limit = 2000 }) {
+const maintenanceLetterExpr = `CASE
+  WHEN translate(upper(left(btrim(r.title), 1)),
+    'ÀÁÂÃÄÅĀĂĄÇĆĈĊČÐĎĐÈÉÊËĒĔĖĘĚĜĞĠĢĤĦÌÍÎÏĨĪĬĮİĴĶĹĻĽĿŁÑŃŅŇÒÓÔÕÖØŌŎŐŔŖŘŚŜŞŠŢŤŦÙÚÛÜŨŪŬŮŰŲŴÝŶŸŹŻŽ',
+    'AAAAAAAAACCCCCDDDEEEEEEEEEGGGGHHIIIIIIIIIJKLLLLLNNNNOOOOOOOOORRRSSSSTTTUUUUUUUUUUWYYYZZZ') ~ '^[A-Z]$'
+  THEN translate(upper(left(btrim(r.title), 1)),
+    'ÀÁÂÃÄÅĀĂĄÇĆĈĊČÐĎĐÈÉÊËĒĔĖĘĚĜĞĠĢĤĦÌÍÎÏĨĪĬĮİĴĶĹĻĽĿŁÑŃŅŇÒÓÔÕÖØŌŎŐŔŖŘŚŜŞŠŢŤŦÙÚÛÜŨŪŬŮŰŲŴÝŶŸŹŻŽ',
+    'AAAAAAAAACCCCCDDDEEEEEEEEEGGGGHHIIIIIIIIIJKLLLLLNNNNOOOOOOOOORRRSSSSTTTUUUUUUUUUUWYYYZZZ')
+  ELSE '#'
+END`
+
+export async function wikiMaintenanceLetters(db, { portal = null, status }) {
+  const { rows } = await db.query(`SELECT ${maintenanceLetterExpr} AS letter, count(*)::int AS total
+    FROM iveki.wiki_articles a
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    WHERE a.article_status = $2
+      AND ($1::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM iveki.wiki_portal_articles wpa WHERE wpa.portal_id = $1 AND wpa.content_id = a.content_id
+      ))
+    GROUP BY 1
+    ORDER BY (CASE WHEN ${maintenanceLetterExpr} = '#' THEN 0 ELSE 1 END), 1`, [portal?.id ?? null, status])
+  return rows
+}
+
+export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, letter = null, limit = 10000 }) {
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
       SELECT id FROM iveki.wiki_categories WHERE id = $3
       UNION ALL
@@ -581,9 +605,10 @@ export async function listMaintenanceArticles(db, { portal = null, status, categ
       AND ($3::uuid IS NULL OR ($4::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $4 AND EXISTS (
         SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
       )))
+      AND ($6::text IS NULL OR ${maintenanceLetterExpr} = $6)
     ORDER BY lower(r.title) ASC, c.id ASC
     LIMIT $5`,
-  [portal?.id ?? null, status, category?.id ?? null, local, limit])
+  [portal?.id ?? null, status, category?.id ?? null, local, limit, letter])
   return rows
 }
 
