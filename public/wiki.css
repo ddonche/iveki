@@ -1068,6 +1068,21 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   line-height: 1.1;
   color: var(--ui-accent);
 }
+.wiki-contrib-bank-link {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .55rem .95rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: .84rem;
+}
+.wiki-contrib-bank-link span { color: var(--muted); font-weight: 600; }
+.wiki-contrib-bank-link strong { font-variant-numeric: tabular-nums; font-weight: 750; color: var(--link); }
+.wiki-contrib-bank-link:is(:hover, :focus-visible) { background: var(--ui-surface-hover); }
 .wiki-contrib-stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1110,6 +1125,17 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   color: var(--ui-accent);
   font-size: .76rem;
   font-weight: 750;
+}
+.wiki-contrib-feedback-marks {
+  display: inline-flex;
+  align-items: center;
+  padding: .08rem .48rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, #16a34a 16%, var(--surface));
+  color: color-mix(in srgb, #15803d 88%, var(--ink));
+  font-size: .76rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
 }
 
 .wiki-contrib-card {

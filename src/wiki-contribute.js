@@ -7,6 +7,7 @@ import { authorizeWrite, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { saveWikiBacklinks } from './wiki-backlinks.js'
 import { emptyCitations } from './wiki-citations.js'
+import { memberMarksBalance, payCivicWork } from './economy.js'
 import { lockWikiArticle } from './wiki-drafts.js'
 import { findPattern, infoboxLimits } from './wiki-patterns.js'
 import { wikiMediaCounts } from './wiki-stats.js'
@@ -168,6 +169,7 @@ export async function contributorStats(db, accountId) {
   if (!accountId) {
     return {
       points: 0,
+      marksBalanceMilli: 0n,
       total: 0,
       infoboxFields: 0,
       introductions: 0,
@@ -181,7 +183,7 @@ export async function contributorStats(db, accountId) {
       byCategory: [],
     }
   }
-  const [{ rows: [totals] }, { rows: byCategory }] = await Promise.all([
+  const [{ rows: [totals] }, { rows: byCategory }, marksBalanceMilli] = await Promise.all([
     db.query(`SELECT
         COALESCE(sum(points), 0)::int AS points,
         count(*) FILTER (WHERE action = 'submit')::int AS total,
@@ -205,9 +207,11 @@ export async function contributorStats(db, accountId) {
       GROUP BY cat.id, cat.slug, cat.name
       ORDER BY total DESC, lower(cat.name) ASC
       LIMIT 6`, [accountId]),
+    memberMarksBalance(db, accountId),
   ])
   return {
     points: totals?.points ?? 0,
+    marksBalanceMilli,
     total: totals?.total ?? 0,
     infoboxFields: totals?.infobox_fields ?? 0,
     introductions: totals?.introductions ?? 0,
@@ -661,14 +665,30 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     await client.query(`DELETE FROM iveki.wiki_contribution_skips WHERE account_id = $1 AND content_id = $2 AND mode = $3 AND target_key = $4`,
       [actor.id, articleId, mode, targetKey])
 
-    await client.query(`INSERT INTO iveki.wiki_contributions
+    const { rows: [recorded] } = await client.query(`INSERT INTO iveki.wiki_contributions
         (account_id, content_id, revision, portal_id, category_id, mode, action, target_key, points, has_source)
-      VALUES ($1, $2, $3, $4, $5, $6, 'submit', $7, $8, $9)`,
+      VALUES ($1, $2, $3, $4, $5, $6, 'submit', $7, $8, $9)
+      RETURNING id`,
     [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, points, Boolean(sourceUrl || existingSourceId)])
+
+    const payout = await payCivicWork(client, {
+      accountId: actor.id,
+      contributionId: recorded.id,
+      mode,
+      points,
+      memo: mode === 'intro' ? `Wiki introduction: ${current.title}` : `Wiki infobox (${summaryLabel}): ${current.title}`,
+      metadata: {
+        articleId,
+        articleTitle: current.title,
+        fieldLabel: summaryLabel,
+        targetKey,
+      },
+    })
 
     return {
       action: 'submit',
       points,
+      paidMilli: payout.paidMilli,
       hasSource: Boolean(sourceUrl || existingSourceId),
       articleTitle: current.title,
       fieldLabel: summaryLabel,

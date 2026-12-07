@@ -1,6 +1,7 @@
 import React from 'react'
 import { portalPath, portalReference, wikiContributePath, wikiPath, wikiWantedPath } from './links.js'
 import { Action, Badge, Breadcrumbs, Panel, Pill } from './ui.jsx'
+import { formatMarks } from './economy.js'
 import { contributionModes } from './wiki-contribute.js'
 
 const count = new Intl.NumberFormat('en-US')
@@ -126,6 +127,9 @@ export function WikiContributePage({
         {feedback && <Panel className="wiki-seed-summary-banner wiki-contrib-feedback" role="status">
           {feedback.action === 'submit' && <>
             <span className="wiki-contrib-feedback-pts">+{formatPoints(feedback.points)}</span>
+            {feedback.paidMilli > 0n && (
+              <span className="wiki-contrib-feedback-marks">{formatMarks(feedback.paidMilli, { signed: true })}</span>
+            )}
             <span>
               Saved <strong>{feedback.field}</strong> on{' '}
               {feedback.href ? <a href={feedback.href}>{feedback.title}</a> : feedback.title}
@@ -310,6 +314,10 @@ export function WikiContributePage({
           <span>Points</span>
           <strong>{count.format(stats.points)}</strong>
         </div>
+        <a className="wiki-contrib-bank-link" href="/bank">
+          <span>Inoran Marks</span>
+          <strong>{formatMarks(stats.marksBalanceMilli)}</strong>
+        </a>
         <div className="wiki-contrib-stats-grid">
           <div className="wiki-contrib-score">
             <strong>{count.format(stats.infoboxFields)}</strong>

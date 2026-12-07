@@ -869,6 +869,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         if (result.action === 'submit') {
           params.set('done', 'submit')
           params.set('pts', String(result.points))
+          if (result.paidMilli && result.paidMilli > 0n) params.set('doneMilli', result.paidMilli.toString())
           params.set('doneField', result.fieldLabel)
           params.set('doneTitle', result.articleTitle)
           params.set('doneHref', result.articleHref)
@@ -907,6 +908,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const feedback = !isPost && req.query.done ? {
       action: inputText(req.query.done),
       points: Number(req.query.pts) || 0,
+      paidMilli: /^\d+$/.test(inputText(req.query.doneMilli)) ? BigInt(inputText(req.query.doneMilli)) : 0n,
       field: inputText(req.query.doneField).slice(0, 80),
       title: inputText(req.query.doneTitle).slice(0, 150),
       href: inputText(req.query.doneHref).startsWith('/') ? inputText(req.query.doneHref) : null,

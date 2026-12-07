@@ -43,6 +43,8 @@ function AccountMenu({ actor }) {
     <div className="header-menu-panel header-menu-list account-panel">
       <p className="account-menu-name">{actor.display_name}</p>
       <a href={profilePath(actor.username ?? actor.id)}>Profile</a>
+      <a href="/bank">Bank of Inora</a>
+      <a href="/treasury">National Treasury</a>
       <a href="/saved">Saved</a>
       <a href="/settings">Settings</a>
       <form method="post" action="/logout"><button>Sign out</button></form>
@@ -258,6 +260,7 @@ export function page(res, title, actor, content, status = 200) {
       <link rel="stylesheet" href="/assets/header.css" />
       {(settingsWorkspace || res.locals.forumStyles) && <link rel="stylesheet" href="/assets/forum.css" />}
       {(settingsWorkspace || res.locals.wikiStyles) && <link rel="stylesheet" href="/assets/wiki.css" />}
+      {res.locals.economyStyles && <link rel="stylesheet" href="/assets/economy.css" />}
     </head>
     <body>
       <a className="skip" href="#main">Skip to content</a>
@@ -1745,6 +1748,7 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
           </NavLink>
         </div>
         {own && <>
+          <NavLink href="/bank"><Icon name="portals" size={16} /><span className="profile-card-nav-label">Bank of Inora</span></NavLink>
           <NavLink href="/saved"><Icon name="bookmark" size={16} /><span className="profile-card-nav-label">Bookmarks</span></NavLink>
           <NavLink href={wikiDraftsPath}><Icon name="footnote" size={16} /><span className="profile-card-nav-label">My Wiki drafts</span></NavLink>
           <NavLink href="/settings"><Icon name="settings" size={16} /><span className="profile-card-nav-label">Settings</span></NavLink>

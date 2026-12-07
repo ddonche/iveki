@@ -29,6 +29,7 @@ import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, ma
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getProfileActivity, isFollowing, listPeople, publishPost, searchPeople, searchPosts, selectDiscussionNeedingReply, suggestMentions } from './social.js'
 import { ContentActionPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, PeopleSearch, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostPage, Profile, QuotePage, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
 import { registerWikiRoutes } from './wiki-routes.jsx'
+import { registerEconomyRoutes } from './economy-routes.jsx'
 import { contributorStats } from './wiki-contribute.js'
 import { searchWikiArticles } from './wiki.js'
 
@@ -145,6 +146,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (res.locals.actor) return next()
     if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(303, '/login')
     throw fail(401, 'Sign in to continue.')
+  }
+
+  function siteAdmin(_req, res, next) {
+    if (res.locals.actor?.isSiteAdmin) return next()
+    throw fail(403, 'Only site administrators can access this page.')
   }
 
   app.get('/forum-images/:id', async (req, res) => {
@@ -1208,6 +1214,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   })
 
   registerWikiRoutes(app, { db, member, origin, portalAt, preparePortalHeader, preparePostList })
+  registerEconomyRoutes(app, { db, member, siteAdmin })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)

@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 47)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 48)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -4742,6 +4742,110 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(helperContribHtml, /Wind Instruments/)
     assert.match(helperContribHtml, /<strong>16<\/strong><span>Points<\/span>/)
     assert.match(helperContribHtml, /<strong>2<\/strong><span>Introductions<\/span>/)
+
+    // Inoran Digital Economy: helper earned 0.010 (infobox) + 0.050 (short intro) + 0.100 (long intro) = 0.160 IM from National Treasury
+    const bankHtml = await htmlAs(helper, '/bank')
+    assert.match(bankHtml, /Bank of Inora/)
+    assert.match(bankHtml, /0\.160 IM/)
+    assert.match(bankHtml, /1 infobox field · 2 introductions/)
+    assert.match(bankHtml, /\/assets\/inora\/one-mark-front\.jpg/)
+
+    // Public National Treasury shows 1,000,000,000.000 IM supply, balanced double-entry ledger, and banknote specimens
+    const treasuryHtml = await htmlAs(null, '/treasury')
+    assert.match(treasuryHtml, /National Treasury of Inora/)
+    assert.match(treasuryHtml, /1,000,000,000\.000 IM/)
+    assert.match(treasuryHtml, /Double-entry ledger balanced/)
+    assert.match(treasuryHtml, /\/assets\/inora\/five-marks-back\.jpg/)
+
+    // Member-to-member transfer: overdraft rejected (400), self-transfer rejected (400), valid transfer succeeds atomically
+    const overdraft = await sendAs(helper, '/bank/transfer', { recipient: '@contrib-owner', amount: '5.000', memo: 'Too much' })
+    assert.equal(overdraft.status, 400)
+    assert.match(await overdraft.text(), /Insufficient Inoran Marks balance/)
+    const selfTx = await sendAs(helper, '/bank/transfer', { recipient: 'contrib-helper', amount: '0.010', memo: 'Self' })
+    assert.equal(selfTx.status, 400)
+
+    const transfer = await sendAs(helper, '/bank/transfer', { recipient: '@contrib-owner', amount: '0.050', memo: 'Thanks for seeding!' })
+    assert.equal(transfer.status, 303)
+    const afterTransferBank = await htmlAs(helper, transfer.headers.get('location'))
+    assert.match(afterTransferBank, /Transferred 0\.050 IM to @contrib-owner/)
+    assert.match(afterTransferBank, /0\.110 IM/)
+    const ownerBank = await htmlAs(owner, '/bank')
+    assert.match(ownerBank, /0\.050 IM/)
+    assert.match(ownerBank, /Thanks for seeding!/)
+
+    // Non-admin cannot access /bank/admin; site admin can update rates/thresholds, trigger velocity flag, and clawback to Treasury
+    assert.equal((await request('/bank/admin', { cookie: helper.cookie })).status, 403)
+    const econAdmin = await fixture('econ-admin', 'Economy Admin')
+    const econOrigin = new URL('http://127.0.0.1')
+    const econServer = createApp({ db, store, env: { IVEKI_SUPER_ADMIN_ID: econAdmin.id }, origin: econOrigin }).listen(0, '127.0.0.1')
+    await once(econServer, 'listening')
+    econOrigin.port = String(econServer.address().port)
+    try {
+      const adminSend = (path, user, form) => request(path, { cookie: user?.cookie, form, targetOrigin: econOrigin })
+      // Lower hourly review threshold to 0.020 IM and raise infobox rate to 0.025 IM
+      const savePolicy = await adminSend('/bank/admin/policy', econAdmin, {
+        rate_infobox: '0.025',
+        enabled_infobox: 'yes',
+        rate_intro: '0.050',
+        enabled_intro: 'yes',
+        rate_intro_long: '0.100',
+        enabled_intro_long: 'yes',
+        hourlyFlag: '0.020',
+        dailyFlag: '5.000',
+      })
+      assert.equal(savePolicy.status, 303)
+
+      // Helper submits Flute's Place of Origin -> earns 0.025 IM and crosses 0.020 IM hourly review threshold -> open review flag created
+      const flaggedContrib = await adminSend(`${portalPath}/wiki/contribute`, helper, {
+        mode: 'infobox',
+        category: 'wind-instruments',
+        field: 'Place of Origin',
+        articleId: fluteId,
+        revision: '2',
+        targetKey: 'place of origin',
+        patternId: pat.id,
+        patternRevision: '1',
+        fieldIndex: '0',
+        fieldLabel: 'Place of Origin',
+        value: 'Global',
+        contributionAction: 'submit',
+      })
+      assert.equal(flaggedContrib.status, 303)
+      assert.match(flaggedContrib.headers.get('location'), /doneMilli=25/)
+
+      const adminPage = await adminSend('/bank/admin', econAdmin)
+      assert.equal(adminPage.status, 200)
+      const adminHtml = await adminPage.text()
+      assert.match(adminHtml, /contrib-helper/)
+      const flagId = adminHtml.match(/\/bank\/admin\/flags\/([0-9a-f-]{36})/)?.[1]
+      assert.ok(flagId)
+
+      // Admin claws back 0.025 IM back to National Treasury & pauses helper's civic payouts
+      const clawback = await adminSend(`/bank/admin/flags/${flagId}`, econAdmin, {
+        decision: 'clawback',
+        clawbackAmount: '0.025',
+        note: 'Test clawback review',
+      })
+      assert.equal(clawback.status, 303)
+
+      // Verify helper's balance returned to 0.110 IM, payouts are paused, and double-entry invariant still holds!
+      const helperAfterClawback = await (await adminSend('/bank', helper)).text()
+      assert.match(helperAfterClawback, /0\.110 IM/)
+      assert.match(helperAfterClawback, /Civic work payouts are currently paused/)
+      assert.match(helperAfterClawback, /Clawback/)
+
+      const { rows: [audit] } = await db.query(`SELECT
+          sum(-balance_milli) FILTER (WHERE system_code = 'mint') AS supply,
+          sum(balance_milli) FILTER (WHERE system_code = 'treasury') AS reserves,
+          sum(balance_milli) FILTER (WHERE kind = 'member') AS circulation,
+          (SELECT sum(amount_milli) FROM iveki.bank_entries) AS net_entries
+        FROM iveki.bank_accounts`)
+      assert.equal(BigInt(audit.supply), 1000000000000n)
+      assert.equal(BigInt(audit.reserves) + BigInt(audit.circulation), BigInt(audit.supply))
+      assert.equal(BigInt(audit.net_entries), 0n)
+    } finally {
+      await new Promise(resolve => econServer.close(resolve))
+    }
 
     const didgeAfterIntro = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
     assert.match(didgeAfterIntro, /This article is a stub\./)

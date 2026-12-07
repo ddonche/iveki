@@ -1,0 +1,433 @@
+/* Bank of Inora & National Treasury (Inoran Digital Economy) */
+.economy-page {
+  max-width: 1180px;
+  display: grid;
+  gap: 1rem;
+}
+.economy-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+}
+.economy-topbar h1 { margin: .15rem 0 0; font-size: 1.45rem; line-height: 1.2; }
+.economy-topbar .breadcrumbs { margin: 0; }
+
+.economy-notice {
+  padding: .65rem .95rem;
+  border-inline-start: 4px solid var(--ui-success-border, #16a34a);
+  background: var(--ui-success-bg, var(--ui-surface-inset));
+  font-size: .9rem;
+  font-weight: 600;
+}
+.economy-alert {
+  padding: .75rem 1rem;
+  border-inline-start: 4px solid var(--ui-danger-ink, #b91c1c);
+  background: color-mix(in srgb, #dc2626 10%, var(--surface));
+  font-size: .88rem;
+}
+
+.bank-hero,
+.treasury-hero {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--ui-accent) 30%, var(--line));
+  background: #141821;
+  color: #fff;
+}
+.bank-hero-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+  opacity: .34;
+  pointer-events: none;
+}
+.bank-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, rgb(12 16 26 / .92) 0%, rgb(16 20 30 / .78) 55%, rgb(24 14 28 / .84) 100%);
+  pointer-events: none;
+}
+.bank-hero-content {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem 1.4rem;
+}
+.bank-hero-kicker {
+  display: inline-block;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / .76);
+}
+.bank-hero-content h2 { margin: .15rem 0 0; font-size: 1.35rem; color: #fff; }
+.bank-hero-content p { margin: 0; color: rgb(255 255 255 / .86); max-width: 64ch; }
+.bank-hero-holder { margin: .2rem 0 0; font-size: .95rem; font-weight: 600; color: #fff; }
+.bank-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+}
+.bank-hero-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.bank-hero-balance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding-top: .5rem;
+  border-top: 1px solid rgb(255 255 255 / .16);
+}
+.bank-hero-balance-label {
+  display: block;
+  font-size: .76rem;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: rgb(255 255 255 / .72);
+}
+.bank-hero-balance {
+  display: block;
+  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: #fff;
+}
+.bank-hero-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem 1.25rem;
+}
+.bank-hero-kpi { display: grid; gap: .1rem; }
+.bank-hero-kpi span { font-size: .72rem; color: rgb(255 255 255 / .72); }
+.bank-hero-kpi strong { font-size: .98rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
+
+.bank-workspace {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 1.15rem;
+  align-items: start;
+}
+.bank-rail { display: grid; gap: .95rem; min-width: 0; }
+.bank-panel { display: grid; gap: .75rem; padding: 1rem 1.1rem; min-width: 0; }
+.bank-panel .ui-panel-heading { margin: 0; }
+.bank-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .4rem .75rem;
+}
+.bank-panel-head p { margin: .2rem 0 0; font-size: .85rem; }
+.bank-panel-link { font-size: .82rem; font-weight: 650; color: var(--link); text-decoration: none; }
+.bank-panel-link:hover { text-decoration: underline; }
+
+.bank-transfer-form { display: grid; gap: .7rem; }
+.bank-rate-list {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .86rem;
+}
+.bank-rate-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .65rem;
+  padding-top: .5rem;
+  border-top: 1px solid var(--line);
+}
+.bank-rate-list li:first-child { padding-top: 0; border-top: 0; }
+.bank-rate-desc { margin: .15rem 0 0; font-size: .78rem; }
+.bank-rate-amount {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.bank-note-thumbs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+}
+.bank-note-thumb {
+  display: grid;
+  gap: .3rem;
+  text-decoration: none;
+  color: var(--ink);
+  font-size: .76rem;
+  font-weight: 600;
+}
+.bank-note-thumb img {
+  width: 100%;
+  aspect-ratio: 16 / 8.4;
+  object-fit: cover;
+  border-radius: var(--ui-control-radius);
+  border: 1px solid var(--line);
+  transition: transform .15s ease, border-color .15s ease;
+}
+.bank-note-thumb:hover img { transform: translateY(-1px); border-color: var(--ui-accent); }
+
+.bank-statement { display: grid; gap: .8rem; padding: 1rem 1.15rem; min-width: 0; }
+.bank-statement-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+  padding-bottom: .65rem;
+  border-bottom: 1px solid var(--line);
+}
+.bank-statement-head .ui-panel-heading { margin: 0; }
+.bank-statement-head p { margin: .2rem 0 0; font-size: .82rem; }
+.bank-statement-filters {
+  display: inline-flex;
+  gap: .2rem;
+  padding: .18rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ui-surface-inset);
+}
+.bank-statement-filters a {
+  padding: .24rem .68rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 650;
+  color: var(--muted);
+  text-decoration: none;
+}
+.bank-statement-filters a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .08);
+}
+.bank-statement-empty { padding: 1.5rem .5rem; text-align: center; }
+.bank-statement-empty p { margin: 0; }
+
+.bank-ledger-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bank-ledger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .7rem .15rem;
+  border-top: 1px solid var(--line);
+}
+.bank-ledger-row:first-child { border-top: 0; padding-top: .15rem; }
+.bank-ledger-row-civic { display: block; padding: .45rem 0; }
+.bank-civic-day { width: 100%; }
+.bank-civic-day > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .35rem .45rem;
+  border-radius: var(--ui-control-radius);
+  cursor: pointer;
+  list-style: none;
+}
+.bank-civic-day > summary::-webkit-details-marker { display: none; }
+.bank-civic-day > summary:hover { background: var(--ui-surface-hover); }
+.bank-ledger-main { display: grid; gap: .18rem; min-width: 0; flex: 1 1 14rem; }
+.bank-ledger-title { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .92rem; }
+.bank-ledger-title a { color: var(--ink); text-decoration: none; }
+.bank-ledger-title a:hover { color: var(--link); text-decoration: underline; }
+.bank-ledger-sub { font-size: .8rem; overflow-wrap: anywhere; }
+.bank-ledger-amounts { display: grid; justify-items: end; gap: .08rem; font-variant-numeric: tabular-nums; }
+.bank-ledger-amounts span { font-size: .74rem; }
+.bank-amount-pos { color: color-mix(in srgb, #15803d 85%, var(--ink)); font-variant-numeric: tabular-nums; }
+.bank-amount-neg { color: color-mix(in srgb, #b91c1c 85%, var(--ink)); font-variant-numeric: tabular-nums; }
+
+.bank-civic-breakdown {
+  display: grid;
+  gap: .3rem;
+  margin: .45rem 0 .25rem;
+  padding: .6rem .85rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset);
+  font-size: .82rem;
+}
+.bank-civic-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  padding-top: .28rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.bank-civic-breakdown li:first-child { padding-top: 0; border-top: 0; }
+
+/* National Treasury */
+.treasury-audit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .25rem .68rem;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 700;
+}
+.treasury-audit-ok { background: rgb(22 163 74 / .24); color: #bbf7d0; border: 1px solid rgb(74 222 128 / .45); }
+.treasury-audit-err { background: rgb(220 38 38 / .3); color: #fecaca; border: 1px solid rgb(248 113 113 / .5); }
+
+.treasury-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .75rem;
+  padding-top: .65rem;
+  border-top: 1px solid rgb(255 255 255 / .16);
+}
+.treasury-kpi {
+  display: grid;
+  gap: .15rem;
+  padding: .65rem .8rem;
+  border-radius: var(--ui-control-radius);
+  background: rgb(255 255 255 / .08);
+  border: 1px solid rgb(255 255 255 / .14);
+}
+.treasury-kpi span { font-size: .74rem; color: rgb(255 255 255 / .76); }
+.treasury-kpi strong { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+
+.treasury-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem;
+  align-items: start;
+}
+.treasury-meta-stats {
+  display: grid;
+  gap: .4rem;
+  padding-top: .7rem;
+  border-top: 1px solid var(--line);
+  font-size: .84rem;
+}
+.treasury-meta-stats > div { display: flex; justify-content: space-between; gap: .75rem; }
+.treasury-meta-stats span { color: var(--muted); }
+.treasury-meta-stats strong { font-variant-numeric: tabular-nums; }
+
+.treasury-outflow-list {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .84rem;
+}
+.treasury-outflow-list li { display: grid; gap: .2rem; }
+.treasury-outflow-row { display: flex; justify-content: space-between; gap: .75rem; }
+.treasury-progress {
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--ui-surface-inset);
+}
+.treasury-progress::-webkit-progress-bar { background: var(--ui-surface-inset); border-radius: 999px; }
+.treasury-progress::-webkit-progress-value { background: var(--ui-accent); border-radius: 999px; }
+.treasury-progress::-moz-progress-bar { background: var(--ui-accent); border-radius: 999px; }
+
+.treasury-banknote-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.treasury-banknote-card {
+  display: grid;
+  gap: .45rem;
+  margin: 0;
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-panel-radius);
+  background: var(--ui-surface-inset);
+}
+.treasury-banknote-card img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--ui-control-radius);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .16);
+}
+.treasury-banknote-card figcaption { display: grid; gap: .1rem; font-size: .84rem; }
+.treasury-banknote-card figcaption span { font-size: .78rem; }
+
+/* Admin Monetary Policy & Flags */
+.economy-policy-form { display: grid; gap: .85rem; }
+.economy-policy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .75rem;
+}
+.economy-policy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding-bottom: .5rem;
+  font-size: .84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.economy-policy-toggle input { width: auto; min-height: 0; }
+.economy-policy-thresholds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+  padding-top: .7rem;
+  border-top: 1px solid var(--line);
+}
+.economy-flag-list {
+  display: grid;
+  gap: .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.economy-flag-card {
+  display: grid;
+  gap: .45rem;
+  padding: .75rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset);
+}
+.economy-flag-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem .75rem; align-items: center; }
+.economy-flag-head a { color: var(--link); }
+.economy-flag-badges { display: flex; flex-wrap: wrap; gap: .35rem; }
+.economy-flag-reason { margin: 0; font-size: .86rem; }
+.economy-flag-note { margin: 0; font-size: .8rem; }
+.economy-flag-actions { display: grid; gap: .45rem; padding-top: .35rem; border-top: 1px solid var(--line); }
+.economy-flag-buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+@media (max-width: 900px) {
+  .bank-workspace,
+  .treasury-grid,
+  .treasury-banknote-grid { grid-template-columns: minmax(0, 1fr); }
+  .treasury-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .treasury-kpi-grid,
+  .economy-policy-thresholds { grid-template-columns: minmax(0, 1fr); }
+  .bank-hero-content { padding: 1rem; }
+}
