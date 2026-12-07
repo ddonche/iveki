@@ -2162,34 +2162,7 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
   </ContentCard>
 }
 
-function OfficialPortalTile({ portal, actor, returnTo, portalFollow }) {
-  const path = portalPath(portal.slug)
-  const address = portalReference(portal.slug)
-  const membership = portalFollow?.get(portal.id)
-  const members = portal.members ?? 0
-  const topics = portal.topic_count ?? 0
-  const articles = portal.article_count ?? 0
-  const summary = [
-    `${members.toLocaleString('en-US')} ${members === 1 ? 'member' : 'members'}`,
-    ...(topics > 0 ? [`${topics.toLocaleString('en-US')} ${topics === 1 ? 'topic' : 'topics'}`] : []),
-    ...(articles > 0 ? [`${articles.toLocaleString('en-US')} ${articles === 1 ? 'article' : 'articles'}`] : []),
-  ].join(' · ')
-  return <li className="portal-topic-tile">
-    <a className="portal-topic-tile-link" href={path} data-portal-preview={portal.slug}>
-      <PortalMark portal={portal} showInitial />
-      <span className="portal-topic-tile-text">
-        <span className="portal-topic-tile-name">{portal.name}</span>
-        <small className="portal-topic-tile-meta">{address} · {summary}</small>
-      </span>
-    </a>
-    <div className="portal-topic-tile-action">
-      {actor ? <PortalMembership portal={portal} following={membership?.following} canFollow={membership?.canToggle}
-        returnTo={returnTo} size="small" /> : <Action href="/login" size="small" aria-label={`Sign in to join ${address}`}>Join</Action>}
-    </div>
-  </li>
-}
-
-export function PortalDirectory({ actor, canCreate, portals, officialPortals = [], view, returnTo }) {
+export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
   const { portalFollow } = useContext(InlineActions)
   const names = { all: 'All portals', official: 'Topic portals', active: 'Active discussions', new: 'New portals',
     ...(actor && { joined: 'Joined portals', created: 'Created portals' }) }
@@ -2206,28 +2179,10 @@ export function PortalDirectory({ actor, canCreate, portals, officialPortals = [
         {label}
       </a>)}
     </Tabs>
-    {view === 'official' ? (
-      portals.items.length ? <ul className="portal-topic-grid">
-        {portals.items.map(portal => <OfficialPortalTile key={portal.slug} {...{ portal, actor, returnTo, portalFollow }} />)}
-      </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>
-    ) : <>
-      {portals.items.length ? <ul className="portal-directory">
-        {portals.items.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
-      </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>}
-      {portals.after && <Action tone="more" href={`/portals?${next}`}>More portals</Action>}
-      {view === 'all' && officialPortals.length > 0 && <Panel as="details" className="portal-topics-browser">
-        <summary>
-          <span className="portal-topics-summary-text">
-            <strong>Iveki Topic Portals</strong>
-            <span className="muted">({officialPortals.length}) · Ready-made spaces across 20 core subjects</span>
-          </span>
-          <Icon name="chevronDown" size={15} />
-        </summary>
-        <ul className="portal-topic-grid">
-          {officialPortals.map(portal => <OfficialPortalTile key={portal.slug} {...{ portal, actor, returnTo, portalFollow }} />)}
-        </ul>
-      </Panel>}
-    </>}
+    {portals.items.length ? <ul className="portal-directory">
+      {portals.items.map(portal => <PortalDirectoryCard key={portal.slug} {...{ portal, actor, view, returnTo, portalFollow }} />)}
+    </ul> : <Panel as="p" className="empty">{empty[view]}</Panel>}
+    {portals.after && <Action tone="more" href={`/portals?${next}`}>More portals</Action>}
     <script src="/assets/portal-colors.js" defer />
   </section>
 }

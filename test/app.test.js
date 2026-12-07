@@ -4511,14 +4511,17 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(official.length, 20)
     assert.ok(official.every(portal => portal.wiki_enabled && portal.portal_type === 'community' && portal.official_category_slug))
 
-    // Directory shows user-made portals first, with Iveki Topic Portals collapsed below, and Topic portals tab open
+    // Directory shows user-made portals by default (no official topic browser below),
+    // and Topic portals tab renders the 20 official portals as full portal cards
     const directoryHtml = await htmlAs(null, '/portals')
-    assert.match(directoryHtml, /<details class="card ui-panel portal-topics-browser">/)
-    assert.match(directoryHtml, /Iveki Topic Portals/)
-    assert.match(directoryHtml, /Philosophy, Religion &amp; Belief/)
-    assert.match(directoryHtml, /p\/philosophy/)
-    assert.ok(directoryHtml.indexOf('class="portal-directory"') < directoryHtml.indexOf('class="card ui-panel portal-topics-browser"'))
-    assert.match(await htmlAs(null, '/portals?view=official'), /History &amp; Archaeology/)
+    assert.doesNotMatch(directoryHtml, /portal-topics-browser/)
+    assert.doesNotMatch(directoryHtml, /p\/philosophy/)
+    const officialTabHtml = await htmlAs(null, '/portals?view=official')
+    assert.match(officialTabHtml, /class="portal-directory"/)
+    assert.match(officialTabHtml, /portal-directory-card/)
+    assert.match(officialTabHtml, /Philosophy, Religion &amp; Belief/)
+    assert.match(officialTabHtml, /p\/philosophy/)
+    assert.match(officialTabHtml, /History &amp; Archaeology/)
 
     // Individual official portal uses left-rail Portal Card (no top portal bar), Official badge, starter forum categories, and domain wiki subcategories
     const philosophyHome = await htmlAs(member, '/p/philosophy')
