@@ -66,6 +66,7 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
     )
     SELECT event.*, t.owner_id, t.parent_article_id, t.wiki_article,
       COALESCE(topic_document.rich_body, wiki_topic_document.rich_body) AS rich_body,
+      COALESCE(topic_document.citations, wiki_topic_document.citations) AS citations,
       COALESCE(direct_replies.total, 0) AS direct_replies,
       COALESCE(t.title, revision.title) AS title, t.tags, t.designation,
       COALESCE(t.category_slug, article_cat.slug) AS category_slug,

@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 43)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 44)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -4388,6 +4388,128 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await sendAs(evaluator, `${q2.path}/duplicate/clear`, {})).status, 303)
     assert.doesNotMatch(await htmlAs(null, q2.path), /This question may have been already asked/)
     assert.equal((await sendAs(bystander, `${q2.path}/replies`, { body: 'Open again.' }, 'application/json')).status, 201)
+  })
+
+  await t.test('shows trophy button consistently on own content and supports collapsed citations on posts, topics, and replies', async () => {
+    const author = await fixture('discussion-citation-author', 'Citation Author')
+    const send = (path, form, accept) => request(path, { cookie: author.cookie, form, accept })
+    const html = async (path, cookie = author.cookie) => (await request(path, { cookie })).text()
+
+    // Create a portal + forum category so we can test forum topics & forum replies too
+    assert.equal((await send('/portals/new', { name: 'Citation Lab', slug: 'citation-lab', portalType: 'community', accent: 'indigo' })).status, 303)
+    assert.equal((await send('/p/citation-lab/settings/forum', { name: 'Research', slug: 'research', accent: 'indigo' })).status, 303)
+
+    // 1. Social post with attached sources (collapsed by default) + invalid source URL rejected
+    const webSourceId = randomUUID()
+    const badCitations = JSON.stringify({ style: 'numbered', sources: [{ id: webSourceId, kind: 'web', url: 'javascript:alert(1)', title: 'Bad' }] })
+    assert.equal((await send('/posts', { body: 'Bad source post', citations: badCitations })).status, 400)
+
+    const postCitations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: webSourceId, kind: 'web', url: 'https://example.org/paper', title: 'Foundational Paper', authors: 'Ada Lovelace', date: '2025', locator: 'p. 12' }],
+    })
+    const postRes = await send('/posts', { body: 'Sharing a sourced claim.', citations: postCitations })
+    assert.equal(postRes.status, 303)
+    const postUrl = postRes.headers.get('location')
+    const postId = postUrl.split('/').at(-1)
+
+    // Own post has consistent disabled Trophy button + collapsed Sources drawer (no open attribute)
+    const ownPostHtml = await html(postUrl)
+    assert.match(ownPostHtml, /class="engagement-button award-mark"[^>]*aria-disabled="true"[^>]*title="You cannot award reputation to your own contribution\."/)
+    assert.match(ownPostHtml, new RegExp(`<details class="content-sources" data-content-sources="${postId}">`))
+    assert.match(ownPostHtml, /Sources \(1\)/)
+    assert.match(ownPostHtml, /Foundational Paper/)
+    assert.match(ownPostHtml, /Ada Lovelace/)
+    assert.match(ownPostHtml, /p\. 12/)
+    assert.doesNotMatch(ownPostHtml, /<details class="content-sources"[^>]*open/)
+
+    // 2. Plain post reply with attached sources + consistent disabled Trophy on own reply
+    const replySourceId = randomUUID()
+    const replyCitations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: replySourceId, kind: 'book', title: 'Principia', authors: 'Newton, Isaac', date: '1687', locator: 'Book I' }],
+    })
+    const replyRes = await send(`${postUrl}/replies`, { body: 'Adding a historical reference.', citations: replyCitations }, 'application/json')
+    assert.equal(replyRes.status, 201)
+    const { id: replyId } = await replyRes.json()
+
+    const threadHtml = await html(postUrl)
+    assert.match(threadHtml, new RegExp(`id="reply-${replyId}"[\\s\\S]*?You cannot award reputation to your own contribution\\.`))
+    assert.match(threadHtml, new RegExp(`<details class="content-sources" data-content-sources="${replyId}">`))
+    assert.match(threadHtml, /Principia/)
+    assert.match(threadHtml, /Book I/)
+
+    // Edit plain post to update its attached sources
+    const updatedSourceId = randomUUID()
+    const updatedPostCitations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: updatedSourceId, kind: 'web', url: 'https://example.org/updated', title: 'Updated Source' }],
+    })
+    assert.equal((await send(`${postUrl}/edit`, { body: 'Sharing an updated sourced claim.', designation: 'post', citations: updatedPostCitations })).status, 303)
+    const editedPostHtml = await html(postUrl)
+    assert.match(editedPostHtml, /Updated Source/)
+    assert.doesNotMatch(editedPostHtml, /Foundational Paper/)
+
+    // 3. Forum topic with rich TipTap inline citation [1] + footnote -> collapsed Sources & notes (2)
+    const topicSourceId = randomUUID()
+    const topicRich = JSON.stringify({
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Empirical evidence supports this' },
+          { type: 'citation', attrs: { sourceId: topicSourceId, locator: 'ch. 2' } },
+          { type: 'footnote', attrs: { text: 'Measured under controlled lab conditions.' } },
+          { type: 'text', text: '.' },
+        ],
+      }],
+    })
+    const topicCitations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: topicSourceId, kind: 'web', url: 'https://example.org/study', title: 'Lab Study 2026' }],
+    })
+    const topicRes = await send('/p/citation-lab/forum/new', {
+      title: 'Sourced forum topic', category: 'research', designation: 'post',
+      body: 'Empirical evidence supports this.', richBody: topicRich, citations: topicCitations,
+    })
+    assert.equal(topicRes.status, 303)
+    const topicUrl = topicRes.headers.get('location')
+    const topicId = topicUrl.split('/').at(-1)
+    const topicHtml = await html(topicUrl)
+    assert.match(topicHtml, new RegExp(`href="#c-${topicId}-reference-${topicSourceId}"[^>]*>\\[1, ch\\. 2\\]`))
+    assert.match(topicHtml, new RegExp(`href="#c-${topicId}-footnote-1"[^>]*class="wiki-inline-footnote"`))
+    assert.match(topicHtml, new RegExp(`<details class="content-sources" data-content-sources="${topicId}">`))
+    assert.match(topicHtml, /Sources &amp; notes \(2\)/)
+    assert.match(topicHtml, /Lab Study 2026/)
+    assert.match(topicHtml, /Measured under controlled lab conditions\./)
+    // Forum topic editor page also exposes citation & footnote dialogs
+    assert.match(await html('/p/citation-lab/forum/new'), /data-citation-dialog/)
+
+    // 4. Forum reply with rich inline citation -> collapsed Sources (1)
+    const forumReplySourceId = randomUUID()
+    const forumReplyRich = JSON.stringify({
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'Follow-up study confirms it' },
+          { type: 'citation', attrs: { sourceId: forumReplySourceId, locator: '' } },
+        ],
+      }],
+    })
+    const forumReplyCitations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: forumReplySourceId, kind: 'web', url: 'https://example.org/followup', title: 'Replication Report' }],
+    })
+    const forumReplyRes = await send(`${topicUrl}/replies`, {
+      body: 'Follow-up study confirms it', richBody: forumReplyRich, citations: forumReplyCitations,
+    }, 'application/json')
+    assert.equal(forumReplyRes.status, 201)
+    const { id: forumReplyId } = await forumReplyRes.json()
+    const topicWithReplyHtml = await html(topicUrl)
+    assert.match(topicWithReplyHtml, new RegExp(`href="#c-${forumReplyId}-reference-${forumReplySourceId}"[^>]*>\\[1\\]`))
+    assert.match(topicWithReplyHtml, new RegExp(`<details class="content-sources" data-content-sources="${forumReplyId}">`))
+    assert.match(topicWithReplyHtml, /Replication Report/)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

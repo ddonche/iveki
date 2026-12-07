@@ -139,7 +139,182 @@ function initComposer(shell) {
   }))
   render()
   shell.hidden = false
+  initSources(shell, form)
   initComposerModes(form)
+}
+
+function validSourceDate(value) {
+  if (!/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(value) || value.startsWith('0000')) return false
+  const normalized = [value, ...Array(3 - value.split('-').length).fill('01')].join('-')
+  const parsed = new Date(normalized)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === normalized
+}
+
+function validSourceUrl(value) {
+  try {
+    const parsed = new URL(value)
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) return null
+    return parsed.href
+  } catch { return null }
+}
+
+function initSources(shell, form) {
+  const input = shell.querySelector('[data-sources-data]')
+  const toggleBtn = shell.querySelector('[data-toggle-sources]')
+  const countBadge = shell.querySelector('[data-sources-count]')
+  const panel = shell.querySelector('[data-sources-panel]')
+  const list = shell.querySelector('[data-sources-list]')
+  const addBtn = shell.querySelector('[data-add-source]')
+  const errorEl = shell.querySelector('[data-sources-error]')
+  if (!input || !toggleBtn || !panel || !list || !addBtn) return
+  const fields = Object.fromEntries([...panel.querySelectorAll('[data-source-field]')].map(el => [el.dataset.sourceField, el]))
+
+  function readData(raw = input.value) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed && Array.isArray(parsed.sources)) {
+        return { style: parsed.style === 'apa' ? 'apa' : 'numbered', sources: parsed.sources.slice(0, 25) }
+      }
+    } catch { /* Fall back to empty citations. */ }
+    return { style: 'numbered', sources: [] }
+  }
+
+  let data = readData()
+
+  function report(message = '') {
+    errorEl.hidden = !message
+    errorEl.textContent = message
+  }
+
+  function clearFields() {
+    if (fields.kind) fields.kind.value = 'web'
+    for (const key of ['url', 'title', 'authors', 'date', 'locator']) {
+      if (fields[key]) fields[key].value = ''
+    }
+    report()
+  }
+
+  function renderSources() {
+    input.value = JSON.stringify(data)
+    const count = data.sources.length
+    if (countBadge) {
+      countBadge.textContent = count > 0 ? String(count) : ''
+      countBadge.hidden = count === 0
+    }
+    toggleBtn.toggleAttribute('data-has-sources', count > 0)
+    addBtn.disabled = count >= 25
+    list.hidden = count === 0
+    list.replaceChildren(...data.sources.map((source, index) => {
+      const li = document.createElement('li')
+      const summary = document.createElement('span')
+      summary.className = 'sources-composer-item'
+      const primary = document.createElement('strong')
+      primary.textContent = source.title || (() => { try { return new URL(source.url).hostname } catch { return source.url } })()
+      summary.append(primary)
+      const meta = [source.authors, source.date, source.locator].filter(Boolean).join(' · ')
+      if (meta) {
+        const details = document.createElement('small')
+        details.className = 'muted'
+        details.textContent = ` · ${meta}`
+        summary.append(details)
+      }
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.className = 'reply-action'
+      remove.textContent = 'Remove'
+      remove.setAttribute('aria-label', `Remove source ${index + 1}`)
+      remove.addEventListener('click', () => {
+        data.sources.splice(index, 1)
+        report()
+        renderSources()
+      })
+      li.append(summary, remove)
+      return li
+    }))
+  }
+
+  function addSource() {
+    if (data.sources.length >= 25) {
+      report('You can attach up to 25 sources.')
+      return false
+    }
+    const kind = fields.kind?.value || 'web'
+    const rawUrl = fields.url?.value.trim() || ''
+    const title = fields.title?.value.trim() || ''
+    const authors = fields.authors?.value.trim() || ''
+    const date = fields.date?.value.trim() || ''
+    const locator = fields.locator?.value.trim() || ''
+    let url = ''
+    if (rawUrl) {
+      url = validSourceUrl(rawUrl)
+      if (!url) {
+        report('Use an HTTP or HTTPS address for the source.')
+        fields.url?.focus()
+        return false
+      }
+    }
+    if (!title && (kind !== 'web' || !url)) {
+      report(kind === 'web' ? 'Enter a source URL or title.' : 'Enter a source title.')
+      ;(kind === 'web' && !url ? fields.url : fields.title)?.focus()
+      return false
+    }
+    if (date && !validSourceDate(date)) {
+      report('Enter a publication date as YYYY, YYYY-MM, or YYYY-MM-DD.')
+      fields.date?.focus()
+      return false
+    }
+    const source = { id: crypto.randomUUID(), kind }
+    if (title) source.title = title
+    if (url) source.url = url
+    if (authors) source.authors = authors
+    if (date) source.date = date
+    if (locator) source.locator = locator
+    data.sources.push(source)
+    clearFields()
+    renderSources()
+    return true
+  }
+
+  toggleBtn.addEventListener('click', () => {
+    const open = panel.hidden
+    panel.hidden = !open
+    toggleBtn.setAttribute('aria-expanded', String(open))
+    if (open) fields.url?.focus()
+  })
+
+  addBtn.addEventListener('click', () => {
+    if (addSource()) fields.url?.focus()
+  })
+
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target.matches('input[data-source-field]')) {
+      event.preventDefault()
+      if (addSource()) fields.url?.focus()
+    }
+  })
+
+  form.addEventListener('submit', event => {
+    if (!panel.hidden && (fields.url?.value.trim() || fields.title?.value.trim())) {
+      if (!addSource()) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
+    }
+  })
+
+  form.addEventListener('reset', () => queueMicrotask(() => {
+    data = readData(input.defaultValue)
+    clearFields()
+    panel.hidden = true
+    toggleBtn.setAttribute('aria-expanded', 'false')
+    renderSources()
+  }))
+
+  renderSources()
+  if (data.sources.length > 0 && form.dataset.contentOperation === 'edit') {
+    panel.hidden = false
+    toggleBtn.setAttribute('aria-expanded', 'true')
+  }
 }
 
 const modeForms = new WeakSet()

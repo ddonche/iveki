@@ -374,6 +374,18 @@ function updateReplyRow(row, next) {
     if (selector === '.reply-parent-reminder') replacement.hidden = current.hidden
     if (current.outerHTML !== replacement.outerHTML) current.replaceWith(replacement)
   }
+  const currentSources = row.querySelector('[data-content-sources]')
+  const nextSources = next.querySelector('[data-content-sources]')
+  if (currentSources && nextSources) {
+    if (currentSources.outerHTML !== nextSources.outerHTML) {
+      nextSources.open = currentSources.open
+      currentSources.replaceWith(nextSources)
+    }
+  } else if (currentSources && !nextSources) {
+    currentSources.remove()
+  } else if (!currentSources && nextSources) {
+    row.querySelector('.reply-actions')?.before(nextSources)
+  }
 }
 
 async function refreshThread(panel, order = '', focus, expansion) {
@@ -983,4 +995,13 @@ document.addEventListener('submit', async event => {
     if (textarea) field.readOnly = false
     if (button) button.disabled = false
   }
+})
+
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#c-"]')
+  if (!link) return
+  const targetId = link.getAttribute('href').slice(1)
+  const target = document.getElementById(targetId)
+  const drawer = target?.closest('details[data-content-sources]')
+  if (drawer && !drawer.open) drawer.open = true
 })

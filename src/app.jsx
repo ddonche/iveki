@@ -863,6 +863,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         parentId: input.parentId?.toLowerCase() || null,
         body: typeof input.body === 'string' ? input.body : '',
         richBody: input.richBody,
+        citations: input.citations,
         images: input.images, hidePreview: input.hidePreview,
         message: error.message,
       } })

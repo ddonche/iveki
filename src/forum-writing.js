@@ -1,5 +1,16 @@
 import { fail, inputText } from './accounts.js'
 import { documentLimits, forumDocumentText, forumLinkNodes, forumTag, parseForumDocument } from './forum-document.js'
+import { emptyCitations, readArticleCitations, readAttachedCitations } from './wiki-citations.js'
+
+export function readRichCitations(document, raw, previous = emptyCitations, previousDocument) {
+  try { return readArticleCitations(document, raw, previous, previousDocument) }
+  catch (error) { throw fail(400, error.message, 'citations') }
+}
+
+export function readPlainCitations(raw, previous = emptyCitations) {
+  try { return readAttachedCitations(raw, previous) }
+  catch (error) { throw fail(400, error.message, 'citations') }
+}
 
 export function forumWriting(input, label, { allowEmpty = false } = {}) {
   const limits = documentLimits(label)

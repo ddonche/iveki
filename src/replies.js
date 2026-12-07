@@ -4,7 +4,7 @@ import { uuidPattern } from './links.js'
 import { authorizeWrite, publicContent, readableReply } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
-import { forumWriting } from './forum-writing.js'
+import { forumWriting, readPlainCitations, readRichCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
 
@@ -123,6 +123,7 @@ export async function getReplies(db, discussionId, ids) {
     SELECT v.content_id AS id, v.parent_id, c.created_at, v.deleted_at,
       CASE WHEN v.deleted_at IS NULL THEN r.body END AS body,
       CASE WHEN v.deleted_at IS NULL THEN r.rich_body END AS rich_body,
+      CASE WHEN v.deleted_at IS NULL THEN r.citations END AS citations,
       CASE WHEN v.deleted_at IS NULL THEN c.author_id END AS account_id,
       CASE WHEN v.deleted_at IS NULL THEN c.owner_id END AS owner_id,
       CASE WHEN v.deleted_at IS NULL THEN c.edited_at END AS edited_at,
@@ -269,11 +270,15 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
 
     const media = discussion.kind === 'post' ? readPostMedia(input) : null
     const writing = discussion.kind === 'topic' ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
+    const citations = discussion.kind === 'topic'
+      ? readRichCitations(writing.document, input.citations)
+      : readPlainCitations(input.citations)
     const { rows: [content] } = await client.query(`
       INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('reply', $1, $1) RETURNING id`, [actor.id])
     await client.query(`
-      INSERT INTO iveki.replies (content_id, discussion_id, parent_id, body, rich_body)
-      VALUES ($1, $2, $3, $4, $5)`, [content.id, discussion.id, parentId, writing.body, writing.document ? JSON.stringify(writing.document) : null])
+      INSERT INTO iveki.replies (content_id, discussion_id, parent_id, body, rich_body, citations)
+      VALUES ($1, $2, $3, $4, $5, $6)`,
+    [content.id, discussion.id, parentId, writing.body, writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
     if (writing.imageIds?.length) await attachForumImages(client, actor.id, content.id, writing.imageIds)
     if (media) await savePostMedia(client, actor.id, content.id, media)
     await notify(client, { recipientId, actorId: actor.id, replyId: content.id })

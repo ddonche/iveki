@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react'
+import React, { createContext, useContext, useId } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
@@ -6,7 +6,8 @@ import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, ext
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
-import { documentLimits, forumImagePath, forumMedia, parseForumDocument } from './forum-document.js'
+import { citationLocatorLimit, documentLimits, footnoteTextLimit, forumImagePath, forumMedia, parseForumDocument } from './forum-document.js'
+import { citationDraft, citationFields, citationKinds, citationStyles, citationTitle, discussionCitations, emptyCitations } from './wiki-citations.js'
 import { choosePreview } from './post-media.js'
 import { hasOwnershipAccess } from './policy.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
@@ -496,7 +497,7 @@ function InlineFollow({ user }) {
   return <FollowForm user={user} following={following} />
 }
 
-function ReputationAward({ item, kind, standalone = false }) {
+function ReputationAward({ item, kind }) {
   const { actor, reputationAwards } = useContext(InlineActions)
   if (!reputationAwards) return null
   const state = reputationAwards.states.get(item.id)
@@ -528,15 +529,23 @@ function ReputationAward({ item, kind, standalone = false }) {
     </form>
   }
 
-  if (own || !actor) {
-    if (!count) return null
-    return <span className="engagement-button award-mark" data-awarded-rep=""
-      title={own ? 'Reputation earned on your contribution' : description} aria-label={description}>
+  if (own) {
+    const hint = 'You cannot award reputation to your own contribution.'
+    return <>
+      <button className="engagement-button award-mark" type="button" aria-disabled="true" aria-label={label}
+        data-awarded-rep={count > 0 ? '' : undefined}
+        aria-describedby={descriptionId} title={hint}>{contents}</button>
+      <span className="visually-hidden" id={descriptionId}>{hint} {description}.</span>
+    </>
+  }
+
+  if (!actor) {
+    return <span className="engagement-button award-mark" data-awarded-rep={count > 0 ? '' : undefined}
+      title={description} aria-label={description}>
       {contents}
     </span>
   }
 
-  if (!count && !standalone) return null
   const hint = 'Requires 5 reputation to award rep.'
   return <>
     <button className="engagement-button award-mark" type="button" aria-disabled="true" aria-label={label}
@@ -544,6 +553,56 @@ function ReputationAward({ item, kind, standalone = false }) {
       aria-describedby={descriptionId} title={hint}>{contents}</button>
     <span className="visually-hidden" id={descriptionId}>{hint} {description}.</span>
   </>
+}
+
+function DiscussionSources({ item, citations }) {
+  if (!citations || (!citations.references.length && !citations.notes.length)) return null
+  const refCount = citations.references.length
+  const noteCount = citations.notes.length
+  const summaryLabel = refCount && noteCount
+    ? `Sources & notes (${refCount + noteCount})`
+    : refCount
+      ? `Sources (${refCount})`
+      : `Notes (${noteCount})`
+  const List = citations.style === 'apa' ? 'ul' : 'ol'
+  return <details className="content-sources" data-content-sources={item.id}>
+    <summary>
+      <Icon name="citation" size={14} />
+      <span>{summaryLabel}</span>
+      <Icon name="chevronDown" size={14} className="content-sources-chevron" />
+    </summary>
+    <div className="content-sources-body">
+      {noteCount > 0 && <div className="content-sources-group">
+        {refCount > 0 && <h4 className="content-sources-heading">Notes</h4>}
+        <ol className="content-sources-list">{citations.notes.map(({ id, marker, text }) => <li key={id} id={id}>
+          <span className="wiki-footnote-text">{text}</span>
+          {marker && <span className="wiki-annotation-backlinks">
+            <a href={`#${marker}`} role="doc-backlink" aria-label="Back to footnote marker"><Icon name="arrowUp" size={12} /></a>
+          </span>}
+        </li>)}</ol>
+      </div>}
+      {refCount > 0 && <div className="content-sources-group">
+        {noteCount > 0 && <h4 className="content-sources-heading">Sources</h4>}
+        <List className={citations.style === 'apa' ? 'content-sources-list wiki-references-apa' : 'content-sources-list'}>
+          {citations.references.map(({ source, parts, href, details, backlinks }) => <li key={source.id} id={`${citations.scope}reference-${source.id}`}>
+            {citations.style === 'apa' ? <>
+              {parts.map(({ text, italic }, index) => italic ? <i key={index}>{text}</i> : <React.Fragment key={index}>{text}</React.Fragment>)}
+              {href && <> <ContentLink href={href} rel="ugc">{href}</ContentLink></>}
+            </> : <>
+              {href ? <ContentLink href={href} rel="ugc">{citationTitle(source)}</ContentLink> : citationTitle(source)}
+              {details && <span className="wiki-reference-details"> · {details}</span>}
+            </>}
+            {backlinks.length > 0 && <span className="wiki-annotation-backlinks">
+              {backlinks.map((id, index) => <a key={id} href={`#${id}`} role="doc-backlink"
+                aria-label={`Back to citation${backlinks.length > 1 ? ` use ${index + 1}` : ''}`}>
+                <Icon name="arrowUp" size={12} />{backlinks.length > 1 && index + 1}
+              </a>)}
+            </span>}
+          </li>)}
+        </List>
+      </div>}
+    </div>
+  </details>
 }
 
 function AnswerMark({ reply }) {
@@ -824,6 +883,7 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
   const { replyActions, sharing } = useContext(InlineActions)
   const { total = 0, participants } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
+  const citations = discussionCitations(item)
   return <div className="post-with-replies"><ContentCard className="post post-card" id={`discussion-${item.id}`} data-post-url={href} data-post-author={item.account_id}
     data-post-listing={standalone ? undefined : ''}
     data-delete-return={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
@@ -855,14 +915,15 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
-              <DiscussionBody item={item} forum={false} listOnly />
+              <DiscussionBody item={item} forum={false} listOnly annotationMarker={citations.marker} />
             </blockquote>
             {item.quote_attribution && <figcaption className="quote-post-attribution">— {item.quote_attribution}</figcaption>}
           </div>
         </figure>
       ) : (
-        <DiscussionBody item={item} forum={topic} listOnly={!topic} />
+        <DiscussionBody item={item} forum={topic} listOnly={!topic} annotationMarker={citations.marker} />
       )}
+      <DiscussionSources item={item} citations={citations} />
       {topic && <TopicTags tags={item.tags} path={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
         : forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
@@ -1047,9 +1108,124 @@ function EditorLinkDialog() {
   </dialog>
 }
 
-export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls }) {
+function CitationField({ field, label, placeholder, kinds, multiline }) {
+  const Input = multiline ? 'textarea' : 'input'
+  return <label className="field" data-citation-kinds={kinds}>
+    {label}
+    <Input data-citation-field={field} maxLength={citationFields[field]} placeholder={placeholder}
+      rows={multiline ? 2 : undefined} inputMode={field === 'url' ? 'url' : undefined} />
+  </label>
+}
+
+export function CitationControls({ initial, kind = 'article' }) {
+  const uid = useId()
+  const isArticle = kind === 'article' || kind === 'edit-article'
+  const headingId = `${uid}-citation-heading`
+  const sourceLabelId = `${uid}-citation-source-label`
+  const sourceCurrentId = `${uid}-citation-source-current`
+  const reuseId = `${uid}-citation-reuse`
+  const simpleTabId = `${uid}-citation-simple-tab`
+  const simplePanelId = `${uid}-citation-simple`
+  const advancedTabId = `${uid}-citation-advanced-tab`
+  const advancedPanelId = `${uid}-citation-advanced`
+  const footnoteHeadingId = `${uid}-footnote-heading`
+  const footnoteErrorId = `${uid}-footnote-error`
+  return <>
+    <textarea hidden name="citations" data-citation-data defaultValue={JSON.stringify(initial ?? emptyCitations)} />
+    <dialog className="content-dialog" data-citation-dialog aria-labelledby={headingId}>
+      <Panel className="form-card">
+        <h2 id={headingId} data-citation-heading>Insert citation</h2>
+        <div className="wiki-citation-source">
+          <div className="field wiki-citation-source-field" data-citation-picker="">
+            <span className="wiki-citation-source-label" id={sourceLabelId}>Source</span>
+            <button type="button" className="wiki-citation-source-trigger" data-citation-source-trigger=""
+              aria-labelledby={`${sourceLabelId} ${sourceCurrentId}`}
+              aria-describedby={reuseId} aria-haspopup="listbox" aria-expanded="false">
+              <span id={sourceCurrentId} data-citation-source-current="">New source</span>
+              <Icon name="chevronDown" size={16} />
+            </button>
+            <div className="wiki-citation-source-menu" data-citation-source-menu="" role="listbox"
+              aria-labelledby={sourceLabelId} hidden />
+          </div>
+          <Action type="button" icon="copy" data-citation-duplicate hidden>Duplicate source</Action>
+        </div>
+        <small id={reuseId} data-citation-reuse hidden>
+          {isArticle ? 'Edits to the source apply to every citation that uses it in this article.' : 'Edits to the source apply to every citation that uses it here.'}
+        </small>
+        <Tabs as="div" role="tablist" aria-label="Citation details">
+          <button type="button" role="tab" id={simpleTabId} aria-controls={simplePanelId}
+            aria-selected="true" data-citation-tab="simple">Simple</button>
+          <button type="button" role="tab" id={advancedTabId} aria-controls={advancedPanelId}
+            aria-selected="false" tabIndex={-1} data-citation-tab="advanced">Advanced</button>
+        </Tabs>
+        <div role="tabpanel" id={simplePanelId} aria-labelledby={simpleTabId} data-citation-panel="simple">
+          <div data-citation-slot>
+            <div data-citation-common>
+              <CitationField field="url" label="Source URL" placeholder="https://example.com" />
+              <CitationField field="title" label="Source title" />
+            </div>
+          </div>
+        </div>
+        <div role="tabpanel" id={advancedPanelId} aria-labelledby={advancedTabId} data-citation-panel="advanced" hidden>
+          <label className="field">Source type<select data-citation-field="kind">
+            {Object.entries(citationKinds).map(([sourceKind, label]) => <option key={sourceKind} value={sourceKind}>{label}</option>)}
+          </select></label>
+          <div data-citation-slot />
+          <CitationField field="authors" label="Authors (one per line)" placeholder="Last name, First name or organization name" multiline />
+          <CitationField field="date" label="Publication date" placeholder="YYYY, YYYY-MM, or YYYY-MM-DD" />
+          <label className="field" data-citation-kinds="web book">
+            <span data-citation-publisher-label>Website name</span>
+            <input data-citation-field="publisher" maxLength={citationFields.publisher} />
+          </label>
+          <CitationField field="journal" label="Journal name" kinds="journal" />
+          <div className="wiki-citation-journal-fields" data-citation-kinds="journal">
+            <CitationField field="volume" label="Volume" />
+            <CitationField field="issue" label="Issue" />
+            <CitationField field="pages" label="Page range" />
+          </div>
+          <CitationField field="doi" label="DOI" kinds="book journal" placeholder="10.1234/example" />
+        </div>
+        <label className="field">Page or section (optional)
+          <input data-citation-locator maxLength={citationLocatorLimit} placeholder="p. 42 or Introduction" />
+        </label>
+        <label className="field">{isArticle ? 'Article citation style' : 'Citation style'}<select data-citation-style>
+          {Object.entries(citationStyles).map(([style, label]) => <option key={style} value={style}>{label}</option>)}
+        </select></label>
+        <p className="form-error" data-citation-error role="alert" hidden />
+        <div className="form-actions">
+          <div className="wiki-citation-actions">
+            <Action type="button" data-citation-cancel>Cancel</Action>
+            <Action type="button" data-citation-remove hidden>Remove citation</Action>
+          </div>
+          <Action type="button" tone="primary" data-citation-save>Insert citation</Action>
+        </div>
+      </Panel>
+    </dialog>
+    <dialog className="content-dialog" data-footnote-dialog aria-labelledby={footnoteHeadingId}>
+      <Panel className="form-card">
+        <h2 id={footnoteHeadingId} data-footnote-heading>Insert footnote</h2>
+        <label className="field">Footnote
+          <textarea rows={4} maxLength={footnoteTextLimit} data-footnote-text aria-describedby={footnoteErrorId} />
+        </label>
+        <p className="form-error" id={footnoteErrorId} data-footnote-error role="alert" hidden />
+        <div className="form-actions">
+          <Action type="button" data-footnote-remove hidden>Remove footnote</Action>
+          <div className="wiki-citation-actions">
+            <Action type="button" data-footnote-cancel>Cancel</Action>
+            <Action type="button" tone="primary" data-footnote-save>Insert footnote</Action>
+          </div>
+        </div>
+      </Panel>
+    </dialog>
+  </>
+}
+
+export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft }) {
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
+  const resolvedCitations = citationControls ?? (limits.citations
+    ? <CitationControls initial={citationsDraft === undefined ? (citations ?? emptyCitations) : citationDraft(citationsDraft)} kind={mode} />
+    : null)
   return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode}>
     <label className={compact ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
     <MentionInput id={id} name="body" rows={compact ? 2 : 7} required maxLength={limits.text} defaultValue={body} emoji
@@ -1064,7 +1240,7 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
         <EmojiButton />
         {limits.wikiImages && <button type="button" data-editor-command="editImage" aria-haspopup="dialog"
           aria-controls="wiki-image-dialog" aria-label="Edit selected image" title="Edit selected image" disabled><Icon name="edit" /></button>}
-        {citationControls && <>
+        {resolvedCitations && <>
           <button type="button" data-editor-command="citation" aria-haspopup="dialog"
             aria-label="Insert citation" title="Insert citation"><Icon name="citation" /></button>
           <button type="button" data-editor-command="footnote" aria-haspopup="dialog"
@@ -1075,7 +1251,7 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
       <input type="file" accept="image/png,image/jpeg,image/webp" data-forum-image hidden />
       <p data-forum-editor-status className="forum-editor-status" role="status" />
     </div>
-    {citationControls}
+    {resolvedCitations}
   </div>
 }
 
@@ -1152,13 +1328,59 @@ function Composer({ actor, mode, filter }) {
             <Icon name="image" size={15} />
             <span>Media</span>
           </button>
+          <button type="button" className="composer-pill" data-toggle-sources aria-expanded="false">
+            <Icon name="citation" size={15} />
+            <span>Sources</span>
+            <span className="sources-count-badge" data-sources-count hidden />
+          </button>
           <EmojiButton className="composer-pill composer-emoji-pill" />
           <button type="button" className="composer-pill" data-toggle-preview hidden>Hide link preview</button>
         </div>
         <Action tone="primary">Post</Action>
       </div>
+      <SourcesDrawer />
     </div>
   </Panel>
+}
+
+function SourcesDrawer({ item, draft }) {
+  const value = typeof draft?.citations === 'string' ? draft.citations : JSON.stringify(item?.citations ?? emptyCitations)
+  return <>
+    <input type="hidden" name="citations" defaultValue={value} data-sources-data />
+    <div className="sources-composer" data-sources-panel hidden>
+      <div className="sources-composer-header">
+        <strong>Sources</strong>
+        <span className="muted">Shown collapsed below your contribution</span>
+      </div>
+      <ul className="sources-composer-list" data-sources-list hidden />
+      <div className="sources-composer-form" data-sources-fields>
+        <label className="field">Type
+          <select data-source-field="kind" defaultValue="web">
+            {Object.entries(citationKinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+          </select>
+        </label>
+        <label className="field">URL
+          <input type="text" inputMode="url" data-source-field="url" maxLength={citationFields.url} placeholder="https://example.com" />
+        </label>
+        <label className="field">Title
+          <input type="text" data-source-field="title" maxLength={citationFields.title} placeholder="Page, article, or book title" />
+        </label>
+        <label className="field">Author(s)
+          <input type="text" data-source-field="authors" maxLength={citationFields.authors} placeholder="Optional (e.g. Smith, Jane)" />
+        </label>
+        <label className="field">Date / Year
+          <input type="text" data-source-field="date" maxLength={citationFields.date} placeholder="YYYY or YYYY-MM-DD" />
+        </label>
+        <label className="field">Page / section
+          <input type="text" data-source-field="locator" maxLength={citationLocatorLimit} placeholder="Optional (e.g. p. 42)" />
+        </label>
+      </div>
+      <p className="form-error" data-sources-error role="alert" hidden />
+      <div className="sources-composer-actions">
+        <Action type="button" size="small" data-add-source>Add source</Action>
+      </div>
+    </div>
+  </>
 }
 
 function MediaComposer({ mode, item, draft, compactTools }) {
@@ -1173,10 +1395,15 @@ function MediaComposer({ mode, item, draft, compactTools }) {
       <button type="button" className="reply-action" aria-label="Add images" title={compactTools ? 'Add images' : undefined} data-add-image>
         <Icon name="image" />{!compactTools && 'Add images'}
       </button>
+      <button type="button" className="reply-action" aria-label="Add sources" aria-expanded="false"
+        title={compactTools ? 'Add sources' : undefined} data-toggle-sources>
+        <Icon name="citation" size={15} />{!compactTools && 'Sources'}<span className="sources-count-badge" data-sources-count hidden />
+      </button>
       <EmojiButton className="reply-action" />
       <button type="button" className="reply-action" data-toggle-preview hidden>Hide link preview</button>
     </div>
     <div className="media-drafts" data-media-drafts />
+    <SourcesDrawer item={item} draft={draft} />
     <p className="media-status" data-media-status role="status"></p>
   </div>
 }
@@ -1509,7 +1736,7 @@ function ReplyComposer({ postId, action, order, parent, draft, compose, kind = '
       {parent && <input type="hidden" name="parentId" value={parent.id} />}
       <input type="hidden" name="order" value={order} />
       {kind === 'topic' ? <ForumEditor id={inputId} label={label} mode="reply" compact body={draft?.body}
-        richDraft={draft?.richBody} invalid={Boolean(draft)} describedBy={draft ? `${inputId}-error` : undefined} /> : <>
+        richDraft={draft?.richBody} citationsDraft={draft?.citations} invalid={Boolean(draft)} describedBy={draft ? `${inputId}-error` : undefined} /> : <>
       <label className="visually-hidden" htmlFor={inputId}>{label}</label>
       <MentionInput id={inputId} name="body" rows={2} required maxLength={5000} defaultValue={draft?.body}
         placeholder={parent ? 'Say your piece.' : 'Add a reply…'} aria-describedby={draft ? `${inputId}-error` : undefined}
@@ -1578,6 +1805,7 @@ function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previo
   const restart = parent && !sectionStart && tier === 0
   const permalink = discussionReplyPath(path, node.id)
   const deleted = Boolean(node.deleted_at)
+  const citations = deleted ? null : discussionCitations(node)
   const directReplies = node.children.length
   return <>
   {restart && <div className="reply-continuation" id={`continue-${node.id}`} data-reply-continuation={id} hidden>
@@ -1612,7 +1840,8 @@ function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previo
         <ThreadFocusLabel /><ThreadFocusLabel direct />
         {!deleted && <ContentActions item={node} kind="reply" href={permalink} />}
       </header>
-      {!deleted && <DiscussionBody item={node} forum={kind === 'topic'} />}
+      {!deleted && <DiscussionBody item={node} forum={kind === 'topic'} annotationMarker={citations?.marker} />}
+      {!deleted && <DiscussionSources item={node} citations={citations} />}
       <div className="reply-actions">
         {canReply && !deleted && <ReplyComposer postId={postId} action={action} order={order} parent={node} draft={draft} kind={kind} />}
         <span className="post-date" data-direct-reply-count title="Direct replies">
@@ -1747,7 +1976,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
         {editing ? <>
           {topic && <Field label="Title" name="title" required maxLength={150} defaultValue={draft?.title ?? item.title} />}
           {forum ? <ForumEditor id="forum-edit-body" label={topic ? 'Topic' : 'Reply'} mode={`edit-${kind}`}
-            body={draft?.body ?? item.body} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')} compact={kind === 'reply'} /> :
+            body={draft?.body ?? item.body} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')}
+            citations={item.citations} citationsDraft={draft?.citations} compact={kind === 'reply'} /> :
             <>
               <Field label={kind === 'post' ? 'Post' : 'Reply'} name="body" multiline required maxLength={5000}
                 defaultValue={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} />
@@ -2050,6 +2280,7 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
     {!reply && <InlineFollow user={item} />}
     {reply && <span>replied</span>}
   </span>
+  const citations = reply ? null : discussionCitations(item)
   const timestamp = <time dateTime={created.toISOString()}>{date.format(created)}</time>
   return <div className="forum-topic-entry" data-topic-portal={!reply && showPortal ? portal.id : undefined}
     data-topic-author={!reply && showPortal ? item.account_id : undefined}
@@ -2068,7 +2299,10 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
       {showProvenance && <div className="forum-topic-meta forum-topic-provenance">{provenance}</div>}
       {reply
         ? <a className="forum-topic-excerpt" href={target} id={previewId}>{replyExcerpt(item, 180)}</a>
-        : <DiscussionBody item={item} forum card textClass="forum-topic-excerpt" />}
+        : <>
+          <DiscussionBody item={item} forum card textClass="forum-topic-excerpt" annotationMarker={citations?.marker} />
+          <DiscussionSources item={item} citations={citations} />
+        </>}
       <footer className="forum-topic-footer">
         <div className="discussion-card-footer forum-topic-toolbar">
           {reply ? <div className="discussion-card-actions portal-reply-stats">
@@ -2601,7 +2835,7 @@ export function ForumTopicForm({ portal, article, categories = [], sections, sel
             aria-describedby={error?.field === 'designation' ? errorId : undefined} />
         </label>
         <ForumEditor id="forum-new-body" label="Topic" mode={article ? 'reply' : 'topic'} body={draft?.body} richDraft={draft?.richBody}
-          invalid={error?.field === 'body'} describedBy={error?.field === 'body' ? errorId : undefined} />
+          citationsDraft={draft?.citations} invalid={error?.field === 'body'} describedBy={error?.field === 'body' ? errorId : undefined} />
         <ForumTagsField value={draft?.tags} />
         <EditorActions alignEnd>
           <Action href={category ? forumCategoryPath(portal.slug, category.slug) : forum}>Cancel</Action>

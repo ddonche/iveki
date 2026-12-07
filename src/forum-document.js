@@ -30,7 +30,7 @@ const childrenOf = {
 }
 const plainMarks = new Set(['bold', 'italic', 'underline', 'code'])
 
-const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6 }
+const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6, citations: true }
 const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true }
 const articleInline = [...inline, 'citation', 'footnote']
 

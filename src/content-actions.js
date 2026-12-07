@@ -6,7 +6,7 @@ import { authorizeWrite, hasOwnershipAccess, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { lockReplyParent, replyBody } from './replies.js'
 import { postInput, wikiTopicInput } from './social.js'
-import { forumWriting } from './forum-writing.js'
+import { forumWriting, readPlainCitations, readRichCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { loadPostMedia, readPostMedia, savePostMedia } from './post-media.js'
 
@@ -41,27 +41,34 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     if (rootKind === 'post') await loadPostMedia(client, [Object.assign(content, { id })])
     const media = rootKind === 'post' ? readPostMedia(input, content.postMedia) : null
     if (kind === 'reply') {
+      const { rows: [prev] } = await client.query('SELECT rich_body, citations FROM iveki.replies WHERE content_id = $1', [id])
       writing = rootKind === 'topic' ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
-      result = await client.query(`UPDATE iveki.replies SET body = $2, rich_body = $3 WHERE content_id = $1
-        AND (body, rich_body) IS DISTINCT FROM ($2, $3) RETURNING content_id`,
-      [id, writing.body, writing.document ? JSON.stringify(writing.document) : null])
+      const citations = rootKind === 'topic'
+        ? readRichCitations(writing.document, input.citations, prev?.citations, prev?.rich_body)
+        : readPlainCitations(input.citations, prev?.citations)
+      result = await client.query(`UPDATE iveki.replies SET body = $2, rich_body = $3, citations = $4 WHERE content_id = $1
+        AND (body, rich_body, citations) IS DISTINCT FROM ($2, $3, $4) RETURNING content_id`,
+      [id, writing.body, writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
     } else if (kind === 'topic') {
-      const topic = writing = topicInput(input)
-      result = await client.query(`UPDATE iveki.forum_topics SET body = $2, title = $3, rich_body = $4, tags = $5,
-        designation = COALESCE($6, designation) WHERE content_id = $1
-        AND (body, title, rich_body, tags, designation) IS DISTINCT FROM ($2, $3, $4, $5, COALESCE($6, designation))
+      const { rows: [prev] } = await client.query('SELECT rich_body, citations FROM iveki.forum_topics WHERE content_id = $1', [id])
+      const topic = writing = topicInput(input, { previousCitations: prev?.citations, previousDocument: prev?.rich_body })
+      result = await client.query(`UPDATE iveki.forum_topics SET body = $2, title = $3, rich_body = $4, citations = $5, tags = $6,
+        designation = COALESCE($7, designation) WHERE content_id = $1
+        AND (body, title, rich_body, citations, tags, designation) IS DISTINCT FROM ($2, $3, $4, $5, $6, COALESCE($7, designation))
         RETURNING content_id`,
-      [id, topic.body, topic.title, topic.document && JSON.stringify(topic.document), topic.tags, topic.designation])
+      [id, topic.body, topic.title, topic.document && JSON.stringify(topic.document), JSON.stringify(topic.citations), topic.tags, topic.designation])
     } else if (content.parent_article_id) {
-      const topic = writing = wikiTopicInput(input, media)
-      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, title = $4, rich_body = $5, tags = $6
-        WHERE content_id = $1 AND (body, designation, title, rich_body, tags) IS DISTINCT FROM ($2, $3, $4, $5, $6)
-        RETURNING content_id`, [id, topic.body, topic.designation, topic.title, topic.document && JSON.stringify(topic.document), topic.tags])
+      const { rows: [prev] } = await client.query('SELECT rich_body, citations FROM iveki.posts WHERE content_id = $1', [id])
+      const topic = writing = wikiTopicInput(input, media, { previousCitations: prev?.citations, previousDocument: prev?.rich_body })
+      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, title = $4, rich_body = $5, citations = $6, tags = $7
+        WHERE content_id = $1 AND (body, designation, title, rich_body, citations, tags) IS DISTINCT FROM ($2, $3, $4, $5, $6, $7)
+        RETURNING content_id`, [id, topic.body, topic.designation, topic.title, topic.document && JSON.stringify(topic.document), JSON.stringify(topic.citations), topic.tags])
     } else {
-      const post = writing = postInput(input, media)
-      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, quote_attribution = $4 WHERE content_id = $1
-        AND (body, designation, quote_attribution) IS DISTINCT FROM ($2, $3, $4) RETURNING content_id`,
-      [id, post.body, post.designation, post.quoteAttribution])
+      const { rows: [prev] } = await client.query('SELECT citations FROM iveki.posts WHERE content_id = $1', [id])
+      const post = writing = postInput(input, media, prev?.citations)
+      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, quote_attribution = $4, citations = $5 WHERE content_id = $1
+        AND (body, designation, quote_attribution, citations) IS DISTINCT FROM ($2, $3, $4, $5) RETURNING content_id`,
+      [id, post.body, post.designation, post.quoteAttribution, JSON.stringify(post.citations)])
     }
     const mediaChanged = media && await savePostMedia(client, actor.id, id, media, content.postMedia)
     if (!result.rowCount && !mediaChanged) return

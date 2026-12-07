@@ -145,8 +145,29 @@ function apaEntry(entry) {
   return parts
 }
 
-export function articleCitations(document, data = emptyCitations) {
-  const byId = new Map(data.sources.map(source => [source.id, source]))
+export function readAttachedCitations(value, previous = emptyCitations) {
+  if (value === undefined || value === null || value === '') return previous ?? emptyCitations
+  let draft
+  try { draft = JSON.parse(value) } catch { throw new Error('Check your attached sources.') }
+  if (!draft || !own(citationStyles, draft.style) || !Array.isArray(draft.sources) || draft.sources.length > 25) {
+    throw new Error('Attach up to 25 valid sources.')
+  }
+  const sources = draft.sources.map(raw => {
+    const clean = readCitationSource(raw)
+    if (typeof raw.locator === 'string') {
+      const locator = raw.locator.trim()
+      if (locator.length > 80) throw new Error('Keep source locators to 80 characters or fewer.')
+      if (locator) clean.locator = locator
+    }
+    return clean
+  })
+  const byId = new Map(sources.map(source => [source.id, source]))
+  if (byId.size !== sources.length) throw new Error('Duplicate source IDs are not allowed.')
+  return { style: draft.style, sources }
+}
+
+export function articleCitations(document, data = emptyCitations, { scope = '' } = {}) {
+  const byId = new Map((data?.sources ?? []).map(source => [source.id, source]))
   const entries = new Map()
   const markers = new Map()
   const notes = []
@@ -154,8 +175,8 @@ export function articleCitations(document, data = emptyCitations) {
     const { attrs } = node
     if (node.type === 'footnote') {
       const number = notes.length + 1
-      const id = 'footnote-' + number
-      const marker = 'footnote-mark-' + number
+      const id = `${scope}footnote-${number}`
+      const marker = `${scope}footnote-mark-${number}`
       notes.push({ id, marker, text: attrs.text })
       markers.set(node, { id: marker, href: '#' + id, label: String(number) })
       continue
@@ -173,12 +194,12 @@ export function articleCitations(document, data = emptyCitations) {
       })
     }
     const entry = entries.get(source.id)
-    const id = `citation-${entry.number}-${entry.backlinks.length + 1}`
+    const id = `${scope}citation-${entry.number}-${entry.backlinks.length + 1}`
     entry.backlinks.push(id)
-    markers.set(node, { id, href: '#reference-' + source.id })
+    markers.set(node, { id, href: `#${scope}reference-${source.id}` })
   }
   const references = [...entries.values()]
-  if (data.style === 'apa') {
+  if ((data?.style ?? 'numbered') === 'apa') {
     references.sort((left, right) =>
       (left.names.join(' ') || left.author).localeCompare(right.names.join(' ') || right.author) ||
       (left.source.date ?? '').localeCompare(right.source.date ?? '') ||
@@ -196,12 +217,14 @@ export function articleCitations(document, data = emptyCitations) {
       const { source } = entry
       const issue = source.issue ? '(' + source.issue + ')' : ''
       const periodical = source.journal && [source.journal, (source.volume ?? '') + issue, source.pages].filter(Boolean).join(', ')
-      entry.details = [entry.names.join('; '), periodical || source.publisher, numberedDate(source.date)].filter(Boolean).join(' · ')
+      entry.details = [entry.names.join('; '), periodical || source.publisher, numberedDate(source.date), source.locator].filter(Boolean).join(' · ')
     }
   }
   return {
     references,
     notes,
+    style: data?.style ?? 'numbered',
+    scope,
     marker(node) {
       const marker = markers.get(node)
       return marker && { ...marker, label: marker.label ?? citationLabel(node.attrs) }
@@ -213,7 +236,37 @@ export function articleCitations(document, data = emptyCitations) {
     const entry = entries.get(sourceId)
     if (!entry) return null
     const year = entry.year + (entry.year === 'n.d.' && entry.suffix ? '-' : '') + entry.suffix
-    const text = data.style === 'apa' ? entry.author + ', ' + year : entry.number
-    return (data.style === 'apa' ? '(' : '[') + text + (locator ? ', ' + locator : '') + (data.style === 'apa' ? ')' : ']')
+    const text = (data?.style ?? 'numbered') === 'apa' ? entry.author + ', ' + year : entry.number
+    return ((data?.style ?? 'numbered') === 'apa' ? '(' : '[') + text + (locator ? ', ' + locator : '') + ((data?.style ?? 'numbered') === 'apa' ? ')' : ']')
   }
+}
+
+export function discussionCitations(item) {
+  const data = item?.citations
+  const scope = `c-${item.id}-`
+  if (item?.rich_body) {
+    return articleCitations(item.rich_body, data ?? emptyCitations, { scope })
+  }
+  const sources = data?.sources ?? []
+  if (!sources.length) return { references: [], notes: [], style: data?.style ?? 'numbered', scope, marker: () => null }
+  const style = data?.style ?? 'numbered'
+  const references = sources.map((source, index) => {
+    const names = authorNames(source)
+    const short = names.map(shortAuthor)
+    const author = short.length > 2 ? short[0] + ' et al.' : short.join(' & ') || citationTitle(source)
+    const entry = {
+      source, names, author, number: index + 1, year: source.date?.slice(0, 4) ?? 'n.d.', suffix: '',
+      href: source.doi ? 'https://doi.org/' + source.doi.split('/').map(encodeURIComponent).join('/') : source.url,
+      backlinks: [],
+    }
+    if (style === 'apa') {
+      entry.parts = apaEntry(entry)
+    } else {
+      const issue = source.issue ? '(' + source.issue + ')' : ''
+      const periodical = source.journal && [source.journal, (source.volume ?? '') + issue, source.pages].filter(Boolean).join(', ')
+      entry.details = [names.join('; '), periodical || source.publisher, numberedDate(source.date), source.locator].filter(Boolean).join(' · ')
+    }
+    return entry
+  })
+  return { references, notes: [], style, scope, marker: () => null }
 }

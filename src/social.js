@@ -11,12 +11,13 @@ import { withoutVisibleAnswer } from './answers.js'
 import { withoutLockedDuplicate } from './duplicates.js'
 import { withoutResolution } from './issues.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
+import { readPlainCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
 import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
-  p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
+  p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
   q.post_id IS NOT NULL AS is_quote, q.original_id AS quoted_post_id`
 const postRelations = `iveki.content c JOIN iveki.posts p ON p.content_id = c.id
   JOIN iveki.profiles a ON a.account_id = c.author_id
@@ -275,23 +276,24 @@ export async function listWikiDiscussions(db, articleId, { before, tag, filter }
   return { total, items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].id : null }
 }
 
-export function postInput(input, media) {
+export function postInput(input, media, previousCitations) {
   const body = inputText(input.body)
   if ((!body && !media?.images.length) || body.length > 5000) throw fail(400, 'Enter a post of up to 5,000 characters or attach an image.')
   const designation = readDesignation(input.designation)
   const quoteAttribution = designation === 'quote' ? readQuoteAttribution(input.quoteAttribution) : ''
-  return { body: body || 'Image attachment', designation, quoteAttribution }
+  const citations = readPlainCitations(input.citations, previousCitations)
+  return { body: body || 'Image attachment', designation, quoteAttribution, citations }
 }
 
-export function wikiTopicInput(input, media) {
+export function wikiTopicInput(input, media, options = {}) {
   const body = media.images.length && !inputText(input.body) ? 'Image attachment' : input.body
-  return topicInput({ ...input, body }, { newTopic: true })
+  return topicInput({ ...input, body }, { newTopic: true, ...options })
 }
 
 export async function publishPost(db, actor, input, siteOrigin, { quoteId, articleId } = {}) {
   const media = readPostMedia(input)
   const writing = articleId ? wikiTopicInput(input, media) : postInput(input, media)
-  const { body, designation, quoteAttribution = '', title, document, imageIds, tags, linkText = body } = writing
+  const { body, designation, quoteAttribution = '', title, document, citations, imageIds, tags, linkText = body } = writing
   return transaction(db, async client => {
     await authorizeWrite(client, actor, articleId ? 'discussion.reply' : 'post.create')
     if (quoteId) await lockPublicPost(client, quoteId)
@@ -306,8 +308,8 @@ export async function publishPost(db, actor, input, siteOrigin, { quoteId, artic
     const { rows: [content] } = await client.query(`
       INSERT INTO iveki.content (kind, author_id, owner_id, parent_article_id)
       VALUES ('post', $1, $1, $2) RETURNING id`, [actor.id, articleId ?? null])
-    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, title, rich_body, tags) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [content.id, designation, quoteAttribution, body, title ?? null, document ? JSON.stringify(document) : null, tags ?? []])
+    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, title, rich_body, citations, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [content.id, designation, quoteAttribution, body, title ?? null, document ? JSON.stringify(document) : null, JSON.stringify(citations), tags ?? []])
     await savePostMedia(client, actor.id, content.id, media)
     if (imageIds?.length) await attachForumImages(client, actor.id, content.id,
       [...new Set([...imageIds, ...media.images.map(image => image.id)])])

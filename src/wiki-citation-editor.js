@@ -16,7 +16,7 @@ export function createCitationEditor(wrapper, options) {
   const currentLabel = dialog.querySelector('[data-citation-source-current]')
   const menu = dialog.querySelector('[data-citation-source-menu]')
   const duplicate = dialog.querySelector('[data-citation-duplicate]')
-  const reuseHint = dialog.querySelector('#wiki-citation-reuse')
+  const reuseHint = dialog.querySelector('[data-citation-reuse]')
   const style = dialog.querySelector('[data-citation-style]')
   const locator = dialog.querySelector('[data-citation-locator]')
   const heading = dialog.querySelector('[data-citation-heading]')
@@ -271,7 +271,12 @@ export function createCitationEditor(wrapper, options) {
       button.dataset.locator = current.attrs.locator
     }),
   })
-  return { extensions: [extension, footnotes.extension], open, openFootnote: footnotes.open, refresh }
+  function reset() {
+    data = citationDraft(input.defaultValue)
+    input.value = JSON.stringify(data)
+    selectedSourceId = ''
+  }
+  return { extensions: [extension, footnotes.extension], open, openFootnote: footnotes.open, refresh, reset }
 }
 
 function annotationSelection(wrapper, type, editor, position, node) {

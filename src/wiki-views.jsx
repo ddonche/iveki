@@ -1,11 +1,11 @@
 import React from 'react'
 import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
-import { citationLocatorLimit, footnoteTextLimit, forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
+import { forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
-import { AvatarStack, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
+import { AvatarStack, CitationControls, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
-import { articleCitations, citationDraft, citationFields, citationKinds, citationStyles, citationTitle, emptyCitations } from './wiki-citations.js'
+import { articleCitations, citationDraft, citationTitle, emptyCitations } from './wiki-citations.js'
 import { articlePatternLimit, infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -518,104 +518,6 @@ function ArticlePatternEditor({ patterns, mode, error, patternPortalSlug }) {
     <template data-article-pattern-template=""><InfoboxFields {...props} slot="slot" error={null} /></template>
     <template data-pattern-value-template=""><PatternValueField /></template>
   </Panel>
-}
-
-function CitationField({ field, label, placeholder, kinds, multiline }) {
-  const Input = multiline ? 'textarea' : 'input'
-  return <label className="field" data-citation-kinds={kinds}>
-    {label}
-    <Input data-citation-field={field} maxLength={citationFields[field]} placeholder={placeholder}
-      rows={multiline ? 2 : undefined} inputMode={field === 'url' ? 'url' : undefined} />
-  </label>
-}
-
-function CitationControls({ initial }) {
-  return <>
-    <textarea hidden name="citations" data-citation-data defaultValue={JSON.stringify(initial)} />
-    <dialog className="content-dialog" data-citation-dialog aria-labelledby="wiki-citation-heading">
-      <Panel className="form-card">
-        <h2 id="wiki-citation-heading" data-citation-heading>Insert citation</h2>
-        <div className="wiki-citation-source">
-          <div className="field wiki-citation-source-field" data-citation-picker="">
-            <span className="wiki-citation-source-label" id="wiki-citation-source-label">Source</span>
-            <button type="button" className="wiki-citation-source-trigger" data-citation-source-trigger=""
-              aria-labelledby="wiki-citation-source-label wiki-citation-source-current"
-              aria-describedby="wiki-citation-reuse" aria-haspopup="listbox" aria-expanded="false">
-              <span id="wiki-citation-source-current" data-citation-source-current="">New source</span>
-              <Icon name="chevronDown" size={16} />
-            </button>
-            <div className="wiki-citation-source-menu" data-citation-source-menu="" role="listbox"
-              aria-labelledby="wiki-citation-source-label" hidden />
-          </div>
-          <Action type="button" icon="copy" data-citation-duplicate hidden>Duplicate source</Action>
-        </div>
-        <small id="wiki-citation-reuse" hidden>Edits to the source apply to every citation that uses it in this article.</small>
-        <Tabs as="div" role="tablist" aria-label="Citation details">
-          <button type="button" role="tab" id="citation-simple-tab" aria-controls="citation-simple"
-            aria-selected="true" data-citation-tab="simple">Simple</button>
-          <button type="button" role="tab" id="citation-advanced-tab" aria-controls="citation-advanced"
-            aria-selected="false" tabIndex={-1} data-citation-tab="advanced">Advanced</button>
-        </Tabs>
-        <div role="tabpanel" id="citation-simple" aria-labelledby="citation-simple-tab" data-citation-panel="simple">
-          <div data-citation-slot>
-            <div data-citation-common>
-              <CitationField field="url" label="Source URL" placeholder="https://example.com" />
-              <CitationField field="title" label="Source title" />
-            </div>
-          </div>
-        </div>
-        <div role="tabpanel" id="citation-advanced" aria-labelledby="citation-advanced-tab" data-citation-panel="advanced" hidden>
-          <label className="field">Source type<select data-citation-field="kind">
-            {Object.entries(citationKinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-          </select></label>
-          <div data-citation-slot />
-          <CitationField field="authors" label="Authors (one per line)" placeholder="Last name, First name or organization name" multiline />
-          <CitationField field="date" label="Publication date" placeholder="YYYY, YYYY-MM, or YYYY-MM-DD" />
-          <label className="field" data-citation-kinds="web book">
-            <span data-citation-publisher-label>Website name</span>
-            <input data-citation-field="publisher" maxLength={citationFields.publisher} />
-          </label>
-          <CitationField field="journal" label="Journal name" kinds="journal" />
-          <div className="wiki-citation-journal-fields" data-citation-kinds="journal">
-            <CitationField field="volume" label="Volume" />
-            <CitationField field="issue" label="Issue" />
-            <CitationField field="pages" label="Page range" />
-          </div>
-          <CitationField field="doi" label="DOI" kinds="book journal" placeholder="10.1234/example" />
-        </div>
-        <label className="field">Page or section (optional)
-          <input data-citation-locator maxLength={citationLocatorLimit} placeholder="p. 42 or Introduction" />
-        </label>
-        <label className="field">Article citation style<select data-citation-style>
-          {Object.entries(citationStyles).map(([style, label]) => <option key={style} value={style}>{label}</option>)}
-        </select></label>
-        <p className="form-error" data-citation-error role="alert" hidden />
-        <div className="form-actions">
-          <div className="wiki-citation-actions">
-            <Action type="button" data-citation-cancel>Cancel</Action>
-            <Action type="button" data-citation-remove hidden>Remove citation</Action>
-          </div>
-          <Action type="button" tone="primary" data-citation-save>Insert citation</Action>
-        </div>
-      </Panel>
-    </dialog>
-    <dialog className="content-dialog" data-footnote-dialog aria-labelledby="wiki-footnote-heading">
-      <Panel className="form-card">
-        <h2 id="wiki-footnote-heading" data-footnote-heading>Insert footnote</h2>
-        <label className="field">Footnote
-          <textarea rows={4} maxLength={footnoteTextLimit} data-footnote-text aria-describedby="wiki-footnote-error" />
-        </label>
-        <p className="form-error" id="wiki-footnote-error" data-footnote-error role="alert" hidden />
-        <div className="form-actions">
-          <Action type="button" data-footnote-remove hidden>Remove footnote</Action>
-          <div className="wiki-citation-actions">
-            <Action type="button" data-footnote-cancel>Cancel</Action>
-            <Action type="button" tone="primary" data-footnote-save>Insert footnote</Action>
-          </div>
-        </div>
-      </Panel>
-    </dialog>
-  </>
 }
 
 function SheriffImportDialog() {

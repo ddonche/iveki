@@ -4,7 +4,7 @@ import { portalSlugPattern, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
 import { readPortalAccent, slugFromName } from './portals.js'
 import { captureProfileLinks } from './profile-links.js'
-import { forumTags, forumWriting } from './forum-writing.js'
+import { forumTags, forumWriting, readRichCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { withoutExternalReply } from './replies.js'
 import { withoutVisibleAnswer } from './answers.js'
@@ -19,7 +19,7 @@ const topicRelations = `iveki.forum_topics t JOIN iveki.content c ON c.id = t.co
   LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
   LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'`
 const topicColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
-  t.title, t.body, t.rich_body, t.tags, t.designation, cat.slug AS category_slug, cat.name AS category_name, cat.accent AS category_accent,
+  t.title, t.body, t.rich_body, t.citations, t.tags, t.designation, cat.slug AS category_slug, cat.name AS category_name, cat.accent AS category_accent,
   portal.id AS portal_id, portal.name AS portal_name, portal.slug AS portal_slug,
   portal.image_id AS portal_image_id, portal.accent AS portal_accent, portal.owner_id AS portal_owner_id,
   u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id`
@@ -219,25 +219,27 @@ export async function getForumTopicsById(db, ids) {
   return new Map(rows.map(row => [row.id, row]))
 }
 
-export function topicInput(input, { newTopic = false } = {}) {
+export function topicInput(input, { newTopic = false, previousCitations, previousDocument } = {}) {
   const title = inputText(input.title)
   if (!title || title.length > 150) throw fail(400, 'Enter a topic title of up to 150 characters.', 'title')
   const designation = newTopic ? readDesignation(input.designation ?? 'post')
     : input.designation == null || input.designation === '' ? null : readDesignation(input.designation)
-  return { title, designation, tags: forumTags(input), ...forumWriting(input, 'topic') }
+  const writing = forumWriting(input, 'topic')
+  const citations = readRichCitations(writing.document, input.citations, previousCitations, previousDocument)
+  return { title, designation, tags: forumTags(input), ...writing, citations }
 }
 
 export function publishForumTopic(db, actor, portal, category, input, siteOrigin) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'topic.create')
-    const { title, body, tags, designation, document, imageIds, linkText } = topicInput(input, { newTopic: true })
+    const { title, body, tags, designation, document, citations, imageIds, linkText } = topicInput(input, { newTopic: true })
     const parent = await client.query('SELECT id FROM iveki.portals WHERE id = $1 FOR KEY SHARE', [portal.id])
     if (!parent.rowCount) throw fail(404, 'That portal could not be found.')
     const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id)
       VALUES ('topic', $1, $1) RETURNING id`, [actor.id])
-    const result = await client.query(`INSERT INTO iveki.forum_topics (content_id, category_id, title, body, rich_body, tags, designation)
-      SELECT $1, id, $4, $5, $6, $7, $8 FROM iveki.forum_categories WHERE id = $2 AND portal_id = $3`,
-    [content.id, category.id, portal.id, title, body, document && JSON.stringify(document), tags, designation])
+    const result = await client.query(`INSERT INTO iveki.forum_topics (content_id, category_id, title, body, rich_body, citations, tags, designation)
+      SELECT $1, id, $4, $5, $6, $7, $8, $9 FROM iveki.forum_categories WHERE id = $2 AND portal_id = $3`,
+    [content.id, category.id, portal.id, title, body, document && JSON.stringify(document), JSON.stringify(citations), tags, designation])
     if (!result.rowCount) throw fail(404, 'That category could not be found.')
     if (imageIds.length) await attachForumImages(client, actor.id, content.id, imageIds)
     await captureProfileLinks(client, content.id, linkText, siteOrigin, { actorId: actor.id })

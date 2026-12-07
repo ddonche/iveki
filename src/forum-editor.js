@@ -328,6 +328,7 @@ function mountEditor(wrapper) {
     editor.commands.focus()
   }, options)
   form.addEventListener('reset', () => queueMicrotask(() => {
+    citations?.reset()
     if (!editor.isDestroyed) editor.commands.clearContent()
   }), options)
 
