@@ -849,6 +849,9 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const mode = resolveContributionMode(source.mode)
     const rawCategory = inputText(source.category).toLowerCase()
     const rawField = mode === 'infobox' ? inputText(source.field) : ''
+    const keepSource = inputText(source.keepSource) === '1'
+    const rawPinnedSource = keepSource ? inputText(source.sourceUrl).slice(0, 2048) : ''
+    const pinnedSourceUrl = /^https?:\/\//i.test(rawPinnedSource) ? rawPinnedSource : ''
     let error = null
     let draft = null
 
@@ -859,6 +862,10 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         if (mode !== 'infobox') params.set('mode', mode)
         if (rawCategory) params.set('category', rawCategory)
         if (rawField) params.set('field', rawField)
+        if (keepSource && pinnedSourceUrl) {
+          params.set('keepSource', '1')
+          params.set('sourceUrl', pinnedSourceUrl)
+        }
         if (result.action === 'submit') {
           params.set('done', 'submit')
           params.set('pts', String(result.points))
@@ -871,6 +878,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
           params.set('pts', String(result.points))
           params.set('doneField', result.fieldLabel)
           params.set('doneTitle', result.articleTitle)
+          if (result.articleHref) params.set('doneHref', result.articleHref)
         } else if (result.action === 'reset_skips') {
           params.set('done', 'reset_skips')
         }
@@ -909,7 +917,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       <WikiContributePage {...{
         actor, portal, mode, categories: categoryOptions, activeCategory, fields, activeField,
         task: queue.task, remaining: queue.remaining, skippedCount: queue.skippedCount,
-        stats, feedback, draft, error,
+        stats, feedback, draft, error, keepSource, pinnedSourceUrl,
       }} />, error?.status ?? 200)
   }
 

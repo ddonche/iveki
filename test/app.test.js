@@ -4620,7 +4620,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const articleId = queueHtml.match(/name="articleId" value="([^"]+)"/)?.[1]
     assert.ok(articleId)
 
-    // Submit Place of Origin with a bare Source URL -> creates rev 2, attaches citation, awards +2 pts (0 reputation!)
+    // Submit Place of Origin with a bare Source URL and keepSource=1 -> creates rev 2, attaches citation, awards flat +1 pt (no URL farming bonus; 0 reputation!) and carries URL to next card
     const submitField = await sendAs(helper, `${portalPath}/wiki/contribute`, {
       mode: 'infobox',
       category: 'wind-instruments',
@@ -4634,13 +4634,17 @@ test('local account, authorization, profile and social workflows', async t => {
       fieldLabel: 'Place of Origin',
       value: 'Northern Australia',
       sourceUrl: 'https://example.org/didgeridoo-origin',
+      keepSource: '1',
       contributionAction: 'submit',
     })
     assert.equal(submitField.status, 303)
     const afterFieldUrl = submitField.headers.get('location')
-    assert.match(afterFieldUrl, /done=submit&pts=2/)
+    assert.match(afterFieldUrl, /done=submit&pts=1/)
+    assert.match(afterFieldUrl, /keepSource=1/)
+    assert.match(afterFieldUrl, /sourceUrl=https%3A%2F%2Fexample\.org%2Fdidgeridoo-origin/)
     const nextQueueHtml = await htmlAs(helper, afterFieldUrl)
-    assert.match(nextQueueHtml, /\+2 pts/)
+    assert.match(nextQueueHtml, /\+1 pt/)
+    assert.match(nextQueueHtml, /value="https:\/\/example\.org\/didgeridoo-origin"/)
     assert.match(nextQueueHtml, /Flute/)
     assert.match(nextQueueHtml, /1 left/)
 
@@ -4694,7 +4698,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(introQueueHtml, /Sections:/)
     assert.match(introQueueHtml, /Overview · Construction/)
 
-    // Submit short intro with source URL -> replaces placeholder, preserves headings, graduates Wanted -> Stub, awards +6 pts (5 + 1)
+    // Submit short intro with source URL -> replaces placeholder, preserves headings, graduates Wanted -> Stub, awards +5 pts
     const submitIntro = await sendAs(helper, `${portalPath}/wiki/contribute`, {
       mode: 'intro',
       category: 'wind-instruments',
@@ -4706,10 +4710,10 @@ test('local account, authorization, profile and social workflows', async t => {
       contributionAction: 'submit',
     })
     assert.equal(submitIntro.status, 303)
-    assert.match(submitIntro.headers.get('location'), /done=submit&pts=6/)
+    assert.match(submitIntro.headers.get('location'), /done=submit&pts=5/)
     const introDoneHtml = await htmlAs(helper, submitIntro.headers.get('location'))
-    assert.match(introDoneHtml, /\+6 pts/)
-    assert.match(introDoneHtml, /<strong>8<\/strong><span>Points<\/span>/)
+    assert.match(introDoneHtml, /\+5 pts/)
+    assert.match(introDoneHtml, /<span>Points<\/span><strong>6<\/strong>/)
     assert.match(introDoneHtml, /<strong>1<\/strong><span>Infoboxes<\/span>/)
     assert.match(introDoneHtml, /<strong>1<\/strong><span>Intros<\/span>/)
 
