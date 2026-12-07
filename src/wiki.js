@@ -78,6 +78,72 @@ export function saveWikiCategory(db, actor, category, input, portal) {
   })
 }
 
+export async function portalCategoryDirectCounts(db, portalId) {
+  const { rows } = await db.query(`SELECT wpa.category_id AS id, count(*)::int AS total
+    FROM iveki.wiki_portal_articles wpa
+    JOIN iveki.content c ON c.id = wpa.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    WHERE wpa.portal_id = $1 AND wpa.category_id IS NOT NULL
+    GROUP BY wpa.category_id`, [portalId])
+  return new Map(rows.map(row => [row.id, row.total]))
+}
+
+export async function portalCategoryUsage(db, portal, categoryId) {
+  const { rows: [usage] } = await db.query(`SELECT
+    (SELECT count(*)::int FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.content c ON c.id = wpa.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      WHERE wpa.portal_id = $1 AND wpa.category_id = $2) AS articles,
+    (SELECT count(*)::int FROM iveki.wiki_categories
+      WHERE scope_id = $1 AND parent_id = $2) AS subcategories`, [portal.id, categoryId])
+  return usage ?? { articles: 0, subcategories: 0 }
+}
+
+export function mergeOrDeleteWikiCategory(db, actor, portal, category, input) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+    await requireEnabledWiki(client, portal)
+    await client.query('LOCK TABLE iveki.wiki_categories IN SHARE ROW EXCLUSIVE MODE')
+    const { rows: [existing] } = await client.query(
+      'SELECT id, parent_id FROM iveki.wiki_categories WHERE id = $1 AND scope_id = $2',
+      [category.id, portal.id],
+    )
+    if (!existing) throw fail(404, 'That article category could not be found.')
+    const targetId = inputText(input.targetCategoryId) || null
+    if (targetId) {
+      if (!uuidPattern.test(targetId)) throw fail(400, 'Choose an available destination category.', 'targetCategoryId')
+      const { rows: [check] } = await client.query(`WITH RECURSIVE ancestors AS (
+        SELECT id, parent_id FROM iveki.wiki_categories WHERE id = $1 AND scope_id = $3
+        UNION ALL
+        SELECT c.id, c.parent_id FROM iveki.wiki_categories c JOIN ancestors a ON c.id = a.parent_id
+      ) SELECT count(*)::int AS depth, bool_or(id = $2) AS cycle FROM ancestors`, [targetId, existing.id, portal.id])
+      if (!check.depth) throw fail(400, 'Choose an available destination category.', 'targetCategoryId')
+      if (check.cycle) throw fail(400, 'Choose a destination outside this category and its subcategories.', 'targetCategoryId')
+    }
+    const nextParent = targetId ?? existing.parent_id
+    const { rows: [collision] } = await client.query(`SELECT child.name
+      FROM iveki.wiki_categories child
+      JOIN iveki.wiki_categories sibling
+        ON sibling.scope_id = $1
+        AND sibling.parent_id IS NOT DISTINCT FROM $3::uuid
+        AND lower(sibling.name) = lower(child.name)
+        AND sibling.id <> child.id
+      WHERE child.scope_id = $1 AND child.parent_id = $2
+      LIMIT 1`, [portal.id, existing.id, nextParent])
+    if (collision) {
+      throw fail(409, `A subcategory named “${collision.name}” already exists in the destination. Rename or merge it first.`, 'targetCategoryId')
+    }
+    const movedArticles = await client.query(
+      'UPDATE iveki.wiki_portal_articles SET category_id = $3 WHERE portal_id = $1 AND category_id = $2',
+      [portal.id, existing.id, targetId],
+    )
+    const movedChildren = await client.query(
+      'UPDATE iveki.wiki_categories SET parent_id = $3 WHERE scope_id = $1 AND parent_id = $2',
+      [portal.id, existing.id, nextParent],
+    )
+    await client.query('DELETE FROM iveki.wiki_categories WHERE id = $1 AND scope_id = $2', [existing.id, portal.id])
+    return { movedArticles: movedArticles.rowCount, movedChildren: movedChildren.rowCount }
+  })
+}
+
 async function chooseCategory(client, input) {
   const main = inputText(input.categoryId)
   const sub = inputText(input.subcategoryId)

@@ -496,6 +496,29 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(renamedCategories, /href="\/p\/wiki-workshop\/wiki\/local\/guides"[^>]*>Programming Guides<\/a>/)
     assert.match(await html(childPath), /Programming Guides/)
     assert.match(await html(childPath), /Workshop reference/)
+
+    // Merge a portal category into another category (moves articles + deletes old category), and delete an empty category
+    assert.equal((await send(addLocal, writer, { name: 'Legacy Guides' })).status, 303)
+    const { rows: [{ id: legacyId }] } = await db.query(
+      "SELECT id FROM iveki.wiki_categories WHERE slug = 'legacy-guides' AND portal_id = (SELECT id FROM iveki.portals WHERE slug = 'wiki-workshop')",
+    )
+    assert.equal((await send(`${settings}/categories/guides/delete`, curator, { targetCategoryId: legacyId })).status, 403)
+    assert.equal((await send(`${settings}/categories/guides/delete`, writer, { targetCategoryId: guidesId })).status, 400)
+    const removePage = await html(`${settings}/categories/guides/delete`, writer)
+    assert.match(removePage, /Merge or delete “Programming Guides”/)
+    assert.match(removePage, /1 article/)
+    assert.equal((await send(`${settings}/categories/guides/delete`, writer, { targetCategoryId: legacyId })).headers.get('location'), categorySettings)
+    assert.equal((await request(childPath)).status, 404)
+    assert.match(await html(`${wiki}/local/legacy-guides`), /Workshop reference/)
+    assert.match(await articleCategories(), /href="\/p\/wiki-workshop\/wiki\/local\/legacy-guides"[^>]*>Legacy Guides<\/a>/)
+    // Deleting a category without a merge target deletes it and leaves articles intact (uncategorized locally)
+    assert.equal((await send(`${settings}/categories/legacy-guides/delete`, writer, { targetCategoryId: '' })).headers.get('location'), categorySettings)
+    assert.equal((await request(`${wiki}/local/legacy-guides`)).status, 404)
+    assert.match(await html(portalArticlePath), /Workshop reference/)
+    assert.doesNotMatch(await articleCategories(), /Legacy Guides/)
+    // Put Workshop reference back in Workshop projects for the remaining assertions below
+    assert.equal((await send(placementEdit, writer, { portalCategoryId: projectId })).status, 303)
+
     const changedCategories = await articleCategories()
     assert.match(changedCategories, /href="\/wiki\/category\/history-and-archaeology"/)
     assert.match(changedCategories, /href="\/p\/wiki-workshop\/wiki\/local\/workshop-projects"/)

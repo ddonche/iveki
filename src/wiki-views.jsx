@@ -757,23 +757,73 @@ export function PortalWikiDisabled({ portal, wikiPanel, title }) {
   </PortalSettingsShell>
 }
 
-export function PortalWikiCategories({ portal, categories }) {
+export function PortalWikiCategories({ portal, categories, counts }) {
   const wiki = wikiPath(portal.slug)
+  const settingsBase = portalCategorySettingsPath(portal.slug)
   return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories">
     <Panel className="form-card">
       <PageHeading title="Categories"
         actions={<Action href={categorySettingsPath(portal)} tone="primary" icon="plus">Add category</Action>} />
       {categories.length ? <ul className="wiki-category-settings-list">
-        {categories.map(category => <li key={category.id}>
-          <a href={categoryPath(wiki, category, true)}>{category.trail.join(' › ')}</a>
-          <div className="wiki-actions">
-            <Action href={`${categorySettingsPath(portal)}?parent=${encodeURIComponent(category.slug)}`} size="small"
-              icon="plus" aria-label={`Add subcategory to ${category.name}`} title="Add subcategory" />
-            <Action href={categorySettingsPath(portal, category)} size="small"
-              icon="edit" aria-label={`Edit ${category.name}`} title="Edit category" />
-          </div>
-        </li>)}
+        {categories.map(category => {
+          const total = counts?.get(category.id) ?? 0
+          return <li key={category.id}>
+            <span>
+              <a href={categoryPath(wiki, category, true)}>{category.trail.join(' › ')}</a>
+              {' '}<small className="muted">({articleCountLabel(total)})</small>
+            </span>
+            <div className="wiki-actions">
+              <Action href={`${categorySettingsPath(portal)}?parent=${encodeURIComponent(category.slug)}`} size="small"
+                icon="plus" aria-label={`Add subcategory to ${category.name}`} title="Add subcategory" />
+              <Action href={categorySettingsPath(portal, category)} size="small"
+                icon="edit" aria-label={`Edit ${category.name}`} title="Edit category" />
+              <Action href={`${settingsBase}/${category.slug}/delete`} size="small"
+                aria-label={`Merge or delete ${category.name}`} title="Merge or delete category">Merge / delete</Action>
+            </div>
+          </li>
+        })}
       </ul> : <p className="muted">Add a category to organize articles in this wiki.</p>}
+    </Panel>
+  </PortalSettingsShell>
+}
+
+export function PortalCategoryRemovePage({ portal, categories, category, usage, draft, error }) {
+  const base = portalCategorySettingsPath(portal.slug)
+  const excluded = new Set([category.id])
+  const destinations = categories.filter(entry => {
+    if (excluded.has(entry.parent_id)) excluded.add(entry.id)
+    return !excluded.has(entry.id)
+  })
+  const selected = draft?.targetCategoryId ?? ''
+  const articleSummary = `${count.format(usage.articles)} ${usage.articles === 1 ? 'article' : 'articles'}`
+  const childSummary = `${count.format(usage.subcategories)} ${usage.subcategories === 1 ? 'subcategory' : 'subcategories'}`
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories" current={`Merge or delete ${category.name}`}>
+    <Panel className="form-card">
+      <PageHeading title={`Merge or delete “${category.name}”`} />
+      <p className="muted">
+        {usage.articles > 0 || usage.subcategories > 0
+          ? <>Currently contains <strong>{articleSummary}</strong>{usage.subcategories > 0 ? <> and <strong>{childSummary}</strong></> : ''}. Choose a destination category below to merge everything into it, or leave it blank to remove this category and leave its articles uncategorized.</>
+          : 'This category has no articles or subcategories. You can delete it right away.'}
+      </p>
+      {error && <p className="form-error" role="alert">{error.message}</p>}
+      <form method="post" action={`${base}/${category.slug}/delete`}>
+        {destinations.length > 0 && <label className="field">
+          Merge into category (optional)
+          <select name="targetCategoryId" defaultValue={selected}
+            aria-invalid={error?.field === 'targetCategoryId' || undefined}>
+            <option value="">Don’t merge — leave articles uncategorized</option>
+            {destinations.map(dest => (
+              <option key={dest.id} value={dest.id}>{dest.trail.join(' / ')}</option>
+            ))}
+          </select>
+        </label>}
+        <EditorActions>
+          <Action href={base}>Cancel</Action>
+          <Action type="submit" tone="danger">
+            {destinations.length > 0 && (usage.articles > 0 || usage.subcategories > 0) ? 'Merge / delete category' : 'Delete category'}
+          </Action>
+        </EditorActions>
+      </form>
     </Panel>
   </PortalSettingsShell>
 }

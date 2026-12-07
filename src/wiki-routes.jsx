@@ -11,7 +11,7 @@ import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
-import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
+import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
@@ -19,7 +19,7 @@ import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWi
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { applyWikiSeed, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, getArticleRevision, listArticles, listMaintenanceArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
+import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, getArticleRevision, listArticles, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -487,10 +487,36 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const portal = res.locals.portal
     if (!await canManageCategories(res.locals.actor, portal)) throw fail(403, 'You do not have permission to manage these categories.')
     const content = portal.wiki_enabled
-      ? <PortalWikiCategories portal={portal} categories={await wikiCategories(db, portal)} />
+      ? <PortalWikiCategories portal={portal}
+          categories={await wikiCategories(db, portal)}
+          counts={await portalCategoryDirectCounts(db, portal.id)} />
       : <PortalWikiDisabled portal={portal} wikiPanel="categories" title="Categories" />
     return wikiPage(res, 'Categories', content)
   })
+
+  async function portalCategoryRemove(req, res) {
+    const actor = res.locals.actor
+    const portal = wikiPortal(res.locals.portal)
+    if (!await canManageCategories(actor, portal)) throw fail(403, 'You do not have permission to manage these categories.')
+    const categories = await wikiCategories(db, portal)
+    const category = categoryAt(categories, req.params.category)
+    const usage = await portalCategoryUsage(db, portal, category.id)
+    const draft = req.method === 'POST' ? req.body ?? {} : undefined
+    let error
+    if (draft) {
+      try {
+        await mergeOrDeleteWikiCategory(db, actor, portal, category, draft)
+        return res.redirect(303, portalCategorySettingsPath(portal.slug))
+      } catch (failure) {
+        if (!failure.field) throw failure
+        error = failure
+      }
+    }
+    return wikiPage(res, `Merge or delete ${category.name}`,
+      <PortalCategoryRemovePage {...{ portal, categories, category, usage, draft, error }} />, error?.status)
+  }
+  app.get('/p/:slug/settings/wiki/categories/:category/delete', member, portalCategoryRemove)
+  app.post('/p/:slug/settings/wiki/categories/:category/delete', member, portalCategoryRemove)
 
   async function wikiSeedView(req, res) {
     const actor = res.locals.actor
