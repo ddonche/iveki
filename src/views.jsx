@@ -2,7 +2,7 @@ import React, { createContext, useContext, useId } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
@@ -1624,7 +1624,60 @@ function ReputationOverview({ reputation, history = [], privileges = [] }) {
   </div>
 }
 
-export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, portals = [], repHistory = [], privileges = [] }) {
+function ContributionsOverview({ stats, own }) {
+  const summary = stats ?? { points: 0, infoboxFields: 0, introductions: 0, articlesImproved: 0, todayCount: 0, byCategory: [] }
+  const topMax = summary.byCategory?.[0]?.total || 1
+  return <div className="reputation-overview profile-contributions-overview">
+    <Panel as="section" className="ui-panel-inset profile-contributions-summary" aria-labelledby="profile-contributions-title">
+      <div className="profile-contributions-head">
+        <div>
+          <h3 id="profile-contributions-title" className="ui-panel-heading">Wiki Contribution Points</h3>
+          <p className="muted">Earned from micro-contributions across Iveki’s encyclopedia, tracked separately from privilege-unlocking Reputation.</p>
+        </div>
+        {own && <Action href={wikiContributePath()} tone="primary" size="small">Contribute</Action>}
+      </div>
+      <div className="profile-contributions-grid">
+        <div className="profile-contributions-tile profile-contributions-tile-points">
+          <strong>{summary.points.toLocaleString('en-US')}</strong>
+          <span>Points</span>
+        </div>
+        <div className="profile-contributions-tile">
+          <strong>{summary.infoboxFields.toLocaleString('en-US')}</strong>
+          <span>Infobox fields</span>
+        </div>
+        <div className="profile-contributions-tile">
+          <strong>{summary.introductions.toLocaleString('en-US')}</strong>
+          <span>Introductions</span>
+        </div>
+        <div className="profile-contributions-tile">
+          <strong>{summary.articlesImproved.toLocaleString('en-US')}</strong>
+          <span>Articles improved</span>
+        </div>
+        <div className="profile-contributions-tile">
+          <strong>{summary.todayCount.toLocaleString('en-US')}</strong>
+          <span>Last 24h</span>
+        </div>
+      </div>
+    </Panel>
+
+    <Panel as="section" className="ui-panel-inset profile-contributions-categories" aria-labelledby="profile-contributions-categories-title">
+      <h3 id="profile-contributions-categories-title" className="ui-panel-heading">Top categories</h3>
+      {summary.byCategory?.length ? <ul className="profile-contributions-category-list">
+        {summary.byCategory.map(entry => <li key={entry.id}>
+          <div className="profile-contributions-category-row">
+            <strong>{entry.name}</strong>
+            <span className="muted">
+              {entry.total.toLocaleString('en-US')} · {entry.points.toLocaleString('en-US')} {entry.points === 1 ? 'pt' : 'pts'}
+            </span>
+          </div>
+          <progress className="profile-contributions-progress" max={topMax} value={entry.total} aria-hidden="true" />
+        </li>)}
+      </ul> : <p className="muted">No wiki micro-contributions yet.{own ? <> <a href={wikiContributePath()}>Start contributing</a> to earn points.</> : ''}</p>}
+    </Panel>
+  </div>
+}
+
+export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, points = 0, portals = [], repHistory = [], privileges = [], contribStats = null }) {
   const own = actor?.id === profile.id
   const canManageImages = own && canEdit
   const permanentPath = profilePath(profile.id)
@@ -1651,6 +1704,10 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
         <a className="profile-card-stat" role="listitem" href={`${path}/reputation`} aria-current={direction === 'reputation' ? 'page' : undefined}>
           <strong>{reputation.toLocaleString('en-US')}</strong>
           <span>Reputation</span>
+        </a>
+        <a className="profile-card-stat" role="listitem" href={`${path}/contributions`} aria-current={direction === 'contributions' ? 'page' : undefined}>
+          <strong>{points.toLocaleString('en-US')}</strong>
+          <span>Points</span>
         </a>
         <a className="profile-card-stat" role="listitem" href={`${path}/followers`} aria-current={direction === 'followers' ? 'page' : undefined}>
           <strong>{profile.followers.toLocaleString('en-US')}</strong>
@@ -1717,16 +1774,21 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
       <PageColumns rail={rail}>
         <section className="profile-timeline" aria-labelledby="profile-timeline-title">
           <h2 className="activity-heading" id="profile-timeline-title">
-            {direction === 'reputation' ? 'Reputation' : direction === 'followers' ? 'Followers' : direction === 'following' ? 'Following' : 'Activity'}
+            {direction === 'reputation' ? 'Reputation'
+              : direction === 'contributions' ? 'Wiki Contributions'
+                : direction === 'followers' ? 'Followers'
+                  : direction === 'following' ? 'Following' : 'Activity'}
           </h2>
           <div data-own-posts={!direction && own ? profile.id : undefined}>
             {canPost && <Composer actor={actor} mode="profile" />}
             {direction === 'reputation'
               ? <ReputationOverview reputation={reputation} history={repHistory} privileges={privileges} />
-              : direction
-                ? <PeopleList people={items} label={direction}
-                  empty={direction === 'followers' ? 'No followers yet.' : 'This member isn’t following anyone yet.'} />
-                : <ActivityList feed={items} empty="No public activity yet." path={path} showCreator={false} />}
+              : direction === 'contributions'
+                ? <ContributionsOverview stats={contribStats} own={own} />
+                : direction
+                  ? <PeopleList people={items} label={direction}
+                    empty={direction === 'followers' ? 'No followers yet.' : 'This member isn’t following anyone yet.'} />
+                  : <ActivityList feed={items} empty="No public activity yet." path={path} showCreator={false} />}
           </div>
         </section>
       </PageColumns>

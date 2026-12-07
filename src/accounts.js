@@ -234,7 +234,8 @@ export async function accountSettings(db, actor) {
   const { rows: [record] } = await db.query(`
     SELECT EXISTS (SELECT 1 FROM iveki.passwords WHERE account_id = $1) AS has_password,
       ARRAY(SELECT DISTINCT issuer FROM iveki.identities WHERE account_id = $1) AS identity_issuers,
-      COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = $1), 0) AS reputation`, [actor.id])
+      COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = $1), 0) AS reputation,
+      COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = $1), 0)::int AS points`, [actor.id])
   return record
 }
 

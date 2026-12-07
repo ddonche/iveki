@@ -4733,6 +4733,16 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(submitLongIntro.status, 303)
     assert.match(submitLongIntro.headers.get('location'), /done=submit&pts=10/)
 
+    // Profile card displays Wiki Contribution Points and /u/:username/contributions shows the member's breakdown
+    const helperProfileHtml = await htmlAs(null, '/u/contrib-helper')
+    assert.match(helperProfileHtml, /href="\/u\/contrib-helper\/contributions"/)
+    assert.match(helperProfileHtml, /<strong>16<\/strong><span>Points<\/span>/)
+    const helperContribHtml = await htmlAs(helper, '/u/contrib-helper/contributions')
+    assert.match(helperContribHtml, /Wiki Contribution Points/)
+    assert.match(helperContribHtml, /Wind Instruments/)
+    assert.match(helperContribHtml, /<strong>16<\/strong><span>Points<\/span>/)
+    assert.match(helperContribHtml, /<strong>2<\/strong><span>Introductions<\/span>/)
+
     const didgeAfterIntro = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
     assert.match(didgeAfterIntro, /This article is a stub\./)
     assert.match(didgeAfterIntro, /traditional wind instrument developed by Indigenous Australians/)

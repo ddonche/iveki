@@ -29,6 +29,7 @@ import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, ma
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getProfileActivity, isFollowing, listPeople, publishPost, searchPeople, searchPosts, selectDiscussionNeedingReply, suggestMentions } from './social.js'
 import { ContentActionPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, PeopleSearch, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostPage, Profile, QuotePage, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
 import { registerWikiRoutes } from './wiki-routes.jsx'
+import { contributorStats } from './wiki-contribute.js'
 import { searchWikiArticles } from './wiki.js'
 
 const authAge = 7 * 24 * 60 * 60 * 1000
@@ -1065,13 +1066,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     const actor = res.locals.actor
     const isReputation = direction === 'reputation'
-    const [items, follows, canEdit, postCount, settings, canPost, portals, repHistory] = await Promise.all([
-      isReputation ? [] : direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
+    const isContributions = direction === 'contributions'
+    const [items, follows, canEdit, postCount, settings, canPost, portals, repHistory, contribStats] = await Promise.all([
+      (isReputation || isContributions) ? [] : direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
       isFollowing(db, actor, profile), can(db, actor, 'profile.update', { accountId: profile.id }),
       countProfilePosts(db, profile.id), accountSettings(db, profile),
       !direction && actor?.id === profile.id && can(db, actor, 'post.create'),
       memberPortals(db, profile.id),
       isReputation ? listReputationHistory(db, profile.id) : null,
+      isContributions ? contributorStats(db, profile.id) : null,
     ])
     const privileges = isReputation ? await accountPrivilegeSummary(db, profile.id, settings.reputation) : null
     const canFollow = actor?.id !== profile.id &&
@@ -1088,14 +1091,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
-      canPost={canPost} postCount={postCount} reputation={settings.reputation} portals={portals}
-      repHistory={repHistory} privileges={privileges} />)
+      canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}
+      repHistory={repHistory} privileges={privileges} contribStats={contribStats} />)
   }
 
   app.get('/u/:address', (req, res) => showProfile(req, res))
   app.get('/u/:address/followers', (req, res) => showProfile(req, res, 'followers'))
   app.get('/u/:address/following', (req, res) => showProfile(req, res, 'following'))
   app.get('/u/:address/reputation', (req, res) => showProfile(req, res, 'reputation'))
+  app.get('/u/:address/contributions', (req, res) => showProfile(req, res, 'contributions'))
 
   app.get('/profiles/preview/:address', async (req, res) => {
     const profile = await findProfile(db, req.params.address)

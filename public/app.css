@@ -659,24 +659,87 @@ form:has(> .ui-editor-actions) textarea[name="body"] { field-sizing: content; }
 }
 .profile-card-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 1.65rem .5rem .75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 1.55rem .5rem .65rem;
   border-bottom: 1px solid var(--line);
   text-align: center;
 }
 .profile-card-stat {
   display: grid;
   gap: .1rem;
-  padding: .2rem .25rem;
+  padding: .35rem .25rem;
   border-radius: var(--ui-control-radius);
   color: var(--ink);
   text-decoration: none;
 }
-.profile-card-stat + .profile-card-stat { border-left: 1px solid var(--line); }
+.profile-card-stat:nth-child(even) { border-left: 1px solid var(--line); }
+.profile-card-stat:nth-child(n+3) { border-top: 1px solid var(--line); }
 a.profile-card-stat:is(:hover, :focus-visible),
 a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); text-decoration: none; }
 .profile-card-stat strong { font-size: .98rem; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .profile-card-stat span { color: var(--muted); font-size: .72rem; }
+
+.profile-contributions-summary,
+.profile-contributions-categories {
+  display: grid;
+  gap: .8rem;
+  padding: 1rem 1.1rem;
+}
+.profile-contributions-summary .ui-panel-heading,
+.profile-contributions-categories .ui-panel-heading { margin: 0; }
+.profile-contributions-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+.profile-contributions-head p { margin: .25rem 0 0; font-size: .86rem; }
+.profile-contributions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr));
+  gap: .55rem;
+}
+.profile-contributions-tile {
+  display: grid;
+  gap: .1rem;
+  padding: .6rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--surface);
+  text-align: center;
+}
+.profile-contributions-tile strong {
+  font-size: 1.15rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.profile-contributions-tile span { font-size: .75rem; color: var(--muted); }
+.profile-contributions-tile-points { background: var(--ui-accent-soft); border-color: color-mix(in srgb, var(--ui-accent) 30%, var(--line)); }
+.profile-contributions-tile-points strong { color: var(--ui-accent); }
+.profile-contributions-category-list {
+  display: grid;
+  gap: .55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .88rem;
+}
+.profile-contributions-category-list li { display: grid; gap: .22rem; }
+.profile-contributions-category-row { display: flex; justify-content: space-between; gap: .75rem; }
+.profile-contributions-progress {
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--surface);
+}
+.profile-contributions-progress::-webkit-progress-bar { background: var(--surface); border-radius: 999px; }
+.profile-contributions-progress::-webkit-progress-value { background: var(--ui-accent); border-radius: 999px; }
+.profile-contributions-progress::-moz-progress-bar { background: var(--ui-accent); border-radius: 999px; }
 .profile-card-about {
   display: grid;
   gap: .55rem;
