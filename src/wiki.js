@@ -411,12 +411,27 @@ export function findArticleForDraft(db, draftId, ownerId) {
 async function readArticle(db, lookup, values, visibility) {
   const { rows: [item] } = await db.query(`SELECT ${articleColumns}, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
     r.title, r.body, r.rich_body, r.infobox, r.citations,
-    r.revision, r.created_at AS revised_at
+    r.revision, r.created_at AS revised_at,
+    r.author_id AS revision_author_id, rev_p.display_name AS revision_author_name, rev_u.username AS revision_author_username
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE($2, a.current_revision)
+    JOIN iveki.profiles rev_p ON rev_p.account_id = r.author_id
+    LEFT JOIN iveki.usernames rev_u ON rev_u.account_id = r.author_id AND rev_u.is_current
     ${articleJoins}
     WHERE ${lookup} AND ${visibility}`, values)
   return item
+}
+
+export async function getArticleRevision(db, articleId, revision) {
+  if (!uuidPattern.test(articleId) || !Number.isInteger(revision) || revision < 1) return null
+  const { rows: [row] } = await db.query(`SELECT r.revision, r.title, r.body, r.rich_body, r.infobox, r.citations,
+    r.created_at, r.author_id AS account_id, p.display_name, u.username
+    FROM iveki.wiki_article_revisions r
+    JOIN iveki.content c ON c.id = r.content_id
+    JOIN iveki.profiles p ON p.account_id = r.author_id
+    LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
+    WHERE r.content_id = $1 AND r.revision = $2 AND ${publicContent('c')}`, [articleId, revision])
+  return row ?? null
 }
 
 export async function listArticles(db, { portal, category, local, before, query = '', titleOnly = false, status = null }) {

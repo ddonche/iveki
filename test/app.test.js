@@ -4539,6 +4539,141 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(topicWithReplyHtml, /Replication Report/)
   })
 
+  await t.test('renders Wiki revision diffs and awards +1 reputation to the exact revision contributor', async () => {
+    const authorA = await fixture('diff-author-a', 'Diff Author A')
+    const authorB = await fixture('diff-author-b', 'Diff Author B')
+    const reviewer = await fixture('diff-reviewer', 'Diff Reviewer')
+    const sendAs = (user, path, form, accept) => request(path, { cookie: user.cookie, form, accept })
+    const htmlAs = async (user, path) => (await request(path, { cookie: user?.cookie })).text()
+    const repOf = async user => {
+      const { rows: [row] } = await db.query(
+        'SELECT COALESCE(sum(amount), 0)::int AS total FROM iveki.reputation_events WHERE account_id = $1', [user.id],
+      )
+      return row.total
+    }
+
+    // Give reviewer 5 rep to unlock contribution.evaluate (and authorB 5 rep to test self-award block)
+    await transaction(db, async client => {
+      await recordReputation(client, { accountId: reviewer.id, sourceKey: 'test:diff-reviewer-seed', amount: 5, reason: 'Seed reviewer' })
+      await recordReputation(client, { accountId: authorB.id, sourceKey: 'test:diff-authorb-seed', amount: 5, reason: 'Seed author B' })
+    })
+
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    // Rev 1: Author A creates a wanted article so Author B can adopt & edit it into Rev 2
+    const rev1Doc = JSON.stringify({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Overview' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Initial draft about quantum error correction.' }] },
+      ],
+    })
+    const createRes = await sendAs(authorA, '/wiki/new', {
+      title: 'Quantum Error Correction', categoryId: category.id, articleStatus: 'wanted',
+      body: 'Overview Initial draft about quantum error correction.', richBody: rev1Doc,
+    })
+    assert.equal(createRes.status, 303)
+    const articlePath = createRes.headers.get('location')
+    const articleId = await wikiId(articlePath)
+
+    // Rev 2: Author B expands the wanted article into a published article with a new citation
+    const srcId = randomUUID()
+    const rev2Doc = JSON.stringify({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Overview' }] },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Expanded explanation about quantum error correction and stabilizer codes' },
+            { type: 'citation', attrs: { sourceId: srcId, locator: 'ch. 1' } },
+            { type: 'text', text: '.' },
+          ],
+        },
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Surface Codes' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Surface codes arrange qubits on a two-dimensional lattice.' }] },
+      ],
+    })
+    const rev2Citations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: srcId, kind: 'web', url: 'https://example.org/qec', title: 'Stabilizer Codes Primer' }],
+    })
+    const edit2Res = await sendAs(authorB, `/wiki/${articleId}/edit`, {
+      title: 'Quantum Error Correction', categoryId: category.id, articleStatus: 'published', revision: '1',
+      body: 'Expanded explanation', richBody: rev2Doc, citations: rev2Citations,
+    })
+    assert.equal(edit2Res.status, 303)
+
+    // Rev 3: Author B (who adopted the wanted page) makes a follow-up refinement
+    const rev3Doc = JSON.stringify({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Overview' }] },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Expanded explanation about quantum error correction and stabilizer codes' },
+            { type: 'citation', attrs: { sourceId: srcId, locator: 'ch. 1' } },
+            { type: 'text', text: '.' },
+          ],
+        },
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Surface Codes' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Surface codes arrange physical qubits on a two-dimensional lattice.' }] },
+      ],
+    })
+    const edit3Res = await sendAs(authorB, `/wiki/${articleId}/edit`, {
+      title: 'Quantum Error Correction', categoryId: category.id, articleStatus: 'published', revision: '2',
+      body: 'Expanded explanation', richBody: rev3Doc, citations: rev2Citations,
+    })
+    assert.equal(edit3Res.status, 303)
+
+    // Current article page links to View diff & History, and History lists all 3 revisions with per-revision Trophy controls
+    const currentHtml = await htmlAs(reviewer, articlePath)
+    assert.match(currentHtml, /View diff/)
+    assert.match(currentHtml, /History \(3\)/)
+    const historyHtml = await htmlAs(reviewer, `${articlePath}/history`)
+    assert.match(historyHtml, /Revision 3/)
+    assert.match(historyHtml, /Revision 2/)
+    assert.match(historyHtml, /Revision 1/)
+    assert.match(historyHtml, new RegExp(`data-interaction-id="${articleId}:rev:2"`))
+    assert.match(historyHtml, new RegExp(`data-interaction-id="${articleId}:rev:1"`))
+
+    // Revision 2 diff shows Rev 1 -> Rev 2 changes, word highlights, citation addition, and Author B attribution
+    const rev2Html = await htmlAs(reviewer, `${articlePath}/history/2`)
+    assert.match(rev2Html, /Changes in Revision 2/)
+    assert.match(rev2Html, /Diff Author B/)
+    assert.match(rev2Html, /Surface Codes/)
+    assert.match(rev2Html, /Stabilizer Codes Primer/)
+    assert.match(rev2Html, /<ins>/)
+    assert.match(rev2Html, /<del>/)
+
+    // Custom compare (?from=1 on Rev 3) compares Rev 1 -> Rev 3 cleanly
+    const compareHtml = await htmlAs(reviewer, `${articlePath}/history/3?from=1`)
+    assert.match(compareHtml, /Comparing[\s\S]*?Rev 1[\s\S]*?Rev 3/)
+    assert.match(compareHtml, /physical qubits/)
+
+    // Awarding +1 rep on Rev 2 credits Author B (not Author A); awarding Rev 1 credits Author A (not Author B)
+    assert.equal(await repOf(authorA), 0)
+    assert.equal(await repOf(authorB), 5)
+    assert.equal((await sendAs(authorB, `/content/${articleId}/award`, { active: '1', revision: '2' }, 'application/json')).status, 403)
+    const awardRev2 = await sendAs(reviewer, `/content/${articleId}/award`, { active: '1', revision: '2' }, 'application/json')
+    assert.equal(awardRev2.status, 200)
+    assert.equal((await awardRev2.json()).count, 1)
+    assert.equal(await repOf(authorB), 6)
+    assert.equal(await repOf(authorA), 0)
+
+    const awardRev1 = await sendAs(reviewer, `/content/${articleId}/award`, { active: '1', revision: '1' }, 'application/json')
+    assert.equal(awardRev1.status, 200)
+    assert.equal(await repOf(authorA), 1)
+    assert.equal(await repOf(authorB), 6)
+
+    // Removing Rev 2 award reverses Author B's +1 without touching Author A's Rev 1 award
+    const revokeRev2 = await sendAs(reviewer, `/content/${articleId}/award`, { active: '0', revision: '2' }, 'application/json')
+    assert.equal(revokeRev2.status, 200)
+    assert.equal((await revokeRev2.json()).count, 0)
+    assert.equal(await repOf(authorB), 5)
+    assert.equal(await repOf(authorA), 1)
+  })
+
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {
     const author = await fixture('legacy-draft-writer', 'Legacy Draft Writer')
     const send = (path, form) => request(path, { cookie: author.cookie, form })

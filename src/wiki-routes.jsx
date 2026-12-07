@@ -6,9 +6,11 @@ import { forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal } from './portals.js'
 import { prepareContentBodies } from './profile-links.js'
+import { articleRevisionAwardStates } from './reputation.js'
 import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social.js'
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
+import { diffRevisions } from './wiki-diff.js'
 import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
@@ -17,7 +19,7 @@ import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWi
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { applyWikiSeed, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, listArticles, listMaintenanceArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
+import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, getArticleRevision, listArticles, listMaintenanceArticles, listSubjectArticles, portalArticlePlacement, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiPortalSummaries } from './wiki.js'
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -354,14 +356,21 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       useWikiOrigin(res, item)
       const canonical = wikiArticlePath(item)
       const suffix = historyPage ? '/history' : revision ? `/history/${revision}` : ''
+      const compareFrom = revision ? revisionNumber(req.query.from) : null
       if (req.path !== canonical + suffix) {
-        const before = historyPage && revisionNumber(req.query.before)
-        return res.redirect(308, `${canonical}${suffix}${before ? `?before=${before}` : ''}`)
+        const params = new URLSearchParams()
+        if (historyPage && revisionNumber(req.query.before)) params.set('before', String(revisionNumber(req.query.before)))
+        if (compareFrom) params.set('from', String(compareFrom))
+        return res.redirect(308, `${canonical}${suffix}${params.size ? `?${params}` : ''}`)
       }
       const history = historyPage && await articleHistory(db, item.id, revisionNumber(req.query.before))
       const actor = res.locals.actor
-      const actionable = !historyPage && !revision
-      const [canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, contributors, categories, backlinks, discussionCount] = await Promise.all([
+      const revisionView = Boolean(revision)
+      const actionable = !historyPage && !revisionView
+      const baseRevisionNumber = revisionView
+        ? (compareFrom && compareFrom < item.revision ? compareFrom : item.revision > 1 ? item.revision - 1 : null)
+        : null
+      const [canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, contributors, categories, backlinks, discussionCount, previousRevision, revisionAwards] = await Promise.all([
         actionable && (await can(db, actor, 'article.edit', { accountId: item.owner_id }) ||
           (item.article_status === 'wanted' && await can(db, actor, 'article.create'))),
         actionable && can(db, actor, taxonomyPrivilege),
@@ -373,11 +382,14 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         !historyPage && articleCategoryPaths(db, item),
         actionable && articleBacklinks(db, item, req.query.linkedBefore),
         actionable && countWikiDiscussions(db, item.id),
+        baseRevisionNumber ? getArticleRevision(db, item.id, baseRevisionNumber) : null,
+        articleRevisionAwardStates(db, actor, item.id, history ? history.items.map(entry => entry.revision) : [item.revision]),
         !historyPage && prepareContentBodies(db, [item], origin.origin),
       ])
+      const diff = previousRevision ? diffRevisions(previousRevision, item) : null
       if (!historyPage) res.locals.canonicalUrl = new URL(canonical, origin).href
-      return wikiPage(res, history ? `Revision history for ${item.title}` : item.title,
-        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount }} />)
+      return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
+        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount, revisionView, previousRevision, diff, revisionAwards }} />)
     }
   }
 

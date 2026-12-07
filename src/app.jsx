@@ -13,7 +13,7 @@ import { discardImage, getForumImage, getImage, maxImage, removePortalImage, rem
 import { forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
-import { discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiDiscussionPath, wikiReadPath } from './links.js'
+import { discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalPath, portalReference, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess } from './policy.js'
 import { changePortalFollow, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listOfficialPortals, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, portalSectionCounts, recommendPortals, updatePortal } from './portals.js'
 import { listPortalActivity } from './portal-activity.js'
@@ -950,9 +950,22 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   app.post('/content/:id/award', member, async (req, res) => {
     const active = req.body?.active
     if (active !== '0' && active !== '1') throw fail(400, 'Choose whether to add or remove this reputation award.')
+    let targetRevision = 0
+    if (req.body?.revision !== undefined && req.body?.revision !== '') {
+      const raw = String(req.body.revision)
+      if (!/^[1-9]\d{0,8}$/.test(raw)) throw fail(400, 'Choose a valid revision.')
+      targetRevision = Number(raw)
+    }
     try {
-      const { content, state } = await changeReputationAward(db, res.locals.actor, req.params.id, active === '1')
+      const { content, state } = await changeReputationAward(db, res.locals.actor, req.params.id, active === '1', targetRevision)
       if (req.get('accept') === 'application/json') return res.json(state)
+      if (content.kind === 'article') {
+        const base = wikiArticlePath(content)
+        const destination = req.body.source === 'history' ? `${base}/history`
+          : req.body.source === 'article' ? base
+            : `${base}/history/${targetRevision}`
+        return res.redirect(303, destination)
+      }
       const path = discussionPath(content)
       const destination = content.discussion_id ? `${path}#reply-${content.id}` : path
       return res.redirect(303, destination)

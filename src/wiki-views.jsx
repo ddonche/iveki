@@ -1519,7 +1519,153 @@ export function ArticleNetworkPage({ item, tab, shares, forks, actor, canCreate 
   </div>
 }
 
-export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount }) {
+function RevisionAwardButton({ articleId, revision, authorId, authorName, actor, awards, source = 'revision' }) {
+  if (!awards) return null
+  const state = awards.states.get(revision)
+  const count = state?.count ?? 0
+  const active = Boolean(state?.awarded)
+  const own = Boolean(actor && authorId && actor.id === authorId)
+  const canAward = Boolean(awards.canAward && !own)
+  const remaining = awards.remainingBudget
+  const limit = awards.dailyLimit
+  const descriptionId = `rep-awards-${articleId}-rev-${revision}-${source}`
+  const description = `${count} reputation ${count === 1 ? 'award' : 'awards'} for revision ${revision}`
+  const targetLabel = authorName ? `${authorName} (Rev ${revision})` : `Revision ${revision}`
+  const label = `Award reputation to ${targetLabel}`
+  const contents = <><Icon name="trophy" size={15} /><span data-award-count aria-hidden="true">{count}</span></>
+
+  if (canAward) {
+    const title = active ? `Remove +1 rep award from ${targetLabel}`
+      : remaining === null ? `Award +1 rep to ${targetLabel}`
+        : remaining > 0 ? `Award +1 rep to ${targetLabel} (${remaining} of ${limit} left today)`
+          : `Daily rep budget used (${limit}/${limit} today)`
+    return <form className="engagement-form" method="post" action={`/content/${articleId}/award`}
+      data-interaction-id={`${articleId}:rev:${revision}`} data-interaction-type="award">
+      <input type="hidden" name="active" value={active ? '0' : '1'} />
+      <input type="hidden" name="revision" value={revision} />
+      <input type="hidden" name="source" value={source} />
+      <button className="engagement-button award-mark" aria-pressed={active} aria-label={label}
+        data-awarded-rep={count > 0 ? '' : undefined}
+        aria-describedby={descriptionId} title={title}>{contents}</button>
+      <span className="visually-hidden" id={descriptionId} data-award-description>{description}</span>
+      <span className="engagement-status" role="status" data-interaction-status />
+    </form>
+  }
+
+  if (own) {
+    const hint = 'You cannot award reputation to your own edit.'
+    return <>
+      <button className="engagement-button award-mark" type="button" aria-disabled="true" aria-label={label}
+        data-awarded-rep={count > 0 ? '' : undefined}
+        aria-describedby={descriptionId} title={hint}>{contents}</button>
+      <span className="visually-hidden" id={descriptionId}>{hint} {description}.</span>
+    </>
+  }
+
+  if (!actor) {
+    return <span className="engagement-button award-mark" data-awarded-rep={count > 0 ? '' : undefined}
+      title={description} aria-label={description}>{contents}</span>
+  }
+
+  const hint = 'Requires 5 reputation to award rep.'
+  return <>
+    <button className="engagement-button award-mark" type="button" aria-disabled="true" aria-label={label}
+      data-awarded-rep={count > 0 ? '' : undefined}
+      aria-describedby={descriptionId} title={hint}>{contents}</button>
+    <span className="visually-hidden" id={descriptionId}>{hint} {description}.</span>
+  </>
+}
+
+function DiffSegments({ segments, fallback, kind }) {
+  if (!segments) return fallback
+  const Tag = kind === 'remove' ? 'del' : 'ins'
+  return segments.map((part, index) => part.type === 'change'
+    ? <Tag key={index}>{part.text}</Tag>
+    : <React.Fragment key={index}>{part.text}</React.Fragment>)
+}
+
+function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
+  if (!diff || !previous) return null
+  const revAuthor = { account_id: current.revision_author_id, display_name: current.revision_author_name, username: current.revision_author_username }
+  const earlierRevisions = Array.from({ length: current.revision - 1 }, (_, i) => current.revision - 1 - i)
+  return <Panel as="section" className="wiki-diff-panel" id="diff" aria-labelledby="wiki-diff-heading">
+    <header className="wiki-diff-header">
+      <div className="wiki-diff-title-row">
+        <div>
+          <h2 id="wiki-diff-heading">Changes in Revision {current.revision}</h2>
+          <p className="wiki-diff-subtitle">
+            Comparing <a href={`${historyPath}/${previous.revision}`}>Rev {previous.revision}</a>
+            {' → '}
+            <strong>Rev {current.revision}</strong>
+            {' · '}edited by <ArticleAuthor item={revAuthor} />
+          </p>
+        </div>
+        <div className="wiki-diff-stats">
+          <span className="wiki-diff-stat wiki-diff-stat-add">+{diff.addedLines}</span>
+          <span className="wiki-diff-stat wiki-diff-stat-remove">−{diff.removedLines}</span>
+          <RevisionAwardButton articleId={current.id} revision={current.revision}
+            authorId={current.revision_author_id} authorName={current.revision_author_name}
+            actor={actor} awards={awards} source="revision" />
+        </div>
+      </div>
+      {earlierRevisions.length > 1 && <form className="wiki-diff-compare-form" method="get" action={`${historyPath}/${current.revision}`}>
+        <label>
+          Compare against
+          <select name="from" defaultValue={String(previous.revision)}>
+            {earlierRevisions.map(rev => <option key={rev} value={rev}>Revision {rev}{rev === current.revision - 1 ? ' (previous)' : ''}</option>)}
+          </select>
+        </label>
+        <Action type="submit" size="small">Compare</Action>
+      </form>}
+    </header>
+
+    {diff.titleChanged && <div className="wiki-diff-meta-block">
+      <h3>Title changed</h3>
+      <p className="wiki-diff-inline">
+        {diff.titleDiff.map((part, index) => part.type === 'remove'
+          ? <del key={index}>{part.text}</del>
+          : part.type === 'add' ? <ins key={index}>{part.text}</ins> : <React.Fragment key={index}>{part.text}</React.Fragment>)}
+      </p>
+    </div>}
+
+    {(diff.infobox.added.length > 0 || diff.infobox.changed.length > 0 || diff.infobox.removed.length > 0) && <div className="wiki-diff-meta-block">
+      <h3>Infobox &amp; pattern changes</h3>
+      <ul className="wiki-diff-meta-list">
+        {diff.infobox.added.map((entry, idx) => <li key={`a-${idx}`} className="wiki-diff-meta-add">+ <strong>{entry.label}:</strong> {entry.value}</li>)}
+        {diff.infobox.changed.map((entry, idx) => <li key={`c-${idx}`} className="wiki-diff-meta-change">~ <strong>{entry.label}:</strong> <del>{entry.before}</del> → <ins>{entry.after}</ins></li>)}
+        {diff.infobox.removed.map((entry, idx) => <li key={`r-${idx}`} className="wiki-diff-meta-remove">− <strong>{entry.label}:</strong> {entry.value}</li>)}
+      </ul>
+    </div>}
+
+    {(diff.sources.added.length > 0 || diff.sources.removed.length > 0) && <div className="wiki-diff-meta-block">
+      <h3>Citation changes</h3>
+      <ul className="wiki-diff-meta-list">
+        {diff.sources.added.map((src, idx) => <li key={`sa-${idx}`} className="wiki-diff-meta-add">+ {src.title}{src.extra ? <span className="muted"> · {src.extra}</span> : ''}</li>)}
+        {diff.sources.removed.map((src, idx) => <li key={`sr-${idx}`} className="wiki-diff-meta-remove">− {src.title}{src.extra ? <span className="muted"> · {src.extra}</span> : ''}</li>)}
+      </ul>
+    </div>}
+
+    {diff.rows.length > 0 ? <div className="wiki-diff-lines" role="region" aria-label="Article text diff">
+      {diff.rows.map((row, index) => row.type === 'gap'
+        ? <div key={index} className="wiki-diff-line wiki-diff-gap">
+            <span className="wiki-diff-num" aria-hidden="true">…</span>
+            <span className="wiki-diff-num" aria-hidden="true">…</span>
+            <span className="wiki-diff-sign" aria-hidden="true" />
+            <span className="wiki-diff-text">{row.count} unchanged {row.count === 1 ? 'line' : 'lines'}</span>
+          </div>
+        : <div key={index} className={`wiki-diff-line wiki-diff-${row.type}`}>
+            <span className="wiki-diff-num">{row.oldLine ?? ''}</span>
+            <span className="wiki-diff-num">{row.newLine ?? ''}</span>
+            <span className="wiki-diff-sign" aria-hidden="true">{row.type === 'add' ? '+' : row.type === 'remove' ? '−' : ' '}</span>
+            <span className="wiki-diff-text">
+              {row.type === 'equal' ? row.text : <DiffSegments segments={row.segments} fallback={row.text} kind={row.type} />}
+            </span>
+          </div>)}
+    </div> : !diff.hasChanges && <p className="muted wiki-diff-empty">No text, citation, or infobox changes between these revisions.</p>}
+  </Panel>
+}
+
+export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount, revisionView = false, previousRevision = null, diff = null, revisionAwards = null }) {
   const visiblePatterns = articlePatterns(item.infobox)
     .map((box, index) => ({ box, index }))
     .filter(({ box }) => box.imageId || box.facts.length)
@@ -1529,6 +1675,7 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
   const path = pathFor(item)
   const dated = date.format(new Date(item.revised_at))
   const archived = item.revision !== item.current_revision
+  const revAuthor = { account_id: item.revision_author_id ?? item.account_id, display_name: item.revision_author_name ?? item.display_name, username: item.revision_author_username ?? item.username }
   const discussionLabel = discussionCount
     ? `Discussion (${discussionCount} ${discussionCount === 1 ? 'topic' : 'topics'})`
     : 'Discussion'
@@ -1543,11 +1690,15 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
   const hasReferences = citations.references.length > 0
   const hasContents = headings.size > 0 || hasNotes || hasReferences
   return <article className="container wiki-layout wiki-reading">
-    <Breadcrumbs items={[...breadcrumbs, { label: history ? 'Revision history' : item.title }]} />
+    <Breadcrumbs items={[...breadcrumbs, ...(history
+      ? [{ label: item.title, href: path }, { label: 'Revision history' }]
+      : revisionView
+        ? [{ label: item.title, href: path }, { label: 'History', href: historyPath }, { label: `Revision ${item.revision}` }]
+        : [{ label: item.title }])]} />
     <PageHeading title={history ? `Revision history for ${item.title}` : item.title} actions={history
       ? <Action href={path}>Current article</Action>
       : <div className="wiki-article-reference">
-          <CopyReference href={archived ? `${historyPath}/${item.revision}` : path} kind="article" showReference />
+          <CopyReference href={revisionView ? `${historyPath}/${item.revision}` : path} kind="article" showReference />
         </div>} />
     {!history && item.forked_from_article_id && item.fork_parent_slug && <p className="wiki-fork-origin">
       <Icon name="fork" size={14} />
@@ -1571,28 +1722,66 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
       </div>
     </Panel>}
     {history ? <Panel as="ol" className="wiki-history">
-      {history.items.map(entry => <li key={entry.revision}>
-        <span><a href={`${historyPath}/${entry.revision}`}>Revision {entry.revision}</a> · <ArticleAuthor item={entry} /></span>
-        <time dateTime={new Date(entry.created_at).toISOString()}>{date.format(new Date(entry.created_at))}</time>
+      {history.items.map(entry => <li key={entry.revision} className="wiki-history-row">
+        <div className="wiki-history-main">
+          <span><a className="wiki-history-rev" href={`${historyPath}/${entry.revision}`}>Revision {entry.revision}</a> · <ArticleAuthor item={entry} /></span>
+          {entry.revision === item.current_revision && <Badge tone="info">Current</Badge>}
+          {entry.revision === 1 && <Badge tone="neutral">Initial</Badge>}
+          <time dateTime={new Date(entry.created_at).toISOString()}>{date.format(new Date(entry.created_at))}</time>
+        </div>
+        <div className="wiki-history-actions">
+          {entry.revision > 1 && <Action href={`${historyPath}/${entry.revision}#diff`} size="small">View diff</Action>}
+          <RevisionAwardButton articleId={item.id} revision={entry.revision}
+            authorId={entry.account_id} authorName={entry.display_name}
+            actor={actor} awards={revisionAwards} source="history" />
+        </div>
       </li>)}
       {history.before && <li><Action href={`${historyPath}?before=${history.before}`}>Older revisions</Action></li>}
     </Panel> : <>
+      {revisionView && <Panel className="wiki-revision-banner">
+        <div className="wiki-revision-banner-info">
+          <strong>Revision {item.revision} of {item.current_revision}</strong>
+          {!archived && <Badge tone="info">Current</Badge>}
+          <span>by <ArticleAuthor item={revAuthor} /> · <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time></span>
+        </div>
+        <div className="wiki-revision-banner-actions">
+          {item.revision > 1 && <Action href={`${historyPath}/${item.revision - 1}`} size="small">← Rev {item.revision - 1}</Action>}
+          {item.revision < item.current_revision && <Action href={`${historyPath}/${item.revision + 1}`} size="small">Rev {item.revision + 1} →</Action>}
+          <Action href={historyPath} size="small">All history</Action>
+          <Action href={path} size="small" tone="primary">Current article</Action>
+          <RevisionAwardButton articleId={item.id} revision={item.revision}
+            authorId={revAuthor.account_id} authorName={revAuthor.display_name}
+            actor={actor} awards={revisionAwards} source="revision" />
+        </div>
+      </Panel>}
+      {revisionView && diff && <RevisionDiff diff={diff} previous={previousRevision} current={item} historyPath={historyPath} awards={revisionAwards} actor={actor} />}
       <div className="wiki-byline">
         <AvatarStack participants={contributors} label="Contributors" />
-        <span className="wiki-article-date">{archived ? 'Revision ' + item.revision : 'Last updated'} <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time></span>
+        <span className="wiki-article-date">
+          {revisionView ? `Revision ${item.revision}` : 'Last updated'}{' '}
+          <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time>
+          {' · '}by <ArticleAuthor item={revAuthor} />
+          {!revisionView && item.current_revision > 1 && <>
+            {' · '}<a href={`${historyPath}/${item.revision}#diff`}>View diff</a>
+            {' · '}<a href={historyPath}>History ({item.current_revision})</a>
+          </>}
+        </span>
       </div>
       <div className="wiki-reading-body">
         <aside className="wiki-reading-rail" aria-label="Article tools">
           <div className="wiki-reading-actions" role="group" aria-label="Article actions">
             {!archived && <Action href={wikiDiscussionPath(item)} size="small" icon="replies"
               aria-label={discussionLabel} title={discussionLabel}>{discussionCount || null}</Action>}
-            {archived
+            {revisionView
               ? <Action href={path} size="small" icon="arrowLeft" aria-label="Current article" title="Current article" />
               : <Action href={historyPath} size="small" icon="history" aria-label="History" title="History" />}
-            {!archived && canEdit && <Action href={articleActionPath(item, 'edit')} size="small" icon="edit"
+            {!archived && !revisionView && canEdit && <Action href={articleActionPath(item, 'edit')} size="small" icon="edit"
               aria-label="Edit article" title="Edit article" />}
-            {!archived && !canEdit && canClassify && <Action href={articleActionPath(item, 'category')} size="small" icon="edit"
+            {!archived && !revisionView && !canEdit && canClassify && <Action href={articleActionPath(item, 'category')} size="small" icon="edit"
               aria-label="Change category" title="Change category" />}
+            <RevisionAwardButton articleId={item.id} revision={item.revision}
+              authorId={revAuthor.account_id} authorName={revAuthor.display_name}
+              actor={actor} awards={revisionAwards} source={revisionView ? 'revision' : 'article'} />
           </div>
           <div className="wiki-network-buttons" role="group" aria-label="Share and fork">
             {!archived && <div className="wiki-split-button">

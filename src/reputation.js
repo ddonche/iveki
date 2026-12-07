@@ -10,7 +10,7 @@ export const privilegeDescriptions = [
   {
     action: 'contribution.evaluate',
     name: 'Award reputation',
-    description: 'Use the trophy button to award +1 rep to high-quality questions, posts, and replies (up to 5 per 24 hours).',
+    description: 'Use the trophy button to award +1 rep to high-quality questions, posts, replies, and Wiki edits (up to 5 per 24 hours).',
   },
   {
     action: 'answer.mark',
@@ -24,7 +24,10 @@ export const privilegeDescriptions = [
   },
 ]
 
-function awardReason(content) {
+function awardReason(content, targetRevision = 0) {
+  if (content.kind === 'article') {
+    return targetRevision === 1 ? 'High-quality Wiki article endorsed' : 'High-quality Wiki edit endorsed'
+  }
   if (content.kind === 'reply') return 'High-quality reply endorsed'
   if (content.designation === 'question') return 'High-quality question endorsed'
   if (content.kind === 'topic') return 'High-quality forum topic endorsed'
@@ -65,27 +68,65 @@ export async function reputationAwardStates(db, actor, contentIds, targetRevisio
   }
 }
 
-export async function changeReputationAward(db, actor, contentId, active) {
+export async function articleRevisionAwardStates(db, actor, articleId, revisions) {
+  const unique = [...new Set(revisions.filter(rev => Number.isInteger(rev) && rev > 0))]
+  const canAward = actor ? await can(db, actor, 'contribution.evaluate') : false
+  const [rowsRes, remaining] = await Promise.all([
+    unique.length ? db.query(
+      `SELECT target.rev AS revision,
+         (SELECT count(*)::int FROM iveki.reputation_awards a
+           WHERE a.content_id = $1 AND a.target_revision = target.rev) AS count,
+         EXISTS(SELECT 1 FROM iveki.reputation_awards a
+           WHERE a.content_id = $1 AND a.target_revision = target.rev AND a.awarder_id = $3) AS awarded
+       FROM unnest($2::int[]) AS target(rev)`,
+      [articleId, unique, actor?.id ?? null],
+    ) : { rows: [] },
+    canAward ? remainingAwardBudget(db, actor) : 0,
+  ])
+  return {
+    states: new Map(rowsRes.rows.map(row => [row.revision, { count: row.count, awarded: row.awarded }])),
+    canAward,
+    remainingBudget: remaining,
+    dailyLimit: dailyAwardBudget,
+  }
+}
+
+export async function changeReputationAward(db, actor, contentId, active, targetRevision = 0) {
   if (!uuidPattern.test(contentId)) throw fail(404, 'Content unavailable.')
+  if (!Number.isInteger(targetRevision) || targetRevision < 0) throw fail(400, 'Choose a valid revision.')
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'contribution.evaluate')
-    const { rows: [content] } = await client.query(`
-      SELECT c.id, c.kind, c.author_id, r.discussion_id,
-        COALESCE(p.designation, t.designation) AS designation,
-        portal.slug AS portal_slug, cat.slug AS category_slug
-      FROM iveki.content c
-      LEFT JOIN iveki.posts p ON p.content_id = c.id
-      LEFT JOIN iveki.replies r ON r.content_id = c.id
-      LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, c.id)
-      LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
-      LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
-      WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic') AND ${publicContent('c')}`, [contentId])
-    if (!content) throw fail(404, 'Content unavailable.')
-    const root = await client.query(`SELECT c.id FROM iveki.content c
-      WHERE c.id = $1 AND c.kind IN ('post', 'topic') AND ${publicContent('c')} FOR SHARE`,
-    [content.discussion_id ?? content.id])
-    if (!root.rowCount) throw fail(404, 'Content unavailable.')
-    if (content.kind === 'reply') await lockReplyParent(client, content.discussion_id, content.id)
+    let content
+    if (targetRevision > 0) {
+      const { rows: [article] } = await client.query(`
+        SELECT c.id, c.kind, r.author_id, r.revision, a.slug, a.address_scope
+        FROM iveki.content c
+        JOIN iveki.wiki_articles a ON a.content_id = c.id
+        JOIN iveki.wiki_article_revisions r ON r.content_id = c.id AND r.revision = $2
+        WHERE c.id = $1 AND c.kind = 'article' AND ${publicContent('c')}
+        FOR SHARE OF c`, [contentId, targetRevision])
+      if (!article) throw fail(404, 'That article revision is unavailable.')
+      content = article
+    } else {
+      const { rows: [discussion] } = await client.query(`
+        SELECT c.id, c.kind, c.author_id, r.discussion_id,
+          COALESCE(p.designation, t.designation) AS designation,
+          portal.slug AS portal_slug, cat.slug AS category_slug
+        FROM iveki.content c
+        LEFT JOIN iveki.posts p ON p.content_id = c.id
+        LEFT JOIN iveki.replies r ON r.content_id = c.id
+        LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, c.id)
+        LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
+        LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
+        WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic') AND ${publicContent('c')}`, [contentId])
+      if (!discussion) throw fail(404, 'Content unavailable.')
+      const root = await client.query(`SELECT c.id FROM iveki.content c
+        WHERE c.id = $1 AND c.kind IN ('post', 'topic') AND ${publicContent('c')} FOR SHARE`,
+      [discussion.discussion_id ?? discussion.id])
+      if (!root.rowCount) throw fail(404, 'Content unavailable.')
+      if (discussion.kind === 'reply') await lockReplyParent(client, discussion.discussion_id, discussion.id)
+      content = discussion
+    }
     if (content.author_id === actor.id) {
       throw fail(403, 'You cannot award reputation to your own contribution.')
     }
@@ -93,8 +134,8 @@ export async function changeReputationAward(db, actor, contentId, active) {
     if (active) {
       const existing = await client.query(
         `SELECT id FROM iveki.reputation_awards
-         WHERE content_id = $1 AND target_revision = 0 AND awarder_id = $2`,
-        [content.id, actor.id],
+         WHERE content_id = $1 AND target_revision = $2 AND awarder_id = $3`,
+        [content.id, targetRevision, actor.id],
       )
       if (!existing.rowCount) {
         const remaining = await remainingAwardBudget(client, actor)
@@ -103,22 +144,22 @@ export async function changeReputationAward(db, actor, contentId, active) {
         }
         const { rows: [award] } = await client.query(
           `INSERT INTO iveki.reputation_awards (content_id, target_revision, awarder_id, recipient_id, amount)
-           VALUES ($1, 0, $2, $3, 1) RETURNING id, amount`,
-          [content.id, actor.id, content.author_id],
+           VALUES ($1, $2, $3, $4, 1) RETURNING id, amount`,
+          [content.id, targetRevision, actor.id, content.author_id],
         )
         await recordReputation(client, {
           accountId: content.author_id,
           sourceKey: `award:${award.id}:grant`,
           amount: award.amount,
-          reason: awardReason(content),
+          reason: awardReason(content, targetRevision),
         })
       }
     } else {
       const { rows: [removed] } = await client.query(
         `DELETE FROM iveki.reputation_awards
-         WHERE content_id = $1 AND target_revision = 0 AND awarder_id = $2
+         WHERE content_id = $1 AND target_revision = $2 AND awarder_id = $3
          RETURNING id, amount, recipient_id`,
-        [content.id, actor.id],
+        [content.id, targetRevision, actor.id],
       )
       if (removed) {
         await recordReputation(client, {
@@ -132,8 +173,8 @@ export async function changeReputationAward(db, actor, contentId, active) {
 
     const [{ rows: [totals] }, remaining] = await Promise.all([
       client.query(
-        'SELECT count(*)::int AS count FROM iveki.reputation_awards WHERE content_id = $1 AND target_revision = 0',
-        [content.id],
+        'SELECT count(*)::int AS count FROM iveki.reputation_awards WHERE content_id = $1 AND target_revision = $2',
+        [content.id, targetRevision],
       ),
       remainingAwardBudget(client, actor),
     ])
