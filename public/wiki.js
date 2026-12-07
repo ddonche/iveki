@@ -834,6 +834,47 @@ function setupContributeHelpers(root = document) {
     })
     sync()
   }
+
+  for (const form of root.querySelectorAll('.wiki-contrib-form')) {
+    if (form.dataset.contribReuseReady) continue
+    form.dataset.contribReuseReady = '1'
+    const urlInput = form.querySelector('input[name="sourceUrl"]')
+    const idInput = form.querySelector('[data-contrib-existing-source-id]')
+    const chips = [...form.querySelectorAll('[data-contrib-source-id]')]
+    if (!chips.length) continue
+
+    const syncChips = () => {
+      const currentUrl = (urlInput?.value ?? '').trim()
+      const currentId = (idInput?.value ?? '').trim()
+      for (const chip of chips) {
+        const chipUrl = chip.dataset.contribSourceUrl || ''
+        const chipId = chip.dataset.contribSourceId || ''
+        const active = chipUrl ? (currentUrl === chipUrl) : (Boolean(currentId) && currentId === chipId)
+        chip.setAttribute('aria-pressed', active ? 'true' : 'false')
+      }
+    }
+
+    for (const chip of chips) {
+      chip.addEventListener('click', () => {
+        const chipUrl = chip.dataset.contribSourceUrl || ''
+        const chipId = chip.dataset.contribSourceId || ''
+        const alreadyActive = chip.getAttribute('aria-pressed') === 'true'
+        if (chipUrl) {
+          if (urlInput) urlInput.value = alreadyActive ? '' : chipUrl
+          if (idInput) idInput.value = ''
+        } else {
+          if (urlInput) urlInput.value = ''
+          if (idInput) idInput.value = alreadyActive ? '' : chipId
+        }
+        syncChips()
+      })
+    }
+    urlInput?.addEventListener('input', () => {
+      if (idInput) idInput.value = ''
+      syncChips()
+    })
+    syncChips()
+  }
 }
 
 setupSeedBuilders()

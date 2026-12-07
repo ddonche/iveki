@@ -4691,10 +4691,12 @@ test('local account, authorization, profile and social workflows', async t => {
     })).status, 303)
     assert.match(await htmlAs(helper, helperQueueUrl), /Flute/)
 
-    // Introductions mode still includes Didgeridoo (even though infobox was filled!) and shows known facts as context
+    // Introductions mode still includes Didgeridoo (even though infobox was filled!) and shows known facts + existing article source chip
     const introQueueHtml = await htmlAs(helper, `${portalPath}/wiki/contribute?mode=intro&category=wind-instruments`)
     assert.match(introQueueHtml, /Didgeridoo/)
     assert.match(introQueueHtml, /Northern Australia/)
+    assert.match(introQueueHtml, /Reuse on this article:/)
+    assert.match(introQueueHtml, /example\.org\/didgeridoo-origin/)
     assert.match(introQueueHtml, /Sections:/)
     assert.match(introQueueHtml, /Overview · Construction/)
 

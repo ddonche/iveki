@@ -225,11 +225,27 @@ export function WikiContributePage({
                 <input id="wiki-contrib-source" type="url" name="sourceUrl" maxLength={2048}
                   placeholder="https://… (optional citation)"
                   defaultValue={currentSourceUrl} />
+                <input type="hidden" name="existingSourceId" value="" data-contrib-existing-source-id="" />
                 <label className="wiki-contrib-keep-source" title="Keep this source URL pre-filled on the next card">
                   <input type="checkbox" name="keepSource" value="1" defaultChecked={currentKeepSource} />
                   <span>Keep URL</span>
                 </label>
               </div>
+
+              {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" aria-label="Reuse an existing source from this article">
+                <span className="muted">Reuse on this article:</span>
+                <div className="wiki-contrib-reuse-chips">
+                  {task.existingSources.map(src => (
+                    <button key={src.id} type="button" className="wiki-contrib-reuse-chip"
+                      aria-pressed={src.url && src.url === currentSourceUrl ? 'true' : 'false'}
+                      data-contrib-source-id={src.id}
+                      data-contrib-source-url={src.url ?? ''}
+                      title={src.url || src.label}>
+                      <strong>[{src.number}]</strong> <span>{src.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>}
 
               <div className="wiki-contrib-footer">
                 <div className="wiki-contrib-secondary">

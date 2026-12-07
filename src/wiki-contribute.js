@@ -109,11 +109,44 @@ function normalizeSourceUrl(raw) {
   return normalized
 }
 
-function attachUrlCitation(existingCitations, url) {
+function shortSourceLabel(source) {
+  if (source.title) return source.title.length > 44 ? `${source.title.slice(0, 42)}…` : source.title
+  if (source.url) {
+    try {
+      const parsed = new URL(source.url)
+      const host = parsed.hostname.replace(/^www\./, '')
+      const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : ''
+      const combined = `${host}${path}`
+      return combined.length > 44 ? `${combined.slice(0, 42)}…` : combined
+    } catch {
+      return source.url.slice(0, 44)
+    }
+  }
+  return 'Existing source'
+}
+
+function taskExistingSources(citations) {
+  const list = Array.isArray(citations?.sources) ? citations.sources : []
+  return list.slice(0, 8).map((src, idx) => ({
+    id: src.id,
+    number: idx + 1,
+    label: shortSourceLabel(src),
+    url: src.url || null,
+  }))
+}
+
+function attachUrlCitation(existingCitations, url, existingSourceId = '') {
   const base = existingCitations && Array.isArray(existingCitations.sources)
     ? { style: existingCitations.style ?? 'numbered', sources: [...existingCitations.sources] }
     : { style: emptyCitations.style, sources: [] }
-  if (!url) return { citations: base, sourceId: null }
+  if (!url) {
+    const cleanId = inputText(existingSourceId).toLowerCase()
+    if (cleanId && uuidPattern.test(cleanId)) {
+      const matched = base.sources.find(src => src.id === cleanId)
+      if (matched) return { citations: base, sourceId: matched.id }
+    }
+    return { citations: base, sourceId: null }
+  }
   const existing = base.sources.find(src => src.kind === 'web' && src.url === url)
   if (existing) return { citations: base, sourceId: existing.id }
   if (base.sources.length >= 100) {
@@ -258,7 +291,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
       ), eligible AS (
         SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
-          r.title, r.body, r.rich_body, r.infobox,
+          r.title, r.body, r.rich_body, r.infobox, r.citations,
           cat.name AS category_name, cat.slug AS category_slug,
           local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
           origin.slug AS portal_slug, origin.name AS portal_name
@@ -307,6 +340,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         prompt: 'Write a short introduction',
         help: `Summarize what ${row.title} is in 1–3 clear sentences. This replaces the starter placeholder and moves the page to Stub.`,
         contextFacts: existingFacts,
+        existingSources: taskExistingSources(row.citations),
         headings,
         researchUrl: `https://www.google.com/search?q=${encodeURIComponent(row.title)}`,
         points: contributionModes.intro.basePoints,
@@ -325,7 +359,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
     ), scoped AS (
       SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
-        r.title, r.infobox,
+        r.title, r.infobox, r.citations,
         cat.name AS category_name, cat.slug AS category_slug,
         local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
         origin.slug AS portal_slug, origin.name AS portal_name
@@ -404,6 +438,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       prompt: row.field_label,
       help: row.field_help || `Enter the ${row.field_label} for ${row.title}.`,
       contextFacts,
+      existingSources: taskExistingSources(row.citations),
       researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${row.field_label}`)}`,
       points: contributionModes.infobox.basePoints,
       sourceBonus: contributionModes.infobox.sourceBonus,
@@ -547,6 +582,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     }
 
     const sourceUrl = normalizeSourceUrl(input.sourceUrl)
+    const existingSourceId = inputText(input.existingSourceId)
     const nextRevision = article.current_revision + 1
     let nextBody = current.body
     let nextRichBody = current.rich_body
@@ -578,7 +614,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       const alreadyFilled = boxes[boxIndex].facts.some(fact => fact.index === fieldIndex && inputText(fact.value))
       if (alreadyFilled) throw fail(409, 'Someone already filled in this field. Moving to the next task.', 'value')
 
-      const attached = attachUrlCitation(nextCitations, sourceUrl)
+      const attached = attachUrlCitation(nextCitations, sourceUrl, existingSourceId)
       nextCitations = attached.citations
       const fact = {
         label: fieldLabel,
@@ -597,7 +633,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       if (value.length < introLimits.min || value.length > introLimits.max) {
         throw fail(400, `Write an introduction between ${introLimits.min} and ${introLimits.max.toLocaleString('en-US')} characters.`, 'value')
       }
-      const attached = attachUrlCitation(nextCitations, sourceUrl)
+      const attached = attachUrlCitation(nextCitations, sourceUrl, existingSourceId)
       nextCitations = attached.citations
       nextRichBody = replaceIntroParagraph(current.rich_body, value, attached.sourceId)
       nextBody = plainTextFromDoc(nextRichBody)
@@ -628,12 +664,12 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     await client.query(`INSERT INTO iveki.wiki_contributions
         (account_id, content_id, revision, portal_id, category_id, mode, action, target_key, points, has_source)
       VALUES ($1, $2, $3, $4, $5, $6, 'submit', $7, $8, $9)`,
-    [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, points, Boolean(sourceUrl)])
+    [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, points, Boolean(sourceUrl || existingSourceId)])
 
     return {
       action: 'submit',
       points,
-      hasSource: Boolean(sourceUrl),
+      hasSource: Boolean(sourceUrl || existingSourceId),
       articleTitle: current.title,
       fieldLabel: summaryLabel,
       revision: nextRevision,
