@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 46)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 47)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -4474,6 +4474,7 @@ test('local account, authorization, profile and social workflows', async t => {
         bulkFields: [
           'Field\tDescription',
           'Name\tThe commonly recognized name of the writing system.',
+          'Script Type\tAlphabet, abjad, abugida, or syllabary.',
           'Native Name: Written in its own script, if applicable.',
           '- **Date of Origin**: Approximate date or period.',
           '| Writing Direction | Direction in which the script is written. |',
@@ -4485,9 +4486,9 @@ test('local account, authorization, profile and social workflows', async t => {
     })
     assert.equal(bulkPatternRes.status, 201)
     const bulkPattern = await bulkPatternRes.json()
-    assert.deepEqual(bulkPattern.fields, ['Name', 'Native Name', 'Date of Origin', 'Writing Direction', 'ISO 15924 Code'])
+    assert.deepEqual(bulkPattern.fields, ['Script Type', 'Native Name', 'Date of Origin', 'Writing Direction', 'ISO 15924 Code'])
     const bulkPatternHtml = await htmlAs(owner, `/p/seed-programming/wiki/patterns/writing-system`)
-    assert.match(bulkPatternHtml, /The commonly recognized name of the writing system\./)
+    assert.match(bulkPatternHtml, /Alphabet, abjad, abugida, or syllabary\./)
     assert.match(bulkPatternHtml, /Written in its own script, if applicable\./)
     assert.match(bulkPatternHtml, /Direction in which the script is written\./)
 
@@ -4614,12 +4615,12 @@ test('local account, authorization, profile and social workflows', async t => {
     const helperQueueUrl = `${portalPath}/wiki/contribute?category=wind-instruments&field=${encodeURIComponent('Place of Origin')}`
     const queueHtml = await htmlAs(helper, helperQueueUrl)
     assert.match(queueHtml, /Didgeridoo/)
-    assert.match(queueHtml, /2 tasks left/)
+    assert.match(queueHtml, /2 left/)
     assert.match(queueHtml, /https:\/\/www\.google\.com\/search\?q=/)
     const articleId = queueHtml.match(/name="articleId" value="([^"]+)"/)?.[1]
     assert.ok(articleId)
 
-    // Submit Place of Origin with a bare Source URL -> creates rev 2, attaches citation, awards +15 pts (0 reputation!)
+    // Submit Place of Origin with a bare Source URL -> creates rev 2, attaches citation, awards +2 pts (0 reputation!)
     const submitField = await sendAs(helper, `${portalPath}/wiki/contribute`, {
       mode: 'infobox',
       category: 'wind-instruments',
@@ -4637,11 +4638,11 @@ test('local account, authorization, profile and social workflows', async t => {
     })
     assert.equal(submitField.status, 303)
     const afterFieldUrl = submitField.headers.get('location')
-    assert.match(afterFieldUrl, /done=submit&pts=15/)
+    assert.match(afterFieldUrl, /done=submit&pts=2/)
     const nextQueueHtml = await htmlAs(helper, afterFieldUrl)
-    assert.match(nextQueueHtml, /\+15 pts!/)
+    assert.match(nextQueueHtml, /\+2 pts/)
     assert.match(nextQueueHtml, /Flute/)
-    assert.match(nextQueueHtml, /1 task left/)
+    assert.match(nextQueueHtml, /1 left/)
 
     // Verify Didgeridoo page renders the fact + [1] citation + References URL, and contributor's Reputation stayed 0!
     const didgeHtml = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
@@ -4651,7 +4652,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const { rows: [repRow] } = await db.query('SELECT COALESCE(sum(amount), 0)::int AS reputation FROM iveki.reputation_events WHERE account_id = $1', [helper.id])
     assert.equal(repRow.reputation, 0)
 
-    // Mark Creator as N/A on Didgeridoo -> drops out of queue and awards +2 pts
+    // Mark Creator as N/A on Didgeridoo -> drops out of queue and awards 0 pts (housekeeping, not farmable)
     const markNa = await sendAs(helper, `${portalPath}/wiki/contribute`, {
       mode: 'infobox',
       category: 'wind-instruments',
@@ -4662,7 +4663,7 @@ test('local account, authorization, profile and social workflows', async t => {
       contributionAction: 'not_applicable',
     })
     assert.equal(markNa.status, 303)
-    assert.match(markNa.headers.get('location'), /done=not_applicable&pts=2/)
+    assert.match(markNa.headers.get('location'), /done=not_applicable&pts=0/)
 
     // Skip Flute -> hides for helper, then Reset skips restores it
     const fluteId = nextQueueHtml.match(/name="articleId" value="([^"]+)"/)?.[1]
@@ -4690,10 +4691,10 @@ test('local account, authorization, profile and social workflows', async t => {
     const introQueueHtml = await htmlAs(helper, `${portalPath}/wiki/contribute?mode=intro&category=wind-instruments`)
     assert.match(introQueueHtml, /Didgeridoo/)
     assert.match(introQueueHtml, /Northern Australia/)
-    assert.match(introQueueHtml, /Planned sections:/)
+    assert.match(introQueueHtml, /Sections:/)
     assert.match(introQueueHtml, /Overview · Construction/)
 
-    // Submit intro with source URL -> replaces placeholder, preserves headings, graduates Wanted -> Stub, awards +30 pts
+    // Submit short intro with source URL -> replaces placeholder, preserves headings, graduates Wanted -> Stub, awards +6 pts (5 + 1)
     const submitIntro = await sendAs(helper, `${portalPath}/wiki/contribute`, {
       mode: 'intro',
       category: 'wind-instruments',
@@ -4705,12 +4706,26 @@ test('local account, authorization, profile and social workflows', async t => {
       contributionAction: 'submit',
     })
     assert.equal(submitIntro.status, 303)
-    assert.match(submitIntro.headers.get('location'), /done=submit&pts=30/)
+    assert.match(submitIntro.headers.get('location'), /done=submit&pts=6/)
     const introDoneHtml = await htmlAs(helper, submitIntro.headers.get('location'))
-    assert.match(introDoneHtml, /\+30 pts!/)
-    assert.match(introDoneHtml, /<strong>47<\/strong><span>Points<\/span>/)
-    assert.match(introDoneHtml, /<strong>1<\/strong><span>Infobox fields<\/span>/)
-    assert.match(introDoneHtml, /<strong>1<\/strong><span>Introductions<\/span>/)
+    assert.match(introDoneHtml, /\+6 pts/)
+    assert.match(introDoneHtml, /<strong>8<\/strong><span>Points<\/span>/)
+    assert.match(introDoneHtml, /<strong>1<\/strong><span>Infoboxes<\/span>/)
+    assert.match(introDoneHtml, /<strong>1<\/strong><span>Intros<\/span>/)
+
+    // Submit a 100+ word intro for Flute (without source) -> awards +10 pts (capped)
+    const longIntro = Array.from({ length: 105 }, (_, idx) => `word${idx + 1}`).join(' ')
+    const submitLongIntro = await sendAs(helper, `${portalPath}/wiki/contribute`, {
+      mode: 'intro',
+      category: 'wind-instruments',
+      articleId: fluteId,
+      revision: '1',
+      targetKey: 'intro',
+      value: longIntro,
+      contributionAction: 'submit',
+    })
+    assert.equal(submitLongIntro.status, 303)
+    assert.match(submitLongIntro.headers.get('location'), /done=submit&pts=10/)
 
     const didgeAfterIntro = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
     assert.match(didgeAfterIntro, /This article is a stub\./)
@@ -4719,6 +4734,47 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(didgeAfterIntro, /<h2 id="section-overview">Overview<\/h2>/)
     assert.match(didgeAfterIntro, /https:\/\/example\.org\/didgeridoo-intro/)
     assert.match(didgeAfterIntro, /https:\/\/example\.org\/didgeridoo-origin/)
+
+    // Migration 047 removes redundant Name fields from pattern revisions and re-indexes article facts
+    const legacyPatRes = await request(`${portalPath}/settings/wiki/patterns/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: [
+        ['name', 'Legacy Name Test'],
+        ['orientation', 'vertical'],
+        ['fieldLabel', 'Name'],
+        ['fieldHelp', 'Redundant name'],
+        ['fieldLabel', 'Origin'],
+        ['fieldHelp', 'Where from'],
+        ['fieldLabel', 'Material'],
+        ['fieldHelp', 'Made of'],
+      ],
+    })
+    assert.equal(legacyPatRes.status, 201)
+    const legacyPat = await legacyPatRes.json()
+    await db.query(`UPDATE iveki.wiki_article_revisions SET infobox = $2::jsonb WHERE content_id = $1 AND revision = 1`, [
+      fluteId,
+      JSON.stringify({
+        patterns: [{
+          pattern: { id: legacyPat.id, revision: 1, name: 'Legacy Name Test', orientation: 'vertical' },
+          facts: [
+            { index: 0, label: 'Name', value: 'Flute', href: null },
+            { index: 1, label: 'Origin', value: 'Worldwide', href: null },
+            { index: 2, label: 'Material', value: 'Wood', href: null },
+          ],
+        }],
+      }),
+    ])
+    const migration047 = await readFile(new URL('../migrations/047_remove_pattern_name_field.sql', import.meta.url), 'utf8')
+    await db.query(migration047)
+    const { rows: [cleanedPat] } = await db.query('SELECT fields, field_help FROM iveki.wiki_pattern_revisions WHERE pattern_id = $1 AND revision = 1', [legacyPat.id])
+    assert.deepEqual(cleanedPat.fields, ['Origin', 'Material'])
+    assert.deepEqual(cleanedPat.field_help, ['Where from', 'Made of'])
+    const { rows: [cleanedArt] } = await db.query('SELECT infobox FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = 1', [fluteId])
+    assert.deepEqual(cleanedArt.infobox.patterns[0].facts, [
+      { index: 0, label: 'Origin', value: 'Worldwide', href: null },
+      { index: 1, label: 'Material', value: 'Wood', href: null },
+    ])
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

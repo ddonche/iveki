@@ -14,31 +14,46 @@ import { wikiMediaCounts } from './wiki-stats.js'
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const placeholderPrefix = 'Planned article for '
 const introLimits = { min: 10, max: 2000 }
-const curationPoints = 2
+const curationPoints = 0
 
 export const contributionModes = {
   infobox: {
     id: 'infobox',
     label: 'Infoboxes',
-    shortLabel: 'Infobox fields',
+    shortLabel: 'Infobox field',
     description: 'Fill in missing infobox facts one field at a time.',
-    basePoints: 10,
-    sourceBonus: 5,
+    basePoints: 1,
+    sourceBonus: 1,
     enabled: true,
   },
   intro: {
     id: 'intro',
     label: 'Introductions',
-    shortLabel: 'Introductions',
+    shortLabel: 'Introduction',
     description: 'Write a short, clear introduction for articles without one.',
-    basePoints: 25,
-    sourceBonus: 5,
+    basePoints: 5,
+    longBasePoints: 10,
+    longWordThreshold: 100,
+    sourceBonus: 1,
     enabled: true,
   },
-  section: { id: 'section', label: 'Sections', shortLabel: 'Sections', description: 'Write or expand individual article sections.', basePoints: 30, sourceBonus: 5, enabled: false },
-  reference: { id: 'reference', label: 'References', shortLabel: 'References', description: 'Add sources for existing claims.', basePoints: 10, sourceBonus: 0, enabled: false },
-  verify: { id: 'verify', label: 'Verification', shortLabel: 'Verifications', description: 'Verify facts submitted by other contributors.', basePoints: 5, sourceBonus: 0, enabled: false },
-  image: { id: 'image', label: 'Images', shortLabel: 'Images', description: 'Add appropriately licensed images to articles.', basePoints: 20, sourceBonus: 0, enabled: false },
+  section: { id: 'section', label: 'Sections', shortLabel: 'Sections', description: 'Write or expand individual article sections.', basePoints: 10, sourceBonus: 1, enabled: false },
+  reference: { id: 'reference', label: 'References', shortLabel: 'References', description: 'Add sources for existing claims.', basePoints: 1, sourceBonus: 0, enabled: false },
+  verify: { id: 'verify', label: 'Verification', shortLabel: 'Verifications', description: 'Verify facts submitted by other contributors.', basePoints: 1, sourceBonus: 0, enabled: false },
+  image: { id: 'image', label: 'Images', shortLabel: 'Images', description: 'Add appropriately licensed images to articles.', basePoints: 5, sourceBonus: 0, enabled: false },
+}
+
+export function countContributionWords(text) {
+  const clean = inputText(text)
+  return clean ? clean.split(/\s+/).length : 0
+}
+
+export function introductionPoints(text, hasSource = false) {
+  const words = countContributionWords(text)
+  const base = words >= contributionModes.intro.longWordThreshold
+    ? contributionModes.intro.longBasePoints
+    : contributionModes.intro.basePoints
+  return base + (hasSource ? contributionModes.intro.sourceBonus : 0)
 }
 
 export function resolveContributionMode(value) {
@@ -201,6 +216,7 @@ export async function listMissingInfoboxFields(db, { portal = null, category = n
        AND pr.revision = (box->'pattern'->>'revision')::int
       CROSS JOIN LATERAL jsonb_array_elements_text(pr.fields) WITH ORDINALITY AS f(field_label, field_ord)
       WHERE box ? 'pattern'
+        AND lower(btrim(f.field_label)) <> 'name'
         AND NOT EXISTS (
           SELECT 1 FROM jsonb_array_elements(COALESCE(box->'facts', '[]'::jsonb)) AS fact
           WHERE (fact->>'index')::int = (f.field_ord - 1)
@@ -294,6 +310,8 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         headings,
         researchUrl: `https://www.google.com/search?q=${encodeURIComponent(row.title)}`,
         points: contributionModes.intro.basePoints,
+        maxPoints: contributionModes.intro.longBasePoints,
+        longWordThreshold: contributionModes.intro.longWordThreshold,
         sourceBonus: contributionModes.intro.sourceBonus,
       },
     }
@@ -339,6 +357,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
        AND pr.revision = (box->'pattern'->>'revision')::int
       CROSS JOIN LATERAL jsonb_array_elements_text(pr.fields) WITH ORDINALITY AS f(field_label, field_ord)
       WHERE box ? 'pattern'
+        AND lower(btrim(f.field_label)) <> 'name'
         AND ($5::text IS NULL OR lower(f.field_label) = $5)
         AND NOT EXISTS (
           SELECT 1 FROM jsonb_array_elements(COALESCE(box->'facts', '[]'::jsonb)) AS fact
@@ -584,7 +603,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       nextBody = plainTextFromDoc(nextRichBody)
       if (article.article_status === 'wanted') nextStatus = 'stub'
       summaryLabel = 'Introduction'
-      points = contributionModes.intro.basePoints + (sourceUrl ? contributionModes.intro.sourceBonus : 0)
+      points = introductionPoints(value, Boolean(sourceUrl))
     } else {
       throw fail(400, 'That contribution mode is not enabled yet.')
     }

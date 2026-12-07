@@ -789,16 +789,59 @@ function setupAutoSubmitSelects(root = document) {
     select.addEventListener('change', () => {
       const form = select.form
       if (!form) return
-      if (!select.value) window.location.assign(form.action)
-      else form.requestSubmit()
+      if ((form.method || 'get').toLowerCase() === 'get') {
+        const params = new URLSearchParams()
+        for (const [key, value] of new FormData(form).entries()) {
+          if (typeof value === 'string' && value.trim()) params.append(key, value.trim())
+        }
+        const url = new URL(form.getAttribute('action') || window.location.pathname, window.location.origin)
+        url.search = params.toString()
+        window.location.assign(url.pathname + url.search)
+        return
+      }
+      form.requestSubmit()
     })
+  }
+}
+
+function setupContributeHelpers(root = document) {
+  for (const area of root.querySelectorAll('[data-contrib-intro]')) {
+    if (area.dataset.contribReady) continue
+    area.dataset.contribReady = '1'
+    const form = area.form
+    const meter = form?.querySelector('[data-contrib-word-meter]')
+    const basePts = Number(area.dataset.basePoints) || 5
+    const longPts = Number(area.dataset.longPoints) || 10
+    const threshold = Number(area.dataset.longWords) || 100
+    const sync = () => {
+      if (!meter) return
+      const clean = area.value.trim()
+      const words = clean ? clean.split(/\s+/).length : 0
+      const earned = words >= threshold ? longPts : basePts
+      const hint = words >= threshold
+        ? `+${earned} pts`
+        : `+${earned} pts (${threshold - words} more words for +${longPts} pts)`
+      meter.textContent = `${words} ${words === 1 ? 'word' : 'words'} · ${hint}`
+    }
+    area.addEventListener('input', sync)
+    area.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && form) {
+        event.preventDefault()
+        const submitBtn = form.querySelector('button[name="contributionAction"][value="submit"]')
+        if (submitBtn) form.requestSubmit(submitBtn)
+        else form.requestSubmit()
+      }
+    })
+    sync()
   }
 }
 
 setupSeedBuilders()
 setupAutoSubmitSelects()
+setupContributeHelpers()
 document.addEventListener('iveki:settings-workspace', event => {
   setupPatternBuilders(event.detail ?? document)
   setupSeedBuilders(event.detail ?? document)
   setupAutoSubmitSelects(event.detail ?? document)
+  setupContributeHelpers(event.detail ?? document)
 })

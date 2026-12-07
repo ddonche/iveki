@@ -154,7 +154,8 @@ export function parseBulkPatternFields(raw) {
     help = inputText(help)
     if (label) entries.push([label, help])
   }
-  return entries
+  const withoutRedundantName = entries.filter(([label]) => label.toLowerCase() !== 'name')
+  return withoutRedundantName.length ? withoutRedundantName : entries
 }
 
 function patternDraft(input, previous) {
