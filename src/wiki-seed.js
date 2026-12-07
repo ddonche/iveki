@@ -4,6 +4,7 @@ import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticlePath, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
+import { articlePatternLimit, canUsePattern, findPattern, patternAddress } from './wiki-patterns.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const maxSeedEntries = 5000
@@ -30,21 +31,30 @@ function splitHeadings(raw) {
     .filter(Boolean)
 }
 
+function splitPatterns(raw) {
+  const parts = Array.isArray(raw)
+    ? raw.flatMap(item => String(item ?? '').split(/[\r\n,]+/))
+    : String(raw ?? '').split(/[\r\n,]+/)
+  return [...new Set(parts.map(part => inputText(part)).filter(Boolean))]
+}
+
 export function seedGroupsFromInput(input) {
   const names = listValues(input?.seedCategory)
   const lists = listValues(input?.seedTitles)
   const headingLists = listValues(input?.seedHeadings)
-  const count = Math.max(names.length, lists.length, headingLists.length)
+  const patternLists = listValues(input?.seedPatterns)
+  const count = Math.max(names.length, lists.length, headingLists.length, patternLists.length)
   if (!count) return []
   return Array.from({ length: count }, (_, index) => ({
     category: inputText(names[index] ?? '').slice(0, 80),
     titles: typeof lists[index] === 'string' ? lists[index].replace(/\r\n?/g, '\n') : '',
     headings: typeof headingLists[index] === 'string' ? headingLists[index].replace(/\r\n?/g, '\n') : '',
+    patterns: splitPatterns(patternLists[index] ?? ''),
   }))
 }
 
 export function seedGroupsFromStored(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) return [{ category: '', titles: '', headings: '' }]
+  if (typeof raw !== 'string' || !raw.trim()) return [{ category: '', titles: '', headings: '', patterns: [] }]
   try {
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.length) {
@@ -52,6 +62,7 @@ export function seedGroupsFromStored(raw) {
         category: inputText(group?.category ?? '').slice(0, 80),
         titles: typeof group?.titles === 'string' ? group.titles : '',
         headings: typeof group?.headings === 'string' ? group.headings : '',
+        patterns: splitPatterns(group?.patterns ?? []),
       }))
     }
   } catch {}
@@ -66,16 +77,16 @@ export function seedGroupsFromStored(raw) {
           : value && typeof value === 'object'
             ? Object.keys(value).filter(key => !groupMetaKeys.has(key))
             : []
-        if (name.trim() || titles.length) groups.push({ category: name.trim().slice(0, 80), titles: titles.join('\n'), headings: '' })
+        if (name.trim() || titles.length) groups.push({ category: name.trim().slice(0, 80), titles: titles.join('\n'), headings: '', patterns: [] })
       }
       if (groups.length) return groups
     }
   } catch {}
-  return [{ category: '', titles: '', headings: '' }]
+  return [{ category: '', titles: '', headings: '', patterns: [] }]
 }
 
 function parseSeedPlan({ groups, portal }) {
-  const active = groups.filter(group => group.category.trim() || group.titles.trim() || (group.headings ?? '').trim())
+  const active = groups.filter(group => group.category.trim() || group.titles.trim() || (group.headings ?? '').trim() || (group.patterns?.length ?? 0) > 0)
   if (!active.length) throw fail(400, 'Add at least one category and article title before previewing.', 'seedTitles')
 
   const plannedGroups = []
@@ -87,8 +98,12 @@ function parseSeedPlan({ groups, portal }) {
     const groupName = inputText(group.category).slice(0, 80)
     const titles = splitTitles(group.titles)
     const headings = splitHeadings(group.headings)
+    const patterns = splitPatterns(group.patterns ?? [])
     if (headings.length > maxTemplateHeadings) {
       throw fail(400, `Use up to ${maxTemplateHeadings} template headings per category.`, 'seedHeadings')
+    }
+    if (patterns.length > articlePatternLimit) {
+      throw fail(400, `Attach up to ${articlePatternLimit} patterns per category.`, 'seedPatterns')
     }
     for (const heading of headings) {
       if (heading.length > 120) {
@@ -99,7 +114,7 @@ function parseSeedPlan({ groups, portal }) {
       throw fail(400, 'Enter a portal category name for each group of articles.', 'seedCategory')
     }
     if (!titles.length) continue
-    if (groupName) plannedGroups.push({ name: groupName, description: '', headings })
+    if (groupName) plannedGroups.push({ name: groupName, description: '', headings, patterns })
 
     for (const title of titles) {
       if (title.length > 150) {
@@ -110,7 +125,7 @@ function parseSeedPlan({ groups, portal }) {
       if (seenSlugs.has(slug) || seenTitles.has(titleKey)) continue
       seenSlugs.add(slug)
       seenTitles.add(titleKey)
-      entries.push({ title, slug, groupName, headings })
+      entries.push({ title, slug, groupName, headings, patterns })
       if (entries.length > maxSeedEntries) {
         throw fail(400, `Seed up to ${maxSeedEntries.toLocaleString('en-US')} articles at a time.`, 'seedTitles')
       }
@@ -121,6 +136,38 @@ function parseSeedPlan({ groups, portal }) {
     throw fail(400, 'Enter at least one article title to create.', 'seedTitles')
   }
   return { groups: plannedGroups, entries, cleanGroups: active }
+}
+
+async function resolveSeedPatterns(db, entries, portal) {
+  const unique = [...new Set(entries.flatMap(entry => entry.patterns ?? []))]
+  const resolved = new Map()
+  for (const raw of unique) {
+    const address = patternAddress(raw)
+    const template = address && await findPattern(db, address.id, address.revision)
+    if (!canUsePattern(template, portal?.id)) {
+      throw fail(400, 'Choose an available infobox pattern.', 'seedPatterns')
+    }
+    resolved.set(raw, template)
+  }
+  return resolved
+}
+
+function seedInfoboxFor(patternAddresses, resolvedPatterns) {
+  if (!patternAddresses?.length) return null
+  return {
+    patterns: patternAddresses.map(raw => {
+      const template = resolvedPatterns.get(raw)
+      return {
+        facts: [],
+        pattern: {
+          id: template.id,
+          revision: template.revision,
+          name: template.name,
+          orientation: template.orientation,
+        },
+      }
+    }),
+  }
 }
 
 function starterContent(title, headings = []) {
@@ -176,7 +223,10 @@ async function loadExistingScope(db, portal) {
 export async function previewWikiSeed(db, { portal, groups, categoryId, subcategoryId }) {
   const plan = parseSeedPlan({ groups, portal })
   await resolveDefaultSiteCategory(db, categoryId, subcategoryId)
-  const existing = await loadExistingScope(db, portal)
+  const [existing, resolvedPatterns] = await Promise.all([
+    loadExistingScope(db, portal),
+    resolveSeedPatterns(db, plan.entries, portal),
+  ])
 
   const categoriesToCreate = []
   if (portal) {
@@ -197,7 +247,10 @@ export async function previewWikiSeed(db, { portal, groups, categoryId, subcateg
       skipped.push({ title: entry.title, slug: match.slug, href: wikiArticlePath(match) })
       continue
     }
-    toCreate.push(entry)
+    toCreate.push({
+      ...entry,
+      patternNames: (entry.patterns ?? []).map(raw => resolvedPatterns.get(raw).name),
+    })
   }
 
   return { categoriesToCreate, toCreate, skipped }
@@ -215,6 +268,7 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
 
     const plan = parseSeedPlan({ groups, portal })
     const siteCatId = await resolveDefaultSiteCategory(client, categoryId, subcategoryId)
+    const resolvedPatterns = await resolveSeedPatterns(client, plan.entries, portal)
 
     if (portal) {
       await client.query('UPDATE iveki.portals SET wiki_seed_yaml = $2 WHERE id = $1',
@@ -253,12 +307,14 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
         ? existing.portalCategoriesByName.get(entry.groupName.toLowerCase())?.id ?? null
         : null
       const { body, richBody } = starterContent(entry.title, entry.headings)
+      const infobox = seedInfoboxFor(entry.patterns, resolvedPatterns)
       batch.push({
         id: randomUUID(),
         slug: entry.slug,
         title: entry.title,
         body,
         richBody: JSON.stringify(richBody),
+        infobox: infobox ? JSON.stringify(infobox) : null,
         portalCatId,
       })
       existing.bySlug.set(entry.slug, { slug: entry.slug, address_scope: addressScope, article_status: 'wanted' })
@@ -294,9 +350,9 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
         await client.query(
           `INSERT INTO iveki.wiki_article_revisions
              (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
-           SELECT id, 1, $2, title, body, rich_body::jsonb, NULL, '{"style":"numbered","sources":[]}'::jsonb, 0, 0
-           FROM unnest($1::uuid[], $3::text[], $4::text[], $5::text[]) AS t(id, title, body, rich_body)`,
-          [keptIds, actor.id, kept.map(item => item.title), kept.map(item => item.body), kept.map(item => item.richBody)],
+           SELECT id, 1, $2, title, body, rich_body::jsonb, infobox::jsonb, '{"style":"numbered","sources":[]}'::jsonb, 0, 0
+           FROM unnest($1::uuid[], $3::text[], $4::text[], $5::text[], $6::text[]) AS t(id, title, body, rich_body, infobox)`,
+          [keptIds, actor.id, kept.map(item => item.title), kept.map(item => item.body), kept.map(item => item.richBody), kept.map(item => item.infobox)],
         )
         await client.query(
           `INSERT INTO iveki.wiki_article_categories (content_id, category_id, is_primary)

@@ -13,7 +13,7 @@ import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
 import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
-import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
+import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
@@ -279,13 +279,30 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const sourceInput = draft ? draft.source : req.query.source
     const source = !pattern && await findPatternReference(db, sourceInput)
     if (!pattern && inputText(sourceInput) && !canUsePattern(source, portal.id)) throw fail(404, 'That source pattern is unavailable.')
+    const wantsJson = req.method === 'POST' && Boolean(req.get('accept')?.includes('application/json'))
     let error
     if (draft) {
       try {
         const saved = await savePattern(db, actor, portal, pattern, draft)
+        if (wantsJson) {
+          return res.status(201).json({
+            id: saved.id,
+            revision: saved.revision,
+            address: `${saved.id}/${saved.revision}`,
+            name: saved.name,
+            orientation: saved.orientation,
+            fields: saved.fields,
+            fieldCount: saved.fields.length,
+            hasImage: saved.has_image,
+            shared: saved.shared,
+            portalSlug: saved.portal_slug,
+            portalName: portalReference(saved.portal_slug),
+          })
+        }
         return res.redirect(303, workspace ? base : wikiPatternPath(saved))
       } catch (failure) {
         if (!failure.field) throw failure
+        if (wantsJson) return res.status(failure.status ?? 400).json({ message: failure.message, field: failure.field })
         error = failure
       }
     }
@@ -525,9 +542,11 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     if (portal && !portal.wiki_enabled) {
       return wikiPage(res, 'Seed wiki', <PortalWikiDisabled portal={portal} wikiPanel="seed" title="Seed wiki" />)
     }
-    const [categories, portalCategories] = await Promise.all([
+    const [categories, portalCategories, availableSeedPatterns, creatablePortals] = await Promise.all([
       wikiCategories(db),
       portal ? wikiCategories(db, portal) : [],
+      listSeedPatterns(db, portal?.id),
+      portal ? [] : patternPortals(db, actor),
     ])
     const posted = req.method === 'POST' ? req.body ?? {} : undefined
     const groups = posted ? seedGroupsFromInput(posted) : seedGroupsFromStored(portal?.wiki_seed_yaml)
@@ -554,7 +573,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         error = failure
       }
     }
-    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, portalCategories, groups, draft: posted, preview, error }} />, error?.status)
+    return wikiPage(res, 'Seed wiki', <WikiSeedPage {...{ portal, categories, portalCategories, patterns: availableSeedPatterns, creatablePortals, groups, draft: posted, preview, error }} />, error?.status)
   }
 
   app.get([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)

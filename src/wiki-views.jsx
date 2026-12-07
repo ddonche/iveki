@@ -431,7 +431,7 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
   const showImage = pattern ? pattern.has_image : address === 'legacy'
   return <Panel as="details" className="wiki-infobox-fields" data-wiki-infobox="" data-slot={slot} data-upload-mode={mode}
     data-max-facts={infoboxLimits.facts} data-pattern-portal={patternPortalSlug ?? ''}
-    open={Boolean(error?.field?.startsWith('infobox'))}>
+    open={Boolean(error?.field?.startsWith('infobox')) || Boolean(pattern && !image && !facts.length)}>
     <summary>
       <span data-pattern-row-name="">{pattern?.name ?? (useLegacy ? 'Custom infobox' : 'Choose a pattern')}</span>
       <span className="field-message" data-pattern-row-placement="">{address ? patternPlacement(pattern?.orientation) : ''}</span>
@@ -985,6 +985,9 @@ function ArticleStatusAdmonition({ item, portal, canEdit, archived }) {
   const isWanted = item.article_status === 'wanted'
   const listHref = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
   const listLabel = isWanted ? 'Wanted pages' : 'Stub pages'
+  const attachedPatterns = isWanted
+    ? articlePatterns(item.infobox).map(box => box.pattern?.name).filter(Boolean)
+    : []
   return <aside className={`wiki-admonition wiki-admonition-${item.article_status}`} role="note"
     aria-label={isWanted ? 'Wanted page notice' : 'Stub article notice'}>
     <div className="wiki-admonition-icon" aria-hidden="true">
@@ -996,6 +999,10 @@ function ArticleStatusAdmonition({ item, portal, canEdit, archived }) {
         ? 'It is planned for this wiki and ready to be written. You can help the wiki by writing this article.'
         : 'You can help this wiki by adding more detail, examples, or references.'}
       </p>
+      {attachedPatterns.length > 0 && <p className="wiki-admonition-patterns">
+        <strong>{attachedPatterns.length === 1 ? 'Starter pattern:' : 'Starter patterns:'}</strong>{' '}
+        {attachedPatterns.join(', ')}
+      </p>}
       <div className="wiki-admonition-actions">
         {!archived && canEdit && <Action href={articleActionPath(item, 'edit')} size="small" tone={isWanted ? 'primary' : 'secondary'} icon="edit">
           {isWanted ? 'Write this article' : 'Expand article'}
@@ -1140,7 +1147,85 @@ export function WikiMaintenancePage({ portal, status, items, counts, letterCount
   </div>
 }
 
-function SeedGroupCard({ portal, group, canRemove }) {
+function seedPatternOptionLabel(pattern, isLocal) {
+  const fields = Array.isArray(pattern.fields) ? pattern.fields.length : 0
+  const origin = pattern.portal_slug ? portalReference(pattern.portal_slug) : pattern.portal_name
+  const details = `${fields} ${fields === 1 ? 'field' : 'fields'}`
+  return isLocal || !origin ? `${pattern.name} (${details})` : `${pattern.name} (${details}) · ${origin}`
+}
+
+function SeedPatternFieldRow() {
+  return <div className="wiki-pattern-field" data-pattern-field="">
+    <div className="wiki-pattern-field-inputs">
+      <input name="fieldLabel" aria-label="Field label" placeholder="Field label" maxLength={infoboxLimits.label} />
+      <input name="fieldHelp" aria-label="Optional helper text" placeholder="Optional helper text" maxLength={infoboxLimits.help} />
+    </div>
+    <Action type="button" size="small" icon="arrowUp" aria-label="Move field up" title="Move field up" data-move-field="up" disabled />
+    <Action type="button" size="small" icon="arrowDown" aria-label="Move field down" title="Move field down" data-move-field="down" disabled />
+    <Action type="button" size="small" icon="close" aria-label="Remove field" title="Remove field" data-remove-field="" disabled />
+  </div>
+}
+
+function SeedPatternDialog({ portal, creatablePortals = [] }) {
+  return <dialog className="content-dialog wiki-seed-pattern-dialog" data-seed-pattern-dialog="" aria-labelledby="seed-pattern-dialog-title">
+    <Panel className="form-card">
+      <h2 id="seed-pattern-dialog-title">Create infobox pattern</h2>
+      <p className="muted">Saves to your wiki and attaches blank fields to this seed group so contributors can fill them in.</p>
+      <p className="form-error" role="alert" data-seed-pattern-error="" hidden />
+      <form data-seed-pattern-form="" data-pattern-builder="" data-max-fields={infoboxLimits.facts} data-portal-slug={portal?.slug ?? ''}>
+        {!portal && <label className="field">Owner portal
+          <select name="portalSlug" required defaultValue={creatablePortals[0]?.slug ?? ''}>
+            {creatablePortals.map(item => <option key={item.slug} value={item.slug}>{portalReference(item.slug)}</option>)}
+          </select>
+        </label>}
+        <label className="field">Pattern name
+          <input name="name" maxLength={80} required placeholder="e.g. Programming Language" />
+        </label>
+        <label className="field">Description <span className="field-message">Optional</span>
+          <textarea name="description" rows={2} maxLength={400} />
+        </label>
+        <label className="field">Layout
+          <select name="orientation" defaultValue="vertical">
+            <option value="vertical">Vertical · {patternPlacement('vertical')}</option>
+            <option value="horizontal">Horizontal · {patternPlacement('horizontal')}</option>
+          </select>
+        </label>
+        <fieldset className="wiki-infobox-facts">
+          <legend>Pattern fields</legend>
+          <div className="wiki-infobox-fact-list" data-pattern-fields="">
+            <SeedPatternFieldRow />
+            <SeedPatternFieldRow />
+            <SeedPatternFieldRow />
+          </div>
+          <template data-pattern-field-template=""><SeedPatternFieldRow /></template>
+          <Action type="button" size="small" icon="plus" data-add-field="">Add field</Action>
+        </fieldset>
+        <label className="wiki-pattern-check">
+          <input type="checkbox" name="hasImage" value="yes" defaultChecked />
+          Allow an image at the top of the pattern
+        </label>
+        {portal ? <label className="wiki-pattern-check">
+          <input type="checkbox" name="shared" value="yes" />
+          Share in the site-wide Wiki pattern library
+        </label> : <label className="wiki-pattern-check">
+          <input type="hidden" name="shared" value="yes" />
+          <input type="checkbox" checked disabled />
+          Shared in the site-wide Wiki pattern library (required for site-wide seeding)
+        </label>}
+        <EditorActions>
+          <Action type="button" data-cancel-seed-pattern="">Cancel</Action>
+          <Action type="submit" tone="primary" data-submit-seed-pattern="">Create &amp; attach pattern</Action>
+        </EditorActions>
+      </form>
+    </Panel>
+  </dialog>
+}
+
+function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false, canRemove }) {
+  const selected = Array.isArray(group?.patterns) ? group.patterns : []
+  const byAddress = new Map(patterns.map(item => [`${item.id}/${item.revision}`, item]))
+  const localPatterns = portal ? patterns.filter(item => item.portal_id === portal.id) : []
+  const sharedPatterns = portal ? patterns.filter(item => item.portal_id !== portal.id) : patterns
   return <Panel className="wiki-seed-group" data-seed-group="">
     <div className="wiki-seed-group-header">
       <label className="field">
@@ -1152,6 +1237,39 @@ function SeedGroupCard({ portal, group, canRemove }) {
       </label>
       <Action type="button" size="small" icon="close" data-remove-seed-group=""
         aria-label="Remove category" title="Remove category" hidden={!canRemove} />
+    </div>
+    <div className="wiki-seed-patterns" data-seed-patterns="" data-limit={articlePatternLimit}>
+      <span className="wiki-seed-patterns-label">Infobox patterns <span className="field-message">Optional — attached blank to every seeded page</span></span>
+      <input type="hidden" name="seedPatterns" defaultValue={selected.join(',')} data-seed-patterns-value="" />
+      <div className="wiki-seed-pattern-chips" data-seed-pattern-chips="" hidden={!selected.length}>
+        {selected.map(address => {
+          const item = byAddress.get(address)
+          const label = item ? item.name : address
+          return <span key={address} className="wiki-seed-pattern-chip" data-seed-pattern-chip={address}>
+            <span>{label}</span>
+            <button type="button" className="wiki-seed-pattern-remove" data-remove-seed-pattern={address}
+              aria-label={`Remove pattern ${label}`}>×</button>
+          </span>
+        })}
+      </div>
+      <div className="wiki-seed-pattern-controls">
+        <select aria-label="Attach infobox pattern" data-seed-pattern-select="" defaultValue="">
+          <option value="">Attach an existing pattern…</option>
+          {portal && <optgroup label="This portal" data-seed-pattern-group="local">
+            {localPatterns.map(item => <option key={item.id} value={`${item.id}/${item.revision}`} data-pattern-name={item.name}>
+              {seedPatternOptionLabel(item, true)}
+            </option>)}
+          </optgroup>}
+          <optgroup label="Shared library" data-seed-pattern-group="shared">
+            {sharedPatterns.map(item => <option key={item.id} value={`${item.id}/${item.revision}`} data-pattern-name={item.name}>
+              {seedPatternOptionLabel(item, false)}
+            </option>)}
+          </optgroup>
+        </select>
+        {canCreatePattern && <Action type="button" size="small" icon="plus" data-open-seed-pattern-dialog="">
+          New pattern
+        </Action>}
+      </div>
     </div>
     <div className="wiki-seed-group-fields">
       <label className="field">
@@ -1170,15 +1288,16 @@ function SeedGroupCard({ portal, group, canRemove }) {
   </Panel>
 }
 
-export function WikiSeedPage({ portal, categories, portalCategories = [], groups, draft, preview, error }) {
+export function WikiSeedPage({ portal, categories, portalCategories = [], patterns = [], creatablePortals = [], groups, draft, preview, error }) {
   const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
-  const list = groups?.length ? groups : [{ category: '', titles: '', headings: '' }]
+  const list = groups?.length ? groups : [{ category: '', titles: '', headings: '', patterns: [] }]
+  const canCreatePattern = Boolean(portal || creatablePortals.length > 0)
   const previewLimit = 200
   const previewItems = preview?.toCreate.slice(0, previewLimit) ?? []
   const previewOverflow = (preview?.toCreate.length ?? 0) - previewItems.length
   const content = <Panel className="form-card wiki-seed-card">
     <PageHeading title="Seed wiki"
-      description="Quickly queue up Wanted pages by category with optional starter section headings. Existing articles are never overwritten."
+      description="Quickly queue up Wanted pages by category with optional starter section headings and blank infobox patterns. Existing articles are never overwritten."
       actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
     {error && <p className="form-error" role="alert">{error.message}</p>}
     <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-builder="">
@@ -1212,8 +1331,12 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
           <ul className="wiki-seed-preview-grid">
             {previewItems.map(entry => <li key={entry.slug}>
               <strong>{entry.title}</strong>
-              {(entry.groupName || entry.headings?.length > 0) && <small className="muted">
-                {[entry.groupName, entry.headings?.length ? `${entry.headings.length} ${entry.headings.length === 1 ? 'heading' : 'headings'}` : ''].filter(Boolean).join(' · ')}
+              {(entry.groupName || entry.headings?.length > 0 || entry.patternNames?.length > 0) && <small className="muted">
+                {[
+                  entry.groupName,
+                  entry.headings?.length ? `${entry.headings.length} ${entry.headings.length === 1 ? 'heading' : 'headings'}` : '',
+                  entry.patternNames?.length ? `Pattern: ${entry.patternNames.join(', ')}` : '',
+                ].filter(Boolean).join(' · ')}
               </small>}
             </li>)}
           </ul>
@@ -1238,10 +1361,12 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
         {portalCategories.map(cat => <option key={cat.id} value={cat.name} />)}
       </datalist>}
       <div className="wiki-seed-groups" data-seed-groups="">
-        {list.map((group, index) => <SeedGroupCard key={index} portal={portal} group={group} canRemove={list.length > 1} />)}
+        {list.map((group, index) => <SeedGroupCard key={index} portal={portal} group={group}
+          patterns={patterns} canCreatePattern={canCreatePattern} canRemove={list.length > 1} />)}
       </div>
       <template data-seed-group-template="">
-        <SeedGroupCard portal={portal} group={{ category: '', titles: '', headings: '' }} canRemove />
+        <SeedGroupCard portal={portal} group={{ category: '', titles: '', headings: '', patterns: [] }}
+          patterns={patterns} canCreatePattern={canCreatePattern} canRemove />
       </template>
       <EditorActions>
         <Action type="button" icon="plus" data-add-seed-group="">
@@ -1255,6 +1380,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], groups
         )}
       </EditorActions>
     </form>
+    {canCreatePattern && <SeedPatternDialog portal={portal} creatablePortals={creatablePortals} />}
   </Panel>
 
   if (portal) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="seed">{content}</PortalSettingsShell>

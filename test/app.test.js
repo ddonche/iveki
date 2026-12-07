@@ -4297,6 +4297,111 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(writtenHtml, /high-performance Python web framework/)
     assert.match(await htmlAs(null, `${portalPath}/wiki`), /FastAPI/)
     assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(242\)/)
+
+    // 6. Create a pattern inline via JSON during seeding, attach it blank to seeded wanted pages,
+    //    verify Wanted notice + editor pre-load + filling in values on publish
+    const badInlinePattern = await request(`${portalPath}/settings/wiki/patterns/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: { name: 'Empty Pattern', orientation: 'vertical', fieldLabel: '' },
+    })
+    assert.equal(badInlinePattern.status, 400)
+    const badPatternBody = await badInlinePattern.json()
+    assert.match(badPatternBody.message, /Add between 1 and 24 fields/)
+
+    const createdPatternRes = await request(`${portalPath}/settings/wiki/patterns/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: [
+        ['name', 'Programming Language'],
+        ['description', 'Key facts for a programming language'],
+        ['orientation', 'vertical'],
+        ['fieldLabel', 'Paradigm'],
+        ['fieldHelp', 'e.g. Imperative, functional'],
+        ['fieldLabel', 'First appeared'],
+        ['fieldHelp', 'Year introduced'],
+        ['hasImage', 'yes'],
+      ],
+    })
+    assert.equal(createdPatternRes.status, 201)
+    const createdPattern = await createdPatternRes.json()
+    assert.equal(createdPattern.name, 'Programming Language')
+    assert.equal(createdPattern.fieldCount, 2)
+    assert.match(createdPattern.address, /^[0-9a-f-]+\/1$/i)
+
+    const seedPageWithPattern = await htmlAs(owner, `${portalPath}/settings/wiki/seed`)
+    assert.match(seedPageWithPattern, /data-open-seed-pattern-dialog/)
+    assert.match(seedPageWithPattern, /data-seed-pattern-dialog/)
+    assert.match(seedPageWithPattern, new RegExp(`value="${createdPattern.address}"[^>]*>Programming Language \\(2 fields\\)<`))
+
+    // Preview & apply seed with the blank pattern attached
+    const patternSeedForm = [
+      ['categoryId', comp.id],
+      ['seedCategory', 'Languages'],
+      ['seedTitles', 'Odin\nZig'],
+      ['seedHeadings', 'Overview\nSyntax'],
+      ['seedPatterns', createdPattern.address],
+    ]
+    const patternPreviewRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ...patternSeedForm, ['seedAction', 'preview'],
+    ])
+    assert.equal(patternPreviewRes.status, 200)
+    const patternPreviewHtml = await patternPreviewRes.text()
+    assert.match(patternPreviewHtml, /Pattern: Programming Language/)
+
+    const patternApplyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ...patternSeedForm, ['seedAction', 'apply'],
+    ])
+    assert.equal(patternApplyRes.status, 303)
+    assert.match(patternApplyRes.headers.get('location'), /seeded=2&skipped=0/)
+
+    // Seeded wanted page hides empty infobox box, notes the starter pattern in the Wanted banner,
+    // and pre-loads the blank pattern open in /edit!
+    const odinPath = `${portalPath}/wiki/odin`
+    const odinWantedHtml = await htmlAs(writer, odinPath)
+    assert.match(odinWantedHtml, /Starter pattern:<\/strong> Programming Language/)
+    assert.doesNotMatch(odinWantedHtml, /class="wiki-infobox"/)
+
+    const odinId = await wikiId(odinPath)
+    const odinEditHtml = await htmlAs(writer, `/wiki/${odinId}/edit`)
+    assert.match(odinEditHtml, /<details class="card ui-panel wiki-infobox-fields"[^>]*open=""/)
+    assert.match(odinEditHtml, /Programming Language/)
+    assert.match(odinEditHtml, /Paradigm/)
+    assert.match(odinEditHtml, /First appeared/)
+    assert.match(odinEditHtml, /e\.g\. Imperative, functional/)
+
+    // Saved seed config persists the attached pattern chip when revisiting Seed settings
+    const persistedSeedHtml = await htmlAs(owner, `${portalPath}/settings/wiki/seed`)
+    assert.match(persistedSeedHtml, new RegExp(`data-seed-pattern-chip="${createdPattern.address}"`))
+
+    // Filling in the pre-loaded blank pattern on /edit graduates Odin with a populated infobox
+    assert.equal((await sendAs(writer, `/wiki/${odinId}/edit`, [
+      ['title', 'Odin'],
+      ['body', 'Odin is a general-purpose programming language with distinct typing built for high performance.'],
+      ['categoryId', comp.id],
+      ['articleStatus', 'published'],
+      ['revision', '1'],
+      ['articlePatterns', 'yes'],
+      ['articlePatternSlot', '0'],
+      ['pattern.0.infoboxPattern', createdPattern.address],
+      ['pattern.0.infoboxValue', 'Procedural, data-oriented'],
+      ['pattern.0.infoboxValue', '2016'],
+    ])).status, 303)
+    const odinPublishedHtml = await htmlAs(null, odinPath)
+    assert.match(odinPublishedHtml, /class="[^"]*wiki-infobox/)
+    assert.match(odinPublishedHtml, /Procedural, data-oriented/)
+    assert.match(odinPublishedHtml, /2016/)
+
+    // Rejects unavailable pattern UUID during seed preview
+    const badSeedPatternRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ['categoryId', comp.id],
+      ['seedCategory', 'Languages'],
+      ['seedTitles', 'Nim'],
+      ['seedPatterns', `${randomUUID()}/1`],
+      ['seedAction', 'preview'],
+    ])
+    assert.equal(badSeedPatternRes.status, 400)
+    assert.match(await badSeedPatternRes.text(), /Choose an available infobox pattern/)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

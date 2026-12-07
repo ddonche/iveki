@@ -65,6 +65,15 @@ export async function availablePatterns(db, portalId, query, { localOnly = false
   return { items: rows.slice(0, 40), next: rows[40] ? rows[39].id : null }
 }
 
+export async function listSeedPatterns(db, portalId) {
+  const { rows } = await db.query(`SELECT ${patternColumns}
+    FROM iveki.wiki_patterns p ${currentJoin} ${originJoin}
+    WHERE (($1::uuid = p.portal_id AND portal.wiki_enabled) OR p.shared)
+    ORDER BY (p.portal_id = $1::uuid) DESC NULLS LAST, lower(r.name) ASC, p.id ASC
+    LIMIT 200`, [portalId ?? null])
+  return rows
+}
+
 export async function findPatternReference(db, value) {
   const legacy = patternAddress(value)
   if (legacy) return findPattern(db, legacy.id, legacy.revision)
@@ -176,6 +185,18 @@ export function savePattern(db, actor, portal, existing, input) {
     }
     await client.query(`INSERT INTO iveki.wiki_pattern_revisions (pattern_id, revision, name, description, fields, has_image, orientation, field_help)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [identity.id, revision, writing.name, writing.description, JSON.stringify(writing.fields), writing.hasImage, writing.orientation, JSON.stringify(writing.fieldHelp)])
-    return identity
+    return {
+      ...identity,
+      revision,
+      name: writing.name,
+      description: writing.description,
+      fields: writing.fields,
+      field_help: writing.fieldHelp,
+      orientation: writing.orientation,
+      has_image: writing.hasImage,
+      shared: writing.shared,
+      portal_slug: portal.slug,
+      portal_name: portal.name,
+    }
   })
 }

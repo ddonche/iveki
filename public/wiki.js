@@ -301,6 +301,8 @@ for (const panel of document.querySelectorAll('[data-article-patterns]')) {
 
 export function setupPatternBuilders(root = document) {
   for (const form of root.querySelectorAll('[data-pattern-builder]')) {
+    if (form.dataset.patternBuilderReady) continue
+    form.dataset.patternBuilderReady = '1'
     const fields = form.querySelector('[data-pattern-fields]')
     const template = form.querySelector('[data-pattern-field-template]')
     const add = form.querySelector('[data-add-field]')
@@ -474,6 +476,12 @@ function setupSeedBuilders(root = document) {
     const container = form.querySelector('[data-seed-groups]')
     const add = form.querySelector('[data-add-seed-group]')
     const template = form.querySelector('[data-seed-group-template]')
+    const dialog = form.parentElement?.querySelector('[data-seed-pattern-dialog]')
+    const patternForm = dialog?.querySelector('[data-seed-pattern-form]')
+    const patternError = dialog?.querySelector('[data-seed-pattern-error]')
+    const patternCancel = dialog?.querySelector('[data-cancel-seed-pattern]')
+    const patternSubmit = dialog?.querySelector('[data-submit-seed-pattern]')
+    let activePatternGroup = null
 
     function syncRemoveButtons() {
       const groups = [...container.querySelectorAll('[data-seed-group]')]
@@ -483,13 +491,119 @@ function setupSeedBuilders(root = document) {
       }
     }
 
+    function readGroupPatterns(group) {
+      const hidden = group.querySelector('[data-seed-patterns-value]')
+      return (hidden?.value ?? '').split(',').map(part => part.trim()).filter(Boolean)
+    }
+
+    function writeGroupPatterns(group, list) {
+      const hidden = group.querySelector('[data-seed-patterns-value]')
+      const chips = group.querySelector('[data-seed-pattern-chips]')
+      if (hidden) hidden.value = list.join(',')
+      if (chips) chips.hidden = list.length === 0
+    }
+
+    function attachPatternToGroup(group, address, label) {
+      if (!group || !address) return
+      const box = group.querySelector('[data-seed-patterns]')
+      const limit = Number(box?.dataset.limit || 12)
+      const list = readGroupPatterns(group)
+      if (list.includes(address) || list.length >= limit) return
+      list.push(address)
+      const chips = group.querySelector('[data-seed-pattern-chips]')
+      if (chips) {
+        const chip = document.createElement('span')
+        chip.className = 'wiki-seed-pattern-chip'
+        chip.dataset.seedPatternChip = address
+        const text = document.createElement('span')
+        text.textContent = label
+        const removeBtn = document.createElement('button')
+        removeBtn.type = 'button'
+        removeBtn.className = 'wiki-seed-pattern-remove'
+        removeBtn.dataset.removeSeedPattern = address
+        removeBtn.setAttribute('aria-label', `Remove pattern ${label}`)
+        removeBtn.textContent = '×'
+        chip.append(text, removeBtn)
+        chips.append(chip)
+      }
+      writeGroupPatterns(group, list)
+    }
+
+    function addOptionToSelect(select, created) {
+      if (!select) return
+      const existing = [...select.options].find(opt => opt.value === created.address)
+      if (existing) return
+      const opt = document.createElement('option')
+      opt.value = created.address
+      opt.dataset.patternName = created.name
+      const details = `${created.fieldCount} ${created.fieldCount === 1 ? 'field' : 'fields'}`
+      const localGroup = select.querySelector('[data-seed-pattern-group="local"]')
+      const sharedGroup = select.querySelector('[data-seed-pattern-group="shared"]')
+      const isLocal = Boolean(localGroup && (!patternForm?.dataset.portalSlug || patternForm.dataset.portalSlug === created.portalSlug))
+      opt.textContent = isLocal ? `${created.name} (${details})` : `${created.name} (${details}) · ${created.portalName}`
+      if (isLocal && localGroup) localGroup.append(opt)
+      else if (sharedGroup) sharedGroup.append(opt)
+      else select.append(opt)
+    }
+
     add?.addEventListener('click', () => {
       container.append(template.content.cloneNode(true))
       syncRemoveButtons()
       container.lastElementChild?.querySelector('input')?.focus()
     })
 
+    container?.addEventListener('change', event => {
+      const select = event.target.closest('[data-seed-pattern-select]')
+      if (!select || !select.value) return
+      const group = select.closest('[data-seed-group]')
+      const option = select.selectedOptions[0]
+      const label = option?.dataset.patternName || option?.textContent || select.value
+      attachPatternToGroup(group, select.value, label)
+      select.value = ''
+    })
+
     container?.addEventListener('click', event => {
+      const removePattern = event.target.closest('[data-remove-seed-pattern]')
+      if (removePattern) {
+        const group = removePattern.closest('[data-seed-group]')
+        const address = removePattern.dataset.removeSeedPattern
+        const list = readGroupPatterns(group).filter(item => item !== address)
+        removePattern.closest('[data-seed-pattern-chip]')?.remove()
+        writeGroupPatterns(group, list)
+        return
+      }
+      const openDialog = event.target.closest('[data-open-seed-pattern-dialog]')
+      if (openDialog && dialog && patternForm) {
+        activePatternGroup = openDialog.closest('[data-seed-group]')
+        if (patternError) {
+          patternError.hidden = true
+          patternError.textContent = ''
+        }
+        patternForm.reset()
+        const fieldList = patternForm.querySelector('[data-pattern-fields]')
+        const fieldTpl = patternForm.querySelector('[data-pattern-field-template]')
+        if (fieldList && fieldTpl) {
+          fieldList.replaceChildren(
+            fieldTpl.content.cloneNode(true),
+            fieldTpl.content.cloneNode(true),
+            fieldTpl.content.cloneNode(true),
+          )
+          const rows = [...fieldList.children]
+          for (const [index, row] of rows.entries()) {
+            const up = row.querySelector('[data-move-field=up]')
+            const down = row.querySelector('[data-move-field=down]')
+            const rem = row.querySelector('[data-remove-field]')
+            if (up) up.disabled = index === 0
+            if (down) down.disabled = index === rows.length - 1
+            if (rem) rem.disabled = rows.length < 2
+          }
+          const addBtn = patternForm.querySelector('[data-add-field]')
+          if (addBtn) addBtn.disabled = false
+        }
+        dialog.showModal()
+        patternForm.elements.name?.focus()
+        return
+      }
       const btn = event.target.closest('[data-remove-seed-group]')
       if (!btn) return
       const group = btn.closest('[data-seed-group]')
@@ -500,11 +614,64 @@ function setupSeedBuilders(root = document) {
       next?.querySelector('input')?.focus()
     })
 
+    if (dialog && patternForm && !dialog.dataset.seedPatternReady) {
+      dialog.dataset.seedPatternReady = '1'
+      patternCancel?.addEventListener('click', () => dialog.close())
+      patternForm.addEventListener('submit', async event => {
+        event.preventDefault()
+        if (patternError) {
+          patternError.hidden = true
+          patternError.textContent = ''
+        }
+        const portalSlug = patternForm.dataset.portalSlug || patternForm.elements.portalSlug?.value
+        if (!portalSlug) {
+          if (patternError) {
+            patternError.textContent = 'Choose a portal with Wiki enabled to own this pattern.'
+            patternError.hidden = false
+          }
+          return
+        }
+        const params = new URLSearchParams()
+        for (const [key, value] of new FormData(patternForm)) {
+          if (key !== 'portalSlug') params.append(key, String(value))
+        }
+        if (patternSubmit) patternSubmit.disabled = true
+        try {
+          const response = await fetch(`/p/${encodeURIComponent(portalSlug)}/settings/wiki/patterns/new`, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            },
+            body: params,
+          })
+          const payload = await response.json().catch(() => null)
+          if (!response.ok || !payload?.address) {
+            throw new Error(payload?.message || 'Could not create pattern. Check the name and fields and try again.')
+          }
+          for (const select of container.querySelectorAll('[data-seed-pattern-select]')) {
+            addOptionToSelect(select, payload)
+          }
+          addOptionToSelect(template?.content.querySelector('[data-seed-pattern-select]'), payload)
+          attachPatternToGroup(activePatternGroup, payload.address, payload.name)
+          dialog.close()
+        } catch (err) {
+          if (patternError) {
+            patternError.textContent = err.message || 'Could not create pattern.'
+            patternError.hidden = false
+          }
+        } finally {
+          if (patternSubmit) patternSubmit.disabled = false
+        }
+      })
+    }
+
     syncRemoveButtons()
   }
 }
 
 setupSeedBuilders()
 document.addEventListener('iveki:settings-workspace', event => {
+  setupPatternBuilders(event.detail ?? document)
   setupSeedBuilders(event.detail ?? document)
 })
