@@ -362,8 +362,8 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
     const writing = await articleDraft(client, item.origin_portal_id, input, item)
     const nextStatus = input.articleStatus !== undefined
-      ? readArticleStatus(input.articleStatus, isWanted ? 'published' : article.article_status)
-      : (isWanted ? 'published' : article.article_status)
+      ? readArticleStatus(input.articleStatus, isWanted ? 'stub' : article.article_status)
+      : (isWanted ? 'stub' : article.article_status)
     const updatesSubject = input.subjectId !== undefined || input.subjectName !== undefined
     const subjectId = updatesSubject ? await resolveArticleSubject(client, actor, input) : undefined
     const revision = article.current_revision + 1

@@ -4295,7 +4295,8 @@ test('local account, authorization, profile and social workflows', async t => {
     // 5. Another community member adopts & writes the wanted page -> graduates out of Wanted pages!
     const fastapiId = await wikiId(fastapiPath)
     const editFormHtml = await htmlAs(writer, `/wiki/${fastapiId}/edit`)
-    assert.match(editFormHtml, /graduate this wanted page/)
+    assert.match(editFormHtml, /graduate this wanted page into a Stub/)
+    assert.match(editFormHtml, /<option value="stub" selected="">Stub \(needs expansion\)<\/option>/)
     assert.equal((await sendAs(writer, `/wiki/${fastapiId}/edit`, {
       title: 'FastAPI',
       body: 'FastAPI is a high-performance Python web framework using standard type hints.',

@@ -679,7 +679,7 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
       <h2 className="ui-panel-heading" id="wiki-editor-status-title">Article status</h2>
       <label className="field">Status
         <select name="articleStatus"
-          defaultValue={draft?.articleStatus ?? (item?.article_status === 'wanted' ? 'published' : item?.article_status ?? 'published')}
+          defaultValue={draft?.articleStatus ?? (item?.article_status === 'wanted' ? 'stub' : item?.article_status ?? 'published')}
           aria-invalid={error?.field === 'articleStatus' || undefined}>
           <option value="published">Complete</option>
           <option value="stub">Stub (needs expansion)</option>
@@ -688,7 +688,7 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
       </label>
       <p className="field-message">
         {item?.article_status === 'wanted'
-          ? 'Saving will graduate this wanted page into a published article, or choose Stub if it still needs more work.'
+          ? 'Saving will graduate this wanted page into a Stub article, or choose Complete once the sections are filled in.'
           : 'Stub and Wanted pages display a help notice and appear in this wiki’s maintenance lists.'}
       </p>
     </Panel>
