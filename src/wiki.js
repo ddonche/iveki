@@ -567,17 +567,48 @@ const maintenanceLetterExpr = `CASE
   ELSE '#'
 END`
 
-export async function wikiMaintenanceLetters(db, { portal = null, status }) {
-  const { rows } = await db.query(`SELECT ${maintenanceLetterExpr} AS letter, count(*)::int AS total
+export async function wikiMaintenanceLetters(db, { portal = null, status, category = null, local = false }) {
+  const { rows } = await db.query(`WITH RECURSIVE branch AS (
+      SELECT id FROM iveki.wiki_categories WHERE id = $3
+      UNION ALL
+      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+    )
+    SELECT ${maintenanceLetterExpr} AS letter, count(*)::int AS total
     FROM iveki.wiki_articles a
     JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
     WHERE a.article_status = $2
-      AND ($1::uuid IS NULL OR EXISTS (
-        SELECT 1 FROM iveki.wiki_portal_articles wpa WHERE wpa.portal_id = $1 AND wpa.content_id = a.content_id
-      ))
+      AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+      AND ($3::uuid IS NULL OR ($4::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $4 AND EXISTS (
+        SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
+      )))
     GROUP BY 1
-    ORDER BY (CASE WHEN ${maintenanceLetterExpr} = '#' THEN 0 ELSE 1 END), 1`, [portal?.id ?? null, status])
+    ORDER BY (CASE WHEN ${maintenanceLetterExpr} = '#' THEN 0 ELSE 1 END), 1`, [portal?.id ?? null, status, category?.id ?? null, local])
+  return rows
+}
+
+export async function wikiMaintenanceCategoryCounts(db, { portal = null, status }) {
+  const scope = portal?.id ?? siteCategoryScope
+  const { rows } = await db.query(`WITH RECURSIVE tree AS (
+      SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
+      UNION ALL
+      SELECT t.ancestor_id, c.id FROM tree t JOIN iveki.wiki_categories c ON c.parent_id = t.descendant_id AND c.scope_id = $1
+    ), counts AS (
+      SELECT t.ancestor_id AS id, count(DISTINCT a.content_id)::int AS total
+      FROM tree t
+      ${portal
+        ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.category_id = t.descendant_id
+           JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.article_status = $2`
+        : `JOIN iveki.wiki_article_categories ac ON ac.category_id = t.descendant_id
+           JOIN iveki.wiki_articles a ON a.content_id = ac.content_id AND a.article_status = $2`}
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      GROUP BY t.ancestor_id
+    )
+    SELECT cat.id, cat.slug, cat.name, cat.parent_id, counts.total
+    FROM counts
+    JOIN iveki.wiki_categories cat ON cat.id = counts.id
+    ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope, status])
   return rows
 }
 

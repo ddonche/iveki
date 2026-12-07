@@ -82,13 +82,17 @@ function CategoryBrowser({ base, categories, local, label, open, counts, icons =
   </Panel>
 }
 
-function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }) {
+function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, categoryBrowser, active, local, query, maintenanceCounts, wantedInCategory = [] }) {
   const wantedCount = maintenanceCounts?.wanted ?? 0
   const stubCount = maintenanceCounts?.stubs ?? 0
+  const categoryWantedHref = active && local ? `${wikiWantedPath(portal.slug)}?category=${encodeURIComponent(active.slug)}` : null
   return <>
     <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-nav-title">
       <h2 id="wiki-portal-nav-title" className="ui-panel-heading">Wiki navigation</h2>
       <NavLink href={base} current={!active && !query}>All articles</NavLink>
+      {categoryWantedHref && wantedInCategory.length > 0 && (
+        <NavLink href={categoryWantedHref}>Wanted in {active.name} ({count.format(wantedInCategory.length)})</NavLink>
+      )}
       <NavLink href={wikiWantedPath(portal.slug)}>Wanted pages{wantedCount > 0 ? ` (${count.format(wantedCount)})` : ''}</NavLink>
       <NavLink href={wikiStubsPath(portal.slug)}>Stub pages{stubCount > 0 ? ` (${count.format(stubCount)})` : ''}</NavLink>
       <NavLink href={wikiPatternsPath(portal.slug)}>Patterns</NavLink>
@@ -97,7 +101,10 @@ function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, c
     {categoryBrowser}
     {canEditCategories && <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-settings-title">
       <h2 id="wiki-portal-settings-title" className="ui-panel-heading">Manage Wiki</h2>
-      {editCategory && <NavLink href={categorySettingsPath(portal, editCategory)}>Edit category</NavLink>}
+      {editCategory && <>
+        <NavLink href={categorySettingsPath(portal, editCategory)}>Edit category</NavLink>
+        <NavLink href={`${portalCategorySettingsPath(portal.slug)}/${editCategory.slug}/patterns`}>Attach pattern</NavLink>
+      </>}
       <NavLink href={portalSeedSettingsPath(portal.slug)}>Seed wiki</NavLink>
       <NavLink href={portalWikiSettingsPath(portal.slug)}>Wiki settings</NavLink>
     </Panel>}
@@ -232,7 +239,9 @@ export function ArticleDirectory({
       {wantedInCategory.length > 0 && <section className="wiki-wanted-in-category" aria-labelledby="wiki-wanted-category-title">
         <div className="wiki-results-heading">
           <h2 id="wiki-wanted-category-title">Wanted pages in {active?.name} ({count.format(wantedInCategory.length)})</h2>
-          <a href={wikiWantedPath(portal?.slug)}>View all wanted</a>
+          <a href={active && (local || !portal) ? `${wikiWantedPath(portal?.slug)}?category=${encodeURIComponent(active.slug)}` : wikiWantedPath(portal?.slug)}>
+            {active && (local || !portal) ? `View wanted in ${active.name}` : 'View all wanted'}
+          </a>
         </div>
         <WikiAlphaIndex items={wantedInCategory} isWanted portal={portal} showCategory={false} />
       </section>}
@@ -242,7 +251,7 @@ export function ArticleDirectory({
     <PageColumns
       rail={<div className="profile-rail"><PortalCard portal={portal} section="wiki" /></div>}
       aside={<MobileDisclosure label="Wiki navigation">
-        <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, query, maintenanceCounts }} />
+        <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, local, query, maintenanceCounts, wantedInCategory }} />
       </MobileDisclosure>}>
       {active && <Breadcrumbs items={crumbs} />}
       <PageHeading title={heading} description={active?.description} {...headingStats}
@@ -1100,10 +1109,11 @@ function pageNumbers(current, total) {
   return result
 }
 
-function WikiPagination({ listPath, activeLetter, page, totalPages, pageSize, filteredTotal }) {
+function WikiPagination({ listPath, activeCategory = null, activeLetter, page, totalPages, pageSize, filteredTotal }) {
   if (totalPages <= 1) return null
   const hrefFor = targetPage => {
     const params = new URLSearchParams()
+    if (activeCategory) params.set('category', activeCategory.slug)
     if (activeLetter && activeLetter !== 'all') params.set('letter', activeLetter === '#' ? 'num' : activeLetter)
     if (targetPage > 1) params.set('page', String(targetPage))
     return params.size ? `${listPath}?${params}` : listPath
@@ -1130,7 +1140,7 @@ function WikiPagination({ listPath, activeLetter, page, totalPages, pageSize, fi
   </nav>
 }
 
-function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath = null, letterCounts = null, activeLetter = 'all', totalCount = items.length, page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length }) {
+function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath = null, activeCategory = null, letterCounts = null, activeLetter = 'all', totalCount = items.length, page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length }) {
   const grouped = new Map()
   for (const item of items) {
     const letter = indexBucket(item.title)
@@ -1139,13 +1149,19 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
     grouped.set(letter, bucket)
   }
   const letters = [...grouped.keys()].sort((a, b) => (a === '#' ? -1 : b === '#' ? 1 : a.localeCompare(b)))
-  const multipleCategories = showCategory && new Set(items.map(item => item.local_category_name || item.category_name || '')).size > 1
+  const multipleCategories = showCategory && !activeCategory && new Set(items.map(item => item.local_category_name || item.category_name || '')).size > 1
   const filterMode = Boolean(listPath && letterCounts && (totalPages > 1 || activeLetter !== 'all'))
-  const letterHref = letter => `${listPath}?letter=${encodeURIComponent(letter === '#' ? 'num' : letter)}`
+  const allHref = activeCategory ? `${listPath}?category=${encodeURIComponent(activeCategory.slug)}` : listPath
+  const letterHref = letter => {
+    const params = new URLSearchParams()
+    if (activeCategory) params.set('category', activeCategory.slug)
+    params.set('letter', letter === '#' ? 'num' : letter)
+    return `${listPath}?${params}`
+  }
   const singleGroup = letters.length === 1
   return <Panel className="wiki-alpha-index">
     {filterMode ? <nav className="wiki-alpha-jump" aria-label="Filter by letter">
-      <a className="wiki-alpha-all" href={listPath}
+      <a className="wiki-alpha-all" href={allHref}
         aria-current={activeLetter === 'all' ? 'page' : undefined}
         title={`Browse all ${count.format(totalCount)} pages`}>All ({count.format(totalCount)})</a>
       {letterCounts.map(({ letter, total }) => (
@@ -1155,7 +1171,7 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
     </nav> : letters.length > 4 && <nav className="wiki-alpha-jump" aria-label="Jump to letter">
       {letters.map(letter => <a key={letter} href={`#wiki-index-${letter === '#' ? 'num' : letter}`}>{letter}</a>)}
     </nav>}
-    {listPath && <WikiPagination {...{ listPath, activeLetter, page, totalPages, pageSize, filteredTotal }} />}
+    {listPath && <WikiPagination {...{ listPath, activeCategory, activeLetter, page, totalPages, pageSize, filteredTotal }} />}
     <div className={singleGroup ? 'wiki-alpha-single' : 'wiki-alpha-columns'}>
       {letters.map(letter => <section key={letter} className={singleGroup ? 'wiki-alpha-group wiki-alpha-group-single' : 'wiki-alpha-group'}
         id={`wiki-index-${letter === '#' ? 'num' : letter}`}>
@@ -1165,21 +1181,24 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
             const note = !portal
               ? (item.portal_slug && item.portal_wiki_enabled ? portalReference(item.portal_slug) : 'Site-wide')
               : (multipleCategories ? (item.local_category_name || item.category_name) : null)
+            const noteCategorySlug = portal && multipleCategories && listPath && item.local_category_slug ? item.local_category_slug : null
             return <li key={item.id}>
               <a className={isWanted ? 'wiki-index-link wiki-index-wanted' : 'wiki-index-link'} href={pathFor(item)}>
                 {item.title}
               </a>
-              {note && <span className="wiki-index-note">{note}</span>}
+              {note && (noteCategorySlug
+                ? <a className="wiki-index-note wiki-index-note-link" href={`${listPath}?category=${encodeURIComponent(noteCategorySlug)}`}>{note}</a>
+                : <span className="wiki-index-note">{note}</span>)}
             </li>
           })}
         </ul>
       </section>)}
     </div>
-    {listPath && <WikiPagination {...{ listPath, activeLetter, page, totalPages, pageSize, filteredTotal }} />}
+    {listPath && <WikiPagination {...{ listPath, activeCategory, activeLetter, page, totalPages, pageSize, filteredTotal }} />}
   </Panel>
 }
 
-export function WikiMaintenancePage({ portal, status, items, counts, letterCounts = null, activeLetter = 'all', page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length, canCreate, canSeed, seeded }) {
+export function WikiMaintenancePage({ portal, status, items, counts, categoryCounts = [], activeCategory = null, categoryTotal = null, letterCounts = null, activeLetter = 'all', page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length, canCreate, canSeed, seeded }) {
   const isWanted = status === 'wanted'
   const title = isWanted ? 'Wanted pages' : 'Stub pages'
   const description = isWanted
@@ -1188,10 +1207,12 @@ export function WikiMaintenancePage({ portal, status, items, counts, letterCount
   const base = wikiPath(portal?.slug)
   const listPath = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
   const totalCount = isWanted ? counts.wanted : counts.stubs
+  const activeTotal = categoryTotal ?? totalCount
+  const tabQuery = activeCategory ? `?category=${encodeURIComponent(activeCategory.slug)}` : ''
   const seedHref = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
   return <div className="container wiki-layout wiki-maintenance-page">
-    <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: title }]} />
-    <PageHeading title={title} description={description} actions={<div className="wiki-actions">
+    <Breadcrumbs items={[...wikiBreadcrumbs(portal), ...(activeCategory ? [{ label: title, href: listPath }, { label: activeCategory.name }] : [{ label: title }])]} />
+    <PageHeading title={activeCategory ? `${title} · ${activeCategory.name}` : title} description={description} actions={<div className="wiki-actions">
       {canSeed && <Action href={seedHref} tone={isWanted ? 'primary' : 'secondary'} icon="plus">Seed wiki</Action>}
       {canCreate && <Action href={`${base}/new`} tone={!canSeed ? 'primary' : 'secondary'} icon="plus">Write article</Action>}
     </div>} />
@@ -1201,19 +1222,36 @@ export function WikiMaintenancePage({ portal, status, items, counts, letterCount
       {seeded.skipped > 0 && <> ({count.format(seeded.skipped)} existing {seeded.skipped === 1 ? 'article' : 'articles'} skipped without overwriting)</>}.
     </Panel>}
     <Tabs label="Wiki maintenance lists">
-      <a href={wikiWantedPath(portal?.slug)} aria-current={isWanted ? 'page' : undefined}>
+      <a href={`${wikiWantedPath(portal?.slug)}${tabQuery}`} aria-current={isWanted ? 'page' : undefined}>
         Wanted pages ({count.format(counts.wanted)})
       </a>
-      <a href={wikiStubsPath(portal?.slug)} aria-current={!isWanted ? 'page' : undefined}>
+      <a href={`${wikiStubsPath(portal?.slug)}${tabQuery}`} aria-current={!isWanted ? 'page' : undefined}>
         Stub pages ({count.format(counts.stubs)})
       </a>
     </Tabs>
-    {totalCount > 0 ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal}
-      listPath={listPath} letterCounts={letterCounts} activeLetter={activeLetter} totalCount={totalCount}
+    {(categoryCounts.length > 0 || activeCategory) && <form className="wiki-maintenance-filter" method="get" action={listPath}>
+      <label className="wiki-maintenance-filter-label">
+        <span>{portal ? 'Portal category' : 'Category'}</span>
+        <select name="category" defaultValue={activeCategory?.slug ?? ''} data-auto-submit-select="">
+          <option value="">All categories ({count.format(totalCount)})</option>
+          {categoryCounts.map(cat => <option key={cat.slug} value={cat.slug}>
+            {cat.name} ({count.format(cat.total)})
+          </option>)}
+        </select>
+      </label>
+      <Action type="submit" size="small">Filter</Action>
+      {activeCategory && <Action href={listPath} size="small">Show all categories</Action>}
+      {activeCategory && <Action href={categoryPath(base, activeCategory, Boolean(portal))} size="small">Open category page</Action>}
+    </form>}
+    {activeTotal > 0 ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal}
+      listPath={listPath} activeCategory={activeCategory} letterCounts={letterCounts} activeLetter={activeLetter} totalCount={activeTotal}
       page={page} totalPages={totalPages} pageSize={pageSize} filteredTotal={filteredTotal} />
       : <Panel as="p" className="empty">
-        {isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
+        {activeCategory
+          ? `No ${isWanted ? 'wanted' : 'stub'} pages in ${activeCategory.name} right now.`
+          : isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
       </Panel>}
+    <script type="module" src="/assets/wiki.js" />
   </div>
 }
 
@@ -1346,10 +1384,10 @@ function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false,
   return <Panel className="wiki-seed-group" data-seed-group="">
     <div className="wiki-seed-group-header">
       <label className="field">
-        {portal ? 'Portal category' : 'Group name (optional)'}
-        <input name="seedCategory" maxLength={80} required={Boolean(portal)}
+        {portal ? 'Portal category (optional)' : 'Group name (optional)'}
+        <input name="seedCategory" maxLength={80}
           list={portal ? 'wiki-seed-existing-categories' : undefined}
-          placeholder={portal ? 'e.g. Styles, People, Techniques' : 'e.g. Core Topics'}
+          placeholder={portal ? 'Leave blank for no portal category, or e.g. Styles, People' : 'e.g. Core Topics'}
           defaultValue={group?.category ?? ''} />
       </label>
       <Action type="button" size="small" icon="close" data-remove-seed-group=""
@@ -1457,6 +1495,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
         <Action type="button" icon="plus" data-add-seed-group="">
           {portal ? 'Add portal category' : 'Add group'}
         </Action>
+        <Action type="button" data-clear-seed-form="">Clear form</Action>
         <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview</Action>
         {preview && preview.toCreate.length > 0 && (
           <Action type="submit" name="seedAction" value="apply" tone="primary" icon="plus">

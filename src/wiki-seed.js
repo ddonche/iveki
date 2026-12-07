@@ -110,9 +110,6 @@ function parseSeedPlan({ groups, portal }) {
         throw fail(400, `Template headings must be up to 120 characters (check "${heading.slice(0, 40)}").`, 'seedHeadings')
       }
     }
-    if (portal && !groupName && titles.length) {
-      throw fail(400, 'Enter a portal category name for each group of articles.', 'seedCategory')
-    }
     if (!titles.length) continue
     if (groupName) plannedGroups.push({ name: groupName, description: '', headings, patterns })
 
@@ -371,7 +368,13 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
       }
     }
 
-    return { createdCount, skippedCount, categoriesCreatedCount }
+    const usedCategorySlugs = portal
+      ? [...new Set(plan.groups.map(group => existing.portalCategoriesByName.get(group.name.toLowerCase())?.slug).filter(Boolean))]
+      : []
+    const singleCategorySlug = usedCategorySlugs.length === 1 && plan.entries.every(entry => Boolean(entry.groupName))
+      ? usedCategorySlugs[0]
+      : null
+    return { createdCount, skippedCount, categoriesCreatedCount, singleCategorySlug }
   })
 }
 

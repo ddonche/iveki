@@ -4477,6 +4477,25 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(bulkPatternHtml, /The commonly recognized name of the writing system\./)
     assert.match(bulkPatternHtml, /Written in its own script, if applicable\./)
     assert.match(bulkPatternHtml, /Direction in which the script is written\./)
+
+    // 9. Category filter on /p/:slug/wiki/wanted and optional blank Portal category when seeding
+    const filteredWantedHtml = await htmlAs(null, `${portalPath}/wiki/wanted?category=languages`)
+    assert.match(filteredWantedHtml, /Wanted pages · Languages/)
+    assert.match(filteredWantedHtml, /Zig/)
+    assert.doesNotMatch(filteredWantedHtml, /Actix Web/)
+    assert.doesNotMatch(filteredWantedHtml, /Seeded Topic 1/)
+    assert.match(filteredWantedHtml, /Show all categories/)
+
+    // Seeding inside a portal with a blank Portal category succeeds (no duplicate portal category created)
+    const noLocalCatSeed = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ['categoryId', comp.id],
+      ['seedCategory', ''],
+      ['seedTitles', 'Uncategorized Seeded Note'],
+      ['seedAction', 'apply'],
+    ])
+    assert.equal(noLocalCatSeed.status, 303)
+    assert.match(noLocalCatSeed.headers.get('location'), /seeded=1&skipped=0$/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki/uncategorized-seeded-note`), /This is a wanted page\./)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

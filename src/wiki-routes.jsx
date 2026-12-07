@@ -19,7 +19,7 @@ import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWi
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, getArticleRevision, listArticles, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
+import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, getArticleRevision, listArticles, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -603,6 +603,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
             portal, groups, categoryId: posted.categoryId, subcategoryId: posted.subcategoryId,
           })
           const summary = new URLSearchParams({
+            ...(result.singleCategorySlug ? { category: result.singleCategorySlug } : {}),
             seeded: String(result.createdCount),
             skipped: String(result.skippedCount),
             ...(result.categoriesCreatedCount ? { categories: String(result.categoriesCreatedCount) } : {}),
@@ -791,13 +792,21 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     return async (req, res) => {
       const portal = res.locals.portal && wikiPortal(res.locals.portal)
       const actor = res.locals.actor
-      const [counts, letterCounts, canCreate, canSeed] = await Promise.all([
+      const [counts, categories, categoryCounts, canCreate, canSeed] = await Promise.all([
         wikiMaintenanceCounts(db, portal),
-        wikiMaintenanceLetters(db, { portal, status }),
+        wikiCategories(db, portal),
+        wikiMaintenanceCategoryCounts(db, { portal, status }),
         can(db, actor, 'article.create'),
         canManageCategories(actor, portal),
       ])
+      const rawCategory = inputText(req.query.category).toLowerCase()
+      const activeCategory = rawCategory ? categories.find(cat => cat.slug === rawCategory) ?? null : null
+      const local = Boolean(portal)
+      const letterCounts = await wikiMaintenanceLetters(db, { portal, status, category: activeCategory, local })
       const totalInTab = status === 'wanted' ? counts.wanted : counts.stubs
+      const categoryTotal = activeCategory
+        ? letterCounts.reduce((sum, entry) => sum + entry.total, 0)
+        : totalInTab
       const rawLetter = typeof req.query.letter === 'string' ? req.query.letter.trim() : ''
       let activeLetter = 'all'
       if (rawLetter === '#' || rawLetter.toLowerCase() === 'num') {
@@ -806,14 +815,14 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         activeLetter = rawLetter.toUpperCase()
       }
       const filteredTotal = activeLetter === 'all'
-        ? totalInTab
+        ? categoryTotal
         : (letterCounts.find(entry => entry.letter === activeLetter)?.total ?? 0)
       const totalPages = Math.max(1, Math.ceil(filteredTotal / pageSize))
       const requestedPage = revisionNumber(req.query.page) ?? 1
       const currentPage = Math.min(requestedPage, totalPages)
       const offset = (currentPage - 1) * pageSize
       const items = await listMaintenanceArticles(db, {
-        portal, status, letter: activeLetter === 'all' ? null : activeLetter, limit: pageSize, offset,
+        portal, status, category: activeCategory, local, letter: activeLetter === 'all' ? null : activeLetter, limit: pageSize, offset,
       })
       const seeded = req.query.seeded !== undefined ? {
         created: Number(req.query.seeded) || 0,
@@ -821,11 +830,11 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         categories: Number(req.query.categories) || 0,
       } : null
       const title = status === 'wanted' ? 'Wanted pages' : 'Stub pages'
-      if (!seeded) {
+      if (!seeded && !activeCategory) {
         res.locals.canonicalUrl = new URL(status === 'wanted' ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug), origin).href
       }
       return wikiPage(res, portal ? `${title} · ${portalReference(portal.slug)} Wiki` : `${title} · Iveki Wiki`,
-        <WikiMaintenancePage {...{ portal, status, items, counts, letterCounts, activeLetter, page: currentPage, totalPages, pageSize, filteredTotal, canCreate, canSeed, seeded }} />)
+        <WikiMaintenancePage {...{ portal, status, items, counts, categoryCounts, activeCategory, categoryTotal, letterCounts, activeLetter, page: currentPage, totalPages, pageSize, filteredTotal, canCreate, canSeed, seeded }} />)
     }
   }
 

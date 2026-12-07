@@ -849,6 +849,18 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-index-link:hover { text-decoration: underline; }
 .wiki-index-wanted { color: var(--ui-danger-ink, #b91c1c); }
 .wiki-index-note { margin-inline-start: .4rem; font-size: .76rem; color: var(--muted); }
+.wiki-index-note-link { text-decoration: none; }
+.wiki-index-note-link:hover { color: var(--link); text-decoration: underline; }
+.wiki-maintenance-filter {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem;
+}
+.wiki-maintenance-filter-label {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem;
+  font-size: .88rem; font-weight: 600; color: var(--ink);
+}
+.wiki-maintenance-filter-label select {
+  min-width: 14rem; max-width: 24rem;
+}
 
 .wiki-seed-summary-banner {
   padding: .75rem 1rem; border-inline-start: 4px solid var(--ui-success-border, var(--ui-accent));

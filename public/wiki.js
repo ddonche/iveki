@@ -577,6 +577,7 @@ function setupSeedBuilders(root = document) {
     form.dataset.seedBuilderReady = '1'
     const container = form.querySelector('[data-seed-groups]')
     const add = form.querySelector('[data-add-seed-group]')
+    const clearBtn = form.querySelector('[data-clear-seed-form]')
     const template = form.querySelector('[data-seed-group-template]')
     const dialog = form.parentElement?.querySelector('[data-seed-pattern-dialog]')
     const patternForm = dialog?.querySelector('[data-seed-pattern-form]')
@@ -652,6 +653,13 @@ function setupSeedBuilders(root = document) {
       container.append(template.content.cloneNode(true))
       syncRemoveButtons()
       container.lastElementChild?.querySelector('input')?.focus()
+    })
+
+    clearBtn?.addEventListener('click', () => {
+      if (!template) return
+      container.replaceChildren(template.content.cloneNode(true))
+      syncRemoveButtons()
+      container.firstElementChild?.querySelector('input')?.focus()
     })
 
     container?.addEventListener('change', event => {
@@ -774,8 +782,23 @@ function setupSeedBuilders(root = document) {
   }
 }
 
+function setupAutoSubmitSelects(root = document) {
+  for (const select of root.querySelectorAll('[data-auto-submit-select]')) {
+    if (select.dataset.autoSubmitReady) continue
+    select.dataset.autoSubmitReady = '1'
+    select.addEventListener('change', () => {
+      const form = select.form
+      if (!form) return
+      if (!select.value) window.location.assign(form.action)
+      else form.requestSubmit()
+    })
+  }
+}
+
 setupSeedBuilders()
+setupAutoSubmitSelects()
 document.addEventListener('iveki:settings-workspace', event => {
   setupPatternBuilders(event.detail ?? document)
   setupSeedBuilders(event.detail ?? document)
+  setupAutoSubmitSelects(event.detail ?? document)
 })
