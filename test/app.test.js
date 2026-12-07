@@ -4402,6 +4402,54 @@ test('local account, authorization, profile and social workflows', async t => {
     ])
     assert.equal(badSeedPatternRes.status, 400)
     assert.match(await badSeedPatternRes.text(), /Choose an available infobox pattern/)
+
+    // 7. Backfill an already-seeded category (Frameworks: Actix Web [wanted], Express [stub], FastAPI [published])
+    const catSettingsHtml = await htmlAs(owner, `${portalPath}/settings/wiki/categories`)
+    assert.match(catSettingsHtml, new RegExp(`href="${portalPath}/settings/wiki/categories/frameworks/patterns"`))
+    assert.equal((await request(`${portalPath}/settings/wiki/categories/frameworks/patterns`, { cookie: writer.cookie })).status, 403)
+
+    const backfillFormHtml = await htmlAs(owner, `${portalPath}/settings/wiki/categories/frameworks/patterns`)
+    assert.match(backfillFormHtml, /Attach pattern to “Frameworks”/)
+    assert.match(backfillFormHtml, /Wanted pages only<\/strong> \(1 in this category/)
+    assert.match(backfillFormHtml, /All articles in this category<\/strong> \(2 in this category/)
+    assert.match(backfillFormHtml, /data-open-seed-pattern-dialog/)
+
+    const emptyBackfill = await sendAs(owner, `${portalPath}/settings/wiki/categories/frameworks/patterns`, {
+      seedPatterns: '',
+      scope: 'wanted',
+    })
+    assert.equal(emptyBackfill.status, 400)
+    assert.match(await emptyBackfill.text(), /Choose at least one infobox pattern/)
+
+    // Wanted-only backfill attaches blank pattern cleanly at revision 1 without touching Express or FastAPI
+    const wantedBackfill = await sendAs(owner, `${portalPath}/settings/wiki/categories/frameworks/patterns`, {
+      seedPatterns: createdPattern.address,
+      scope: 'wanted',
+    })
+    assert.equal(wantedBackfill.status, 303)
+    const wantedBackfillLoc = wantedBackfill.headers.get('location')
+    assert.match(wantedBackfillLoc, /backfilled=1&skipped=0&category=Frameworks/)
+    const backfillBannerHtml = await htmlAs(owner, wantedBackfillLoc)
+    assert.match(backfillBannerHtml, /Pattern backfill complete for Frameworks:/)
+    assert.match(backfillBannerHtml, /attached to 1 article/)
+
+    const actixPath = `${portalPath}/wiki/actix-web`
+    assert.match(await htmlAs(writer, actixPath), /Starter pattern:<\/strong> Programming Language/)
+    const actixId = await wikiId(actixPath)
+    assert.match(await htmlAs(writer, `/wiki/${actixId}/edit`), /Paradigm/)
+    // Revision stays at 1 for wanted page
+    const { rows: [actixRev] } = await db.query('SELECT current_revision FROM iveki.wiki_articles WHERE content_id = $1', [actixId])
+    assert.equal(actixRev.current_revision, 1)
+
+    // Backfilling all articles in Frameworks skips Actix Web (already has it!) and adds a new revision to FastAPI
+    const allBackfill = await sendAs(owner, `${portalPath}/settings/wiki/categories/frameworks/patterns`, {
+      seedPatterns: createdPattern.address,
+      scope: 'all',
+    })
+    assert.equal(allBackfill.status, 303)
+    assert.match(allBackfill.headers.get('location'), /backfilled=1&skipped=1&category=Frameworks/)
+    assert.match(await htmlAs(writer, `/wiki/${fastapiId}/edit`), /Programming Language/)
+    assert.match(await htmlAs(null, fastapiPath), /high-performance Python web framework/)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

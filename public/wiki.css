@@ -887,6 +887,17 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-seed-pattern-dialog .form-error[hidden] { display: none; }
 .wiki-admonition-patterns { margin-top: .25rem; font-size: .84rem; color: var(--muted); }
 .wiki-admonition-patterns strong { color: var(--ink); }
+.wiki-backfill-scopes {
+  display: grid; gap: .55rem; margin: 0; padding: .85rem 1rem;
+  border: 1px solid var(--line); border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset);
+}
+.wiki-backfill-scopes legend { padding-inline: .25rem; font-size: .88rem; font-weight: 650; color: var(--ink); }
+.wiki-backfill-scope-option {
+  display: flex; align-items: flex-start; gap: .55rem; cursor: pointer; font-size: .88rem; color: var(--ink);
+}
+.wiki-backfill-scope-option input { margin-top: .22rem; flex: none; }
+.wiki-backfill-scope-option small { display: block; margin-top: .1rem; }
 .wiki-seed-group-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);

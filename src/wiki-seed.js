@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { parse } from 'yaml'
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticlePath, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
+import { articlePatterns, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticlePath, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
 import { articlePatternLimit, canUsePattern, findPattern, patternAddress } from './wiki-patterns.js'
 
@@ -372,5 +372,152 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
     }
 
     return { createdCount, skippedCount, categoriesCreatedCount }
+  })
+}
+
+const backfillScopes = {
+  wanted: ['wanted'],
+  'wanted-and-stub': ['wanted', 'stub'],
+  all: ['wanted', 'stub', 'published'],
+}
+
+export async function portalCategoryPatternSummary(db, portal, categoryId) {
+  const { rows: [summary] } = await db.query(`WITH RECURSIVE branch AS (
+      SELECT id FROM iveki.wiki_categories WHERE id = $2 AND scope_id = $1
+      UNION ALL
+      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON b.id = c.parent_id WHERE c.scope_id = $1
+    ), scoped AS (
+      SELECT a.article_status, (wpa.category_id = $2) AS is_direct
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.origin_portal_id = $1
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      WHERE wpa.portal_id = $1 AND wpa.category_id IN (SELECT id FROM branch)
+    )
+    SELECT
+      count(*) FILTER (WHERE is_direct AND article_status = 'wanted')::int AS direct_wanted,
+      count(*) FILTER (WHERE is_direct AND article_status = 'stub')::int AS direct_stub,
+      count(*) FILTER (WHERE is_direct AND article_status = 'published')::int AS direct_published,
+      count(*) FILTER (WHERE is_direct)::int AS direct_total,
+      count(*) FILTER (WHERE article_status = 'wanted')::int AS branch_wanted,
+      count(*) FILTER (WHERE article_status = 'stub')::int AS branch_stub,
+      count(*) FILTER (WHERE article_status = 'published')::int AS branch_published,
+      count(*)::int AS branch_total,
+      (SELECT count(*)::int FROM branch WHERE id <> $2) AS subcategory_count
+    FROM scoped`, [portal.id, categoryId])
+  return {
+    direct: {
+      wanted: summary?.direct_wanted ?? 0,
+      stub: summary?.direct_stub ?? 0,
+      published: summary?.direct_published ?? 0,
+      total: summary?.direct_total ?? 0,
+    },
+    branch: {
+      wanted: summary?.branch_wanted ?? 0,
+      stub: summary?.branch_stub ?? 0,
+      published: summary?.branch_published ?? 0,
+      total: summary?.branch_total ?? 0,
+    },
+    subcategoryCount: summary?.subcategory_count ?? 0,
+  }
+}
+
+export function backfillCategoryPatterns(db, actor, { portal, category, patterns: rawPatterns, scope = 'wanted', includeSubcategories = false }) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+    const { rowCount: wikiOk } = await client.query('SELECT 1 FROM iveki.portals WHERE id = $1 AND wiki_enabled FOR SHARE', [portal.id])
+    if (!wikiOk) throw fail(404, 'This portal does not have an active wiki.')
+    const { rowCount: catOk } = await client.query('SELECT 1 FROM iveki.wiki_categories WHERE id = $1 AND scope_id = $2', [category.id, portal.id])
+    if (!catOk) throw fail(404, 'That article category could not be found.')
+
+    const statuses = backfillScopes[scope]
+    if (!statuses) throw fail(400, 'Choose which articles to update.', 'scope')
+    const addresses = splitPatterns(rawPatterns)
+    if (!addresses.length) throw fail(400, 'Choose at least one infobox pattern to attach.', 'seedPatterns')
+    if (addresses.length > articlePatternLimit) {
+      throw fail(400, `Attach up to ${articlePatternLimit} patterns at a time.`, 'seedPatterns')
+    }
+    const resolved = await resolveSeedPatterns(client, [{ patterns: addresses }], portal)
+    const templates = addresses.map(addr => resolved.get(addr))
+
+    const { rows } = await client.query(`WITH RECURSIVE branch AS (
+        SELECT id FROM iveki.wiki_categories WHERE id = $2 AND scope_id = $1
+        UNION ALL
+        SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON b.id = c.parent_id
+        WHERE $4::boolean AND c.scope_id = $1
+      )
+      SELECT a.content_id AS id, a.current_revision, a.article_status,
+        r.title, r.body, r.rich_body, r.infobox, r.citations, r.image_count, r.video_count
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.origin_portal_id = $1
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      WHERE wpa.portal_id = $1 AND wpa.category_id IN (SELECT id FROM branch)
+        AND a.article_status = ANY($3::text[])
+      FOR UPDATE OF a`, [portal.id, category.id, statuses, Boolean(includeSubcategories)])
+
+    const inPlace = []
+    const newRevisions = []
+    let skippedCount = 0
+
+    for (const row of rows) {
+      const existing = articlePatterns(row.infobox)
+      const existingIds = new Set(existing.map(box => box.pattern?.id).filter(Boolean))
+      const toAdd = templates
+        .filter(template => !existingIds.has(template.id))
+        .map(template => ({
+          facts: [],
+          pattern: {
+            id: template.id,
+            revision: template.revision,
+            name: template.name,
+            orientation: template.orientation,
+          },
+        }))
+      if (!toAdd.length || existing.length + toAdd.length > articlePatternLimit) {
+        skippedCount++
+        continue
+      }
+      const nextInfobox = JSON.stringify({ patterns: [...existing, ...toAdd] })
+      if (row.article_status === 'wanted' && row.current_revision === 1) {
+        inPlace.push({ id: row.id, infobox: nextInfobox })
+      } else {
+        newRevisions.push({ row, nextRevision: row.current_revision + 1, infobox: nextInfobox })
+      }
+    }
+
+    if (inPlace.length) {
+      await client.query(`UPDATE iveki.wiki_article_revisions r
+        SET infobox = u.infobox::jsonb
+        FROM unnest($1::uuid[], $2::text[]) AS u(id, infobox)
+        WHERE r.content_id = u.id AND r.revision = 1`,
+      [inPlace.map(item => item.id), inPlace.map(item => item.infobox)])
+    }
+
+    if (newRevisions.length) {
+      await client.query(`INSERT INTO iveki.wiki_article_revisions
+          (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
+        SELECT id, next_rev, $2, title, body, rich_body::jsonb, infobox::jsonb, citations::jsonb, image_count, video_count
+        FROM unnest($1::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::int[])
+          AS t(id, next_rev, title, body, rich_body, infobox, citations, image_count, video_count)`,
+      [
+        newRevisions.map(item => item.row.id),
+        actor.id,
+        newRevisions.map(item => item.nextRevision),
+        newRevisions.map(item => item.row.title),
+        newRevisions.map(item => item.row.body),
+        newRevisions.map(item => item.row.rich_body ? JSON.stringify(item.row.rich_body) : null),
+        newRevisions.map(item => item.infobox),
+        newRevisions.map(item => item.row.citations ? JSON.stringify(item.row.citations) : '{"style":"numbered","sources":[]}'),
+        newRevisions.map(item => item.row.image_count ?? 0),
+        newRevisions.map(item => item.row.video_count ?? 0),
+      ])
+      await client.query(`UPDATE iveki.wiki_articles a
+        SET current_revision = u.next_rev
+        FROM unnest($1::uuid[], $2::int[]) AS u(id, next_rev)
+        WHERE a.content_id = u.id`,
+      [newRevisions.map(item => item.row.id), newRevisions.map(item => item.nextRevision)])
+    }
+
+    return { updatedCount: inPlace.length + newRevisions.length, skippedCount, categoryName: category.name }
   })
 }

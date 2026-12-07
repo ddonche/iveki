@@ -757,13 +757,18 @@ export function PortalWikiDisabled({ portal, wikiPanel, title }) {
   </PortalSettingsShell>
 }
 
-export function PortalWikiCategories({ portal, categories, counts }) {
+export function PortalWikiCategories({ portal, categories, counts, backfilled = null }) {
   const wiki = wikiPath(portal.slug)
   const settingsBase = portalCategorySettingsPath(portal.slug)
   return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories">
     <Panel className="form-card">
       <PageHeading title="Categories"
         actions={<Action href={categorySettingsPath(portal)} tone="primary" icon="plus">Add category</Action>} />
+      {backfilled && <Panel className="wiki-seed-summary-banner" role="status">
+        <strong>Pattern backfill complete{backfilled.category ? ` for ${backfilled.category}` : ''}:</strong>{' '}
+        attached to {count.format(backfilled.updated)} {backfilled.updated === 1 ? 'article' : 'articles'}
+        {backfilled.skipped > 0 && <> ({count.format(backfilled.skipped)} skipped because the pattern was already attached or at the 12-pattern limit)</>}.
+      </Panel>}
       {categories.length ? <ul className="wiki-category-settings-list">
         {categories.map(category => {
           const total = counts?.get(category.id) ?? 0
@@ -777,12 +782,77 @@ export function PortalWikiCategories({ portal, categories, counts }) {
                 icon="plus" aria-label={`Add subcategory to ${category.name}`} title="Add subcategory" />
               <Action href={categorySettingsPath(portal, category)} size="small"
                 icon="edit" aria-label={`Edit ${category.name}`} title="Edit category" />
+              <Action href={`${settingsBase}/${category.slug}/patterns`} size="small"
+                aria-label={`Attach pattern to ${category.name}`} title="Attach infobox pattern to articles in this category">Attach pattern</Action>
               <Action href={`${settingsBase}/${category.slug}/delete`} size="small"
                 aria-label={`Merge or delete ${category.name}`} title="Merge or delete category">Merge / delete</Action>
             </div>
           </li>
         })}
       </ul> : <p className="muted">Add a category to organize articles in this wiki.</p>}
+    </Panel>
+  </PortalSettingsShell>
+}
+
+export function PortalCategoryPatternsPage({ portal, category, summary, patterns = [], draft, error }) {
+  const base = portalCategorySettingsPath(portal.slug)
+  const selectedScope = draft?.scope ?? 'wanted'
+  const includeSubs = draft ? draft.includeSubcategories === 'yes' : false
+  const selectedPatterns = typeof draft?.seedPatterns === 'string'
+    ? draft.seedPatterns.split(',').map(part => part.trim()).filter(Boolean)
+    : []
+  const wantedAndStub = summary.direct.wanted + summary.direct.stub
+  const branchWantedAndStub = summary.branch.wanted + summary.branch.stub
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories" current={`Attach pattern · ${category.name}`}>
+    <Panel className="form-card wiki-seed-card">
+      <PageHeading title={`Attach pattern to “${category.name}”`}
+        description="Backfill existing articles in this category with one or more blank infobox patterns so contributors can fill them in. Existing facts and patterns are never overwritten." />
+      {error && <p className="form-error" role="alert">{error.message}</p>}
+      <form className="wiki-seed-form" method="post" action={`${base}/${category.slug}/patterns`} data-wiki-seed-builder="">
+        <div data-seed-groups="">
+          <div data-seed-group="">
+            <SeedPatternSelector portal={portal} selected={selectedPatterns} patterns={patterns} canCreatePattern
+              subtitle="Choose existing patterns or create a new one — articles that already have a pattern are skipped automatically" />
+          </div>
+        </div>
+        <fieldset className="wiki-backfill-scopes">
+          <legend>Which articles should receive the pattern?</legend>
+          <label className="wiki-backfill-scope-option">
+            <input type="radio" name="scope" value="wanted" defaultChecked={selectedScope === 'wanted'} />
+            <span>
+              <strong>Wanted pages only</strong> ({count.format(summary.direct.wanted)} in this category
+              {summary.subcategoryCount > 0 ? `, ${count.format(summary.branch.wanted)} with subcategories` : ''})
+              <small className="field-message">Updates planned pages cleanly at revision 1 without extra revision history.</small>
+            </span>
+          </label>
+          <label className="wiki-backfill-scope-option">
+            <input type="radio" name="scope" value="wanted-and-stub" defaultChecked={selectedScope === 'wanted-and-stub'} />
+            <span>
+              <strong>Wanted and stub pages</strong> ({count.format(wantedAndStub)} in this category
+              {summary.subcategoryCount > 0 ? `, ${count.format(branchWantedAndStub)} with subcategories` : ''})
+              <small className="field-message">Updates wanted pages in place and records a new revision on stubs.</small>
+            </span>
+          </label>
+          <label className="wiki-backfill-scope-option">
+            <input type="radio" name="scope" value="all" defaultChecked={selectedScope === 'all'} />
+            <span>
+              <strong>All articles in this category</strong> ({count.format(summary.direct.total)} in this category
+              {summary.subcategoryCount > 0 ? `, ${count.format(summary.branch.total)} with subcategories` : ''})
+              <small className="field-message">Includes published articles (records a new revision carrying forward all existing text and patterns).</small>
+            </span>
+          </label>
+        </fieldset>
+        {summary.subcategoryCount > 0 && <label className="wiki-pattern-check">
+          <input type="checkbox" name="includeSubcategories" value="yes" defaultChecked={includeSubs} />
+          Also include {count.format(summary.subcategoryCount)} {summary.subcategoryCount === 1 ? 'subcategory' : 'subcategories'} ({count.format(summary.branch.total)} total articles)
+        </label>}
+        <EditorActions>
+          <Action href={base}>Cancel</Action>
+          <Action type="submit" tone="primary">Attach pattern</Action>
+        </EditorActions>
+      </form>
+      <SeedPatternDialog portal={portal} />
+      <script type="module" src="/assets/wiki.js" />
     </Panel>
   </PortalSettingsShell>
 }
@@ -1221,11 +1291,47 @@ function SeedPatternDialog({ portal, creatablePortals = [] }) {
   </dialog>
 }
 
-function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false, canRemove }) {
-  const selected = Array.isArray(group?.patterns) ? group.patterns : []
+function SeedPatternSelector({ portal, selected = [], patterns = [], canCreatePattern = false, subtitle = 'Optional — attached blank to every seeded page' }) {
   const byAddress = new Map(patterns.map(item => [`${item.id}/${item.revision}`, item]))
   const localPatterns = portal ? patterns.filter(item => item.portal_id === portal.id) : []
   const sharedPatterns = portal ? patterns.filter(item => item.portal_id !== portal.id) : patterns
+  return <div className="wiki-seed-patterns" data-seed-patterns="" data-limit={articlePatternLimit}>
+    <span className="wiki-seed-patterns-label">Infobox patterns <span className="field-message">{subtitle}</span></span>
+    <input type="hidden" name="seedPatterns" defaultValue={selected.join(',')} data-seed-patterns-value="" />
+    <div className="wiki-seed-pattern-chips" data-seed-pattern-chips="" hidden={!selected.length}>
+      {selected.map(address => {
+        const item = byAddress.get(address)
+        const label = item ? item.name : address
+        return <span key={address} className="wiki-seed-pattern-chip" data-seed-pattern-chip={address}>
+          <span>{label}</span>
+          <button type="button" className="wiki-seed-pattern-remove" data-remove-seed-pattern={address}
+            aria-label={`Remove pattern ${label}`}>×</button>
+        </span>
+      })}
+    </div>
+    <div className="wiki-seed-pattern-controls">
+      <select aria-label="Attach infobox pattern" data-seed-pattern-select="" defaultValue="">
+        <option value="">Attach an existing pattern…</option>
+        {portal && <optgroup label="This portal" data-seed-pattern-group="local">
+          {localPatterns.map(item => <option key={item.id} value={`${item.id}/${item.revision}`} data-pattern-name={item.name}>
+            {seedPatternOptionLabel(item, true)}
+          </option>)}
+        </optgroup>}
+        <optgroup label="Shared library" data-seed-pattern-group="shared">
+          {sharedPatterns.map(item => <option key={item.id} value={`${item.id}/${item.revision}`} data-pattern-name={item.name}>
+            {seedPatternOptionLabel(item, false)}
+          </option>)}
+        </optgroup>
+      </select>
+      {canCreatePattern && <Action type="button" size="small" icon="plus" data-open-seed-pattern-dialog="">
+        New pattern
+      </Action>}
+    </div>
+  </div>
+}
+
+function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false, canRemove }) {
+  const selected = Array.isArray(group?.patterns) ? group.patterns : []
   return <Panel className="wiki-seed-group" data-seed-group="">
     <div className="wiki-seed-group-header">
       <label className="field">
@@ -1238,39 +1344,7 @@ function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false,
       <Action type="button" size="small" icon="close" data-remove-seed-group=""
         aria-label="Remove category" title="Remove category" hidden={!canRemove} />
     </div>
-    <div className="wiki-seed-patterns" data-seed-patterns="" data-limit={articlePatternLimit}>
-      <span className="wiki-seed-patterns-label">Infobox patterns <span className="field-message">Optional — attached blank to every seeded page</span></span>
-      <input type="hidden" name="seedPatterns" defaultValue={selected.join(',')} data-seed-patterns-value="" />
-      <div className="wiki-seed-pattern-chips" data-seed-pattern-chips="" hidden={!selected.length}>
-        {selected.map(address => {
-          const item = byAddress.get(address)
-          const label = item ? item.name : address
-          return <span key={address} className="wiki-seed-pattern-chip" data-seed-pattern-chip={address}>
-            <span>{label}</span>
-            <button type="button" className="wiki-seed-pattern-remove" data-remove-seed-pattern={address}
-              aria-label={`Remove pattern ${label}`}>×</button>
-          </span>
-        })}
-      </div>
-      <div className="wiki-seed-pattern-controls">
-        <select aria-label="Attach infobox pattern" data-seed-pattern-select="" defaultValue="">
-          <option value="">Attach an existing pattern…</option>
-          {portal && <optgroup label="This portal" data-seed-pattern-group="local">
-            {localPatterns.map(item => <option key={item.id} value={`${item.id}/${item.revision}`} data-pattern-name={item.name}>
-              {seedPatternOptionLabel(item, true)}
-            </option>)}
-          </optgroup>}
-          <optgroup label="Shared library" data-seed-pattern-group="shared">
-            {sharedPatterns.map(item => <option key={item.id} value={`${item.id}/${item.revision}`} data-pattern-name={item.name}>
-              {seedPatternOptionLabel(item, false)}
-            </option>)}
-          </optgroup>
-        </select>
-        {canCreatePattern && <Action type="button" size="small" icon="plus" data-open-seed-pattern-dialog="">
-          New pattern
-        </Action>}
-      </div>
-    </div>
+    <SeedPatternSelector portal={portal} selected={selected} patterns={patterns} canCreatePattern={canCreatePattern} />
     <div className="wiki-seed-group-fields">
       <label className="field">
         Article titles (one per line or separated by commas)
