@@ -36,15 +36,14 @@
 .wiki-category-tile-text { display: grid; gap: .08rem; flex: 1; min-width: 0; line-height: 1.25; }
 .wiki-category-tile-count { color: var(--muted); font-size: .74rem; font-weight: 450; }
 .wiki-subject-icon {
-  --subject-color: var(--ui-accent);
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 34px;
   height: 34px;
   border-radius: var(--ui-control-radius);
-  background: color-mix(in srgb, var(--subject-color) 14%, transparent);
-  color: var(--subject-color);
+  background: color-mix(in srgb, var(--subject-color, var(--ui-accent)) 14%, transparent);
+  color: var(--subject-color, var(--ui-accent));
 }
 .wiki-subject-icon[data-size="42"] { width: 42px; height: 42px; }
 .wiki-masthead {

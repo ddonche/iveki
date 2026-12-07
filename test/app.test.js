@@ -490,6 +490,12 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(await html(localPath), /Workshop reference/)
     assert.match(await html(`${wiki}/local/workshop-projects`), /Workshop reference/)
     assert.match(await html(nestedPath), /Workshop reference/)
+    // Renaming a portal category preserves article category membership and displays the new name everywhere
+    assert.equal((await send(`${settings}/categories/guides/edit`, writer, { name: 'Programming Guides', parentId: projectId })).headers.get('location'), categorySettings)
+    const renamedCategories = await articleCategories()
+    assert.match(renamedCategories, /href="\/p\/wiki-workshop\/wiki\/local\/guides"[^>]*>Programming Guides<\/a>/)
+    assert.match(await html(childPath), /Programming Guides/)
+    assert.match(await html(childPath), /Workshop reference/)
     const changedCategories = await articleCategories()
     assert.match(changedCategories, /href="\/wiki\/category\/history-and-archaeology"/)
     assert.match(changedCategories, /href="\/p\/wiki-workshop\/wiki\/local\/workshop-projects"/)
