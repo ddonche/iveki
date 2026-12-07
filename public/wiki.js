@@ -299,6 +299,43 @@ for (const panel of document.querySelectorAll('[data-article-patterns]')) {
   syncRows()
 }
 
+function parseBulkPatternLines(raw) {
+  const entries = []
+  for (const rawLine of String(raw ?? '').split(/\r?\n/)) {
+    let line = rawLine.trim()
+    if (!line) continue
+    if (/^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(line)) continue
+    let label = ''
+    let help = ''
+    if (line.startsWith('|') && line.endsWith('|')) {
+      const cells = line.slice(1, -1).split('|').map(cell => cell.trim())
+      label = cells[0] ?? ''
+      help = cells.slice(1).join(' | ').trim()
+      if (/^(?:field|field name|field label|label|property|attribute)$/i.test(label)
+        && /^(?:description|helper text|help|notes?|meaning|example)$/i.test(help)) continue
+    } else if (line.includes('\t')) {
+      const tab = line.indexOf('\t')
+      label = line.slice(0, tab).trim()
+      help = line.slice(tab + 1).replace(/\t+/g, ' ').trim()
+      if (/^(?:field|field name|field label|label|property|attribute)$/i.test(label)
+        && /^(?:description|helper text|help|notes?|meaning|example)$/i.test(help)) continue
+    } else {
+      line = line.replace(/^(?:[-*•]|\d+[.)])\s+/, '')
+      const colon = line.indexOf(':')
+      if (colon > 0) {
+        label = line.slice(0, colon).trim()
+        help = line.slice(colon + 1).trim()
+      } else {
+        label = line
+      }
+    }
+    label = label.replace(/^\*\*|\*\*$/g, '').trim()
+    help = help.trim()
+    if (label) entries.push([label, help])
+  }
+  return entries
+}
+
 export function setupPatternBuilders(root = document) {
   for (const form of root.querySelectorAll('[data-pattern-builder]')) {
     if (form.dataset.patternBuilderReady) continue
@@ -306,19 +343,84 @@ export function setupPatternBuilders(root = document) {
     const fields = form.querySelector('[data-pattern-fields]')
     const template = form.querySelector('[data-pattern-field-template]')
     const add = form.querySelector('[data-add-field]')
+    const bulkInput = form.querySelector('[data-pattern-bulk-input]')
+    const bulkApply = form.querySelector('[data-pattern-bulk-apply]')
+    const bulkStatus = form.querySelector('[data-pattern-bulk-status]')
+    const maxFields = Number(form.dataset.maxFields || 24)
+
     function syncFields() {
       const rows = [...fields.children]
-      add.disabled = rows.length >= Number(form.dataset.maxFields)
+      add.disabled = rows.length >= maxFields
       for (const [index, row] of rows.entries()) {
         row.querySelector('[data-move-field=up]').disabled = index === 0
         row.querySelector('[data-move-field=down]').disabled = index === rows.length - 1
         row.querySelector('[data-remove-field]').disabled = rows.length < 2
       }
     }
+
+    function appendParsedFields(raw) {
+      const parsed = parseBulkPatternLines(raw)
+      if (!parsed.length) {
+        if (bulkStatus) bulkStatus.textContent = 'Paste at least one line (e.g. Title: helper text or Tab-separated).'
+        return 0
+      }
+      const existingRows = [...fields.children]
+      const keptRows = existingRows.filter(row => {
+        const label = row.querySelector('[name="fieldLabel"]')?.value.trim()
+        const help = row.querySelector('[name="fieldHelp"]')?.value.trim()
+        return Boolean(label || help)
+      })
+      const existingLabels = new Set(keptRows.map(row => row.querySelector('[name="fieldLabel"]')?.value.trim().toLowerCase()))
+      const remaining = Math.max(0, maxFields - keptRows.length)
+      const unique = []
+      for (const [label, help] of parsed) {
+        const key = label.toLowerCase()
+        if (existingLabels.has(key)) continue
+        existingLabels.add(key)
+        unique.push([label, help])
+      }
+      const toAdd = unique.slice(0, remaining)
+      if (!keptRows.length && toAdd.length) fields.replaceChildren()
+      else {
+        for (const row of existingRows) {
+          if (!keptRows.includes(row)) row.remove()
+        }
+      }
+      for (const [label, help] of toAdd) {
+        const fragment = template.content.cloneNode(true)
+        const labelInput = fragment.querySelector('[name="fieldLabel"]')
+        const helpInput = fragment.querySelector('[name="fieldHelp"]')
+        if (labelInput) labelInput.value = label.slice(0, Number(labelInput.maxLength) || 80)
+        if (helpInput) helpInput.value = help.slice(0, Number(helpInput.maxLength) || 240)
+        fields.append(fragment)
+      }
+      if (!fields.children.length) fields.append(template.content.cloneNode(true))
+      syncFields()
+      if (bulkStatus) {
+        bulkStatus.textContent = unique.length > toAdd.length
+          ? `Filled ${toAdd.length} fields (reached the ${maxFields}-field limit; ${unique.length - toAdd.length} skipped).`
+          : `Filled ${toAdd.length} ${toAdd.length === 1 ? 'field' : 'fields'}.`
+      }
+      return toAdd.length
+    }
+
+    bulkApply?.addEventListener('click', () => {
+      if (!bulkInput) return
+      const added = appendParsedFields(bulkInput.value)
+      if (added > 0) bulkInput.value = ''
+    })
+
     add.addEventListener('click', () => {
       fields.append(template.content.cloneNode(true))
       syncFields()
       fields.lastElementChild.querySelector('input').focus()
+    })
+    fields.addEventListener('paste', event => {
+      if (event.target?.name !== 'fieldLabel') return
+      const text = event.clipboardData?.getData('text/plain') ?? ''
+      if (!/[\r\n\t]/.test(text)) return
+      event.preventDefault()
+      appendParsedFields(text)
     })
     fields.addEventListener('click', event => {
       const button = event.target.closest('[data-move-field], [data-remove-field]')
@@ -580,6 +682,8 @@ function setupSeedBuilders(root = document) {
           patternError.textContent = ''
         }
         patternForm.reset()
+        const bulkStatusEl = patternForm.querySelector('[data-pattern-bulk-status]')
+        if (bulkStatusEl) bulkStatusEl.textContent = ''
         const fieldList = patternForm.querySelector('[data-pattern-fields]')
         const fieldTpl = patternForm.querySelector('[data-pattern-field-template]')
         if (fieldList && fieldTpl) {

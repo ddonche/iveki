@@ -120,6 +120,43 @@ export async function patternPortals(db, actor, { enabledOnly = true } = {}) {
   return rows
 }
 
+export function parseBulkPatternFields(raw) {
+  const entries = []
+  for (const rawLine of String(raw ?? '').split(/\r?\n/)) {
+    let line = rawLine.trim()
+    if (!line) continue
+    if (/^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(line)) continue
+    let label = ''
+    let help = ''
+    if (line.startsWith('|') && line.endsWith('|')) {
+      const cells = line.slice(1, -1).split('|').map(cell => cell.trim())
+      label = cells[0] ?? ''
+      help = cells.slice(1).join(' | ').trim()
+      if (/^(?:field|field name|field label|label|property|attribute)$/i.test(label)
+        && /^(?:description|helper text|help|notes?|meaning|example)$/i.test(help)) continue
+    } else if (line.includes('\t')) {
+      const tab = line.indexOf('\t')
+      label = line.slice(0, tab).trim()
+      help = line.slice(tab + 1).replace(/\t+/g, ' ').trim()
+      if (/^(?:field|field name|field label|label|property|attribute)$/i.test(label)
+        && /^(?:description|helper text|help|notes?|meaning|example)$/i.test(help)) continue
+    } else {
+      line = line.replace(/^(?:[-*•]|\d+[.)])\s+/, '')
+      const colon = line.indexOf(':')
+      if (colon > 0) {
+        label = line.slice(0, colon).trim()
+        help = line.slice(colon + 1).trim()
+      } else {
+        label = line
+      }
+    }
+    label = inputText(label.replace(/^\*\*|\*\*$/g, ''))
+    help = inputText(help)
+    if (label) entries.push([label, help])
+  }
+  return entries
+}
+
 function patternDraft(input, previous) {
   const orientation = input.orientation ?? previous?.orientation ?? 'vertical'
   if (!['vertical', 'horizontal'].includes(orientation)) throw fail(400, 'Choose a pattern layout.', 'orientation')
@@ -127,10 +164,11 @@ function patternDraft(input, previous) {
   const description = inputText(input.description)
   const help = listFields(input.fieldHelp)
   const previousHelp = new Map(previous?.fields.map((label, index) => [label.toLowerCase(), previous.field_help[index]]) ?? [])
-  const entries = listFields(input.fieldLabel).map((value, index) => {
+  const rowEntries = listFields(input.fieldLabel).map((value, index) => {
     const label = inputText(value)
     return [label, inputText(help.length ? help[index] : previousHelp.get(label.toLowerCase()))]
   }).filter(([label]) => label)
+  const entries = rowEntries.length ? rowEntries : parseBulkPatternFields(input.bulkFields)
   const fields = entries.map(([label]) => label)
   const fieldHelp = entries.map(([, guidance]) => guidance)
   if (fieldHelp.some(guidance => guidance.length > infoboxLimits.help)) {

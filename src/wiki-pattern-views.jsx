@@ -160,6 +160,17 @@ export function PatternForm({ portal, pattern, source, draft, error, workspace }
         </label>
         <fieldset className="wiki-infobox-facts">
           <legend>Pattern fields</legend>
+          <details className="wiki-pattern-bulk" open={!pattern && !source}>
+            <summary>Paste fields in bulk (Title: helper text or Tab-separated)</summary>
+            <div className="wiki-pattern-bulk-body">
+              <textarea name="bulkFields" rows={5} data-pattern-bulk-input="" defaultValue={draft?.bulkFields ?? ''}
+                placeholder={'Name: Commonly recognized name\nNative Name: Written in its own script\nDate of Origin: Approximate date or period\n\n(Also accepts Tab-separated rows or Markdown tables)'} />
+              <div className="wiki-pattern-bulk-actions">
+                <Action type="button" size="small" data-pattern-bulk-apply="">Fill fields from text</Action>
+                <span className="field-message" role="status" data-pattern-bulk-status="" />
+              </div>
+            </div>
+          </details>
           <div className="wiki-infobox-fact-list" data-pattern-fields="">
             {fields.map((label, index) => <PatternField key={index} label={label} help={help[index]} />)}
           </div>

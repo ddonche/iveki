@@ -4450,6 +4450,33 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(allBackfill.headers.get('location'), /backfilled=1&skipped=1&category=Frameworks/)
     assert.match(await htmlAs(writer, `/wiki/${fastapiId}/edit`), /Programming Language/)
     assert.match(await htmlAs(null, fastapiPath), /high-performance Python web framework/)
+
+    // 8. Bulk-paste pattern creation supports Tab-separated, "Title: helper text", and Markdown tables
+    const bulkPatternRes = await request(`${portalPath}/settings/wiki/patterns/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: {
+        name: 'Writing System',
+        orientation: 'vertical',
+        bulkFields: [
+          'Field\tDescription',
+          'Name\tThe commonly recognized name of the writing system.',
+          'Native Name: Written in its own script, if applicable.',
+          '- **Date of Origin**: Approximate date or period.',
+          '| Writing Direction | Direction in which the script is written. |',
+          '| --- | --- |',
+          'ISO 15924 Code',
+        ].join('\n'),
+        hasImage: 'yes',
+      },
+    })
+    assert.equal(bulkPatternRes.status, 201)
+    const bulkPattern = await bulkPatternRes.json()
+    assert.deepEqual(bulkPattern.fields, ['Name', 'Native Name', 'Date of Origin', 'Writing Direction', 'ISO 15924 Code'])
+    const bulkPatternHtml = await htmlAs(owner, `/p/seed-programming/wiki/patterns/writing-system`)
+    assert.match(bulkPatternHtml, /The commonly recognized name of the writing system\./)
+    assert.match(bulkPatternHtml, /Written in its own script, if applicable\./)
+    assert.match(bulkPatternHtml, /Direction in which the script is written\./)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {
