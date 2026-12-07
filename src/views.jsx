@@ -131,11 +131,12 @@ export function PortalCard({ portal, section, isHome = false }) {
   const { following, canFollow, memberCount = 0, topicCount = 0, articleCount = 0, canManage } = portalHeader ?? {}
   const type = portalTypes[portal.portal_type]
   const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
-  const heroClass = portal.official_category_slug
-    ? 'profile-card-hero portal-profile-hero portal-profile-hero-official'
-    : custom
-      ? 'profile-card-hero portal-profile-hero'
-      : `profile-card-hero portal-profile-hero accent-${portal.accent}`
+  const heroClass = [
+    'profile-card-hero',
+    'portal-profile-hero',
+    portal.official_category_slug ? 'portal-profile-hero-official' : custom ? '' : `accent-${portal.accent}`,
+    portal.banner_id ? 'has-custom-banner' : '',
+  ].filter(Boolean).join(' ')
   const normalizedPath = currentPath.toLowerCase().replace(/\/$/, '')
   const [, , , segment, settingsSection] = currentPath.toLowerCase().split('/')
   const active = section ?? portalSection ?? (segment === 'settings' ? settingsSection : segment || 'activity')
@@ -150,11 +151,14 @@ export function PortalCard({ portal, section, isHome = false }) {
     <div className={heroClass}
       data-subject={portal.official_category_slug || undefined}
       data-portal-accent={custom ? portal.accent : undefined}>
+      {portal.banner_id && <img className="profile-card-banner" alt="" src={`/media/${portal.banner_id}`} />}
       <div className="profile-card-scrim" aria-hidden="true" />
+      {canManage && <ImageEditButton slot="portal-banner" imageId={portal.banner_id} image={portalBanner} />}
       <div className="profile-card-identity">
         <div className="profile-card-avatar portal-profile-avatar">
           {isHome ? <PortalMark portal={portal} showInitial />
             : <a href={home} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>}
+          {canManage && <ImageEditButton slot="portal" imageId={portal.image_id} image={portalImage} />}
         </div>
         <div className="profile-card-title">
           {isHome ? <h1>{portal.name}</h1>
@@ -200,6 +204,7 @@ export function PortalCard({ portal, section, isHome = false }) {
         </NavLink>
       ))}
     </nav>
+    {canManage && <PortalImageEditor portal={portal} returnUrl={returnTo || currentPath || home} includeScript />}
   </Panel>
 }
 
@@ -1497,6 +1502,7 @@ const imageSlots = {
   banner: { label: 'Profile banner', add: 'Add banner', edit: 'Edit banner', size: '1500 × 250 px (6:1)', noun: 'banner' },
 }
 const portalImage = { label: 'Portal image', add: 'Add image', edit: 'Edit image', size: '400 × 400 px (1:1)', noun: 'image' }
+const portalBanner = { label: 'Portal banner', add: 'Add banner', edit: 'Edit banner', size: '1500 × 250 px (6:1)', noun: 'banner' }
 
 function ImageCropDialog() {
   return <dialog className="image-dialog image-crop-dialog" data-image-crop aria-labelledby="image-crop-heading">
@@ -1544,13 +1550,14 @@ function RemoveImageDialog() {
 }
 
 function ImageEditor({ slot, image, imageId, returnUrl, endpoint, portalId }) {
+  const isBanner = slot === 'banner' || slot === 'portal-banner'
   return <dialog id={`image-editor-${slot}`} className="image-dialog"
     data-image-editor={slot} data-image-id={imageId ?? ''} data-return-url={returnUrl} data-portal-id={portalId}
     data-image-endpoint={endpoint} data-image-noun={image.noun} aria-labelledby={`image-title-${slot}`}>
     <form className="image-editor-form">
       <h2 id={`image-title-${slot}`}>{image.label}</h2>
       <p className="muted">Recommended size {image.size}. PNG, JPEG, or WebP up to 4 MB.</p>
-      <div className={`image-preview ${slot === 'banner' ? 'banner-ratio' : 'photo-preview'}${slot === 'portal' ? ' portal-image-preview' : ''}`}>
+      <div className={`image-preview ${isBanner ? 'banner-ratio' : 'photo-preview'}${slot === 'portal' ? ' portal-image-preview' : ''}`}>
         <img data-image-preview src={imageId ? `/media/${imageId}` : undefined} alt={`${image.label} preview`} hidden={!imageId} />
         <span data-image-placeholder hidden={Boolean(imageId)}>No {image.noun} selected</span>
       </div>
@@ -2108,15 +2115,17 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
   const address = portalReference(portal.slug)
   const membership = portalFollow?.get(portal.id)
   const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
-  const heroClass = portal.official_category_slug
-    ? 'profile-card-hero portal-profile-hero portal-profile-hero-official'
-    : custom
-      ? 'profile-card-hero portal-profile-hero'
-      : `profile-card-hero portal-profile-hero accent-${portal.accent}`
+  const heroClass = [
+    'profile-card-hero',
+    'portal-profile-hero',
+    portal.official_category_slug ? 'portal-profile-hero-official' : custom ? '' : `accent-${portal.accent}`,
+    portal.banner_id ? 'has-custom-banner' : '',
+  ].filter(Boolean).join(' ')
   return <ContentCard as="li" className="portal-directory-item profile-card portal-profile-card portal-directory-card" key={portal.slug}>
     <div className={heroClass}
       data-subject={portal.official_category_slug || undefined}
       data-portal-accent={custom ? portal.accent : undefined}>
+      {portal.banner_id && <img className="profile-card-banner" alt="" src={`/media/${portal.banner_id}`} />}
       <div className="profile-card-scrim" aria-hidden="true" />
       <div className="profile-card-identity">
         <div className="profile-card-avatar portal-profile-avatar">
@@ -2239,10 +2248,14 @@ export function PortalMark({ portal, showInitial }) {
   </span>
 }
 
-function PortalImageEditor({ portal }) {
+function PortalImageEditor({ portal, returnUrl, includeScript = false }) {
   return <>
-    <ImageEditor slot="portal" image={portalImage} imageId={portal.image_id} portalId={portal.id} endpoint={`/portals/${portal.id}/image`} />
+    <ImageEditor slot="portal" image={portalImage} imageId={portal.image_id} portalId={portal.id}
+      endpoint={`/portals/${portal.id}/image`} returnUrl={returnUrl} />
+    <ImageEditor slot="portal-banner" image={portalBanner} imageId={portal.banner_id} portalId={portal.id}
+      endpoint={`/portals/${portal.id}/banner`} returnUrl={returnUrl} />
     <RemoveImageDialog />
+    {includeScript && <script src="/assets/upload.js" defer />}
   </>
 }
 
@@ -2924,18 +2937,47 @@ export function PortalForm({ title, portal, draft, error }) {
         </EditorActions>
       </form>
     </section>
-    {portal && <>
-      <Panel className="form-card">
-        <h2>Portal image</h2>
-        <div className="image-setting">
-          <PortalMark portal={portal} />
-          <p className="image-status muted" role="status" data-image-result />
-          <ImageEditButton slot="portal" imageId={portal.image_id} image={portalImage} />
-        </div>
-      </Panel>
-      <a href={portalSettingsPath(portal.slug) + '/delete'} className="portal-delete-link">Delete portal</a>
-      <PortalImageEditor portal={portal} />
-    </>}
+    {portal && (() => {
+      const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
+      const bannerPreviewClass = [
+        'portal-banner-setting-preview',
+        portal.official_category_slug ? 'portal-profile-hero-official' : custom ? '' : `accent-${portal.accent}`,
+      ].filter(Boolean).join(' ')
+      return <>
+        <Panel className="form-card">
+          <h2>Portal images</h2>
+          <div className="image-setting">
+            <div className="portal-image-setting-info">
+              <PortalMark portal={portal} />
+              <div>
+                <strong>{portalImage.label}</strong>
+                <p className="muted">{portalImage.size}</p>
+                <p className="image-status muted" role="status" data-image-result />
+              </div>
+            </div>
+            <ImageEditButton slot="portal" imageId={portal.image_id} image={portalImage} />
+          </div>
+          <div className="image-setting">
+            <div className="portal-image-setting-info">
+              <div className={bannerPreviewClass}
+                data-subject={portal.official_category_slug || undefined}
+                data-portal-accent={custom ? portal.accent : undefined}
+                data-image-target="portal-banner">
+                {portal.banner_id && <img alt="" src={`/media/${portal.banner_id}`} />}
+              </div>
+              <div>
+                <strong>{portalBanner.label}</strong>
+                <p className="muted">{portalBanner.size}</p>
+                <p className="image-status muted" role="status" data-image-result />
+              </div>
+            </div>
+            <ImageEditButton slot="portal-banner" imageId={portal.banner_id} image={portalBanner} />
+          </div>
+        </Panel>
+        <a href={portalSettingsPath(portal.slug) + '/delete'} className="portal-delete-link">Delete portal</a>
+        <PortalImageEditor portal={portal} />
+      </>
+    })()}
     {!portal && <script src="/assets/portal-colors.js" defer />}
   </>
   return portal ? <PortalSettingsShell portal={portal} section="general">{content}</PortalSettingsShell>
@@ -2951,7 +2993,7 @@ export function PortalDelete({ portal, hasTopics }) {
         <p>Deleting this portal would remove its discussions.</p>
         <div className="form-actions"><a href={settings} className="button secondary">Back to settings</a></div>
       </> : <>
-      <p>This permanently removes the portal and its image. Its address will become available again.</p>
+      <p>This permanently removes the portal and its images. Its address will become available again.</p>
       <form method="post" action={settings + '/delete'}>
         <input type="hidden" name="portalId" value={portal.id} />
         <div className="form-actions">

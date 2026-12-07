@@ -61,7 +61,8 @@ export function mediaStore(env) {
 async function imageRecord(db, id) {
   const { rows: [record] } = await db.query(`
     SELECT mime FROM iveki.profile_media WHERE object_id = $1
-    UNION ALL SELECT image_mime AS mime FROM iveki.portals WHERE image_id = $1`, [id])
+    UNION ALL SELECT image_mime AS mime FROM iveki.portals WHERE image_id = $1
+    UNION ALL SELECT banner_mime AS mime FROM iveki.portals WHERE banner_id = $1`, [id])
   return record
 }
 
@@ -124,14 +125,21 @@ export async function removeProfileImage(db, store, actor, slot, expectedId) {
   await discardImage(store, id)
 }
 
-async function lockPortalImage(client, actor, portalId) {
+const portalMediaColumns = {
+  image: { id: 'image_id', mime: 'image_mime' },
+  banner: { id: 'banner_id', mime: 'banner_mime' },
+}
+
+async function lockPortalMedia(client, actor, portalId, slot = 'image') {
   if (!uuid.test(portalId)) throw fail(404, 'That portal could not be found.')
+  const columns = portalMediaColumns[slot]
+  if (!columns) throw fail(404, 'That image slot does not exist.')
   await authorizeWrite(client, actor, 'portal.update', { accountId: actor.id })
   const { rows: [portal] } = await client.query(`
-    SELECT image_id FROM iveki.portals WHERE id = $1 AND (owner_id = $2 OR $3::boolean) FOR UPDATE`,
+    SELECT ${columns.id} AS object_id FROM iveki.portals WHERE id = $1 AND (owner_id = $2 OR $3::boolean) FOR UPDATE`,
     [portalId, actor.id, Boolean(actor.isSiteAdmin)])
   if (!portal) throw fail(403, 'You do not have permission to manage this portal.')
-  return portal.image_id
+  return portal.object_id
 }
 
 export async function selectDefaultAvatar(db, store, actor, filename) {
@@ -146,22 +154,42 @@ export async function selectDefaultAvatar(db, store, actor, filename) {
   await discardImage(store, replaced)
 }
 
-export function savePortalImage(db, store, actor, portalId, body, requestedMime) {
-  return saveImage(db, store, body, requestedMime, client => lockPortalImage(client, actor, portalId),
-    (client, id, mime) => client.query('UPDATE iveki.portals SET image_id = $2, image_mime = $3 WHERE id = $1',
+function savePortalMedia(db, store, actor, portalId, slot, body, requestedMime) {
+  const columns = portalMediaColumns[slot]
+  if (!columns) throw fail(404, 'That image slot does not exist.')
+  return saveImage(db, store, body, requestedMime, client => lockPortalMedia(client, actor, portalId, slot),
+    (client, id, mime) => client.query(`UPDATE iveki.portals SET ${columns.id} = $2, ${columns.mime} = $3 WHERE id = $1`,
       [portalId, id, mime]))
 }
 
-export async function removePortalImage(db, store, actor, portalId, expectedId) {
+async function removePortalMedia(db, store, actor, portalId, slot, expectedId) {
+  const columns = portalMediaColumns[slot]
+  if (!columns) throw fail(404, 'That image slot does not exist.')
   if (typeof expectedId !== 'string' || !uuid.test(expectedId)) throw fail(400, 'Choose an image to remove.')
   const id = await transaction(db, async client => {
-    const current = await lockPortalImage(client, actor, portalId)
+    const current = await lockPortalMedia(client, actor, portalId, slot)
     if (!current) return null
     if (current !== expectedId) throw fail(409, 'This image has changed. Reload the page and try again.')
-    await client.query('UPDATE iveki.portals SET image_id = NULL, image_mime = NULL WHERE id = $1', [portalId])
+    await client.query(`UPDATE iveki.portals SET ${columns.id} = NULL, ${columns.mime} = NULL WHERE id = $1`, [portalId])
     return current
   })
   await discardImage(store, id)
+}
+
+export function savePortalImage(db, store, actor, portalId, body, requestedMime) {
+  return savePortalMedia(db, store, actor, portalId, 'image', body, requestedMime)
+}
+
+export function removePortalImage(db, store, actor, portalId, expectedId) {
+  return removePortalMedia(db, store, actor, portalId, 'image', expectedId)
+}
+
+export function savePortalBanner(db, store, actor, portalId, body, requestedMime) {
+  return savePortalMedia(db, store, actor, portalId, 'banner', body, requestedMime)
+}
+
+export function removePortalBanner(db, store, actor, portalId, expectedId) {
+  return removePortalMedia(db, store, actor, portalId, 'banner', expectedId)
 }
 
 export async function getImage(db, store, id) {

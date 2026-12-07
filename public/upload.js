@@ -15,8 +15,11 @@ function setupImageEditors(root = document) {
   removalDialog?.addEventListener('cancel', () => { confirmRemoval = undefined })
 
   for (const dialog of root.querySelectorAll('[data-image-editor]')) {
+    if (dialog.dataset.imageBound) continue
     const slot = dialog.dataset.imageEditor
     const opener = root.querySelector(`[data-open-image-editor="${slot}"]`)
+    if (!opener) continue
+    dialog.dataset.imageBound = '1'
     const form = dialog.querySelector('form')
     const field = form.elements.image
     const image = form.querySelector('[data-image-preview]')

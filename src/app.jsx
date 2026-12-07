@@ -9,7 +9,7 @@ import { clearQuestionDuplicate, confirmQuestionDuplicate, disputeQuestionDuplic
 import { loadIssueResolutions, setIssueResolution } from './issues.js'
 import { accountPrivilegeSummary, changeReputationAward, listReputationHistory, reputationAwardStates } from './reputation.js'
 import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
-import { discardImage, getForumImage, getImage, maxImage, removePortalImage, removeProfileImage, saveForumImage, savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
+import { discardImage, getForumImage, getImage, maxImage, removePortalBanner, removePortalImage, removeProfileImage, saveForumImage, savePortalBanner, savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
 import { forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
@@ -51,16 +51,16 @@ function cookie(req, name) {
   return value?.slice(name.length + 1)
 }
 
-function rateLimit(limit, interval) {
+function rateLimit(limit, interval, keyFor = req => req.ip) {
   const seen = new Map()
   let sweepAt = 0
-  return (req, _res, next) => {
+  return (req, res, next) => {
     const now = Date.now()
     if (now >= sweepAt) {
       for (const [key, entry] of seen) if (entry.expires <= now) seen.delete(key)
       sweepAt = now + interval
     }
-    const key = req.ip
+    const key = keyFor(req, res)
     const previous = seen.get(key)
     const entry = previous?.expires > now ? previous : { count: 0, expires: now + interval }
     entry.count += 1
@@ -79,7 +79,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   const sessionName = secure ? '__Host-iveki_session' : 'iveki_session'
   const stateName = secure ? '__Host-iveki_oidc' : 'iveki_oidc'
   const limitAuth = rateLimit(20, 10 * 60 * 1000)
-  const limitMedia = rateLimit(20, 10 * 60 * 1000)
+  const limitMedia = rateLimit(40, 10 * 60 * 1000, (req, res) => res.locals.actor?.id ?? req.ip)
   const limitForumImages = rateLimit(20, 10 * 60 * 1000)
   const limitLinkPreviews = rateLimit(90, 60 * 1000)
   const imageBody = express.raw({ type: 'image/*', limit: maxImage, inflate: false })
@@ -604,8 +604,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   })
   app.post(['/p/:slug/delete', '/p/:slug/settings/delete'], member, async (req, res) => {
     const portal = res.locals.portal
-    const imageId = await deletePortal(db, res.locals.actor, portal, req.body?.portalId)
-    await discardImage(store, imageId)
+    const { imageId, bannerId } = await deletePortal(db, res.locals.actor, portal, req.body?.portalId)
+    await Promise.all([discardImage(store, imageId), discardImage(store, bannerId)])
     return res.redirect(303, '/portals')
   })
 
@@ -616,6 +616,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   })
   app.delete('/portals/:id/image', member, limitMedia, async (req, res) => {
     await removePortalImage(db, store, res.locals.actor, req.params.id, req.query.id)
+    return res.sendStatus(204)
+  })
+  app.post('/portals/:id/banner', member, limitMedia, imageBody, async (req, res) => {
+    const mime = req.get('content-type')?.split(';')[0]
+    const id = await savePortalBanner(db, store, res.locals.actor, req.params.id, req.body, mime)
+    return res.status(201).json({ id, url: `/media/${id}` })
+  })
+  app.delete('/portals/:id/banner', member, limitMedia, async (req, res) => {
+    await removePortalBanner(db, store, res.locals.actor, req.params.id, req.query.id)
     return res.sendStatus(204)
   })
 

@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 44)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 45)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -1747,7 +1747,9 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await directory(), /href="\/p\/field-notes" data-portal-preview="field-notes">p\/field-notes/)
     const ownerLanding = await (await request(path, { cookie: owner.cookie })).text()
     assert.match(ownerLanding, /href="\/p\/field-notes\/settings" aria-label="Portal settings"[^>]*><svg[^>]*lucide-settings/)
-    assert.doesNotMatch(ownerLanding, /data-open-image-editor="portal"|data-image-editor="portal"/)
+    assert.match(ownerLanding, /data-open-image-editor="portal"[^>]*>Add image<\/button>/)
+    assert.match(ownerLanding, /data-open-image-editor="portal-banner"[^>]*>Add banner<\/button>/)
+    assert.doesNotMatch(landing, /data-open-image-editor=|data-image-editor=/)
 
     const settings = `${path}/settings`
     const deletion = `${path}/delete`
@@ -1756,6 +1758,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(ownerSettings, /value="Field Notes"/)
     assert.match(ownerSettings, /<input\b(?=[^>]*type="radio")(?=[^>]*name="accent")(?=[^>]*value="teal")(?=[^>]*aria-label="Teal")(?=[^>]*checked="")[^>]*>/)
     assert.match(ownerSettings, />Add image<\/button>/)
+    assert.match(ownerSettings, />Add banner<\/button>/)
     assert.match(ownerSettings, /href="\/p\/field-notes\/settings\/delete"[^>]*>Delete portal/)
     await transaction(db, client => recordPrivilege(client, { accountId: reader.id, action: 'portal.update',
       decision: 'grant', reason: 'Test portal ownership independent of platform privilege grants' }))
@@ -1788,13 +1791,23 @@ test('local account, authorization, profile and social workflows', async t => {
 
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
     const endpoint = `/portals/${portal.id}/image`
+    const bannerEndpoint = `/portals/${portal.id}/banner`
+    const ownerPortalBefore = await (await request(path, { cookie: owner.cookie })).text()
+    assert.match(ownerPortalBefore, /data-open-image-editor="portal-banner"[^>]*>Add banner<\/button>/)
+    assert.match(ownerPortalBefore, /data-open-image-editor="portal"[^>]*>Add image<\/button>/)
+    assert.match(ownerPortalBefore, /data-image-editor="portal-banner"/)
+    assert.match(ownerPortalBefore, /data-image-editor="portal"/)
+    const readerPortalBefore = await (await request(path, { cookie: reader.cookie })).text()
+    assert.doesNotMatch(readerPortalBefore, /data-open-image-editor=/)
     assert.equal((await request(endpoint, { upload: png, cookie: reader.cookie })).status, 403)
-    const upload = async () => {
-      const response = await request(endpoint, { upload: png, cookie: owner.cookie })
+    assert.equal((await request(bannerEndpoint, { upload: png, cookie: reader.cookie })).status, 403)
+    assert.equal((await request(bannerEndpoint, { upload: Buffer.from('not-an-image'), cookie: owner.cookie })).status, 400)
+    const upload = async (target = endpoint) => {
+      const response = await request(target, { upload: png, cookie: owner.cookie })
       assert.equal(response.status, 201)
       return response.json()
     }
-    const remove = id => request(`${endpoint}?id=${id}`, { method: 'DELETE', cookie: owner.cookie })
+    const remove = (id, target = endpoint) => request(`${target}?id=${id}`, { method: 'DELETE', cookie: owner.cookie })
     const image = await upload()
     const publicImage = await request(image.url)
     assert.equal(publicImage.headers.get('content-type'), 'image/png')
@@ -1810,6 +1823,26 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(await store.get(replacement.id), null)
     assert.match(await (await request(settings, { cookie: owner.cookie })).text(), />Add image<\/button>/)
     const last = await upload()
+
+    const banner = await upload(bannerEndpoint)
+    const publicBanner = await request(banner.url)
+    assert.equal(publicBanner.headers.get('content-type'), 'image/png')
+    assert.deepEqual(Buffer.from(await publicBanner.arrayBuffer()), png)
+    const portalWithBanner = await (await request(path, { cookie: owner.cookie })).text()
+    assert.match(portalWithBanner, new RegExp(`has-custom-banner[\\s\\S]*?<img class="profile-card-banner" alt="" src="${banner.url}"`))
+    assert.match(portalWithBanner, /data-open-image-editor="portal-banner"[^>]*>Edit banner<\/button>/)
+    assert.match(portalWithBanner, /data-open-image-editor="portal"[^>]*>Edit image<\/button>/)
+    assert.match(await (await request(`${path}/members`)).text(), new RegExp(`<img class="profile-card-banner" alt="" src="${banner.url}"`))
+    assert.match(await directory(), new RegExp(`has-custom-banner[\\s\\S]*?<img class="profile-card-banner" alt="" src="${banner.url}"`))
+    const bannerReplacement = await upload(bannerEndpoint)
+    assert.equal((await remove(banner.id, bannerEndpoint)).status, 409)
+    assert.equal((await request(banner.url)).status, 404)
+    assert.equal(await store.get(banner.id), null)
+    assert.equal((await remove(bannerReplacement.id, bannerEndpoint)).status, 204)
+    assert.equal((await request(bannerReplacement.url)).status, 404)
+    assert.equal(await store.get(bannerReplacement.id), null)
+    assert.match(await (await request(settings, { cookie: owner.cookie })).text(), />Add banner<\/button>/)
+    const lastBanner = await upload(bannerEndpoint)
 
     await db.query(`WITH accounts AS (
       INSERT INTO iveki.accounts (id) SELECT gen_random_uuid() FROM generate_series(1, 25) RETURNING id
@@ -1842,6 +1875,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await request(create, { cookie: owner.cookie, form: { name: 'Another portal' } })).status, 403)
     assert.equal((await request(deletion, { cookie: owner.cookie, form: { portalId: portal.id } })).status, 403)
     assert.equal((await request(endpoint, { upload: png, cookie: owner.cookie })).status, 403)
+    assert.equal((await request(bannerEndpoint, { upload: png, cookie: owner.cookie })).status, 403)
     await transaction(db, client => recordPrivilege(client, { accountId: owner.id, action: 'portal.update',
       decision: 'reset', reason: 'Enable owner to delete the test portal' }))
     const removed = await request(deletion, { cookie: owner.cookie, form: { portalId: portal.id } })
@@ -1851,6 +1885,8 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(await directory(), /field-notes/)
     assert.equal((await request(last.url)).status, 404)
     assert.equal(await store.get(last.id), null)
+    assert.equal((await request(lastBanner.url)).status, 404)
+    assert.equal(await store.get(lastBanner.id), null)
     assert.equal((await request(create, { cookie: reader.cookie, form: { ...draft, slug: 'field-notes' } })).status, 303)
   })
 

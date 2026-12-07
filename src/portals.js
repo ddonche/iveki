@@ -136,7 +136,7 @@ export async function findPortal(db, address) {
   const slug = address.toLowerCase()
   if (!portalSlugPattern.test(slug)) return null
   const { rows: [portal] } = await db.query(`
-    SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.portal_type,
+    SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.banner_id, p.portal_type,
       p.wiki_enabled, p.wiki_seed_yaml, p.is_official, p.official_category_slug,
       owner.display_name AS owner_name, u.username AS owner_username
     FROM iveki.portals p
@@ -266,7 +266,7 @@ export function deletePortal(db, actor, portal, confirmedId) {
     if (!current.rowCount) throw fail(404, 'That portal could not be found.')
     if (await portalHasTopics(client, portal.id)) throw fail(409, 'This portal has forum topics. Deleting it would remove those discussions.')
     const { rows: [deleted] } = await client.query(`
-      DELETE FROM iveki.portals WHERE id = $1 AND owner_id = $2 RETURNING image_id`, [portal.id, portal.owner_id])
-    return deleted.image_id
+      DELETE FROM iveki.portals WHERE id = $1 AND owner_id = $2 RETURNING image_id, banner_id`, [portal.id, portal.owner_id])
+    return { imageId: deleted.image_id, bannerId: deleted.banner_id }
   })
 }
