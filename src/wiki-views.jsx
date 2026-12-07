@@ -1396,9 +1396,9 @@ function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false,
     <SeedPatternSelector portal={portal} selected={selected} patterns={patterns} canCreatePattern={canCreatePattern} />
     <div className="wiki-seed-group-fields">
       <label className="field">
-        Article titles (one per line or separated by commas)
+        Article titles (one per line or comma-separated — end a line with : for a subcategory)
         <textarea name="seedTitles" rows={8}
-          placeholder={'Brazilian Jiu Jitsu\nKarate\nKung Fu\n\n(or: Brazilian Jiu Jitsu, Karate, Kung Fu)'}
+          placeholder={'Woodwind Instruments:\nClarinet\nOboe\n\nBrass Instruments:\nFrench Horn\nTrumpet\nTrombone'}
           defaultValue={group?.titles ?? ''} />
       </label>
       <label className="field wiki-seed-template-field">
@@ -1443,7 +1443,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
         {preview.categoriesToCreate.length > 0 && <div className="wiki-seed-preview-group">
           <h3>New portal categories</h3>
           <div className="wiki-subject-aliases">
-            {preview.categoriesToCreate.map(cat => <Pill key={cat.name}>{cat.name}</Pill>)}
+            {preview.categoriesToCreate.map(cat => <Pill key={cat.label ?? cat.name}>{cat.label ?? cat.name}</Pill>)}
           </div>
         </div>}
         {previewItems.length > 0 && <details className="wiki-seed-preview-details" open={preview.toCreate.length <= 24}>
@@ -1454,9 +1454,9 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
           <ul className="wiki-seed-preview-grid">
             {previewItems.map(entry => <li key={entry.slug}>
               <strong>{entry.title}</strong>
-              {(entry.groupName || entry.headings?.length > 0 || entry.patternNames?.length > 0) && <small className="muted">
+              {((entry.categoryLabel || entry.groupName) || entry.headings?.length > 0 || entry.patternNames?.length > 0) && <small className="muted">
                 {[
-                  entry.groupName,
+                  entry.categoryLabel || entry.groupName,
                   entry.headings?.length ? `${entry.headings.length} ${entry.headings.length === 1 ? 'heading' : 'headings'}` : '',
                   entry.patternNames?.length ? `Pattern: ${entry.patternNames.join(', ')}` : '',
                 ].filter(Boolean).join(' · ')}

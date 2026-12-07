@@ -4508,6 +4508,56 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(noLocalCatSeed.status, 303)
     assert.match(noLocalCatSeed.headers.get('location'), /seeded=1&skipped=0$/)
     assert.match(await htmlAs(null, `${portalPath}/wiki/uncategorized-seeded-note`), /This is a wanted page\./)
+
+    // 10. Subcategory: syntax inside Article titles creates nested portal subcategories
+    const subcatSeedForm = [
+      ['categoryId', comp.id],
+      ['seedCategory', 'Musical Instruments'],
+      ['seedTitles', [
+        'Woodwind Instruments:',
+        'Clarinet',
+        'Oboe: Concert Edition',
+        '',
+        'Brass Instruments:',
+        'French Horn, Trumpet',
+        'Trombone',
+      ].join('\n')],
+      ['seedHeadings', 'Overview\nRange'],
+    ]
+    const subcatPreviewRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ...subcatSeedForm, ['seedAction', 'preview'],
+    ])
+    assert.equal(subcatPreviewRes.status, 200)
+    const subcatPreviewHtml = await subcatPreviewRes.text()
+    assert.match(subcatPreviewHtml, /<strong>3<\/strong> new portal categories/)
+    assert.match(subcatPreviewHtml, /Musical Instruments › Woodwind Instruments/)
+    assert.match(subcatPreviewHtml, /Musical Instruments › Brass Instruments/)
+    assert.match(subcatPreviewHtml, /Oboe: Concert Edition/)
+
+    const subcatApplyRes = await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ...subcatSeedForm, ['seedAction', 'apply'],
+    ])
+    assert.equal(subcatApplyRes.status, 303)
+    const subcatRedirect = subcatApplyRes.headers.get('location')
+    assert.match(subcatRedirect, /category=musical-instruments&seeded=5&skipped=0&categories=3/)
+
+    // Parent category filter shows all 5 instruments across both child subcategories
+    const parentWantedHtml = await htmlAs(null, `${portalPath}/wiki/wanted?category=musical-instruments`)
+    assert.match(parentWantedHtml, /Clarinet/)
+    assert.match(parentWantedHtml, /Oboe: Concert Edition/)
+    assert.match(parentWantedHtml, /French Horn/)
+    assert.match(parentWantedHtml, /Trombone/)
+
+    // Subcategory filter shows only Woodwind Instruments
+    const woodwindWantedHtml = await htmlAs(null, `${portalPath}/wiki/wanted?category=woodwind-instruments`)
+    assert.match(woodwindWantedHtml, /Clarinet/)
+    assert.match(woodwindWantedHtml, /Oboe: Concert Edition/)
+    assert.doesNotMatch(woodwindWantedHtml, /French Horn/)
+
+    // Parent local category page lists both child subcategories
+    const parentCatHtml = await htmlAs(null, `${portalPath}/wiki/local/musical-instruments`)
+    assert.match(parentCatHtml, /Woodwind Instruments/)
+    assert.match(parentCatHtml, /Brass Instruments/)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

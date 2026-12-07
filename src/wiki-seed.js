@@ -17,11 +17,28 @@ function listValues(value) {
   return []
 }
 
-function splitTitles(raw) {
-  return String(raw ?? '')
-    .split(/[\r\n,]+/)
-    .map(part => inputText(part.replace(/^\s*[-*•]\s+/, '')))
-    .filter(Boolean)
+function parseTitleLines(raw) {
+  const items = []
+  let subcategory = ''
+  for (const rawLine of String(raw ?? '').split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    if (trimmed === ':') {
+      subcategory = ''
+      continue
+    }
+    const headingMatch = trimmed.match(/^(?:[-*•#]+\s+)?(.+?):\s*$/)
+    if (headingMatch) {
+      const name = inputText(headingMatch[1]).slice(0, 80)
+      if (name) subcategory = name
+      continue
+    }
+    for (const part of trimmed.split(',')) {
+      const title = inputText(part.replace(/^\s*[-*•]\s+/, ''))
+      if (title) items.push({ title, subcategory })
+    }
+  }
+  return items
 }
 
 function splitHeadings(raw) {
@@ -90,13 +107,23 @@ function parseSeedPlan({ groups, portal }) {
   if (!active.length) throw fail(400, 'Add at least one category and article title before previewing.', 'seedTitles')
 
   const plannedGroups = []
+  const plannedCategories = []
+  const seenCategoryKeys = new Set()
   const entries = []
   const seenSlugs = new Set()
   const seenTitles = new Set()
 
+  function registerPlannedCategory(name, parentName = '') {
+    if (!name) return
+    const key = `${parentName.toLowerCase()}|${name.toLowerCase()}`
+    if (seenCategoryKeys.has(key)) return
+    seenCategoryKeys.add(key)
+    plannedCategories.push({ name, parentName, label: parentName ? `${parentName} › ${name}` : name })
+  }
+
   for (const group of active) {
     const groupName = inputText(group.category).slice(0, 80)
-    const titles = splitTitles(group.titles)
+    const parsedTitles = parseTitleLines(group.titles)
     const headings = splitHeadings(group.headings)
     const patterns = splitPatterns(group.patterns ?? [])
     if (headings.length > maxTemplateHeadings) {
@@ -110,10 +137,13 @@ function parseSeedPlan({ groups, portal }) {
         throw fail(400, `Template headings must be up to 120 characters (check "${heading.slice(0, 40)}").`, 'seedHeadings')
       }
     }
-    if (!titles.length) continue
-    if (groupName) plannedGroups.push({ name: groupName, description: '', headings, patterns })
+    if (!parsedTitles.length) continue
+    if (groupName) {
+      plannedGroups.push({ name: groupName, description: '', headings, patterns })
+      registerPlannedCategory(groupName, '')
+    }
 
-    for (const title of titles) {
+    for (const { title, subcategory } of parsedTitles) {
       if (title.length > 150) {
         throw fail(400, `Article titles must be up to 150 characters (check "${title.slice(0, 40)}").`, 'seedTitles')
       }
@@ -122,7 +152,20 @@ function parseSeedPlan({ groups, portal }) {
       if (seenSlugs.has(slug) || seenTitles.has(titleKey)) continue
       seenSlugs.add(slug)
       seenTitles.add(titleKey)
-      entries.push({ title, slug, groupName, headings, patterns })
+      const parentName = subcategory ? groupName : ''
+      const targetCategoryName = subcategory || groupName
+      if (subcategory) registerPlannedCategory(subcategory, groupName)
+      entries.push({
+        title,
+        slug,
+        groupName,
+        subcategoryName: subcategory,
+        categoryLabel: subcategory && groupName ? `${groupName} › ${subcategory}` : targetCategoryName,
+        parentCategoryName: parentName,
+        targetCategoryName,
+        headings,
+        patterns,
+      })
       if (entries.length > maxSeedEntries) {
         throw fail(400, `Seed up to ${maxSeedEntries.toLocaleString('en-US')} articles at a time.`, 'seedTitles')
       }
@@ -132,7 +175,7 @@ function parseSeedPlan({ groups, portal }) {
   if (!entries.length) {
     throw fail(400, 'Enter at least one article title to create.', 'seedTitles')
   }
-  return { groups: plannedGroups, entries, cleanGroups: active }
+  return { groups: plannedGroups, categories: plannedCategories, entries, cleanGroups: active }
 }
 
 async function resolveSeedPatterns(db, entries, portal) {
@@ -208,13 +251,33 @@ async function loadExistingScope(db, portal) {
       JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
       JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
       WHERE a.address_scope = $1`, [scope]),
-    portal ? db.query('SELECT id, slug, name FROM iveki.wiki_categories WHERE scope_id = $1', [portal.id]) : { rows: [] },
+    portal ? db.query('SELECT id, slug, name, parent_id FROM iveki.wiki_categories WHERE scope_id = $1', [portal.id]) : { rows: [] },
   ])
+  const rootsByName = new Map()
+  const anyByName = new Map()
+  const childrenByParentAndName = new Map()
+  for (const cat of portalCatsRes.rows) {
+    const key = cat.name.toLowerCase()
+    if (!cat.parent_id) rootsByName.set(key, cat)
+    else childrenByParentAndName.set(`${cat.parent_id}|${key}`, cat)
+    if (!anyByName.has(key) || !cat.parent_id) anyByName.set(key, cat)
+  }
   return {
     bySlug: new Map(articlesRes.rows.map(row => [row.slug, row])),
     byTitle: new Map(articlesRes.rows.map(row => [row.title_lower, row])),
-    portalCategoriesByName: new Map(portalCatsRes.rows.map(cat => [cat.name.toLowerCase(), cat])),
+    rootsByName,
+    anyByName,
+    childrenByParentAndName,
   }
+}
+
+function findExistingPortalCategory(existing, name, parentName = '') {
+  if (!name) return null
+  const key = name.toLowerCase()
+  if (!parentName) return existing.rootsByName.get(key) ?? existing.anyByName.get(key) ?? null
+  const parent = findExistingPortalCategory(existing, parentName, '')
+  if (!parent) return null
+  return existing.childrenByParentAndName.get(`${parent.id}|${key}`) ?? null
 }
 
 export async function previewWikiSeed(db, { portal, groups, categoryId, subcategoryId }) {
@@ -227,12 +290,10 @@ export async function previewWikiSeed(db, { portal, groups, categoryId, subcateg
 
   const categoriesToCreate = []
   if (portal) {
-    const seen = new Set()
-    for (const group of plan.groups) {
-      const key = group.name.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      if (!existing.portalCategoriesByName.has(key)) categoriesToCreate.push(group)
+    for (const cat of plan.categories) {
+      if (!findExistingPortalCategory(existing, cat.name, cat.parentName)) {
+        categoriesToCreate.push(cat)
+      }
     }
   }
 
@@ -275,18 +336,26 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
     const existing = await loadExistingScope(client, portal)
     let categoriesCreatedCount = 0
     if (portal) {
-      for (const group of plan.groups) {
-        const key = group.name.toLowerCase()
-        if (existing.portalCategoriesByName.has(key)) continue
+      const ordered = [
+        ...plan.categories.filter(cat => !cat.parentName),
+        ...plan.categories.filter(cat => Boolean(cat.parentName)),
+      ]
+      for (const cat of ordered) {
+        if (findExistingPortalCategory(existing, cat.name, cat.parentName)) continue
+        const parent = cat.parentName ? findExistingPortalCategory(existing, cat.parentName, '') : null
         const catId = randomUUID()
-        const base = slugifyWikiTitle(group.name) || 'category'
+        const base = slugifyWikiTitle(cat.name) || 'category'
         const occupied = await client.query(
           'SELECT 1 FROM iveki.wiki_categories WHERE scope_id = $1 AND slug = $2', [portal.id, base])
         const slug = occupied.rowCount ? `${base.slice(0, 45).replace(/-$/, '')}-${catId.replaceAll('-', '')}` : base
         await client.query(
-          'INSERT INTO iveki.wiki_categories (id, slug, name, description, parent_id, portal_id) VALUES ($1, $2, $3, $4, NULL, $5)',
-          [catId, slug, group.name, '', portal.id])
-        existing.portalCategoriesByName.set(key, { id: catId, slug, name: group.name })
+          'INSERT INTO iveki.wiki_categories (id, slug, name, description, parent_id, portal_id) VALUES ($1, $2, $3, $4, $5, $6)',
+          [catId, slug, cat.name, '', parent?.id ?? null, portal.id])
+        const created = { id: catId, slug, name: cat.name, parent_id: parent?.id ?? null }
+        const key = cat.name.toLowerCase()
+        if (!parent) existing.rootsByName.set(key, created)
+        else existing.childrenByParentAndName.set(`${parent.id}|${key}`, created)
+        if (!existing.anyByName.has(key) || !parent) existing.anyByName.set(key, created)
         categoriesCreatedCount++
       }
     }
@@ -300,9 +369,10 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
         skippedCount++
         continue
       }
-      const portalCatId = portal && entry.groupName
-        ? existing.portalCategoriesByName.get(entry.groupName.toLowerCase())?.id ?? null
+      const portalCat = portal && entry.targetCategoryName
+        ? findExistingPortalCategory(existing, entry.targetCategoryName, entry.parentCategoryName)
         : null
+      const portalCatId = portalCat?.id ?? null
       const { body, richBody } = starterContent(entry.title, entry.headings)
       const infobox = seedInfoboxFor(entry.patterns, resolvedPatterns)
       batch.push({
@@ -368,12 +438,13 @@ export function applyWikiSeed(db, actor, { portal, groups, categoryId, subcatego
       }
     }
 
-    const usedCategorySlugs = portal
-      ? [...new Set(plan.groups.map(group => existing.portalCategoriesByName.get(group.name.toLowerCase())?.slug).filter(Boolean))]
-      : []
-    const singleCategorySlug = usedCategorySlugs.length === 1 && plan.entries.every(entry => Boolean(entry.groupName))
-      ? usedCategorySlugs[0]
-      : null
+    let singleCategorySlug = null
+    if (portal && plan.entries.every(entry => Boolean(entry.targetCategoryName))) {
+      const topTargets = [...new Set(plan.entries.map(entry => entry.groupName || entry.targetCategoryName))]
+      if (topTargets.length === 1) {
+        singleCategorySlug = findExistingPortalCategory(existing, topTargets[0], '')?.slug ?? null
+      }
+    }
     return { createdCount, skippedCount, categoriesCreatedCount, singleCategorySlug }
   })
 }
