@@ -751,7 +751,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(settings, /<h2>Edit profile<\/h2>/)
     assert.match(settings, /<h2>Profile images<\/h2>/)
     assert.match(settings, /400 × 400 px \(1:1\)/)
-    assert.match(settings, /1500 × 250 px \(6:1\)/)
+    assert.match(settings, /1000 × 400 px \(5:2\)/)
     assert.match(settings, /<h2>Change password<\/h2>/)
     assert.match(settings, /Start with a letter or number/)
     assert.doesNotMatch(settings, /Manage email and password in Sheriff/)

@@ -1499,10 +1499,10 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
 
 const imageSlots = {
   avatar: { label: 'Profile photo', add: 'Add photo', edit: 'Edit photo', size: '400 × 400 px (1:1)', noun: 'photo' },
-  banner: { label: 'Profile banner', add: 'Add banner', edit: 'Edit banner', size: '1500 × 250 px (6:1)', noun: 'banner' },
+  banner: { label: 'Profile banner', add: 'Add banner', edit: 'Edit banner', size: '1000 × 400 px (5:2)', noun: 'banner' },
 }
 const portalImage = { label: 'Portal image', add: 'Add image', edit: 'Edit image', size: '400 × 400 px (1:1)', noun: 'image' }
-const portalBanner = { label: 'Portal banner', add: 'Add banner', edit: 'Edit banner', size: '1500 × 250 px (6:1)', noun: 'banner' }
+const portalBanner = { label: 'Portal banner', add: 'Add banner', edit: 'Edit banner', size: '1000 × 400 px (5:2)', noun: 'banner' }
 
 function ImageCropDialog() {
   return <dialog className="image-dialog image-crop-dialog" data-image-crop aria-labelledby="image-crop-heading">
