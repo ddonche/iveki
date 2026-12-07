@@ -171,3 +171,8 @@ Educational flags should explain the specific issue and how to address it. Open 
 One option is to let members submit educational flags for review after a short lesson, including members with zero reputation. An upheld flag can then affect discovery. The filing threshold remains open. Show reputation requirements on locked controls once those thresholds are set.
 
 When members qualify for a new earned privilege, teach them what it does and how to use it in context before they activate it. Define the guidance and activation criteria alongside each privilege.
+
+### Planned media & UI work
+
+- [ ] Add interactive cropping, zooming, and drag-to-reposition controls when uploading or adjusting profile avatars, profile banners, portal icons, and portal banners (matching the 1:1 avatar/icon and 5:2 banner frames).
+
