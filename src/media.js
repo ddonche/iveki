@@ -8,6 +8,7 @@ import { authorizeWrite, publicContent, reachableReplies, wikiDraftContent } fro
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const slots = new Set(['avatar', 'banner'])
+const allowedImageMimes = new Set(['image/png', 'image/jpeg', 'image/webp'])
 export const maxImage = 4 * 1024 * 1024
 
 export function mimeOf(buffer) {
@@ -73,7 +74,7 @@ export async function discardImage(store, id) {
 
 async function saveImage(db, store, body, requestedMime, currentImage, attachImage) {
   const mime = Buffer.isBuffer(body) && body.length <= maxImage && mimeOf(body)
-  if (!mime || mime !== requestedMime) throw fail(400, 'Choose a PNG, JPEG, or WebP image up to 4 MB.')
+  if (!mime || !allowedImageMimes.has(requestedMime)) throw fail(400, 'Choose a PNG, JPEG, or WebP image up to 4 MB.')
   const id = randomUUID()
   let uploaded = false
   try {

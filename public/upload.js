@@ -111,6 +111,11 @@ function setupImageEditors(root = document) {
       }
     })
 
+    const isBanner = slot === 'banner' || slot === 'portal-banner'
+    const cropOptions = isBanner
+      ? { aspect: 5 / 2, maxWidth: 1500, maxHeight: 600 }
+      : { aspect: 1, maxWidth: 800, maxHeight: 800 }
+
     async function editCrop(file, selection) {
       setBusy(true)
       status.textContent = ''
@@ -123,7 +128,7 @@ function setupImageEditors(root = document) {
         const { chooseImageCrop } = await import('./image-crop.js')
         let selected
         const cropped = await chooseImageCrop(file, {
-          square: true, selection, nextLabel: 'Apply crop',
+          ...cropOptions, selection, nextLabel: 'Apply crop',
           onSelect: crop => { selected = crop },
         })
         if (!cropped) return
@@ -133,7 +138,8 @@ function setupImageEditors(root = document) {
         pendingFile = cropped
         previewUrl = URL.createObjectURL(cropped)
         showImage(previewUrl)
-        adjust.hidden = false
+        if (adjust) adjust.hidden = false
+        status.textContent = `Ready to save (${Math.max(1, Math.round(cropped.size / 1024))} KB).`
       } catch (error) {
         status.textContent = error.message || 'The image could not be cropped.'
       } finally {

@@ -1801,7 +1801,19 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(readerPortalBefore, /data-open-image-editor=/)
     assert.equal((await request(endpoint, { upload: png, cookie: reader.cookie })).status, 403)
     assert.equal((await request(bannerEndpoint, { upload: png, cookie: reader.cookie })).status, 403)
-    assert.equal((await request(bannerEndpoint, { upload: Buffer.from('not-an-image'), cookie: owner.cookie })).status, 400)
+    const badBannerRes = await request(bannerEndpoint, { upload: Buffer.from('not-an-image'), cookie: owner.cookie })
+    assert.equal(badBannerRes.status, 400)
+    assert.match(badBannerRes.headers.get('content-type') ?? '', /application\/json/)
+    assert.match((await badBannerRes.json()).message, /Choose a PNG, JPEG, or WebP image/)
+    // Valid PNG uploaded with a mismatched image/jpeg Content-Type (e.g. misnamed .jpg) is accepted using real magic bytes
+    const misnamedRes = await fetch(new URL(bannerEndpoint, origin), {
+      method: 'POST',
+      headers: { cookie: owner.cookie, origin: origin.origin, 'content-type': 'image/jpeg' },
+      body: png,
+    })
+    assert.equal(misnamedRes.status, 201)
+    const misnamedBanner = await misnamedRes.json()
+    assert.equal((await request(misnamedBanner.url)).headers.get('content-type'), 'image/png')
     const upload = async (target = endpoint) => {
       const response = await request(target, { upload: png, cookie: owner.cookie })
       assert.equal(response.status, 201)

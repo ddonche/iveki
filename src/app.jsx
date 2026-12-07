@@ -1211,7 +1211,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const message = status === 500 ? 'Try again in a moment.' : error.message
     if (status === 500) console.error('Request failed', req.method, error.code ?? error.name)
     if (req.path.toLowerCase().startsWith('/settings/images/') || req.path.toLowerCase().startsWith('/forum-images/') ||
-      /^\/portals\/[^/]+\/image\/?$/i.test(req.path)) {
+      /^\/portals\/[^/]+\/(?:image|banner)\/?$/i.test(req.path)) {
       return res.status(status).json({ message })
     }
     return page(res, String(status), res.locals.actor, <ErrorPage status={status} message={message} />, status)

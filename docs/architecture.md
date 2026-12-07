@@ -174,5 +174,5 @@ When members qualify for a new earned privilege, teach them what it does and how
 
 ### Planned media & UI work
 
-- [ ] Add interactive cropping, zooming, and drag-to-reposition controls when uploading or adjusting profile avatars, profile banners, portal icons, and portal banners (matching the 1:1 avatar/icon and 5:2 banner frames).
+- [x] Add interactive cropping, zooming, and drag-to-reposition controls when uploading or adjusting profile avatars, profile banners, portal icons, and portal banners (matching the 1:1 avatar/icon and 5:2 banner frames, with automatic client-side resizing).
 

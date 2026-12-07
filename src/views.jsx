@@ -1561,13 +1561,13 @@ function ImageEditor({ slot, image, imageId, returnUrl, endpoint, portalId }) {
         <img data-image-preview src={imageId ? `/media/${imageId}` : undefined} alt={`${image.label} preview`} hidden={!imageId} />
         <span data-image-placeholder hidden={Boolean(imageId)}>No {image.noun} selected</span>
       </div>
-      <p className="muted">{slot === 'portal' ? 'Choose the square that appears on your portal.' : 'The preview shows the centered crop.'}</p>
+      <p className="muted">{isBanner ? 'Drag and resize the 5:2 crop frame to position your banner. Large images are resized automatically.' : 'Drag and resize the square crop frame. Large images are resized automatically.'}</p>
       <Field label={image.noun === 'image' ? 'Choose an image' : `Choose a ${image.noun}`}
         name="image" type="file" accept="image/png,image/jpeg,image/webp" />
       <p className="image-status muted" role="status" data-image-status />
       <div className="image-editor-actions">
         <button type="button" className="image-remove" data-remove-image hidden={!imageId}>Remove {image.noun}</button>
-        {slot === 'portal' && <Action type="button" data-adjust-image hidden={!imageId}>Adjust crop</Action>}
+        <Action type="button" data-adjust-image hidden={!imageId}>Adjust crop</Action>
         <div className="image-save-actions">
           <button type="button" className="button secondary" data-cancel-image>Cancel</button>
           <button type="submit" className="button primary" disabled>Save {image.noun}</button>

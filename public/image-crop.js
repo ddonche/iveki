@@ -2,40 +2,46 @@ const types = ['image/png', 'image/jpeg', 'image/webp']
 const maxUploadSize = 4 * 1024 * 1024
 let choosing = false
 
-function selectCrop(dialog, image, { signal, nextLabel, square, selection }) {
+function selectCrop(dialog, image, { signal, nextLabel, aspect, selection }) {
   const form = dialog.querySelector('form')
   const apply = form.querySelector('[data-apply-crop]')
   const size = form.elements.cropSize
   const canvas = form.querySelector('canvas')
   const context = canvas.getContext('2d')
   const original = { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight }
-  const maxSide = Math.min(original.width, original.height)
-  const initial = square ? squareCrop(original.width / 2, original.height / 2, maxSide) : original
+  const locked = Boolean(aspect)
+  const maxWidth = locked ? Math.max(1, Math.floor(Math.min(original.width, original.height * aspect))) : original.width
+  const initial = locked ? fixedCrop(original.width / 2, original.height / 2, maxWidth) : original
   const scale = Math.min(1, 900 / Math.max(original.width, original.height))
   canvas.width = Math.max(1, Math.round(original.width * scale))
   canvas.height = Math.max(1, Math.round(original.height * scale))
-  dialog.toggleAttribute('data-square-crop', square)
-  form.querySelector('[data-square-size]').hidden = !square
-  form.querySelector('[data-crop-help]').textContent = square
-    ? 'Drag the square to reposition it, or change its size below.'
+  dialog.toggleAttribute('data-square-crop', locked)
+  form.querySelector('[data-square-size]').hidden = !locked
+  form.querySelector('[data-crop-help]').textContent = locked
+    ? (aspect === 1
+      ? 'Drag the square to reposition it, or slide to zoom in and out.'
+      : 'Drag the frame to reposition your banner, or slide to zoom in and out.')
     : 'Drag to select what to keep, or enter the crop in pixels.'
-  size.max = maxSide
+  size.min = String(Math.min(24, maxWidth))
+  size.max = String(maxWidth)
   let crop = original
   let drag
 
-  function squareCrop(centerX, centerY, side) {
-    const width = clamp(side, 1, maxSide)
+  function fixedCrop(centerX, centerY, targetWidth) {
+    const width = clamp(targetWidth, Math.min(24, maxWidth), maxWidth)
+    const height = clamp(Math.round(width / aspect), 1, original.height)
+    const fittedWidth = Math.min(original.width, Math.max(1, Math.round(height * aspect)))
     return {
-      x: clamp(centerX - width / 2, 0, original.width - width),
-      y: clamp(centerY - width / 2, 0, original.height - width),
-      width, height: width,
+      x: clamp(centerX - fittedWidth / 2, 0, original.width - fittedWidth),
+      y: clamp(centerY - height / 2, 0, original.height - height),
+      width: fittedWidth, height,
     }
   }
 
   function render(selection) {
     crop = selection
     for (const [name, value] of Object.entries(crop)) form.elements[name].value = value
-    if (square) size.value = crop.width
+    if (locked) size.value = crop.width
     context.clearRect(0, 0, canvas.width, canvas.height)
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
     const xScale = canvas.width / original.width
@@ -64,9 +70,9 @@ function selectCrop(dialog, image, { signal, nextLabel, square, selection }) {
   function dragTo(event) {
     if (drag?.id !== event.pointerId) return
     const end = point(event)
-    if (square) {
-      const { x, y, width } = drag.previous
-      render(squareCrop(x + width / 2 + end.x - drag.start.x, y + width / 2 + end.y - drag.start.y, width))
+    if (locked) {
+      const { x, y, width, height } = drag.previous
+      render(fixedCrop(x + width / 2 + end.x - drag.start.x, y + height / 2 + end.y - drag.start.y, width))
       return
     }
     const width = Math.abs(drag.start.x - end.x)
@@ -95,9 +101,10 @@ function selectCrop(dialog, image, { signal, nextLabel, square, selection }) {
   }, options)
   function readFields() {
     const number = name => form.elements[name].valueAsNumber || 0
-    if (square) {
-      const side = crop.width
-      render(squareCrop(number('x') + side / 2, number('y') + side / 2, side))
+    if (locked) {
+      const width = crop.width
+      const height = crop.height
+      render(fixedCrop(number('x') + width / 2, number('y') + height / 2, width))
       return
     }
     const x = clamp(number('x'), 0, original.width - 1)
@@ -105,7 +112,7 @@ function selectCrop(dialog, image, { signal, nextLabel, square, selection }) {
     render({ x, y, width: clamp(number('width'), 1, original.width - x), height: clamp(number('height'), 1, original.height - y) })
   }
   size.addEventListener('input', () => {
-    render(squareCrop(crop.x + crop.width / 2, crop.y + crop.height / 2, size.valueAsNumber))
+    render(fixedCrop(crop.x + crop.width / 2, crop.y + crop.height / 2, size.valueAsNumber))
   }, options)
   form.addEventListener('change', readFields, options)
   form.querySelector('[data-reset-crop]').addEventListener('click', () => render(initial), options)
@@ -130,8 +137,9 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
-export async function chooseImageCrop(file, { signal, nextLabel, square = false, selection, onSelect } = {}) {
-  if (!types.includes(file.type) || !file.size) throw new Error('Choose a PNG, JPEG, or WebP image.')
+export async function chooseImageCrop(file, { signal, nextLabel, square = false, aspect = null, maxWidth = null, maxHeight = null, selection, onSelect } = {}) {
+  const lockedAspect = aspect ?? (square ? 1 : null)
+  if (!file?.size || (file.type && !file.type.startsWith('image/'))) throw new Error('Choose a PNG, JPEG, or WebP image.')
   if (choosing) throw new Error('Finish cropping the current image first.')
   choosing = true
   const source = URL.createObjectURL(file)
@@ -141,22 +149,37 @@ export async function chooseImageCrop(file, { signal, nextLabel, square = false,
     await image.decode().catch(() => { throw new Error('This image could not be opened.') })
     signal?.throwIfAborted()
     const dialog = document.querySelector('[data-image-crop]')
-    const crop = await selectCrop(dialog, image, { signal, nextLabel, square, selection })
+    const crop = await selectCrop(dialog, image, { signal, nextLabel, aspect: lockedAspect, selection })
     if (!crop) return null
     signal?.throwIfAborted()
     const { x, y, width, height } = crop
-    if (width === image.naturalWidth && height === image.naturalHeight) {
-      if (file.size > maxUploadSize) throw new Error('Crop this image to fit the 4 MB upload limit.')
+    const outScale = Math.min(
+      1,
+      maxWidth ? maxWidth / width : 1,
+      maxHeight ? maxHeight / height : 1,
+    )
+    const outW = Math.max(1, Math.round(width * outScale))
+    const outH = Math.max(1, Math.round(height * outScale))
+    const keepOriginal = !lockedAspect && outScale === 1
+      && width === image.naturalWidth && height === image.naturalHeight
+      && types.includes(file.type) && file.size <= maxUploadSize
+    if (keepOriginal) {
       onSelect?.(crop)
       return file
     }
     const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    canvas.getContext('2d').drawImage(image, x, y, width, height, 0, 0, width, height)
+    canvas.width = outW
+    canvas.height = outH
+    canvas.getContext('2d').drawImage(image, x, y, width, height, 0, 0, outW, outH)
     const encode = (type, quality) => new Promise(resolve => canvas.toBlob(resolve, type, quality))
-    let blob = await encode(file.type, .94)
-    if (blob && blob.size > maxUploadSize) blob = await encode('image/webp', .88)
+    const preferred = file.type === 'image/png' ? 'image/png' : 'image/webp'
+    let blob = await encode(preferred, preferred === 'image/png' ? undefined : .9)
+    if (!blob?.size || blob.type !== preferred || blob.size > maxUploadSize) {
+      blob = await encode('image/webp', .86)
+    }
+    if (!blob?.size || !types.includes(blob.type) || blob.size > maxUploadSize) {
+      blob = await encode('image/jpeg', .85)
+    }
     if (!blob?.size || blob.size > maxUploadSize) throw new Error('Try selecting a smaller area to fit the 4 MB upload limit.')
     onSelect?.(crop)
     return new File([blob], file.name ?? 'image', { type: blob.type })
