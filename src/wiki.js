@@ -581,7 +581,7 @@ export async function wikiMaintenanceLetters(db, { portal = null, status }) {
   return rows
 }
 
-export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, letter = null, limit = 10000 }) {
+export async function listMaintenanceArticles(db, { portal = null, status, category = null, local = false, letter = null, limit = 200, offset = 0 }) {
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
       SELECT id FROM iveki.wiki_categories WHERE id = $3
       UNION ALL
@@ -607,8 +607,8 @@ export async function listMaintenanceArticles(db, { portal = null, status, categ
       )))
       AND ($6::text IS NULL OR ${maintenanceLetterExpr} = $6)
     ORDER BY lower(r.title) ASC, c.id ASC
-    LIMIT $5`,
-  [portal?.id ?? null, status, category?.id ?? null, local, limit, letter])
+    LIMIT $5 OFFSET $7`,
+  [portal?.id ?? null, status, category?.id ?? null, local, limit, letter, offset])
   return rows
 }
 

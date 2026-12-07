@@ -724,6 +724,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
   }
 
   function maintenanceList(status) {
+    const pageSize = 200
     return async (req, res) => {
       const portal = res.locals.portal && wikiPortal(res.locals.portal)
       const actor = res.locals.actor
@@ -735,18 +736,21 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       ])
       const totalInTab = status === 'wanted' ? counts.wanted : counts.stubs
       const rawLetter = typeof req.query.letter === 'string' ? req.query.letter.trim() : ''
-      let activeLetter
-      if (rawLetter.toLowerCase() === 'all') {
-        activeLetter = 'all'
-      } else if (rawLetter === '#' || rawLetter.toLowerCase() === 'num') {
+      let activeLetter = 'all'
+      if (rawLetter === '#' || rawLetter.toLowerCase() === 'num') {
         activeLetter = '#'
       } else if (/^[a-z]$/i.test(rawLetter)) {
         activeLetter = rawLetter.toUpperCase()
-      } else {
-        activeLetter = totalInTab > 1000 && letterCounts.length > 1 ? letterCounts[0].letter : 'all'
       }
+      const filteredTotal = activeLetter === 'all'
+        ? totalInTab
+        : (letterCounts.find(entry => entry.letter === activeLetter)?.total ?? 0)
+      const totalPages = Math.max(1, Math.ceil(filteredTotal / pageSize))
+      const requestedPage = revisionNumber(req.query.page) ?? 1
+      const currentPage = Math.min(requestedPage, totalPages)
+      const offset = (currentPage - 1) * pageSize
       const items = await listMaintenanceArticles(db, {
-        portal, status, letter: activeLetter === 'all' ? null : activeLetter, limit: 10000,
+        portal, status, letter: activeLetter === 'all' ? null : activeLetter, limit: pageSize, offset,
       })
       const seeded = req.query.seeded !== undefined ? {
         created: Number(req.query.seeded) || 0,
@@ -758,7 +762,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         res.locals.canonicalUrl = new URL(status === 'wanted' ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug), origin).href
       }
       return wikiPage(res, portal ? `${title} · ${portalReference(portal.slug)} Wiki` : `${title} · Iveki Wiki`,
-        <WikiMaintenancePage {...{ portal, status, items, counts, letterCounts, activeLetter, canCreate, canSeed, seeded }} />)
+        <WikiMaintenancePage {...{ portal, status, items, counts, letterCounts, activeLetter, page: currentPage, totalPages, pageSize, filteredTotal, canCreate, canSeed, seeded }} />)
     }
   }
 

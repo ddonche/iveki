@@ -807,7 +807,21 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 }
 .wiki-alpha-jump a:is(:hover, :focus-visible) { background: var(--ui-surface-hover); }
 .wiki-alpha-jump a[aria-current="page"] { background: var(--ui-accent-soft); color: var(--ui-accent); }
-.wiki-alpha-all { margin-inline-start: auto; padding-inline: .55rem; }
+.wiki-alpha-all { padding-inline: .55rem; margin-inline-end: .25rem; }
+.wiki-pagination {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .85rem;
+  font-size: .84rem;
+}
+.wiki-pagination-links { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.wiki-pagination-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .18rem; }
+.wiki-pagination-pages a {
+  display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding-inline: .4rem;
+  border-radius: var(--ui-control-radius); font-size: .82rem; font-weight: 600;
+  color: var(--ink); text-decoration: none;
+}
+.wiki-pagination-pages a:is(:hover, :focus-visible) { background: var(--ui-surface-hover); }
+.wiki-pagination-pages a[aria-current="page"] { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.wiki-pagination-gap { padding-inline: .25rem; color: var(--muted); }
 .wiki-alpha-columns {
   column-width: 15rem; column-gap: 2rem;
 }

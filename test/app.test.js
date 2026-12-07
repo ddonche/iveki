@@ -4202,7 +4202,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(letterFHtml, /Actix Web/)
     assert.match(letterFHtml, /aria-current="page"[^>]*>F<\/a>/)
     assert.match(letterFHtml, /\?letter=R/)
-    assert.match(letterFHtml, /\?letter=all/)
+    assert.match(letterFHtml, new RegExp(`href="${portalPath}/wiki/wanted"[^>]*>All \\(3\\)<`))
 
     // Saved groups and template headings persist in portal Seed settings
     const savedSeedHtml = await htmlAs(owner, `${portalPath}/settings/wiki/seed`)
