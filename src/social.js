@@ -8,6 +8,7 @@ import { notify } from './notifications.js'
 import { readDesignation, readQuoteAttribution } from './designations.js'
 import { withoutExternalReply } from './replies.js'
 import { withoutVisibleAnswer } from './answers.js'
+import { withoutLockedDuplicate } from './duplicates.js'
 import { withoutResolution } from './issues.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
 import { attachForumImages } from './media.js'
@@ -57,7 +58,7 @@ function portalActivity(mode) {
 }
 
 function discoveryFilter(filter, table) {
-  if (filter === 'unanswered') return `AND ${table}.designation = 'question' AND ${withoutVisibleAnswer(`${table}.content_id`)}`
+  if (filter === 'unanswered') return `AND ${table}.designation = 'question' AND ${withoutVisibleAnswer(`${table}.content_id`)} AND ${withoutLockedDuplicate(`${table}.content_id`)}`
   if (filter === 'questions') return `AND ${table}.designation = 'question'`
   if (filter === 'needs-reply') {
     return `AND ${table}.designation IS DISTINCT FROM 'question'

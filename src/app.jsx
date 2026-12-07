@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { accountSettings, authenticate, changePassword, changeProfile, closeSession, fail,
   findAccountProfile, findProfile, hasPasswordAccounts, inputText, openSession, register, sessionAccount, suggestStarterUsername } from './accounts.js'
 import { answerMarkStates, changeAnswerMark } from './answers.js'
+import { clearQuestionDuplicate, confirmQuestionDuplicate, disputeQuestionDuplicate, loadQuestionDuplicates, markQuestionDuplicate } from './duplicates.js'
 import { loadIssueResolutions, setIssueResolution } from './issues.js'
+import { accountPrivilegeSummary, changeReputationAward, listReputationHistory, reputationAwardStates } from './reputation.js'
 import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
 import { discardImage, getForumImage, getImage, maxImage, removePortalImage, removeProfileImage, saveForumImage, savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
 import { forumImagePath, forumTag } from './forum-document.js'
@@ -192,12 +194,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   async function prepareInteractions(res, items) {
     if (!items.length) return
     const actor = res.locals.actor
-    const [states, permissions] = await Promise.all([
-      interactionStates(db, actor?.id, items.filter(item => !item.deleted_at).map(item => item.id)),
+    const activeIds = items.filter(item => !item.deleted_at).map(item => item.id)
+    const [states, permissions, reputationAwards] = await Promise.all([
+      interactionStates(db, actor?.id, activeIds),
       interactionPermissions(db, actor),
+      reputationAwardStates(db, actor, activeIds),
       loadIssueResolutions(db, items),
+      loadQuestionDuplicates(db, items),
     ])
     res.locals.interactions = { states, permissions }
+    res.locals.reputationAwards = reputationAwards
   }
 
   async function preparePostList(res, posts, { topics = [], replyEvents = [] } = {}) {
@@ -656,7 +662,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return { item, kind, path: discussionPath(item) }
   }
 
-  async function showDiscussion(req, res, { root, order = replyOrder(req.query.order), draft, fragment = false } = {}) {
+  async function showDiscussion(req, res, { root, order = replyOrder(req.query.order), draft, fragment = false, duplicateError = null } = {}) {
     const { item, kind, path } = root ?? await discussionAt(req)
     const requested = req.query.reply
     if (requested !== undefined && (typeof requested !== 'string' || !uuidPattern.test(requested))) {
@@ -714,15 +720,18 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
     const question = item.designation === 'question'
-    const [sharing, marks, canMark, canResolve] = await Promise.all([fragment || kind === 'topic' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
+    const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
       question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
       question && can(db, actor, 'answer.mark'),
       !fragment && item.designation === 'issue' && actor?.id === item.account_id && can(db, actor, 'issue.resolve'),
+      !fragment && question && can(db, actor, 'question.duplicate'),
       prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : { posts: [item], replies }),
       prepareContentBodies(db, [item, ...replies], origin.origin),
       prepareInteractions(res, [item, ...replies])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }
+    const duplicateLocked = item.duplicate?.status === 'locked'
+    const canReplyNow = canReply && !duplicateLocked
     const byId = new Map(replies.map(reply => [reply.id, reply]))
     for (const node of nodes) Object.assign(node, byId.get(node.id) ?? { account_id: null, deleted_at: true, bodyParts: [] })
     const answered = structure.some(reply => reply.account_id && reply.account_id !== item.account_id)
@@ -731,15 +740,17 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const rootDirectReplies = arranged.branches.length
     const participantStack = { total: contributors.length + 1, people: people.filter(person => person.account_id) }
     const activity = new Map([[item.id, { total, answered, participants: participantStack }]])
-    res.locals.replyActions = { activity, canReply }
+    res.locals.replyActions = { activity, canReply: canReplyNow }
     const discussion = { postId: item.id, path, kind, question, actor, windows, participants, unanswered: arranged.unanswered, viewerReplied,
-      multipleBranches: arranged.branches.length > 1, canReply, order, draft, answered, total, rootDirectReplies, unreadCount, focus,
+      multipleBranches: arranged.branches.length > 1, canReply: canReplyNow, duplicateLocked, order, draft, answered, total, rootDirectReplies, unreadCount, focus,
       compose: !fragment && req.query.compose === '1' }
     if (fragment) {
       return renderReplyFragment(res, discussion, participantStack)
     }
     await prepareDiscussionPortal(res, item)
     res.locals.canResolveIssue = canResolve
+    res.locals.canMarkDuplicate = canMarkDuplicate
+    res.locals.duplicateError = duplicateError
     if (item.resolution?.note) item.resolutionParts = splitReferences(item.resolution.note, origin.origin, { external: true })
     let forumNav
     if (kind === 'topic') {
@@ -756,7 +767,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.forumEditor = Boolean(forumNav)
     res.locals.canonicalUrl = new URL(path, origin).href
     const renderPage = forumNav ? forumPage : page
-    return renderPage(res, item.title ?? 'Post', actor, <PostPage item={item} {...discussion} forumNav={forumNav} />, draft ? 400 : 200)
+    return renderPage(res, item.title ?? 'Post', actor, <PostPage item={item} {...discussion} forumNav={forumNav} />, draft || duplicateError ? 400 : 200)
   }
   app.get([postRoute, topicRoute], (req, res) => showDiscussion(req, res))
   for (const action of ['resolve', 'reopen']) {
@@ -766,6 +777,36 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return res.redirect(303, path)
     })
   }
+  app.post([postRoute, topicRoute].map(route => `${route}/duplicate`), member, async (req, res) => {
+    const root = await discussionAt(req)
+    try {
+      await markQuestionDuplicate(db, res.locals.actor, root.item.id, req.body, origin.origin)
+      return res.redirect(303, root.path)
+    } catch (error) {
+      if (error.status !== 400) throw error
+      return showDiscussion(req, res, { root, duplicateError: { kind: 'mark', message: error.message, values: req.body } })
+    }
+  })
+  app.post([postRoute, topicRoute].map(route => `${route}/duplicate/clear`), member, async (req, res) => {
+    const { item, path } = await discussionAt(req)
+    await clearQuestionDuplicate(db, res.locals.actor, item.id)
+    return res.redirect(303, path)
+  })
+  app.post([postRoute, topicRoute].map(route => `${route}/duplicate/confirm`), member, async (req, res) => {
+    const { item, path } = await discussionAt(req)
+    await confirmQuestionDuplicate(db, res.locals.actor, item.id)
+    return res.redirect(303, path)
+  })
+  app.post([postRoute, topicRoute].map(route => `${route}/duplicate/dispute`), member, async (req, res) => {
+    const root = await discussionAt(req)
+    try {
+      await disputeQuestionDuplicate(db, res.locals.actor, root.item.id, req.body)
+      return res.redirect(303, root.path)
+    } catch (error) {
+      if (error.status !== 400) throw error
+      return showDiscussion(req, res, { root, duplicateError: { kind: 'dispute', message: error.message, values: req.body } })
+    }
+  })
   app.get([`${postRoute}/replies`, `${topicRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
   app.get([`${postRoute}/reply/:replyId`, `${topicRoute}/reply/:replyId`], (req, res) => showDiscussion(req, res))
   app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`], member, async (req, res) => {
@@ -905,6 +946,23 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return res.redirect(303, discussionReplyPath(discussionPath(reply), reply.id))
   })
 
+  app.post('/content/:id/award', member, async (req, res) => {
+    const active = req.body?.active
+    if (active !== '0' && active !== '1') throw fail(400, 'Choose whether to add or remove this reputation award.')
+    try {
+      const { content, state } = await changeReputationAward(db, res.locals.actor, req.params.id, active === '1')
+      if (req.get('accept') === 'application/json') return res.json(state)
+      const path = discussionPath(content)
+      const destination = content.discussion_id ? `${path}#reply-${content.id}` : path
+      return res.redirect(303, destination)
+    } catch (error) {
+      if (req.get('accept') === 'application/json' && error.status >= 400 && error.status < 500) {
+        return res.status(error.status).json({ message: error.message })
+      }
+      throw error
+    }
+  })
+
   app.get('/saved', member, async (req, res) => {
     const saved = await listBookmarks(db, res.locals.actor.id, req.query.before)
     await Promise.all([prepareContentBodies(db, saved.items, origin.origin), prepareInteractions(res, saved.items)])
@@ -984,13 +1042,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return res.redirect(302, path + new URL(req.originalUrl, origin).search)
     }
     const actor = res.locals.actor
-    const [items, follows, canEdit, postCount, settings, canPost, portals] = await Promise.all([
-      direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
+    const isReputation = direction === 'reputation'
+    const [items, follows, canEdit, postCount, settings, canPost, portals, repHistory] = await Promise.all([
+      isReputation ? [] : direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
       isFollowing(db, actor, profile), can(db, actor, 'profile.update', { accountId: profile.id }),
       countProfilePosts(db, profile.id), accountSettings(db, profile),
       !direction && actor?.id === profile.id && can(db, actor, 'post.create'),
       memberPortals(db, profile.id),
+      isReputation ? listReputationHistory(db, profile.id) : null,
     ])
+    const privileges = isReputation ? await accountPrivilegeSummary(db, profile.id, settings.reputation) : null
     const canFollow = actor?.id !== profile.id &&
       await can(db, actor, follows ? 'follow.remove' : 'follow.create')
     if (!direction) {
@@ -1005,12 +1066,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
-      canPost={canPost} postCount={postCount} reputation={settings.reputation} portals={portals} />)
+      canPost={canPost} postCount={postCount} reputation={settings.reputation} portals={portals}
+      repHistory={repHistory} privileges={privileges} />)
   }
 
   app.get('/u/:address', (req, res) => showProfile(req, res))
   app.get('/u/:address/followers', (req, res) => showProfile(req, res, 'followers'))
   app.get('/u/:address/following', (req, res) => showProfile(req, res, 'following'))
+  app.get('/u/:address/reputation', (req, res) => showProfile(req, res, 'reputation'))
 
   app.get('/profiles/preview/:address', async (req, res) => {
     const profile = await findProfile(db, req.params.address)

@@ -42,6 +42,7 @@ import Settings from 'lucide-react/icons/settings'
 import Share2 from 'lucide-react/icons/share-2'
 import Smile from 'lucide-react/icons/smile'
 import Star from 'lucide-react/icons/star'
+import Trophy from 'lucide-react/icons/trophy'
 import Underline from 'lucide-react/icons/underline'
 import UserCheck from 'lucide-react/icons/user-check'
 import UserPlus from 'lucide-react/icons/user-plus'
@@ -75,7 +76,7 @@ const icons = {
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
-  fork: GitFork, share: Share2, pin: Pin,
+  fork: GitFork, share: Share2, pin: Pin, trophy: Trophy,
 }
 
 export function Icon({ name, size = 16, className }) {

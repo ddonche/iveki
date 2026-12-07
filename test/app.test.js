@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 42)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 43)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -2768,8 +2768,14 @@ test('local account, authorization, profile and social workflows', async t => {
       accountId: reviewer.id, action: 'answer.mark', decision: 'restrict', reason: 'Question test',
     }))
     assert.equal((await mark(nested, reviewer, '0')).status, 403)
-    assert.equal((await db.query('SELECT 1 FROM iveki.reputation_events WHERE account_id = ANY($1::uuid[])',
-      [[author.id, writer.id, reviewer.id]])).rowCount, 0)
+    const { rows: repTotals } = await db.query(
+      'SELECT account_id, COALESCE(sum(amount), 0)::int AS total FROM iveki.reputation_events WHERE account_id = ANY($1::uuid[]) GROUP BY account_id',
+      [[author.id, writer.id, reviewer.id]],
+    )
+    const repByAccount = new Map(repTotals.map(row => [row.account_id, row.total]))
+    assert.equal(repByAccount.get(writer.id) ?? 0, 1)
+    assert.equal(repByAccount.get(author.id) ?? 0, 0)
+    assert.equal(repByAccount.get(reviewer.id) ?? 0, 0)
   })
 
   await t.test('jumps to the first unread reply with private, account-scoped receipts', async () => {
@@ -4265,6 +4271,123 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(await htmlAs(null, '/people?q=iveki'), /href="\/u\/iveki"/)
     const mentions = await (await request('/mentions/suggestions?q=ive', { cookie: member.cookie })).json()
     assert.ok(!mentions.some(entry => entry.username === 'iveki'))
+  })
+
+  await t.test('awards +1 quality reputation with daily budget, unlocks privileges, and supports duplicate question disputes', async () => {
+    const evaluator = await fixture('rep-evaluator', 'Rep Evaluator')
+    const author = await fixture('rep-author', 'Rep Author')
+    const bystander = await fixture('rep-bystander', 'Rep Bystander')
+    const htmlAs = async (actor, path) => (await request(path, { cookie: actor?.cookie })).text()
+    const sendAs = (actor, path, form, accept) => request(path, { cookie: actor.cookie, form, accept })
+    const repOf = async account => {
+      const { rows: [row] } = await db.query(
+        'SELECT COALESCE(sum(amount), 0)::int AS total FROM iveki.reputation_events WHERE account_id = $1',
+        [account.id],
+      )
+      return row.total
+    }
+
+    // Create 6 posts by author (including 2 questions) so we can test awards, daily budget (5), and duplicates
+    const makePost = async (actor, body, designation = 'post') => {
+      const res = await sendAs(actor, '/posts', { body, designation })
+      assert.equal(res.status, 303)
+      const loc = res.headers.get('location')
+      return { path: loc, id: loc.split('/').at(-1) }
+    }
+    const q1 = await makePost(author, 'What is the primary distinction between virtue ethics and deontology?', 'question')
+    const q2 = await makePost(author, 'How do virtue ethics and deontology differ in practice?', 'question')
+    const p1 = await makePost(author, 'Detailed breakdown of Stoic ethics.', 'post')
+    const p2 = await makePost(author, 'Second study note on Aristotle.', 'post')
+    const p3 = await makePost(author, 'Third study note on Kant.', 'post')
+    const p4 = await makePost(author, 'Fourth study note on Mill.', 'post')
+    const evalPost = await makePost(evaluator, 'Evaluator own post.', 'post')
+
+    // 0-rep user cannot award rep, and Likes earn 0 rep
+    assert.equal((await sendAs(evaluator, `/content/${q1.id}/award`, { active: '1' }, 'application/json')).status, 403)
+    assert.equal((await sendAs(evaluator, `/content/${q1.id}/like`, { active: '1' }, 'application/json')).status, 200)
+    assert.equal(await repOf(author), 0)
+
+    // Reaching 5 rep unlocks contribution.evaluate automatically
+    await transaction(db, client => recordReputation(client, {
+      accountId: evaluator.id, sourceKey: 'seed:eval-unlock', amount: 5, reason: 'Initial quality contributions',
+    }))
+    const evalRepPage = await htmlAs(evaluator, '/u/rep-evaluator/reputation')
+    assert.match(evalRepPage, /Award reputation/)
+    assert.match(evalRepPage, /Unlocked/)
+    assert.match(evalRepPage, /Initial quality contributions/)
+
+    // Cannot self-award rep
+    assert.equal((await sendAs(evaluator, `/content/${evalPost.id}/award`, { active: '1' }, 'application/json')).status, 403)
+
+    // Award +1 rep to question, posts, and a reply (5 awards total -> hits 5/day budget)
+    const replyRes = await sendAs(author, `${q1.path}/replies`, { body: 'Virtue ethics focuses on character.' }, 'application/json')
+    assert.equal(replyRes.status, 201)
+    const { id: replyId } = await replyRes.json()
+
+    const firstAward = await sendAs(evaluator, `/content/${q1.id}/award`, { active: '1' }, 'application/json')
+    assert.equal(firstAward.status, 200)
+    assert.deepEqual(await firstAward.json(), { active: true, allowed: true, count: 1, remainingBudget: 4, dailyLimit: 5 })
+    assert.match(await htmlAs(evaluator, q1.path), /data-interaction-type="award"/)
+    assert.match(await htmlAs(null, q1.path), /1 reputation award/)
+
+    for (const id of [replyId, p1.id, p2.id, p3.id]) {
+      assert.equal((await sendAs(evaluator, `/content/${id}/award`, { active: '1' }, 'application/json')).status, 200)
+    }
+    assert.equal(await repOf(author), 5)
+
+    // 6th award in 24h hits daily budget cap (429)
+    const capped = await sendAs(evaluator, `/content/${p4.id}/award`, { active: '1' }, 'application/json')
+    assert.equal(capped.status, 429)
+    assert.match((await capped.json()).message, /used all 5 reputation awards/)
+
+    // Removing one award reverses -1 rep and frees a budget slot
+    const removed = await sendAs(evaluator, `/content/${p3.id}/award`, { active: '0' }, 'application/json')
+    assert.equal(removed.status, 200)
+    assert.equal((await removed.json()).remainingBudget, 1)
+    assert.equal(await repOf(author), 4)
+    assert.equal((await sendAs(evaluator, `/content/${p4.id}/award`, { active: '1' }, 'application/json')).status, 200)
+    assert.equal(await repOf(author), 5)
+
+    // Author's /reputation page shows history and newly unlocked Award reputation privilege
+    const authorRepPage = await htmlAs(author, '/u/rep-author/reputation')
+    assert.match(authorRepPage, /High-quality question endorsed/)
+    assert.match(authorRepPage, /High-quality reply endorsed/)
+
+    // Duplicate question flow: requires 15 rep (question.duplicate)
+    assert.equal((await sendAs(evaluator, `${q2.path}/duplicate`, { target: q1.path })).status, 403)
+    await transaction(db, client => recordReputation(client, {
+      accountId: evaluator.id, sourceKey: 'seed:dup-unlock', amount: 10, reason: 'Additional quality contributions',
+    }))
+
+    // Cannot mark duplicate of itself or non-question
+    assert.equal((await sendAs(evaluator, `${q2.path}/duplicate`, { target: q2.path })).status, 400)
+    assert.equal((await sendAs(evaluator, `${q2.path}/duplicate`, { target: p1.path })).status, 400)
+
+    // Mark q2 as "may have been already asked" pointing to q1 -> pauses replies & removes from Unanswered
+    assert.equal((await sendAs(evaluator, `${q2.path}/duplicate`, { target: `[[post/${q1.id}]]`, note: 'Same ethical comparison.' })).status, 303)
+    const lockedHtml = await htmlAs(author, q2.path)
+    assert.match(lockedHtml, /This question may have been already asked\./)
+    assert.match(lockedHtml, /Replies paused/)
+    assert.match(lockedHtml, /This is a different question/)
+    assert.doesNotMatch(await htmlAs(null, '/?type=question&filter=unanswered'), /differ in practice/)
+    assert.equal((await sendAs(bystander, `${q2.path}/replies`, { body: 'Trying to reply while locked.' }, 'application/json')).status, 403)
+
+    // Non-author cannot dispute; author disputes -> reopens replies & returns to Unanswered
+    assert.equal((await sendAs(bystander, `${q2.path}/duplicate/dispute`, { disputeNote: 'Not my question' })).status, 403)
+    assert.equal((await sendAs(author, `${q2.path}/duplicate/dispute`, { disputeNote: 'Mine asks about practical courtroom examples, not definitions.' })).status, 303)
+    const disputedHtml = await htmlAs(evaluator, q2.path)
+    assert.match(disputedHtml, /author explained how it differs/)
+    assert.match(disputedHtml, /practical courtroom examples/)
+    assert.match(disputedHtml, /Confirm duplicate/)
+    assert.match(await htmlAs(null, '/?type=question&filter=unanswered'), /differ in practice/)
+    assert.equal((await sendAs(bystander, `${q2.path}/replies`, { body: 'Practical example reply.' }, 'application/json')).status, 201)
+
+    // Reviewer can confirm & re-lock or clear duplicate mark completely
+    assert.equal((await sendAs(evaluator, `${q2.path}/duplicate/confirm`, {})).status, 303)
+    assert.equal((await sendAs(bystander, `${q2.path}/replies`, { body: 'Blocked again.' }, 'application/json')).status, 403)
+    assert.equal((await sendAs(evaluator, `${q2.path}/duplicate/clear`, {})).status, 303)
+    assert.doesNotMatch(await htmlAs(null, q2.path), /This question may have been already asked/)
+    assert.equal((await sendAs(bystander, `${q2.path}/replies`, { body: 'Open again.' }, 'application/json')).status, 201)
   })
 
   await t.test('keeps Wiki articles public when upgrading with saved drafts', async () => {

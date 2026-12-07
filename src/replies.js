@@ -255,10 +255,15 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'discussion.reply')
     const root = await client.query(`
-      SELECT c.id, c.author_id FROM iveki.content c
+      SELECT c.id, c.author_id,
+        EXISTS(SELECT 1 FROM iveki.question_duplicates qd WHERE qd.content_id = c.id AND qd.status = 'locked') AS duplicate_locked
+      FROM iveki.content c
       WHERE c.id = $1 AND c.kind = $2 AND ${publicContent('c')}
       FOR SHARE OF c`, [discussion.id, discussion.kind])
     if (!root.rowCount) throw fail(404, `That ${discussion.kind} could not be found.`)
+    if (root.rows[0].duplicate_locked) {
+      throw fail(403, 'Replies are paused while this question is marked as already asked. The author can dispute this mark to reopen replies.')
+    }
 
     const recipientId = parentId ? await lockReplyParent(client, discussion.id, parentId) : root.rows[0].author_id
 

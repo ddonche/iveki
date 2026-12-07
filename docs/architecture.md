@@ -158,7 +158,13 @@ Each enabled portal wiki can have its own category tree. Its owner manages the t
 
 ## Reputation and educational review
 
-Reputation should recognize contributions people have assessed for quality. One point for supplying a correct answer is a starting proposal. Well-supported arguments and well-formed questions are also candidates. Hearts, reposts, quotes, and receiving replies earn no reputation. Criteria for quality and how to handle later changes to answer marks are still open.
+Reputation uses small, transparent `+1` quality awards backed by the append-only `iveki.reputation_events` ledger. Hearts, reposts, quotes, bookmarks, and receiving replies earn zero reputation.
+
+- **Trophy awards (`contribution.evaluate`, unlocked at 5 rep):** Members who earn the privilege can click the trophy button beside Like on another member's public question, post, forum topic, or reply to award `+1 rep` (and reverse `-1 rep` if removed). Self-awarding is blocked, and non-admin evaluators have a rolling 5-awards-per-24-hours budget so quality endorsements remain scarce.
+- **Answer marks (`answer.mark`, unlocked at 10 rep):** Marking another member's reply as a correct answer on a Question awards `+1 rep` (and reverses `-1 rep` if unmarked). Self-marks award zero rep.
+- **Duplicate questions (`question.duplicate`, unlocked at 15 rep):** Trusted members can mark a Question as *"This question may have been already asked"* linking to an existing public Question or Wiki article. Locked duplicates pause new replies and leave the Unanswered queue; the question's author can submit an explanation via *"This is a different question"* to immediately reopen replies, after which reviewers can clear or confirm and re-lock the mark.
+- **Profile reputation & privileges (`/u/<username>/reputation`):** Displays the member's privilege ladder and append-only reputation history.
+- **Planned next (Wiki revision rep & diffs):** Awarding `+1 rep` per specific Wiki article revision alongside revision diffs so multi-author articles credit the exact contributor.
 
 Educational flags should explain the specific issue and how to address it. Open flags can reduce promotion in discovery. Readers and authors can see what needs work and how to request review after a revision. Resolving a flag restores normal eligibility for promotion. Define review eligibility and safeguards against abusive flagging before connecting flags to ranking. Platform rule reports retain their distinct disciplinary workflow.
 

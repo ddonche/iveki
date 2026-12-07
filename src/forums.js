@@ -8,6 +8,7 @@ import { forumTags, forumWriting } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { withoutExternalReply } from './replies.js'
 import { withoutVisibleAnswer } from './answers.js'
+import { withoutLockedDuplicate } from './duplicates.js'
 import { readDesignation } from './designations.js'
 import { withoutResolution } from './issues.js'
 
@@ -188,7 +189,7 @@ export async function listForumTopics(db, portalId, category, { before, tag, fil
       AND (t.designation IS DISTINCT FROM 'issue' OR ${withoutResolution('c.id')})
       AND ${withoutExternalReply('t.content_id', 'c.author_id')}`,
     questions: "AND t.designation = 'question'",
-    unanswered: `AND t.designation = 'question' AND ${withoutVisibleAnswer('t.content_id')}`,
+    unanswered: `AND t.designation = 'question' AND ${withoutVisibleAnswer('t.content_id')} AND ${withoutLockedDuplicate('t.content_id')}`,
   }
   const { rows } = await db.query(`SELECT ${topicColumns} FROM ${topicRelations}
     WHERE cat.portal_id = $1 AND ($2::uuid IS NULL OR cat.id = $2) AND ${publicContent('c')}

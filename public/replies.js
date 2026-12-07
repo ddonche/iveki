@@ -367,7 +367,7 @@ function updateReplyRow(row, next) {
     return
   }
   for (const selector of ['.post-body', '.reply-context', '.reply-parent-reminder', '.reply-parent-link', '[data-direct-reply-count]', '[data-reply-answer]',
-    '[data-interaction-type="like"]', '[data-interaction-type="bookmark"]']) {
+    '[data-interaction-type="like"]', '[data-interaction-type="award"]', '[data-interaction-type="bookmark"]']) {
     const current = row.querySelector(selector)
     const replacement = next.querySelector(selector)
     if (!current || !replacement) continue
@@ -622,8 +622,11 @@ async function submitInteraction(form) {
     const response = await fetch(form.action, {
       method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams(new FormData(form)), redirect: 'error',
     })
-    if (!response.ok) throw new Error('Interaction unavailable')
-    const { active, allowed, count } = await response.json()
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null)
+      throw new Error(problem?.message || `Couldn’t update the ${interactionType}.`)
+    }
+    const { active, allowed, count, remainingBudget, dailyLimit } = await response.json()
     if (interactionType === 'like') {
       const preview = document.querySelector(`[data-portal-reply="${interactionId}"] [data-portal-reply-likes]`)
       if (preview) preview.textContent = `${count} ${count === 1 ? 'like' : 'likes'}`
@@ -639,10 +642,18 @@ async function submitInteraction(form) {
         toggle.title = active ? 'Unlike' : 'Like'
         control.querySelector('[data-like-count]').textContent = count
         control.querySelector('[data-like-description]').textContent = `${count} ${count === 1 ? 'like' : 'likes'}`
+      } else if (interactionType === 'award') {
+        toggle.toggleAttribute('data-awarded-rep', count > 0)
+        control.querySelector('[data-award-count]').textContent = count
+        control.querySelector('[data-award-description]').textContent = `${count} reputation ${count === 1 ? 'award' : 'awards'}`
+        toggle.title = active ? 'Remove +1 rep award'
+          : remainingBudget === null ? 'Award +1 rep'
+            : remainingBudget > 0 ? `Award +1 rep (${remainingBudget} of ${dailyLimit} left today)`
+              : `Daily rep budget used (${dailyLimit}/${dailyLimit} today)`
       } else if (interactionType === 'bookmark') {
         toggle.title = active ? 'Remove bookmark' : 'Bookmark'
       } else if (interactionType === 'answer') {
-        toggle.title = active ? 'Remove your answer mark' : 'Mark as correct'
+        toggle.title = active ? 'Remove your answer mark' : 'Mark as correct (+1 rep)'
         toggle.toggleAttribute('data-marked-answer', count > 0)
         control.querySelector('[data-answer-count]').textContent = count
         control.querySelector('[data-answer-description]').textContent =
@@ -659,6 +670,14 @@ async function submitInteraction(form) {
         updateRepostCard(share, active)
       }
     }
+    if (interactionType === 'award' && remainingBudget !== undefined) {
+      for (const other of document.querySelectorAll('[data-interaction-type="award"] button')) {
+        if (other.getAttribute('aria-pressed') === 'true') continue
+        other.title = remainingBudget === null ? 'Award +1 rep'
+          : remainingBudget > 0 ? `Award +1 rep (${remainingBudget} of ${dailyLimit} left today)`
+            : `Daily rep budget used (${dailyLimit}/${dailyLimit} today)`
+      }
+    }
     const savedItem = form.closest('[data-saved-item]')
     if (savedItem && !active) {
       const list = savedItem.parentElement
@@ -672,8 +691,8 @@ async function submitInteraction(form) {
         empty.focus({ preventScroll: true })
       } else focus?.focus({ preventScroll: true })
     }
-  } catch {
-    status.textContent = `Couldn’t update the ${interactionType}.`
+  } catch (error) {
+    status.textContent = error?.message || `Couldn’t update the ${interactionType}.`
   } finally {
     pendingInteractions.delete(key)
     button.removeAttribute('aria-disabled')

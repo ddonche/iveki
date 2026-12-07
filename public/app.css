@@ -201,6 +201,38 @@ select { appearance: none; background: linear-gradient(45deg, transparent 49%, v
 .issue-resolution-details { color: var(--muted); font-size: .85rem; }
 .issue-resolution-details time { margin-inline-start: .25rem; }
 .issue-resolution-details .post-body { white-space: pre-wrap; }
+.question-duplicate {
+  display: grid; gap: .5rem; margin-top: .75rem; padding-top: .65rem; border-top: 1px solid var(--line);
+}
+.question-duplicate[data-duplicate-status] {
+  padding: .75rem .9rem;
+  border: 1px solid color-mix(in srgb, var(--gold, #b45309) 35%, var(--line));
+  border-inline-start: 4px solid var(--gold, #b45309);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-marked-bg, var(--ui-surface-inset));
+}
+.question-duplicate[data-duplicate-status="disputed"] {
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
+  border-inline-start-color: var(--blue);
+  background: var(--ui-info-bg, var(--ui-surface-inset));
+}
+.question-duplicate-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .75rem; font-size: .88rem; }
+.question-duplicate-target, .question-duplicate-note { margin: 0; font-size: .86rem; }
+.question-duplicate-note { color: var(--muted); }
+.question-duplicate-dispute {
+  margin: .15rem 0 0; padding: .45rem .7rem; border-inline-start: 3px solid var(--blue);
+  background: var(--surface); border-radius: 0 var(--ui-control-radius) var(--ui-control-radius) 0;
+  font-size: .85rem; color: var(--ink);
+}
+.question-duplicate summary { color: var(--blue); cursor: pointer; font-size: .85rem; font-weight: 650; }
+.question-duplicate form { margin-top: .45rem; }
+.question-duplicate-actions { display: grid; gap: .5rem; }
+.question-duplicate-mod-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.question-duplicate-mod-actions form { margin: 0; }
+.reply-locked-note {
+  padding: .65rem .85rem; border: 1px solid var(--line); border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset); font-size: .85rem;
+}
 .post-body, .bio { white-space: pre-wrap; overflow-wrap: anywhere; }
 .post-body { color: var(--ui-body-text); }
 .post-text-window { display: flow-root; }
@@ -272,6 +304,11 @@ select { appearance: none; background: linear-gradient(45deg, transparent 49%, v
 .answer-mark[data-marked-answer] { color: var(--ui-success-ink); }
 .answer-mark[aria-pressed="true"] { background: var(--ui-success-bg); }
 .answer-mark[aria-pressed="true"] svg { fill: none; }
+.award-mark { padding-inline: .3rem; border-radius: var(--ui-button-radius); }
+.award-mark[data-awarded-rep] { color: var(--gold-dark, #b45309); }
+.award-mark[aria-pressed="true"] { background: var(--ui-marked-bg); color: var(--gold-dark, #b45309); }
+.award-mark[aria-pressed="true"] svg { fill: none; }
+.award-mark[aria-disabled="true"] { color: var(--ui-disabled-ink); opacity: 1; }
 [data-reply-answer]:empty { display: none; }
 .engagement-button:disabled, .engagement-button[aria-disabled="true"] { opacity: .65; cursor: default; }
 .answer-mark[aria-disabled="true"] { color: var(--ui-disabled-ink); opacity: 1; }
@@ -750,6 +787,28 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .profile-portal-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .profile-portal-list .ui-icon { color: var(--muted); flex: none; }
 .profile-timeline { max-width: 880px; }
+.reputation-overview { display: grid; gap: 1rem; }
+.privilege-list, .reputation-event-list { margin: 0; padding: 0; list-style: none; }
+.privilege-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem;
+  padding: .65rem 0;
+}
+.privilege-row + .privilege-row { border-top: 1px solid var(--line); }
+.privilege-info { flex: 1 1 15rem; min-width: 0; }
+.privilege-info strong { display: block; font-size: .9rem; color: var(--ink); }
+.privilege-info p { margin: .15rem 0 0; font-size: .82rem; }
+.privilege-status { flex: none; }
+.reputation-event-row {
+  display: flex; align-items: center; gap: .65rem; padding: .55rem 0; font-size: .87rem;
+}
+.reputation-event-row + .reputation-event-row { border-top: 1px solid var(--line); }
+.reputation-delta {
+  display: inline-grid; place-items: center; min-width: 2.2rem; padding: .12rem .4rem;
+  border-radius: var(--ui-control-radius); font-size: .8rem; font-weight: 750; font-variant-numeric: tabular-nums;
+}
+.reputation-delta-positive { background: var(--ui-success-bg); color: var(--ui-success-ink); }
+.reputation-delta-negative { background: var(--ui-danger-bg, var(--ui-surface-inset)); color: var(--ui-danger-ink); }
+.reputation-reason { flex: 1; min-width: 0; color: var(--ink); }
 .activity-heading { margin-bottom: .65rem; font-size: 1.2rem; }
 
 .portal-mark, .image-preview.portal-image-preview { border-radius: 10%; }

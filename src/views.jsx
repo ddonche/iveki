@@ -496,6 +496,56 @@ function InlineFollow({ user }) {
   return <FollowForm user={user} following={following} />
 }
 
+function ReputationAward({ item, kind, standalone = false }) {
+  const { actor, reputationAwards } = useContext(InlineActions)
+  if (!reputationAwards) return null
+  const state = reputationAwards.states.get(item.id)
+  const count = state?.count ?? 0
+  const active = Boolean(state?.awarded)
+  const authorId = item.account_id ?? item.author_id
+  const own = Boolean(actor && authorId && actor.id === authorId)
+  const canAward = Boolean(reputationAwards.canAward && !own)
+  const remaining = reputationAwards.remainingBudget
+  const limit = reputationAwards.dailyLimit
+  const descriptionId = `rep-awards-${item.id}`
+  const description = `${count} reputation ${count === 1 ? 'award' : 'awards'}`
+  const label = `Award reputation for ${kind}`
+  const contents = <><Icon name="trophy" size={15} /><span data-award-count aria-hidden="true">{count}</span></>
+
+  if (canAward) {
+    const title = active ? 'Remove +1 rep award'
+      : remaining === null ? 'Award +1 rep'
+        : remaining > 0 ? `Award +1 rep (${remaining} of ${limit} left today)`
+          : `Daily rep budget used (${limit}/${limit} today)`
+    return <form className="engagement-form" method="post" action={`/content/${item.id}/award`}
+      data-interaction-id={item.id} data-interaction-type="award">
+      <input type="hidden" name="active" value={active ? '0' : '1'} />
+      <button className="engagement-button award-mark" aria-pressed={active} aria-label={label}
+        data-awarded-rep={count > 0 ? '' : undefined}
+        aria-describedby={descriptionId} title={title}>{contents}</button>
+      <span className="visually-hidden" id={descriptionId} data-award-description>{description}</span>
+      <span className="engagement-status" role="status" data-interaction-status />
+    </form>
+  }
+
+  if (own || !actor) {
+    if (!count) return null
+    return <span className="engagement-button award-mark" data-awarded-rep=""
+      title={own ? 'Reputation earned on your contribution' : description} aria-label={description}>
+      {contents}
+    </span>
+  }
+
+  if (!count && !standalone) return null
+  const hint = 'Requires 5 reputation to award rep.'
+  return <>
+    <button className="engagement-button award-mark" type="button" aria-disabled="true" aria-label={label}
+      data-awarded-rep={count > 0 ? '' : undefined}
+      aria-describedby={descriptionId} title={hint}>{contents}</button>
+    <span className="visually-hidden" id={descriptionId}>{hint} {description}.</span>
+  </>
+}
+
 function AnswerMark({ reply }) {
   const { answers } = useContext(InlineActions)
   if (!answers) return null
@@ -507,7 +557,7 @@ function AnswerMark({ reply }) {
   const label = 'Mark as correct'
   const contents = <><Icon name="answer" /><span data-answer-count aria-hidden="true">{count}</span></>
   if (!answers.canMark) {
-    const hint = 'Requires the answer-marking privilege.'
+    const hint = 'Requires the answer-marking privilege (10 reputation).'
     return <>
       <button className="engagement-button answer-mark" type="button" aria-disabled="true" aria-label={label}
         aria-describedby={descriptionId} title={hint}>{contents}</button>
@@ -520,7 +570,7 @@ function AnswerMark({ reply }) {
     <input type="hidden" name="active" value={active ? '0' : '1'} />
     <button className="engagement-button answer-mark" aria-pressed={active} aria-label={label}
       data-marked-answer={count > 0 ? '' : undefined}
-      aria-describedby={descriptionId} title={active ? 'Remove your answer mark' : label}>{contents}</button>
+      aria-describedby={descriptionId} title={active ? 'Remove your answer mark' : 'Mark as correct (+1 rep)'}>{contents}</button>
     <span className="visually-hidden" id={descriptionId} data-answer-description>{description}</span>
     <span className="engagement-status" role="status" data-interaction-status />
   </form>
@@ -680,7 +730,80 @@ function ThreadFocusLabel({ direct = false, root = false }) {
   </span>
 }
 
-function DiscussionActions({ item, kind, href, total, panelId }) {
+function QuestionDuplicateNotice({ item, href }) {
+  const { actor, canMarkDuplicate, duplicateError } = useContext(InlineActions)
+  if (item.designation !== 'question') return null
+  const duplicate = item.duplicate
+  const isAuthor = Boolean(actor && actor.id === item.account_id)
+  if (!duplicate && !canMarkDuplicate) return null
+  return <section className="question-duplicate" aria-label="Duplicate question notice"
+    data-duplicate-status={duplicate?.status}>
+    {duplicate ? <>
+      <div className="question-duplicate-header">
+        <strong>
+          {duplicate.status === 'disputed'
+            ? 'This question may have been already asked — author explained how it differs.'
+            : 'This question may have been already asked.'}
+        </strong>
+        <Badge tone={duplicate.status === 'disputed' ? 'info' : 'attention'}>
+          {duplicate.status === 'disputed' ? 'Disputed · Replies open' : 'Replies paused'}
+        </Badge>
+      </div>
+      <p className="question-duplicate-target">
+        See:{' '}
+        <a href={duplicate.target.href}><strong>{duplicate.target.title}</strong></a>
+        {duplicate.target.kind === 'article' && <span className="muted"> (Wiki article)</span>}
+      </p>
+      {duplicate.note && <p className="question-duplicate-note">{duplicate.note}</p>}
+      {duplicate.dispute_note && <blockquote className="question-duplicate-dispute">
+        <strong>Author’s explanation:</strong> {duplicate.dispute_note}
+      </blockquote>}
+      <div className="question-duplicate-actions">
+        {isAuthor && duplicate.status === 'locked' && <details open={duplicateError?.kind === 'dispute' || undefined}>
+          <summary>This is a different question</summary>
+          <form className="ui-form-stack" method="post" action={`${href}/duplicate/dispute`}>
+            <label className="field">
+              Explain how your question differs
+              <textarea name="disputeNote" required maxLength={1000} rows={3}
+                defaultValue={duplicateError?.kind === 'dispute' ? duplicateError.values?.disputeNote : ''}
+                placeholder="Explain what makes this a distinct question that needs its own answers…" />
+            </label>
+            {duplicateError?.kind === 'dispute' && <p className="form-error" role="alert">{duplicateError.message}</p>}
+            <div className="form-actions"><Action size="small" tone="primary">Reopen for answers</Action></div>
+          </form>
+        </details>}
+        {canMarkDuplicate && <div className="question-duplicate-mod-actions">
+          {duplicate.status === 'disputed' && <form method="post" action={`${href}/duplicate/confirm`}>
+            <Action size="small">Confirm duplicate &amp; pause replies</Action>
+          </form>}
+          <form method="post" action={`${href}/duplicate/clear`}>
+            <Action size="small">Clear duplicate mark</Action>
+          </form>
+        </div>}
+      </div>
+    </> : <details open={duplicateError?.kind === 'mark' || undefined}>
+      <summary>Mark as already asked</summary>
+      <form className="ui-form-stack" method="post" action={`${href}/duplicate`}>
+        <label className="field">
+          Existing question or Wiki article link
+          <input name="target" required maxLength={300}
+            defaultValue={duplicateError?.kind === 'mark' ? duplicateError.values?.target : ''}
+            placeholder="Paste URL or [[post/...]] / [[wiki/...]]" />
+        </label>
+        <label className="field">
+          Note (optional)
+          <input name="note" maxLength={500}
+            defaultValue={duplicateError?.kind === 'mark' ? duplicateError.values?.note : ''}
+            placeholder="Briefly note why these appear to cover the same question" />
+        </label>
+        {duplicateError?.kind === 'mark' && <p className="form-error" role="alert">{duplicateError.message}</p>}
+        <div className="form-actions"><Action size="small" tone="primary">Mark as already asked</Action></div>
+      </form>
+    </details>}
+  </section>
+}
+
+function DiscussionActions({ item, kind, href, total, panelId, standalone = false }) {
   const { replyActions } = useContext(InlineActions)
   const topic = kind === 'topic'
   return <div className="discussion-card-actions">
@@ -688,6 +811,7 @@ function DiscussionActions({ item, kind, href, total, panelId }) {
     <a href={`${href}#replies`} data-open-replies="" aria-controls={panelId}>{total} {total === 1 ? 'reply' : 'replies'}</a>
     <ThreadFocus panelId={panelId} />
     <Interaction item={item} kind={kind} type="like" />
+    <ReputationAward item={item} kind={kind} standalone={standalone} />
     <Interaction item={item} kind={kind} type="bookmark" />
     {!topic && !item.parent_article_id && <SharePost item={item} />}
     <CopyReference href={href} kind={kind} />
@@ -743,10 +867,11 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
         : forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
       {standalone && <IssueResolution item={item} href={href} />}
+      {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </div>
     <footer className="discussion-card-footer post-card-footer">
       <DiscussionParticipants participants={participants} />
-      <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} />
+      <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </footer>
   </ContentCard>{!standalone && <RepliesPanel postId={item.id} collapsed />}</div>
@@ -1227,7 +1352,45 @@ function ProfileImageEditors({ profile, returnUrl }) {
   </>
 }
 
-export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, portals = [] }) {
+function ReputationOverview({ reputation, history = [], privileges = [] }) {
+  return <div className="reputation-overview">
+    <Panel as="section" className="ui-panel-inset privilege-ladder" aria-labelledby="privilege-ladder-title">
+      <h3 id="privilege-ladder-title" className="ui-panel-heading">Privileges</h3>
+      <ul className="privilege-list">
+        {privileges.map(item => {
+          const remaining = item.minimumReputation !== null ? Math.max(0, item.minimumReputation - reputation) : null
+          return <li key={item.action} className="privilege-row">
+            <div className="privilege-info">
+              <strong>{item.name}</strong>
+              <p className="muted">{item.description}</p>
+            </div>
+            <div className="privilege-status">
+              {item.restricted ? <Badge tone="attention">Restricted</Badge>
+                : item.unlocked ? <Badge tone="success">{item.decision === 'grant' ? 'Granted' : 'Unlocked'}</Badge>
+                  : <Badge tone="neutral">{remaining} more rep ({item.minimumReputation} rep)</Badge>}
+            </div>
+          </li>
+        })}
+      </ul>
+    </Panel>
+    <Panel as="section" className="ui-panel-inset reputation-history" aria-labelledby="reputation-history-title">
+      <h3 id="reputation-history-title" className="ui-panel-heading">Reputation history</h3>
+      {history.length ? <ul className="reputation-event-list">
+        {history.map(event => <li key={event.id} className="reputation-event-row">
+          <span className={event.amount > 0 ? 'reputation-delta reputation-delta-positive' : 'reputation-delta reputation-delta-negative'}>
+            {event.amount > 0 ? `+${event.amount}` : event.amount}
+          </span>
+          <span className="reputation-reason">{event.reason}</span>
+          <time className="post-date" dateTime={new Date(event.created_at).toISOString()}>
+            {date.format(new Date(event.created_at))}
+          </time>
+        </li>)}
+      </ul> : <p className="muted">No reputation earned yet. Earn +1 rep when trusted members endorse your questions, answers, posts, or replies.</p>}
+    </Panel>
+  </div>
+}
+
+export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, portals = [], repHistory = [], privileges = [] }) {
   const own = actor?.id === profile.id
   const canManageImages = own && canEdit
   const permanentPath = profilePath(profile.id)
@@ -1251,10 +1414,10 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
       </div>
 
       <div className="profile-card-stats" role="list">
-        <div className="profile-card-stat" role="listitem">
+        <a className="profile-card-stat" role="listitem" href={`${path}/reputation`} aria-current={direction === 'reputation' ? 'page' : undefined}>
           <strong>{reputation.toLocaleString('en-US')}</strong>
           <span>Reputation</span>
-        </div>
+        </a>
         <a className="profile-card-stat" role="listitem" href={`${path}/followers`} aria-current={direction === 'followers' ? 'page' : undefined}>
           <strong>{profile.followers.toLocaleString('en-US')}</strong>
           <span>Followers</span>
@@ -1320,14 +1483,16 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
       <PageColumns rail={rail}>
         <section className="profile-timeline" aria-labelledby="profile-timeline-title">
           <h2 className="activity-heading" id="profile-timeline-title">
-            {direction === 'followers' ? 'Followers' : direction === 'following' ? 'Following' : 'Activity'}
+            {direction === 'reputation' ? 'Reputation' : direction === 'followers' ? 'Followers' : direction === 'following' ? 'Following' : 'Activity'}
           </h2>
           <div data-own-posts={!direction && own ? profile.id : undefined}>
             {canPost && <Composer actor={actor} mode="profile" />}
-            {direction
-              ? <PeopleList people={items} label={direction}
-                empty={direction === 'followers' ? 'No followers yet.' : 'This member isn’t following anyone yet.'} />
-              : <ActivityList feed={items} empty="No public activity yet." path={path} showCreator={false} />}
+            {direction === 'reputation'
+              ? <ReputationOverview reputation={reputation} history={repHistory} privileges={privileges} />
+              : direction
+                ? <PeopleList people={items} label={direction}
+                  empty={direction === 'followers' ? 'No followers yet.' : 'This member isn’t following anyone yet.'} />
+                : <ActivityList feed={items} empty="No public activity yet." path={path} showCreator={false} />}
           </div>
         </section>
       </PageColumns>
@@ -1454,6 +1619,7 @@ function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previo
           {directReplies} {directReplies === 1 ? 'reply' : 'replies'}
         </span>
         {!deleted && <Interaction item={node} kind="reply" type="like" />}
+        {!deleted && <ReputationAward item={node} kind="reply" standalone />}
         {!deleted && <Interaction item={node} kind="reply" type="bookmark" />}
         {!deleted && <div data-reply-answer><AnswerMark reply={node} /></div>}
         {!deleted && <CopyReference href={permalink} kind="reply" />}
@@ -1480,7 +1646,7 @@ function ReplyBranchSummary({ root }) {
   </div>
 }
 
-function ReplyThread({ postId, path, kind, question, actor, windows, participants, unanswered, answered, viewerReplied, multipleBranches, canReply, order, draft, compose, total, rootDirectReplies, unreadCount, focus }) {
+function ReplyThread({ postId, path, kind, question, actor, windows, participants, unanswered, answered, viewerReplied, multipleBranches, canReply, duplicateLocked = false, order, draft, compose, total, rootDirectReplies, unreadCount, focus }) {
   const action = `${path}/replies`
   const titleId = `replies-title-${postId}`
   return <section className="reply-thread" aria-labelledby={titleId} data-reply-count={total}
@@ -1488,8 +1654,9 @@ function ReplyThread({ postId, path, kind, question, actor, windows, participant
     data-discussion-answered={answered ? '' : undefined} data-viewer-replied={viewerReplied ? '' : undefined}
     data-reply-order={order} data-reply-focus={focus || undefined}
     data-unread-count={unreadCount || undefined} data-read-replies={actor ? `${action}/read` : undefined}>
+    {duplicateLocked && <p className="muted reply-locked-note">Replies are paused while this question is marked as already asked. The question’s author can dispute the mark above to reopen replies.</p>}
     {canReply && <ReplyComposer postId={postId} action={action} order={order} compose={compose} kind={kind} draft={draft?.parentId === null ? draft : undefined} />}
-    {!actor && <p className="muted"><a href="/login">Sign in</a> to reply.</p>}
+    {!actor && !duplicateLocked && <p className="muted"><a href="/login">Sign in</a> to reply.</p>}
     <header className="reply-thread-header">
       <h2 id={titleId} className="visually-hidden">Replies{total ? ` (${total})` : ''}</h2>
       <button className="reply-action" type="button" data-clear-thread-focus hidden>Clear focus</button>
