@@ -175,4 +175,5 @@ When members qualify for a new earned privilege, teach them what it does and how
 ### Planned media & UI work
 
 - [x] Add interactive cropping, zooming, and drag-to-reposition controls when uploading or adjusting profile avatars, profile banners, portal icons, and portal banners (matching the 1:1 avatar/icon and 5:2 banner frames, with automatic client-side resizing).
+- [x] **Wiki Contributions (`/wiki/contribute`, `/p/<portal>/wiki/contribute`)**: Gamified, mobile-friendly micro-contribution interface breaking encyclopedia building into bite-sized tasks (Phase 1: missing **Infobox fields** and **Introductions**, built on an extensible mode registry for future Sections, References, Verification, and Images). Dynamically queries missing fields and intros, narrows by category/subcategory/field, attaches optional bare-URL sources directly into article citations, creates attributed revisions, tracks points and per-category stats in `iveki.wiki_contributions` separately from Reputation, and supports personal Skips plus N/A & Unknown field resolutions.
 

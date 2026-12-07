@@ -1,5 +1,5 @@
 import React from 'react'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
@@ -86,10 +86,12 @@ function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, c
   const wantedCount = maintenanceCounts?.wanted ?? 0
   const stubCount = maintenanceCounts?.stubs ?? 0
   const categoryWantedHref = active && local ? `${wikiWantedPath(portal.slug)}?category=${encodeURIComponent(active.slug)}` : null
+  const contributeHref = active && local ? `${wikiContributePath(portal.slug)}?category=${encodeURIComponent(active.slug)}` : wikiContributePath(portal.slug)
   return <>
     <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-nav-title">
       <h2 id="wiki-portal-nav-title" className="ui-panel-heading">Wiki navigation</h2>
       <NavLink href={base} current={!active && !query}>All articles</NavLink>
+      <NavLink href={contributeHref}>Contribute</NavLink>
       {categoryWantedHref && wantedInCategory.length > 0 && (
         <NavLink href={categoryWantedHref}>Wanted in {active.name} ({count.format(wantedInCategory.length)})</NavLink>
       )}
@@ -274,6 +276,9 @@ export function ArticleDirectory({
           {draftsLink}
         </div>
         <div className="wiki-contribute-links">
+          <NavLink href={wikiContributePath()}>
+            <Icon name="star" size={15} />Contribute (quick tasks)
+          </NavLink>
           <NavLink href={wikiWantedPath()}>
             <Icon name="info" size={15} />Wanted pages{(maintenanceCounts?.wanted ?? 0) > 0 ? ` (${count.format(maintenanceCounts.wanted)})` : ''}
           </NavLink>
@@ -1028,16 +1033,22 @@ function ArticleReferences({ references, style }) {
   </section>
 }
 
-function ArticleInfobox({ box, parts }) {
+function ArticleInfobox({ box, parts, citations }) {
   const horizontal = box.pattern?.orientation === 'horizontal'
   return <aside className="wiki-infobox" aria-label={horizontal ? box.pattern.name : 'Article infobox'}>
     {horizontal && <h2 className="wiki-pattern-caption">{box.pattern.name}</h2>}
     {box.imageId && <EnlargeableImage href={forumImagePath(box.imageId)} alt={box.alt} />}
     {box.facts.length > 0 && <dl>
-      {box.facts.map(({ label }, index) => <div key={index}>
-        <dt>{label}</dt>
-        <dd><ReferenceText parts={parts[index]} /></dd>
-      </div>)}
+      {box.facts.map((fact, index) => {
+        const marker = citations?.infoboxMarker?.(fact)
+        return <div key={index}>
+          <dt>{fact.label}</dt>
+          <dd>
+            <ReferenceText parts={parts[index]} />
+            {marker && <sup className="wiki-citation"><a id={marker.id} href={marker.href}>{marker.label}</a></sup>}
+          </dd>
+        </div>
+      })}
     </dl>}
   </aside>
 }
@@ -2032,7 +2043,6 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
     .filter(({ box }) => box.imageId || box.facts.length)
   const beside = visiblePatterns.filter(({ box }) => box.pattern?.orientation !== 'horizontal')
   const below = visiblePatterns.filter(({ box }) => box.pattern?.orientation === 'horizontal')
-  const renderPattern = ({ box, index }) => <ArticleInfobox key={index} box={box} parts={item.infoboxParts[index]} />
   const path = pathFor(item)
   const dated = date.format(new Date(item.revised_at))
   const archived = item.revision !== item.current_revision
@@ -2046,7 +2056,8 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
   const breadcrumbs = wikiBreadcrumbs(portal)
   if (!portal && category) breadcrumbs.push({ label: category.label, href: categoryPath(wikiPath(), category) })
   const headings = articleHeadings(item.rich_body)
-  const citations = articleCitations(item.rich_body, item.citations)
+  const citations = articleCitations(item.rich_body, item.citations, { infobox: item.infobox })
+  const renderPattern = ({ box, index }) => <ArticleInfobox key={index} box={box} parts={item.infoboxParts[index]} citations={citations} />
   const hasNotes = citations.notes.length > 0
   const hasReferences = citations.references.length > 0
   const hasContents = headings.size > 0 || hasNotes || hasReferences

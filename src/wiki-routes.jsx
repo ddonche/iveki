@@ -1,7 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal } from './portals.js'
@@ -13,6 +13,8 @@ import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
 import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
+import { WikiContributePage } from './wiki-contribute-views.jsx'
+import { contributeCategoryOptions, contributorStats, listMissingInfoboxFields, nextContributionTask, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
@@ -838,6 +840,81 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     }
   }
 
+  async function contributeView(req, res) {
+    const portal = res.locals.portal && wikiPortal(res.locals.portal)
+    const actor = res.locals.actor
+    const base = wikiContributePath(portal?.slug)
+    const isPost = req.method === 'POST'
+    const source = isPost ? (req.body ?? {}) : req.query
+    const mode = resolveContributionMode(source.mode)
+    const rawCategory = inputText(source.category).toLowerCase()
+    const rawField = mode === 'infobox' ? inputText(source.field) : ''
+    let error = null
+    let draft = null
+
+    if (isPost) {
+      try {
+        const result = await submitContribution(db, actor, req.body ?? {}, origin.origin, { portal })
+        const params = new URLSearchParams()
+        if (mode !== 'infobox') params.set('mode', mode)
+        if (rawCategory) params.set('category', rawCategory)
+        if (rawField) params.set('field', rawField)
+        if (result.action === 'submit') {
+          params.set('done', 'submit')
+          params.set('pts', String(result.points))
+          params.set('doneField', result.fieldLabel)
+          params.set('doneTitle', result.articleTitle)
+          params.set('doneHref', result.articleHref)
+          params.set('doneDiff', result.diffHref)
+        } else if (result.action === 'not_applicable' || result.action === 'unknown') {
+          params.set('done', result.action)
+          params.set('pts', String(result.points))
+          params.set('doneField', result.fieldLabel)
+          params.set('doneTitle', result.articleTitle)
+        } else if (result.action === 'reset_skips') {
+          params.set('done', 'reset_skips')
+        }
+        return res.redirect(303, params.size ? `${base}?${params}` : base)
+      } catch (failure) {
+        if (!failure.field && failure.status !== 409) throw failure
+        error = failure
+        draft = req.body ?? {}
+      }
+    }
+
+    const [allCategories, categoryOptions, stats] = await Promise.all([
+      wikiCategories(db, portal),
+      contributeCategoryOptions(db, { portal, mode, accountId: actor?.id }),
+      contributorStats(db, actor?.id),
+    ])
+    const activeCategory = rawCategory ? allCategories.find(cat => cat.slug === rawCategory) ?? null : null
+    const local = Boolean(portal)
+    const [fields, queue] = await Promise.all([
+      mode === 'infobox' ? listMissingInfoboxFields(db, { portal, category: activeCategory, local, accountId: actor?.id }) : [],
+      nextContributionTask(db, { portal, mode, category: activeCategory, local, field: rawField, accountId: actor?.id }),
+    ])
+    const activeField = mode === 'infobox' && rawField
+      ? (fields.find(entry => entry.label.toLowerCase() === rawField.toLowerCase())?.label ?? rawField)
+      : ''
+    const feedback = !isPost && req.query.done ? {
+      action: inputText(req.query.done),
+      points: Number(req.query.pts) || 0,
+      field: inputText(req.query.doneField).slice(0, 80),
+      title: inputText(req.query.doneTitle).slice(0, 150),
+      href: inputText(req.query.doneHref).startsWith('/') ? inputText(req.query.doneHref) : null,
+      diff: inputText(req.query.doneDiff).startsWith('/') ? inputText(req.query.doneDiff) : null,
+    } : null
+
+    return wikiPage(res, portal ? `Contribute · ${portalReference(portal.slug)} Wiki` : 'Wiki Contributions · Iveki Wiki',
+      <WikiContributePage {...{
+        actor, portal, mode, categories: categoryOptions, activeCategory, fields, activeField,
+        task: queue.task, remaining: queue.remaining, skippedCount: queue.skippedCount,
+        stats, feedback, draft, error,
+      }} />, error?.status ?? 200)
+  }
+
+  app.get([wikiContributePath(), '/p/:slug/wiki/contribute'], contributeView)
+  app.post([wikiContributePath(), '/p/:slug/wiki/contribute'], member, contributeView)
   app.get([wikiWantedPath(), '/p/:slug/wiki/wanted'], maintenanceList('wanted'))
   app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)

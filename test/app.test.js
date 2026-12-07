@@ -229,7 +229,7 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 45)
+  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 46)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -4559,6 +4559,166 @@ test('local account, authorization, profile and social workflows', async t => {
     const parentCatHtml = await htmlAs(null, `${portalPath}/wiki/local/musical-instruments`)
     assert.match(parentCatHtml, /Woodwind Instruments/)
     assert.match(parentCatHtml, /Brass Instruments/)
+  })
+
+  await t.test('runs Wiki Contributions micro-tasks for missing infobox fields and introductions with points and URL citations', async () => {
+    const owner = await fixture('contrib-owner', 'Contrib Owner')
+    const helper = await fixture('contrib-helper', 'Contrib Helper')
+    const sendAs = (actor, path, form) => request(path, { cookie: actor.cookie, form })
+    const htmlAs = async (actor, path) => {
+      const response = await request(path, { cookie: actor?.cookie })
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    const { rows: [comp] } = await db.query("SELECT id, slug FROM iveki.wiki_categories WHERE parent_id IS NULL AND portal_id IS NULL ORDER BY slug LIMIT 1")
+    assert.equal((await sendAs(owner, '/portals/new', {
+      name: 'Contrib Music', slug: 'contrib-music', portalType: 'community', accent: 'indigo',
+    })).status, 303)
+    const portalPath = '/p/contrib-music'
+    assert.equal((await sendAs(owner, `${portalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
+
+    // Create a pattern & seed 2 wanted pages with blank pattern fields and headings
+    const patRes = await request(`${portalPath}/settings/wiki/patterns/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: [
+        ['name', 'Instrument'],
+        ['orientation', 'vertical'],
+        ['fieldLabel', 'Place of Origin'],
+        ['fieldHelp', 'Region or culture where the instrument originated.'],
+        ['fieldLabel', 'Creator'],
+        ['fieldHelp', 'Known inventor, if applicable.'],
+      ],
+    })
+    assert.equal(patRes.status, 201)
+    const pat = await patRes.json()
+    assert.equal((await sendAs(owner, `${portalPath}/settings/wiki/seed`, [
+      ['categoryId', comp.id],
+      ['seedCategory', 'Wind Instruments'],
+      ['seedTitles', 'Didgeridoo\nFlute'],
+      ['seedHeadings', 'Overview\nConstruction'],
+      ['seedPatterns', pat.address],
+      ['seedAction', 'apply'],
+    ])).status, 303)
+
+    // Guest can view the Contribute queue and sees Sign in to contribute; POST requires login
+    const guestHtml = await htmlAs(null, `${portalPath}/wiki/contribute`)
+    assert.match(guestHtml, /Wiki Contributions/)
+    assert.match(guestHtml, /Didgeridoo/)
+    assert.match(guestHtml, /Place of Origin/)
+    assert.match(guestHtml, /Region or culture where the instrument originated\./)
+    assert.match(guestHtml, /Sign in to contribute/)
+    assert.equal((await request(`${portalPath}/wiki/contribute`, { form: { mode: 'infobox', contributionAction: 'skip' } })).status, 401)
+
+    // Signed-in contributor narrows to Wind Instruments -> Place of Origin
+    const helperQueueUrl = `${portalPath}/wiki/contribute?category=wind-instruments&field=${encodeURIComponent('Place of Origin')}`
+    const queueHtml = await htmlAs(helper, helperQueueUrl)
+    assert.match(queueHtml, /Didgeridoo/)
+    assert.match(queueHtml, /2 tasks left/)
+    assert.match(queueHtml, /https:\/\/www\.google\.com\/search\?q=/)
+    const articleId = queueHtml.match(/name="articleId" value="([^"]+)"/)?.[1]
+    assert.ok(articleId)
+
+    // Submit Place of Origin with a bare Source URL -> creates rev 2, attaches citation, awards +15 pts (0 reputation!)
+    const submitField = await sendAs(helper, `${portalPath}/wiki/contribute`, {
+      mode: 'infobox',
+      category: 'wind-instruments',
+      field: 'Place of Origin',
+      articleId,
+      revision: '1',
+      targetKey: 'place of origin',
+      patternId: pat.id,
+      patternRevision: '1',
+      fieldIndex: '0',
+      fieldLabel: 'Place of Origin',
+      value: 'Northern Australia',
+      sourceUrl: 'https://example.org/didgeridoo-origin',
+      contributionAction: 'submit',
+    })
+    assert.equal(submitField.status, 303)
+    const afterFieldUrl = submitField.headers.get('location')
+    assert.match(afterFieldUrl, /done=submit&pts=15/)
+    const nextQueueHtml = await htmlAs(helper, afterFieldUrl)
+    assert.match(nextQueueHtml, /\+15 pts!/)
+    assert.match(nextQueueHtml, /Flute/)
+    assert.match(nextQueueHtml, /1 task left/)
+
+    // Verify Didgeridoo page renders the fact + [1] citation + References URL, and contributor's Reputation stayed 0!
+    const didgeHtml = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
+    assert.match(didgeHtml, /Northern Australia/)
+    assert.match(didgeHtml, /\[1\]/)
+    assert.match(didgeHtml, /https:\/\/example\.org\/didgeridoo-origin/)
+    const { rows: [repRow] } = await db.query('SELECT COALESCE(sum(amount), 0)::int AS reputation FROM iveki.reputation_events WHERE account_id = $1', [helper.id])
+    assert.equal(repRow.reputation, 0)
+
+    // Mark Creator as N/A on Didgeridoo -> drops out of queue and awards +2 pts
+    const markNa = await sendAs(helper, `${portalPath}/wiki/contribute`, {
+      mode: 'infobox',
+      category: 'wind-instruments',
+      articleId,
+      revision: '2',
+      targetKey: 'creator',
+      fieldLabel: 'Creator',
+      contributionAction: 'not_applicable',
+    })
+    assert.equal(markNa.status, 303)
+    assert.match(markNa.headers.get('location'), /done=not_applicable&pts=2/)
+
+    // Skip Flute -> hides for helper, then Reset skips restores it
+    const fluteId = nextQueueHtml.match(/name="articleId" value="([^"]+)"/)?.[1]
+    assert.ok(fluteId)
+    assert.equal((await sendAs(helper, `${portalPath}/wiki/contribute`, {
+      mode: 'infobox',
+      category: 'wind-instruments',
+      field: 'Place of Origin',
+      articleId: fluteId,
+      targetKey: 'place of origin',
+      contributionAction: 'skip',
+    })).status, 303)
+    const emptyAfterSkip = await htmlAs(helper, helperQueueUrl)
+    assert.match(emptyAfterSkip, /Queue complete!/)
+    assert.match(emptyAfterSkip, /Restore 1 skipped/)
+    assert.equal((await sendAs(helper, `${portalPath}/wiki/contribute`, {
+      mode: 'infobox',
+      category: 'wind-instruments',
+      field: 'Place of Origin',
+      contributionAction: 'reset_skips',
+    })).status, 303)
+    assert.match(await htmlAs(helper, helperQueueUrl), /Flute/)
+
+    // Introductions mode still includes Didgeridoo (even though infobox was filled!) and shows known facts as context
+    const introQueueHtml = await htmlAs(helper, `${portalPath}/wiki/contribute?mode=intro&category=wind-instruments`)
+    assert.match(introQueueHtml, /Didgeridoo/)
+    assert.match(introQueueHtml, /Northern Australia/)
+    assert.match(introQueueHtml, /Planned sections:/)
+    assert.match(introQueueHtml, /Overview · Construction/)
+
+    // Submit intro with source URL -> replaces placeholder, preserves headings, graduates Wanted -> Stub, awards +30 pts
+    const submitIntro = await sendAs(helper, `${portalPath}/wiki/contribute`, {
+      mode: 'intro',
+      category: 'wind-instruments',
+      articleId,
+      revision: '2',
+      targetKey: 'intro',
+      value: 'The didgeridoo is a traditional wind instrument developed by Indigenous Australians of northern Australia.',
+      sourceUrl: 'https://example.org/didgeridoo-intro',
+      contributionAction: 'submit',
+    })
+    assert.equal(submitIntro.status, 303)
+    assert.match(submitIntro.headers.get('location'), /done=submit&pts=30/)
+    const introDoneHtml = await htmlAs(helper, submitIntro.headers.get('location'))
+    assert.match(introDoneHtml, /\+30 pts!/)
+    assert.match(introDoneHtml, /<strong>47<\/strong><span>Points<\/span>/)
+    assert.match(introDoneHtml, /<strong>1<\/strong><span>Infobox fields<\/span>/)
+    assert.match(introDoneHtml, /<strong>1<\/strong><span>Introductions<\/span>/)
+
+    const didgeAfterIntro = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
+    assert.match(didgeAfterIntro, /This article is a stub\./)
+    assert.match(didgeAfterIntro, /traditional wind instrument developed by Indigenous Australians/)
+    assert.doesNotMatch(didgeAfterIntro, /Planned article for Didgeridoo/)
+    assert.match(didgeAfterIntro, /<h2 id="section-overview">Overview<\/h2>/)
+    assert.match(didgeAfterIntro, /https:\/\/example\.org\/didgeridoo-intro/)
+    assert.match(didgeAfterIntro, /https:\/\/example\.org\/didgeridoo-origin/)
   })
 
   await t.test('provisions 20 official Iveki topic portals with forums, wikis, and domain subcategories', async () => {

@@ -1,5 +1,5 @@
 import { forumLink } from './forum-document.js'
-import { uuidPattern } from './links.js'
+import { articlePatterns, uuidPattern } from './links.js'
 
 export const citationStyles = { numbered: 'Numbered', apa: 'APA (author–date)' }
 export const citationKinds = { web: 'Web page', book: 'Book', journal: 'Journal article' }
@@ -63,9 +63,14 @@ export function citationDraft(value) {
   return emptyCitations
 }
 
-export function readArticleCitations(document, value, previous = emptyCitations, previousDocument) {
+export function readArticleCitations(document, value, previous = emptyCitations, previousDocument, infobox = null) {
   const ids = new Set()
   for (const node of annotationNodes(document)) if (node.type === 'citation') ids.add(node.attrs.sourceId)
+  for (const box of articlePatterns(infobox)) {
+    for (const fact of box.facts ?? []) {
+      if (typeof fact.sourceId === 'string' && uuidPattern.test(fact.sourceId)) ids.add(fact.sourceId.toLowerCase())
+    }
+  }
   if (!document && (previous.sources.length || !annotationNodes(previousDocument).next().done)) {
     throw new Error('Open the rich-text editor to save this article’s citations and footnotes.')
   }
@@ -78,7 +83,10 @@ export function readArticleCitations(document, value, previous = emptyCitations,
   }
   const sources = draft.sources.map(readCitationSource)
   const byId = new Map(sources.map(source => [source.id, source]))
-  if (byId.size !== sources.length || [...ids].some(id => !byId.has(id))) {
+  for (const source of previous?.sources ?? []) {
+    if (ids.has(source.id) && !byId.has(source.id)) byId.set(source.id, source)
+  }
+  if (byId.size < sources.length || [...ids].some(id => !byId.has(id))) {
     throw new Error('Each citation needs a source. Edit or remove any citation with a missing source.')
   }
   return { style: draft.style, sources: [...ids].map(id => byId.get(id)) }
@@ -166,11 +174,25 @@ export function readAttachedCitations(value, previous = emptyCitations) {
   return { style: draft.style, sources }
 }
 
-export function articleCitations(document, data = emptyCitations, { scope = '' } = {}) {
+export function articleCitations(document, data = emptyCitations, { scope = '', infobox = null } = {}) {
   const byId = new Map((data?.sources ?? []).map(source => [source.id, source]))
   const entries = new Map()
   const markers = new Map()
+  const infoboxMarkers = new Map()
   const notes = []
+  function ensureEntry(source) {
+    if (!entries.has(source.id)) {
+      const names = authorNames(source)
+      const short = names.map(shortAuthor)
+      const author = short.length > 2 ? short[0] + ' et al.' : short.join(' & ') || citationTitle(source)
+      entries.set(source.id, {
+        source, names, author, number: entries.size + 1, year: source.date?.slice(0, 4) ?? 'n.d.', suffix: '',
+        href: source.doi ? 'https://doi.org/' + source.doi.split('/').map(encodeURIComponent).join('/') : source.url,
+        backlinks: [],
+      })
+    }
+    return entries.get(source.id)
+  }
   for (const node of annotationNodes(document)) {
     const { attrs } = node
     if (node.type === 'footnote') {
@@ -183,20 +205,20 @@ export function articleCitations(document, data = emptyCitations, { scope = '' }
     }
     const source = byId.get(attrs.sourceId)
     if (!source) continue
-    if (!entries.has(source.id)) {
-      const names = authorNames(source)
-      const short = names.map(shortAuthor)
-      const author = short.length > 2 ? short[0] + ' et al.' : short.join(' & ') || citationTitle(source)
-      entries.set(source.id, {
-        source, names, author, number: entries.size + 1, year: source.date?.slice(0, 4) ?? 'n.d.', suffix: '',
-        href: source.doi ? 'https://doi.org/' + source.doi.split('/').map(encodeURIComponent).join('/') : source.url,
-        backlinks: [],
-      })
-    }
-    const entry = entries.get(source.id)
+    const entry = ensureEntry(source)
     const id = `${scope}citation-${entry.number}-${entry.backlinks.length + 1}`
     entry.backlinks.push(id)
     markers.set(node, { id, href: `#${scope}reference-${source.id}` })
+  }
+  for (const box of articlePatterns(infobox)) {
+    for (const fact of box.facts ?? []) {
+      const source = fact.sourceId && byId.get(fact.sourceId)
+      if (!source) continue
+      const entry = ensureEntry(source)
+      const id = `${scope}citation-${entry.number}-${entry.backlinks.length + 1}`
+      entry.backlinks.push(id)
+      infoboxMarkers.set(fact, { id, href: `#${scope}reference-${source.id}`, sourceId: source.id })
+    }
   }
   const references = [...entries.values()]
   if ((data?.style ?? 'numbered') === 'apa') {
@@ -228,6 +250,10 @@ export function articleCitations(document, data = emptyCitations, { scope = '' }
     marker(node) {
       const marker = markers.get(node)
       return marker && { ...marker, label: marker.label ?? citationLabel(node.attrs) }
+    },
+    infoboxMarker(fact) {
+      const marker = infoboxMarkers.get(fact)
+      return marker && { ...marker, label: citationLabel({ sourceId: marker.sourceId }) }
     },
     label: citationLabel,
   }

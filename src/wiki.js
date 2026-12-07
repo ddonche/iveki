@@ -205,8 +205,13 @@ async function articleInfobox(client, portalId, input, previous) {
     if (values.length !== template.fields.length || (imageId && !template.has_image)) {
       throw fail(400, 'The infobox fields must match the selected pattern.', 'infoboxPattern')
     }
-    facts = template.fields.map((label, index) => ({ label, value: inputText(values[index]), index }))
-      .filter(({ value }) => value)
+    const previousFacts = new Map((previous?.facts ?? []).map(fact => [fact.index, fact]))
+    facts = template.fields.map((label, index) => {
+      const value = inputText(values[index])
+      const prev = previousFacts.get(index)
+      const sourceId = prev?.sourceId && prev.value === value ? prev.sourceId : undefined
+      return { label, value, index, ...(sourceId ? { sourceId } : {}) }
+    }).filter(({ value }) => value)
     pattern = { ...address, name: template.name, orientation: template.orientation }
   } else if (selection === 'legacy' && (!previous || previous.pattern)) {
     throw fail(400, 'Choose an available infobox pattern.', 'infoboxPattern')
@@ -245,13 +250,14 @@ async function articleDraft(client, portalId, input, previous) {
   const title = inputText(input.title)
   if (!title || title.length > 150) throw fail(400, 'Enter an article title of up to 150 characters.', 'title')
   const writing = forumWriting(input, 'article')
+  const infobox = await saveArticlePatterns(client, portalId, input, previous?.infobox)
   let citations
   try {
-    citations = readArticleCitations(writing.document, input.citations, previous?.citations ?? emptyCitations, previous?.rich_body)
+    citations = readArticleCitations(writing.document, input.citations, previous?.citations ?? emptyCitations, previous?.rich_body, infobox)
   } catch (error) {
     throw fail(400, error.message, 'citations')
   }
-  return { title, ...writing, citations, infobox: await saveArticlePatterns(client, portalId, input, previous?.infobox) }
+  return { title, ...writing, citations, infobox }
 }
 
 async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin) {
