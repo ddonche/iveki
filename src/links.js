@@ -34,7 +34,7 @@ export const forumPath = portal => `${portalPath(portal)}/forum`
 export const wikiPath = portal => portal ? `${portalPath(portal)}/wiki` : '/wiki'
 export const wikiWantedPath = portal => `${wikiPath(portal)}/wanted`
 export const wikiStubsPath = portal => `${wikiPath(portal)}/stubs`
-export const wikiContributePath = portal => `${wikiPath(portal)}/contribute`
+export const wikiContributePath = portal => portal ? `${wikiPath(portal)}/contribute` : '/quests'
 export const wikiDraftsPath = '/wiki/articles/drafts'
 export const wikiDraftPath = id => wikiDraftsPath + '/' + id
 export const wikiSubjectPath = slug => '/wiki/subject/' + slug

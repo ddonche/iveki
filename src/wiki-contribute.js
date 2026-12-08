@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { forumLink } from './forum-document.js'
+import { documentLimits, forumLink, parseForumDocument } from './forum-document.js'
 import { articlePatterns, uuidPattern, wikiArticlePath } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { saveWikiBacklinks } from './wiki-backlinks.js'
-import { emptyCitations } from './wiki-citations.js'
+import { citationDraft, emptyCitations, readArticleCitations } from './wiki-citations.js'
 import { memberMarksBalance, payCivicWork } from './economy.js'
 import { lockWikiArticle } from './wiki-drafts.js'
 import { findPattern, infoboxLimits } from './wiki-patterns.js'
@@ -14,7 +14,7 @@ import { wikiMediaCounts } from './wiki-stats.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const placeholderPrefix = 'Planned article for '
-const introLimits = { min: 10, max: 2000 }
+const introLimits = { min: 10, max: 4000 }
 const curationPoints = 0
 
 export const contributionModes = {
@@ -345,6 +345,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         help: `Summarize what ${row.title} is in 1–3 clear sentences. This replaces the starter placeholder and moves the page to Stub.`,
         contextFacts: existingFacts,
         existingSources: taskExistingSources(row.citations),
+        citations: row.citations ?? emptyCitations,
         headings,
         researchUrl: `https://www.google.com/search?q=${encodeURIComponent(row.title)}`,
         points: contributionModes.intro.basePoints,
@@ -508,19 +509,54 @@ export async function contributeCategoryOptions(db, { portal = null, mode = 'inf
   return rows
 }
 
-function replaceIntroParagraph(richBody, introText, sourceId) {
-  const paragraphContent = [{ type: 'text', text: introText }]
-  if (sourceId) paragraphContent.push({ type: 'citation', attrs: { sourceId } })
-  const introNode = { type: 'paragraph', content: paragraphContent }
+function docContainsCitation(nodes, targetSourceId = null) {
+  for (const node of nodes ?? []) {
+    if (!node || typeof node !== 'object') continue
+    if (node.type === 'citation') {
+      if (!targetSourceId || node.attrs?.sourceId === targetSourceId) return true
+    }
+    if (Array.isArray(node.content) && docContainsCitation(node.content, targetSourceId)) return true
+  }
+  return false
+}
+
+function appendCitationToBlocks(blocks, sourceId) {
+  if (!sourceId || docContainsCitation(blocks, sourceId)) return blocks
+  const citationNode = { type: 'citation', attrs: { sourceId, locator: '' } }
+  const next = blocks.map(block => ({ ...block }))
+  for (let i = next.length - 1; i >= 0; i--) {
+    if (next[i]?.type === 'paragraph') {
+      next[i] = { ...next[i], content: [...(next[i].content ?? []), citationNode] }
+      return next
+    }
+  }
+  return [...next, { type: 'paragraph', content: [citationNode] }]
+}
+
+function replaceIntroBlocks(richBody, introBlocks) {
   const blocks = Array.isArray(richBody?.content) ? [...richBody.content] : []
   if (blocks.length > 0 && blocks[0]?.type === 'paragraph') {
     const firstText = (blocks[0].content ?? []).map(child => child.text ?? '').join('').trim()
     if (!firstText || firstText.startsWith(placeholderPrefix)) {
-      blocks[0] = introNode
-      return { type: 'doc', content: blocks }
+      return { type: 'doc', content: [...introBlocks, ...blocks.slice(1)] }
     }
   }
-  return { type: 'doc', content: [introNode, ...blocks] }
+  return { type: 'doc', content: [...introBlocks, ...blocks] }
+}
+
+function mergeCitationPools(existingCitations, submittedCitations) {
+  const base = existingCitations && Array.isArray(existingCitations.sources)
+    ? { style: existingCitations.style ?? 'numbered', sources: [...existingCitations.sources] }
+    : { style: emptyCitations.style, sources: [] }
+  if (!submittedCitations) return base
+  const seen = new Map(base.sources.map(src => [src.id, src]))
+  for (const src of submittedCitations.sources ?? []) {
+    seen.set(src.id, src)
+  }
+  return {
+    style: submittedCitations.style ?? base.style,
+    sources: [...seen.values()],
+  }
 }
 
 export function submitContribution(db, actor, input, siteOrigin, { portal = null } = {}) {
@@ -595,6 +631,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     let nextStatus = article.article_status
     let summaryLabel = ''
     let points = 0
+    let usedSource = Boolean(sourceUrl || existingSourceId)
 
     if (mode === 'infobox') {
       const value = inputText(input.value)
@@ -633,17 +670,49 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       summaryLabel = fieldLabel
       points = contributionModes.infobox.basePoints + (sourceUrl ? contributionModes.infobox.sourceBonus : 0)
     } else if (mode === 'intro') {
-      const value = inputText(input.value)
-      if (value.length < introLimits.min || value.length > introLimits.max) {
+      const rawRich = typeof input.richBody === 'string' && input.richBody.trim() ? input.richBody : ''
+      let introBlocks
+      let introPlain
+      if (rawRich) {
+        const parsed = parseForumDocument(rawRich, documentLimits('post'))
+        const plain = parsed ? plainTextFromDoc(parsed.document) : ''
+        if (!parsed || !plain) {
+          throw fail(400, `Write an introduction between ${introLimits.min} and ${introLimits.max.toLocaleString('en-US')} characters.`, 'value')
+        }
+        introBlocks = parsed.document.content
+        introPlain = plain
+      } else {
+        introPlain = inputText(input.body ?? input.value)
+        introBlocks = [{ type: 'paragraph', content: [{ type: 'text', text: introPlain }] }]
+      }
+      if (introPlain.length < introLimits.min || introPlain.length > introLimits.max) {
         throw fail(400, `Write an introduction between ${introLimits.min} and ${introLimits.max.toLocaleString('en-US')} characters.`, 'value')
       }
-      const attached = attachUrlCitation(nextCitations, sourceUrl, existingSourceId)
-      nextCitations = attached.citations
-      nextRichBody = replaceIntroParagraph(current.rich_body, value, attached.sourceId)
+      const editorCitations = typeof input.citations === 'string' && input.citations.trim()
+        ? citationDraft(input.citations)
+        : null
+      const mergedCitations = mergeCitationPools(nextCitations, editorCitations)
+      const attached = attachUrlCitation(mergedCitations, sourceUrl, existingSourceId)
+      if (attached.sourceId) {
+        introBlocks = appendCitationToBlocks(introBlocks, attached.sourceId)
+      }
+      nextRichBody = replaceIntroBlocks(current.rich_body, introBlocks)
+      try {
+        nextCitations = readArticleCitations(
+          nextRichBody,
+          JSON.stringify(attached.citations),
+          current.citations ?? emptyCitations,
+          current.rich_body,
+          current.infobox,
+        )
+      } catch (citationError) {
+        throw fail(400, citationError.message, 'citations')
+      }
       nextBody = plainTextFromDoc(nextRichBody)
       if (article.article_status === 'wanted') nextStatus = 'stub'
       summaryLabel = 'Introduction'
-      points = introductionPoints(value, Boolean(sourceUrl))
+      points = introductionPoints(introPlain, Boolean(sourceUrl))
+      usedSource = usedSource || docContainsCitation(introBlocks)
     } else {
       throw fail(400, 'That contribution mode is not enabled yet.')
     }
@@ -669,7 +738,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
         (account_id, content_id, revision, portal_id, category_id, mode, action, target_key, points, has_source)
       VALUES ($1, $2, $3, $4, $5, $6, 'submit', $7, $8, $9)
       RETURNING id`,
-    [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, points, Boolean(sourceUrl || existingSourceId)])
+    [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, points, usedSource])
 
     const payout = await payCivicWork(client, {
       accountId: actor.id,
@@ -689,7 +758,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       action: 'submit',
       points,
       paidMilli: payout.paidMilli,
-      hasSource: Boolean(sourceUrl || existingSourceId),
+      hasSource: usedSource,
       articleTitle: current.title,
       fieldLabel: summaryLabel,
       revision: nextRevision,

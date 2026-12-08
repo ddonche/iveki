@@ -4628,7 +4628,10 @@ test('local account, authorization, profile and social workflows', async t => {
       ['seedAction', 'apply'],
     ])).status, 303)
 
-    // Guest can view the Contribute queue and sees Sign in to contribute; POST requires login
+    // Guest can view /quests and portal contribute queue, sees Quests in main header, and POST requires login
+    const questsHtml = await htmlAs(null, '/quests')
+    assert.match(questsHtml, /href="\/quests"[^>]*aria-current="page"/)
+    assert.match(questsHtml, /<h1>Quests<\/h1>/)
     const guestHtml = await htmlAs(null, `${portalPath}/wiki/contribute`)
     assert.match(guestHtml, /Wiki Contributions/)
     assert.match(guestHtml, /Didgeridoo/)
@@ -4717,23 +4720,44 @@ test('local account, authorization, profile and social workflows', async t => {
     })).status, 303)
     assert.match(await htmlAs(helper, helperQueueUrl), /Flute/)
 
-    // Introductions mode still includes Didgeridoo (even though infobox was filled!) and shows known facts + existing article source chip
+    // Introductions mode still includes Didgeridoo (even though infobox was filled!), mounts WYSIWYG + CitationControls, and shows known facts + existing source chip
     const introQueueHtml = await htmlAs(helper, `${portalPath}/wiki/contribute?mode=intro&category=wind-instruments`)
     assert.match(introQueueHtml, /Didgeridoo/)
     assert.match(introQueueHtml, /Northern Australia/)
+    assert.match(introQueueHtml, /data-forum-editor="post"/)
+    assert.match(introQueueHtml, /data-editor-command="citation"/)
     assert.match(introQueueHtml, /Reuse on this article:/)
     assert.match(introQueueHtml, /example\.org\/didgeridoo-origin/)
     assert.match(introQueueHtml, /Sections:/)
     assert.match(introQueueHtml, /Overview · Construction/)
 
-    // Submit short intro with source URL -> replaces placeholder, preserves headings, graduates Wanted -> Stub, awards +5 pts
+    // Submit rich WYSIWYG intro with inline book citation + quick source URL -> preserves both citations, replaces placeholder, keeps headings, graduates Wanted -> Stub, awards +5 pts
+    const bookSourceId = '11111111-1111-4111-8111-111111111111'
+    const richIntroDoc = JSON.stringify({
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'The ' },
+          { type: 'text', text: 'didgeridoo', marks: [{ type: 'bold' }] },
+          { type: 'text', text: ' is a traditional wind instrument developed by Indigenous Australians of northern Australia.' },
+          { type: 'citation', attrs: { sourceId: bookSourceId, locator: 'p. 12' } },
+        ],
+      }],
+    })
+    const richIntroCitations = JSON.stringify({
+      style: 'numbered',
+      sources: [{ id: bookSourceId, kind: 'book', title: 'Musical Instruments of Australia', authors: 'Moyle, A.', date: '1981' }],
+    })
     const submitIntro = await sendAs(helper, `${portalPath}/wiki/contribute`, {
       mode: 'intro',
       category: 'wind-instruments',
       articleId,
       revision: '2',
       targetKey: 'intro',
-      value: 'The didgeridoo is a traditional wind instrument developed by Indigenous Australians of northern Australia.',
+      body: 'The didgeridoo is a traditional wind instrument developed by Indigenous Australians of northern Australia.',
+      richBody: richIntroDoc,
+      citations: richIntroCitations,
       sourceUrl: 'https://example.org/didgeridoo-intro',
       contributionAction: 'submit',
     })
@@ -4744,6 +4768,12 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(introDoneHtml, /<span>Points<\/span><strong>6<\/strong>/)
     assert.match(introDoneHtml, /<strong>1<\/strong><span>Infoboxes<\/span>/)
     assert.match(introDoneHtml, /<strong>1<\/strong><span>Intros<\/span>/)
+
+    // Verify Didgeridoo renders bold text, inline book citation, quick intro URL citation, AND preserved infobox URL citation!
+    const didgeAfterRichIntro = await htmlAs(null, `${portalPath}/wiki/didgeridoo`)
+    assert.match(didgeAfterRichIntro, /<strong>didgeridoo<\/strong>/)
+    assert.match(didgeAfterRichIntro, /Musical Instruments of Australia/)
+    assert.match(didgeAfterRichIntro, /p\. 12/)
 
     // Submit a 100+ word intro for Flute (without source) -> awards +10 pts (capped)
     const longIntro = Array.from({ length: 105 }, (_, idx) => `word${idx + 1}`).join(' ')

@@ -805,17 +805,20 @@ function setupAutoSubmitSelects(root = document) {
 }
 
 function setupContributeHelpers(root = document) {
-  for (const area of root.querySelectorAll('[data-contrib-intro]')) {
-    if (area.dataset.contribReady) continue
-    area.dataset.contribReady = '1'
-    const form = area.form
-    const meter = form?.querySelector('[data-contrib-word-meter]')
-    const basePts = Number(area.dataset.basePoints) || 5
-    const longPts = Number(area.dataset.longPoints) || 10
-    const threshold = Number(area.dataset.longWords) || 100
+  for (const wrap of root.querySelectorAll('[data-contrib-intro-wrap]')) {
+    if (wrap.dataset.contribReady) continue
+    wrap.dataset.contribReady = '1'
+    const form = wrap.closest('form')
+    const area = wrap.querySelector('textarea[name="body"]')
+    const meter = wrap.querySelector('[data-contrib-word-meter]')
+    const basePts = Number(wrap.dataset.basePoints) || 5
+    const longPts = Number(wrap.dataset.longPoints) || 10
+    const threshold = Number(wrap.dataset.longWords) || 100
     const sync = () => {
       if (!meter) return
-      const clean = area.value.trim()
+      const writer = wrap.querySelector('[data-forum-writer]')
+      const raw = writer ? (writer.textContent || '') : (area?.value || '')
+      const clean = raw.trim()
       const words = clean ? clean.split(/\s+/).length : 0
       const earned = words >= threshold ? longPts : basePts
       const hint = words >= threshold
@@ -823,8 +826,8 @@ function setupContributeHelpers(root = document) {
         : `+${earned} pts (${threshold - words} more words for +${longPts} pts)`
       meter.textContent = `${words} ${words === 1 ? 'word' : 'words'} · ${hint}`
     }
-    area.addEventListener('input', sync)
-    area.addEventListener('keydown', event => {
+    wrap.addEventListener('input', sync)
+    wrap.addEventListener('keydown', event => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && form) {
         event.preventDefault()
         const submitBtn = form.querySelector('button[name="contributionAction"][value="submit"]')

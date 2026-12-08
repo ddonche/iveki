@@ -1,7 +1,9 @@
 import React from 'react'
 import { portalPath, portalReference, wikiContributePath, wikiPath, wikiWantedPath } from './links.js'
 import { Action, Badge, Breadcrumbs, Panel, Pill } from './ui.jsx'
+import { CitationControls, ForumEditor } from './views.jsx'
 import { formatMarks } from './economy.js'
+import { citationDraft, emptyCitations } from './wiki-citations.js'
 import { contributionModes } from './wiki-contribute.js'
 
 const count = new Intl.NumberFormat('en-US')
@@ -48,18 +50,22 @@ export function WikiContributePage({
   const crumbs = [
     ...(portal ? [{ label: portalReference(portal.slug), href: portalPath(portal.slug), portal: portal.slug }] : []),
     { label: 'Wiki', href: wikiPath(portal?.slug) },
-    { label: 'Contribute' },
+    { label: 'Quests' },
   ]
   const categorySlug = activeCategory?.slug ?? ''
   const topCategoryMax = stats?.byCategory?.[0]?.total || 1
   const currentSourceUrl = draft?.sourceUrl ?? pinnedSourceUrl
   const currentKeepSource = draft ? draft.keepSource === '1' : keepSource
+  const introCitations = draft?.citations !== undefined
+    ? citationDraft(draft.citations)
+    : (task?.citations ?? emptyCitations)
 
   return <div className="container wiki-layout wiki-contrib-page">
     <header className="wiki-contrib-topbar">
       <div className="wiki-contrib-topbar-left">
         <Breadcrumbs items={crumbs} />
-        <h1>Wiki Contributions</h1>
+        <h1>Quests</h1>
+        <span className="wiki-contrib-subtitle muted">Wiki Contributions</span>
       </div>
       <div className="wiki-contrib-top-links">
         <Action href={wikiWantedPath(portal?.slug)} size="small">Wanted</Action>
@@ -204,18 +210,26 @@ export function WikiContributePage({
                 </label>
                 {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
 
-                {mode === 'intro' ? <>
-                  <textarea id="wiki-contrib-value" className="wiki-contrib-input" name="value" rows={4} maxLength={2000} autoFocus
+                {mode === 'intro' ? <div className="wiki-contrib-intro-editor"
+                  data-contrib-intro-wrap=""
+                  data-base-points={String(task.points)}
+                  data-long-points={String(task.maxPoints ?? task.points)}
+                  data-long-words={String(task.longWordThreshold ?? 100)}>
+                  <ForumEditor
+                    id="wiki-contrib-value"
+                    label="Introduction"
+                    mode="post"
+                    compact
+                    body={draft?.body ?? draft?.value ?? ''}
+                    richDraft={draft?.richBody}
+                    invalid={Boolean(error && (error.field === 'value' || error.field === 'citations'))}
                     placeholder={`Write 1–3 clear sentences introducing ${task.title}…`}
-                    data-contrib-intro=""
-                    data-base-points={String(task.points)}
-                    data-long-points={String(task.maxPoints ?? task.points)}
-                    data-long-words={String(task.longWordThreshold ?? 100)}
-                    defaultValue={draft?.value ?? ''} />
+                    citationControls={<CitationControls initial={introCitations} />}
+                  />
                   <div className="wiki-contrib-word-meter muted" data-contrib-word-meter="">
                     5 pts under 100 words · 10 pts at 100+ words
                   </div>
-                </> : (
+                </div> : (
                   <input id="wiki-contrib-value" className="wiki-contrib-input" name="value" maxLength={500} autoFocus
                     placeholder={`Enter ${task.prompt.toLowerCase()}…`}
                     defaultValue={draft?.value ?? ''} />
@@ -224,10 +238,12 @@ export function WikiContributePage({
 
               <div className="wiki-contrib-source-row">
                 <label htmlFor="wiki-contrib-source" className="wiki-contrib-source-label">
-                  Source URL
+                  {mode === 'intro' ? 'Quick URL' : 'Source URL'}
                 </label>
                 <input id="wiki-contrib-source" type="url" name="sourceUrl" maxLength={2048}
-                  placeholder="https://… (optional citation)"
+                  placeholder={mode === 'intro'
+                    ? 'https://… (optional quick citation, or insert inline citations above)'
+                    : 'https://… (optional citation)'}
                   defaultValue={currentSourceUrl} />
                 <input type="hidden" name="existingSourceId" value="" data-contrib-existing-source-id="" />
                 <label className="wiki-contrib-keep-source" title="Keep this source URL pre-filled on the next card">

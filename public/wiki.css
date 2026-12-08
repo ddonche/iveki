@@ -989,6 +989,7 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 }
 .wiki-contrib-topbar-left .breadcrumbs { margin: 0; }
 .wiki-contrib-topbar-left h1 { margin: 0; font-size: 1.28rem; line-height: 1.2; }
+.wiki-contrib-subtitle { font-size: .84rem; font-weight: 500; }
 .wiki-contrib-top-links { display: flex; flex-wrap: wrap; gap: .4rem; }
 
 .wiki-contrib-workspace {
@@ -1248,6 +1249,9 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   padding: .6rem .8rem;
 }
 .wiki-contrib-form textarea.wiki-contrib-input { min-height: 6.25rem; line-height: 1.5; }
+.wiki-contrib-intro-editor { display: grid; gap: .35rem; min-width: 0; }
+.wiki-contrib-intro-editor .forum-editor { margin: 0; }
+.wiki-contrib-intro-editor .forum-editor-writer { min-height: 6.5rem; }
 .wiki-contrib-word-meter { font-size: .78rem; font-variant-numeric: tabular-nums; }
 
 .wiki-contrib-source-row {

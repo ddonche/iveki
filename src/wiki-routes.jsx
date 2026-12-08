@@ -938,7 +938,12 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       diff: inputText(req.query.doneDiff).startsWith('/') ? inputText(req.query.doneDiff) : null,
     } : null
 
-    return wikiPage(res, portal ? `Contribute · ${portalReference(portal.slug)} Wiki` : 'Wiki Contributions · Iveki Wiki',
+    if (mode === 'intro') {
+      res.locals.forumStyles = true
+      res.locals.forumEditor = true
+    }
+
+    return wikiPage(res, portal ? `Quests · ${portalReference(portal.slug)} Wiki` : 'Quests · Iveki',
       <WikiContributePage {...{
         actor, portal, mode, categories: categoryOptions, activeCategory, fields, activeField,
         task: queue.task, remaining: queue.remaining, skippedCount: queue.skippedCount,
@@ -946,8 +951,9 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       }} />, error?.status ?? 200)
   }
 
-  app.get([wikiContributePath(), '/p/:slug/wiki/contribute'], contributeView)
-  app.post([wikiContributePath(), '/p/:slug/wiki/contribute'], member, contributeView)
+  const questRoutes = [wikiContributePath(), `${siteWiki}/contribute`, '/p/:slug/wiki/contribute', '/p/:slug/quests']
+  app.get(questRoutes, contributeView)
+  app.post(questRoutes, member, contributeView)
   app.get([wikiWantedPath(), '/p/:slug/wiki/wanted'], maintenanceList('wanted'))
   app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)

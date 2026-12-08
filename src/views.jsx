@@ -65,13 +65,15 @@ function AppearanceField() {
 }
 
 function HeaderNavigation({ path }) {
-  const inWiki = /^\/(?:p\/[^/]+\/)?wiki(?:\/|$)/i.test(path)
-  const inPortal = /^\/(?:portals|p)(?:\/|$)/i.test(path) && !inWiki
+  const inQuests = /^\/(?:quests|(?:p\/[^/]+\/)?wiki\/contribute)(?:\/|$)/i.test(path)
+  const inWiki = /^\/(?:p\/[^/]+\/)?wiki(?:\/|$)/i.test(path) && !inQuests
+  const inPortal = /^\/(?:portals|p)(?:\/|$)/i.test(path) && !inWiki && !inQuests
   return <nav className="header-navigation" aria-label="Main navigation">
     <div className="header-navigation-inner">
       <NavLink href="/" current={path === '/' || /^\/following(?:\/|$)/i.test(path)}><Icon name="feed" size={19} />Home</NavLink>
       <NavLink href="/portals" current={inPortal}><Icon name="portals" size={19} />Portals</NavLink>
       <NavLink href={wikiPath()} current={inWiki}><Icon name="citation" size={19} />Wiki</NavLink>
+      <NavLink href={wikiContributePath()} current={inQuests}><Icon name="compass" size={19} />Quests</NavLink>
       <NavLink href="/people" current={/^\/(?:people|u)(?:\/|$)/i.test(path)}><Icon name="members" size={19} />Members</NavLink>
     </div>
   </nav>

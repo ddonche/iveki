@@ -277,7 +277,7 @@ export function ArticleDirectory({
         </div>
         <div className="wiki-contribute-links">
           <NavLink href={wikiContributePath()}>
-            <Icon name="star" size={15} />Contribute (quick tasks)
+            <Icon name="compass" size={15} />Quests (quick tasks)
           </NavLink>
           <NavLink href={wikiWantedPath()}>
             <Icon name="info" size={15} />Wanted pages{(maintenanceCounts?.wanted ?? 0) > 0 ? ` (${count.format(maintenanceCounts.wanted)})` : ''}

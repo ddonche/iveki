@@ -13,6 +13,7 @@ import ChevronUp from 'lucide-react/icons/chevron-up'
 import CircleCheck from 'lucide-react/icons/circle-check'
 import Info from 'lucide-react/icons/info'
 import Code from 'lucide-react/icons/code'
+import Compass from 'lucide-react/icons/compass'
 import Copy from 'lucide-react/icons/copy'
 import CornerDownRight from 'lucide-react/icons/corner-down-right'
 import Ellipsis from 'lucide-react/icons/ellipsis'
@@ -76,7 +77,7 @@ const icons = {
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
-  fork: GitFork, share: Share2, pin: Pin, trophy: Trophy,
+  fork: GitFork, share: Share2, pin: Pin, trophy: Trophy, compass: Compass,
 }
 
 export function Icon({ name, size = 16, className }) {
