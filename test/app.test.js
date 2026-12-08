@@ -3352,6 +3352,9 @@ test('local account, authorization, profile and social workflows', async t => {
       ] },
     ] })
     const siteSource = await publish('/wiki/new', { title: 'Picker Reference', richBody: document })
+    const siteSourceHtml = await (await request(siteSource)).text()
+    assert.ok(siteSourceHtml.includes(`href="${target}"`))
+    assert.ok(!siteSourceHtml.includes(`href="/article/${targetId}"`))
     const factSource = await publish('/wiki/new', { title: 'Infobox Reference', body: 'See the infobox.',
       infoboxLabel: 'Subject', infoboxValue: `[[${target.slice(1)}|Subject]]` })
     const hidden = await publish('/wiki/new', { title: 'Private Reference', body: target.slice(1) })

@@ -355,8 +355,9 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
     for (const mark of node.marks ?? []) {
       if (mark.type === 'link') {
         const href = mark.attrs.href
-        text = <ContentLink href={href} rel="ugc"
-          className={links?.get(href)?.missingWiki ? 'wiki-missing-link' : undefined}>{text}</ContentLink>
+        const resolved = links?.get(href)
+        text = <ContentLink href={resolved?.href ?? href} rel="ugc"
+          className={resolved?.missingWiki ? 'wiki-missing-link' : undefined}>{text}</ContentLink>
       } else {
         const Tag = forumMarkTags[mark.type]
         if (Tag) text = <Tag>{text}</Tag>

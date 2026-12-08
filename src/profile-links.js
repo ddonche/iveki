@@ -39,6 +39,36 @@ async function markMissingWikiLinks(db, links) {
   }
 }
 
+function collectArticleIdLink(articleIdLinks, part, siteOrigin) {
+  if (!part.href || part.external) return
+  const url = URL.parse(part.href, siteOrigin)
+  if (!url || url.origin !== siteOrigin) return
+  const match = url.pathname.match(/^\/article\/([^/]+)(?:\/[^/]+)?(\/history(?:\/[1-9]\d*)?)?\/?$/)
+  if (!match || !uuidPattern.test(match[1])) return
+  const id = match[1].toLowerCase()
+  const suffix = `${match[2] ?? ''}${url.search}${url.hash}`
+  if (!articleIdLinks.has(id)) articleIdLinks.set(id, [])
+  articleIdLinks.get(id).push({ part, suffix })
+}
+
+async function resolveArticleIdLinks(db, articleIdLinks) {
+  if (!articleIdLinks.size) return
+  const ids = [...articleIdLinks.keys()]
+  const { rows } = await db.query(`
+    SELECT a.content_id AS id, a.address_scope, a.slug
+    FROM iveki.wiki_articles a
+    JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+    WHERE a.content_id = ANY($1::uuid[])`, [ids])
+  const canonical = new Map(rows.map(row => [row.id, wikiArticlePath(row)]))
+  for (const [id, entries] of articleIdLinks.entries()) {
+    const target = canonical.get(id)
+    for (const { part, suffix } of entries) {
+      if (target) part.href = `${target}${suffix}`
+      else part.missingWiki = true
+    }
+  }
+}
+
 export async function captureProfileLinks(client, contentId, body, siteOrigin, { editing = false, actorId } = {}) {
   const names = new Set()
   const mentioned = new Set()
@@ -67,6 +97,7 @@ export async function prepareContentBodies(db, items, siteOrigin) {
   const references = []
   const withTypedLinks = new Set()
   const wikiLinks = new Map()
+  const articleIdLinks = new Map()
   await loadPostMedia(db, items.filter(item => !item.deleted_at && (!item.rich_body || item.parent_article_id)))
   for (const item of items) {
     const split = text => splitReferences(text, siteOrigin, { external: true, wikiScope: item.address_scope ?? undefined })
@@ -81,6 +112,7 @@ export async function prepareContentBodies(db, items, siteOrigin) {
           const link = { href: mark.attrs.href }
           item.richLinks.set(link.href, link)
           collectWikiLink(wikiLinks, link, siteOrigin)
+          collectArticleIdLink(articleIdLinks, link, siteOrigin)
         } else {
           item.richParts.set(node, split(node.text))
         }
@@ -92,6 +124,7 @@ export async function prepareContentBodies(db, items, siteOrigin) {
     }
     for (const part of item.infoboxParts ? parts.concat(item.infoboxParts.flat(2)) : parts) {
       collectWikiLink(wikiLinks, part, siteOrigin)
+      collectArticleIdLink(articleIdLinks, part, siteOrigin)
       const reference = profileReference(part)
       if (!reference) continue
       const typed = !uuidPattern.test(reference.address)
@@ -99,7 +132,10 @@ export async function prepareContentBodies(db, items, siteOrigin) {
       references.push({ ...reference, contentId: item.id, typed })
     }
   }
-  await markMissingWikiLinks(db, wikiLinks)
+  await Promise.all([
+    markMissingWikiLinks(db, wikiLinks),
+    resolveArticleIdLinks(db, articleIdLinks),
+  ])
 
   const bindings = new Map()
   if (withTypedLinks.size) {
