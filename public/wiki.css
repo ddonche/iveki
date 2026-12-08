@@ -897,6 +897,33 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-seed-pattern-dialog { width: min(640px, calc(100% - 2rem)); max-height: calc(100% - 2rem); overflow: auto; }
 .wiki-seed-pattern-dialog form { display: grid; gap: .8rem; }
 .wiki-seed-pattern-dialog .form-error[hidden] { display: none; }
+.wiki-editor-category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem .65rem;
+}
+.wiki-editor-category-manage {
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--link);
+  text-decoration: none;
+}
+.wiki-editor-category-manage:hover { text-decoration: underline; }
+.wiki-inline-category-dialog {
+  width: min(460px, calc(100% - 2rem));
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-panel-radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.wiki-inline-category-dialog::backdrop { background: rgb(0 0 0 / .52); }
+.wiki-inline-category-dialog form { display: grid; gap: .8rem; }
+.wiki-inline-category-head h2 { margin: 0; font-size: 1.1rem; }
+.wiki-inline-category-head p { margin: .2rem 0 0; font-size: .84rem; }
+.wiki-inline-category-dialog .form-error[hidden] { display: none; }
 .wiki-pattern-bulk {
   border: 1px solid var(--line);
   border-radius: var(--ui-control-radius);

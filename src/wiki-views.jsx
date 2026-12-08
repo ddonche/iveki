@@ -628,6 +628,35 @@ function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
   </div>
 }
 
+function InlinePortalCategoryDialog({ portal, categories }) {
+  const action = `${portalCategorySettingsPath(portal.slug)}/new`
+  return <dialog className="wiki-inline-category-dialog" data-inline-category-dialog="" aria-labelledby="wiki-inline-category-title">
+    <form method="post" action={action} data-inline-category-form="">
+      <div className="wiki-inline-category-head">
+        <h2 id="wiki-inline-category-title">New portal category</h2>
+        <p className="muted">Create a category in {portalReference(portal.slug)} Wiki without leaving your article draft.</p>
+      </div>
+      <p className="form-error" role="alert" data-inline-category-error="" hidden />
+      <label className="field">Name
+        <input name="name" maxLength={80} required placeholder="e.g. Constitutional Law" />
+      </label>
+      <label className="field">Parent category (optional)
+        <select name="parentId" defaultValue="" data-inline-category-parent="">
+          <option value="">Top-level portal category</option>
+          {categories.map(cat => <option key={cat.id} value={cat.id}>{cat.trail.join(' / ')}</option>)}
+        </select>
+      </label>
+      <label className="field">Description (optional)
+        <input name="description" maxLength={400} placeholder="Short summary of what belongs here…" />
+      </label>
+      <div className="wiki-actions">
+        <Action type="button" data-close-inline-category="">Cancel</Action>
+        <Action type="submit" tone="primary">Create &amp; select</Action>
+      </div>
+    </form>
+  </dialog>
+}
+
 export function ArticleForm({ categories, portal, portalCategories, item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
   patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject }) {
   const base = wikiPath(portal?.slug)
@@ -667,13 +696,17 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
   const sidebar = <>
     <Panel className="wiki-editor-categories" id="wiki-article-settings" tabIndex={-1} aria-labelledby="wiki-editor-categories-title">
       <h2 className="ui-panel-heading" id="wiki-editor-categories-title">Categories</h2>
-      {showPortalCategory && portalCategories.length > 0 && <>
+      {showPortalCategory && (portalCategories.length > 0 || canManagePortalCategories) && <>
         <PortalCategoryField categories={portalCategories} selected={draft?.portalCategoryId ?? portalCategoryId} error={error} />
         {item && <input type="hidden" name="originalPortalCategoryId" value={draft?.originalPortalCategoryId ?? portalCategoryId} />}
       </>}
-      {canManagePortalCategories && <a href={portalCategorySettingsPath(portal.slug)}>
-        {portalCategories.length ? 'Manage portal categories' : 'Add portal categories'}
-      </a>}
+      {canManagePortalCategories && <div className="wiki-editor-category-actions">
+        <Action type="button" size="small" icon="plus" data-open-inline-category="">New portal category</Action>
+        <a className="wiki-editor-category-manage" href={portalCategorySettingsPath(portal.slug)} target="_blank" rel="noopener noreferrer">
+          Manage ↗
+        </a>
+      </div>}
+      {canManagePortalCategories && <p className="field-message" role="status" data-inline-category-status="" hidden />}
       {categoryFields}
     </Panel>
     <Panel className="wiki-editor-subject" aria-labelledby="wiki-editor-subject-title">
@@ -739,6 +772,7 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
       {actions}
     </form>
     <WikiImageDialog />
+    {canManagePortalCategories && <InlinePortalCategoryDialog portal={portal} categories={portalCategories} />}
   </div>
 }
 

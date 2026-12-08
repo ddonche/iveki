@@ -3681,7 +3681,8 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(portalWikiHtml, new RegExp(`href="${portal}/settings/wiki">Wiki settings`))
     assert.doesNotMatch(portalWikiHtml, /\[object Object\]/)
     const portalEditorHtml = await (await request(portal + '/wiki/new', { cookie: owner.cookie })).text()
-    assert.match(portalEditorHtml, new RegExp(`href="${portal}/settings/wiki/categories">Add portal categories`))
+    assert.match(portalEditorHtml, /data-open-inline-category=""/)
+    assert.match(portalEditorHtml, new RegExp(`href="${portal}/settings/wiki/categories" target="_blank"`))
     assert.doesNotMatch(portalEditorHtml, /\[object Object\]/)
     const fields = { title: 'Portal notes from a draft', body: 'Portal article body.', categoryId: category.id }
     const saved = await send(portal + '/wiki/new', { ...fields, wikiAction: 'save-draft' })
@@ -4582,6 +4583,28 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await sendAs(owner, `${portalPath}/settings/wiki`, { wiki: 'enable' })).status, 303)
 
     // Create a pattern & seed 2 wanted pages with blank pattern fields and headings
+    // Verify portal article editor exposes inline New portal category dialog + JSON creation endpoint without leaving the editor
+    const editorHtml = await htmlAs(owner, `${portalPath}/wiki/new`)
+    assert.match(editorHtml, /data-open-inline-category=""/)
+    assert.match(editorHtml, /data-inline-category-dialog=""/)
+    assert.match(editorHtml, /target="_blank" rel="noopener noreferrer">Manage/)
+    const inlineCatRes = await request(`${portalPath}/settings/wiki/categories/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: { name: 'Percussion', description: 'Drums and idiophones' },
+    })
+    assert.equal(inlineCatRes.status, 201)
+    const inlineCat = await inlineCatRes.json()
+    assert.equal(inlineCat.category.name, 'Percussion')
+    assert.equal(inlineCat.category.label, 'Percussion')
+    assert.ok(inlineCat.options.some(opt => opt.id === inlineCat.category.id))
+    const dupCatRes = await request(`${portalPath}/settings/wiki/categories/new`, {
+      cookie: owner.cookie,
+      accept: 'application/json',
+      form: { name: 'Percussion' },
+    })
+    assert.equal(dupCatRes.status, 409)
+
     const patRes = await request(`${portalPath}/settings/wiki/patterns/new`, {
       cookie: owner.cookie,
       accept: 'application/json',

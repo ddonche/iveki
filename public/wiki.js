@@ -880,9 +880,105 @@ function setupContributeHelpers(root = document) {
 setupSeedBuilders()
 setupAutoSubmitSelects()
 setupContributeHelpers()
+setupInlineCategoryCreator()
 document.addEventListener('iveki:settings-workspace', event => {
   setupPatternBuilders(event.detail ?? document)
   setupSeedBuilders(event.detail ?? document)
   setupAutoSubmitSelects(event.detail ?? document)
   setupContributeHelpers(event.detail ?? document)
+  setupInlineCategoryCreator(event.detail ?? document)
 })
+
+function setupInlineCategoryCreator(root = document) {
+  const dialog = root.querySelector('[data-inline-category-dialog]')
+  const openBtn = root.querySelector('[data-open-inline-category]')
+  if (!dialog || !openBtn || dialog.dataset.inlineCategoryReady) return
+  dialog.dataset.inlineCategoryReady = '1'
+
+  const form = dialog.querySelector('[data-inline-category-form]')
+  const closeBtn = dialog.querySelector('[data-close-inline-category]')
+  const errorBox = dialog.querySelector('[data-inline-category-error]')
+  const parentSelect = dialog.querySelector('[data-inline-category-parent]')
+  const statusEl = root.querySelector('[data-inline-category-status]')
+  const targetSelect = root.querySelector('select[name="portalCategoryId"]')
+  const nameInput = form?.querySelector('input[name="name"]')
+
+  const showError = msg => {
+    if (!errorBox) return
+    errorBox.textContent = msg || ''
+    errorBox.hidden = !msg
+  }
+
+  openBtn.addEventListener('click', () => {
+    showError('')
+    form?.reset()
+    dialog.showModal()
+    nameInput?.focus()
+  })
+  closeBtn?.addEventListener('click', () => dialog.close())
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close()
+  })
+
+  form?.addEventListener('submit', async event => {
+    event.preventDefault()
+    showError('')
+    const submitBtn = form.querySelector('button[type="submit"]')
+    if (submitBtn) submitBtn.disabled = true
+    try {
+      const body = new URLSearchParams(new FormData(form))
+      const response = await fetch(form.getAttribute('action') || form.action, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        },
+        body,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.category) {
+        showError(data.error || 'Could not create that category. Try again.')
+        return
+      }
+      if (targetSelect && Array.isArray(data.options)) {
+        const frag = document.createDocumentFragment()
+        const emptyOpt = document.createElement('option')
+        emptyOpt.value = ''
+        emptyOpt.textContent = 'No portal category'
+        frag.append(emptyOpt)
+        for (const opt of data.options) {
+          const el = document.createElement('option')
+          el.value = opt.id
+          el.textContent = opt.label
+          frag.append(el)
+        }
+        targetSelect.replaceChildren(frag)
+        targetSelect.value = data.category.id
+      }
+      if (parentSelect && Array.isArray(data.options)) {
+        const frag = document.createDocumentFragment()
+        const rootOpt = document.createElement('option')
+        rootOpt.value = ''
+        rootOpt.textContent = 'Top-level portal category'
+        frag.append(rootOpt)
+        for (const opt of data.options) {
+          const el = document.createElement('option')
+          el.value = opt.id
+          el.textContent = opt.label
+          frag.append(el)
+        }
+        parentSelect.replaceChildren(frag)
+      }
+      if (statusEl) {
+        statusEl.textContent = `Created and selected “${data.category.label}”.`
+        statusEl.hidden = false
+      }
+      form.reset()
+      dialog.close()
+    } catch {
+      showError('Could not reach the server. Your article draft is still intact.')
+    } finally {
+      if (submitBtn) submitBtn.disabled = false
+    }
+  })
+}

@@ -74,7 +74,11 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
   async function categorySettings(req, res) {
     const actor = res.locals.actor
     const portal = res.locals.portal && wikiPortal(res.locals.portal)
-    if (!await canManageCategories(actor, portal)) throw fail(403, 'You do not have permission to manage these categories.')
+    const wantsJson = Boolean(req.get('accept')?.includes('application/json'))
+    if (!await canManageCategories(actor, portal)) {
+      if (wantsJson) return res.status(403).json({ error: 'You do not have permission to manage these categories.' })
+      throw fail(403, 'You do not have permission to manage these categories.')
+    }
     const categories = await wikiCategories(db, portal)
     const category = req.params.category && categoryAt(categories, req.params.category)
     const title = category ? 'Edit category' : 'Add category'
@@ -85,9 +89,28 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     if (draft) {
       try {
         const slug = await saveWikiCategory(db, actor, category, draft, portal)
+        if (wantsJson) {
+          const updated = await wikiCategories(db, portal)
+          const created = categoryAt(updated, slug)
+          return res.status(201).json({
+            category: {
+              id: created.id,
+              slug: created.slug,
+              name: created.name,
+              label: created.trail.join(' / '),
+            },
+            options: updated.map(entry => ({
+              id: entry.id,
+              slug: entry.slug,
+              name: entry.name,
+              label: entry.trail.join(' / '),
+            })),
+          })
+        }
         return res.redirect(303, portal ? portalCategorySettingsPath(portal.slug) : categoryPath(wikiPath(), { slug }))
       } catch (failure) {
         if (!failure.field) throw failure
+        if (wantsJson) return res.status(failure.status ?? 400).json({ error: failure.message, field: failure.field })
         error = failure
       }
     }
