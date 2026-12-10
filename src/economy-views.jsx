@@ -43,6 +43,9 @@ function civicSummaryCopy(entry) {
   if (entry.introCount > 0) {
     parts.push(`${count.format(entry.introCount)} ${entry.introCount === 1 ? 'introduction' : 'introductions'}`)
   }
+  if (entry.sectionCount > 0) {
+    parts.push(`${count.format(entry.sectionCount)} ${entry.sectionCount === 1 ? 'section' : 'sections'}`)
+  }
   return parts.length ? parts.join(' · ') : `${count.format(entry.count)} civic ${entry.count === 1 ? 'task' : 'tasks'}`
 }
 

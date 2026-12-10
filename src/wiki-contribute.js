@@ -15,33 +15,54 @@ import { wikiMediaCounts } from './wiki-stats.js'
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const placeholderPrefix = 'Planned article for '
 const introLimits = { min: 10, max: 4000 }
+const sectionLimits = { min: 15, max: 6000 }
 const curationPoints = 0
+const ignoredSectionHeadings = ['introduction', 'references', 'see also', 'external links', 'notes', 'bibliography', 'further reading']
+export const DAILY_QUEST_GOAL = 10
 
 export const contributionModes = {
   infobox: {
     id: 'infobox',
+    questTitle: 'Fact Hunter',
     label: 'Infoboxes',
     shortLabel: 'Infobox field',
-    description: 'Fill in missing infobox facts one field at a time.',
+    icon: 'list',
+    description: 'Fill in one missing fact on a wiki infobox card.',
     basePoints: 1,
     sourceBonus: 0,
     enabled: true,
   },
   intro: {
     id: 'intro',
+    questTitle: 'First Words',
     label: 'Introductions',
     shortLabel: 'Introduction',
-    description: 'Write a short, clear introduction for articles without one.',
+    icon: 'edit',
+    description: 'Write a short intro to turn a wanted page into a real stub.',
     basePoints: 5,
     longBasePoints: 10,
     longWordThreshold: 100,
     sourceBonus: 0,
     enabled: true,
   },
-  section: { id: 'section', label: 'Sections', shortLabel: 'Sections', description: 'Write or expand individual article sections.', basePoints: 10, sourceBonus: 0, enabled: false },
-  reference: { id: 'reference', label: 'References', shortLabel: 'References', description: 'Add sources for existing claims.', basePoints: 1, sourceBonus: 0, enabled: false },
-  verify: { id: 'verify', label: 'Verification', shortLabel: 'Verifications', description: 'Verify facts submitted by other contributors.', basePoints: 1, sourceBonus: 0, enabled: false },
-  image: { id: 'image', label: 'Images', shortLabel: 'Images', description: 'Add appropriately licensed images to articles.', basePoints: 5, sourceBonus: 0, enabled: false },
+  section: {
+    id: 'section',
+    questTitle: 'Section Builder',
+    label: 'Sections',
+    shortLabel: 'Article section',
+    icon: 'heading',
+    description: 'Write one empty section of an article outline.',
+    basePoints: 5,
+    midBasePoints: 10,
+    midWordThreshold: 100,
+    longBasePoints: 20,
+    longWordThreshold: 200,
+    sourceBonus: 0,
+    enabled: true,
+  },
+  reference: { id: 'reference', questTitle: 'Source Scout', label: 'References', shortLabel: 'References', icon: 'link', description: 'Add sources for existing claims.', basePoints: 1, sourceBonus: 0, enabled: false },
+  verify: { id: 'verify', questTitle: 'Fact Checker', label: 'Verification', shortLabel: 'Verifications', icon: 'answer', description: 'Verify facts submitted by other contributors.', basePoints: 1, sourceBonus: 0, enabled: false },
+  image: { id: 'image', questTitle: 'Visual Curator', label: 'Images', shortLabel: 'Images', icon: 'image', description: 'Add appropriately licensed images to articles.', basePoints: 5, sourceBonus: 0, enabled: false },
 }
 
 export function countContributionWords(text) {
@@ -55,6 +76,13 @@ export function introductionPoints(text, hasSource = false) {
     ? contributionModes.intro.longBasePoints
     : contributionModes.intro.basePoints
   return base + (hasSource ? contributionModes.intro.sourceBonus : 0)
+}
+
+export function sectionPoints(text) {
+  const words = countContributionWords(text)
+  if (words >= contributionModes.section.longWordThreshold) return contributionModes.section.longBasePoints
+  if (words >= contributionModes.section.midWordThreshold) return contributionModes.section.midBasePoints
+  return contributionModes.section.basePoints
 }
 
 export function resolveContributionMode(value) {
@@ -165,6 +193,24 @@ function categoryScopeSql(portalIdParam, categoryIdParam, localParam) {
     )))`
 }
 
+function computeStreakDays(dayStrings) {
+  if (!dayStrings.length) return 0
+  const set = new Set(dayStrings)
+  const today = new Date()
+  const utcDay = offset => {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - offset))
+    return d.toISOString().slice(0, 10)
+  }
+  let offset = set.has(utcDay(0)) ? 0 : set.has(utcDay(1)) ? 1 : -1
+  if (offset < 0) return 0
+  let streak = 0
+  while (set.has(utcDay(offset))) {
+    streak += 1
+    offset += 1
+  }
+  return streak
+}
+
 export async function contributorStats(db, accountId) {
   if (!accountId) {
     return {
@@ -180,10 +226,13 @@ export async function contributorStats(db, accountId) {
       curations: 0,
       articlesImproved: 0,
       todayCount: 0,
+      todayUtcCount: 0,
+      dailyGoal: DAILY_QUEST_GOAL,
+      streakDays: 0,
       byCategory: [],
     }
   }
-  const [{ rows: [totals] }, { rows: byCategory }, marksBalanceMilli] = await Promise.all([
+  const [{ rows: [totals] }, { rows: byCategory }, { rows: dayRows }, marksBalanceMilli] = await Promise.all([
     db.query(`SELECT
         COALESCE(sum(points), 0)::int AS points,
         count(*) FILTER (WHERE action = 'submit')::int AS total,
@@ -195,7 +244,8 @@ export async function contributorStats(db, accountId) {
         count(*) FILTER (WHERE mode = 'image' AND action = 'submit')::int AS images,
         count(*) FILTER (WHERE action IN ('not_applicable', 'unknown'))::int AS curations,
         count(DISTINCT content_id) FILTER (WHERE action = 'submit')::int AS articles_improved,
-        count(*) FILTER (WHERE action = 'submit' AND created_at >= now() - interval '24 hours')::int AS today_count
+        count(*) FILTER (WHERE action = 'submit' AND created_at >= now() - interval '24 hours')::int AS today_count,
+        count(*) FILTER (WHERE action = 'submit' AND (created_at AT TIME ZONE 'UTC')::date = (now() AT TIME ZONE 'UTC')::date)::int AS today_utc_count
       FROM iveki.wiki_contributions
       WHERE account_id = $1`, [accountId]),
     db.query(`SELECT cat.id, cat.slug, cat.name,
@@ -207,6 +257,10 @@ export async function contributorStats(db, accountId) {
       GROUP BY cat.id, cat.slug, cat.name
       ORDER BY total DESC, lower(cat.name) ASC
       LIMIT 6`, [accountId]),
+    db.query(`SELECT DISTINCT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+      FROM iveki.wiki_contributions
+      WHERE account_id = $1 AND action = 'submit' AND created_at >= now() - interval '365 days'
+      ORDER BY day DESC`, [accountId]),
     memberMarksBalance(db, accountId),
   ])
   return {
@@ -222,8 +276,55 @@ export async function contributorStats(db, accountId) {
     curations: totals?.curations ?? 0,
     articlesImproved: totals?.articles_improved ?? 0,
     todayCount: totals?.today_count ?? 0,
+    todayUtcCount: totals?.today_utc_count ?? 0,
+    dailyGoal: DAILY_QUEST_GOAL,
+    streakDays: computeStreakDays(dayRows.map(row => row.day)),
     byCategory,
   }
+}
+
+export async function listEmptySections(db, { portal = null, category = null, local = false, accountId = null }) {
+  const { rows } = await db.query(`WITH RECURSIVE branch AS (
+      SELECT id FROM iveki.wiki_categories WHERE id = $2
+      UNION ALL
+      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+    ), scoped AS (
+      SELECT a.content_id, r.rich_body->'content' AS blocks
+      FROM iveki.wiki_articles a
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+      WHERE r.rich_body IS NOT NULL
+        AND jsonb_typeof(r.rich_body->'content') = 'array'
+        AND ${categoryScopeSql(1, 2, 3)}
+    ), expanded AS (
+      SELECT s.content_id,
+        btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), '')) AS heading_label
+      FROM scoped s
+      CROSS JOIN LATERAL jsonb_array_elements(s.blocks) WITH ORDINALITY AS blk(node, ord)
+      WHERE blk.node->>'type' = 'heading'
+        AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
+        AND (
+          (s.blocks->(blk.ord::int)) IS NULL
+          OR (s.blocks->(blk.ord::int)->>'type') = 'heading'
+        )
+    )
+    SELECT min(heading_label) AS label, count(*)::int AS total
+    FROM expanded
+    WHERE heading_label <> ''
+      AND NOT (lower(heading_label) = ANY($5::text[]))
+      AND NOT EXISTS (
+        SELECT 1 FROM iveki.wiki_contribution_field_states fs
+        WHERE fs.content_id = expanded.content_id AND fs.mode = 'section' AND fs.target_key = lower(expanded.heading_label)
+      )
+      AND ($4::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM iveki.wiki_contribution_skips sk
+        WHERE sk.account_id = $4 AND sk.content_id = expanded.content_id AND sk.mode = 'section' AND sk.target_key = lower(expanded.heading_label)
+      ))
+    GROUP BY lower(heading_label)
+    ORDER BY total DESC, lower(min(heading_label)) ASC
+    LIMIT 60`, [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, ignoredSectionHeadings])
+  return rows
 }
 
 export async function listMissingInfoboxFields(db, { portal = null, category = null, local = false, accountId = null }) {

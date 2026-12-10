@@ -148,7 +148,9 @@ export async function payCivicWork(client, { accountId, contributionId, mode, po
     ? 'infobox'
     : mode === 'intro'
       ? (Number(points) >= 10 ? 'intro_long' : 'intro')
-      : null
+      : mode === 'section'
+        ? (Number(points) >= 20 ? 'section_200' : Number(points) >= 10 ? 'section_100' : 'section')
+        : null
   if (!workType) return { paidMilli: 0n, flagged: false }
 
   const { rows: [rate] } = await client.query(`SELECT work_type, label, amount_milli, enabled
@@ -269,7 +271,14 @@ export async function memberMarksBalance(db, accountId) {
 export async function listCivicWorkRates(db) {
   const { rows } = await db.query(`SELECT work_type, label, description, amount_milli, enabled, updated_at
     FROM iveki.civic_work_rates
-    ORDER BY CASE work_type WHEN 'infobox' THEN 1 WHEN 'intro' THEN 2 WHEN 'intro_long' THEN 3 ELSE 4 END, work_type`)
+    ORDER BY CASE work_type
+      WHEN 'infobox' THEN 1
+      WHEN 'intro' THEN 2
+      WHEN 'intro_long' THEN 3
+      WHEN 'section' THEN 4
+      WHEN 'section_100' THEN 5
+      WHEN 'section_200' THEN 6
+      ELSE 7 END, work_type`)
   return rows.map(row => ({ ...row, amountMilli: toBigInt(row.amount_milli) }))
 }
 
@@ -367,6 +376,7 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
           count: 0,
           infoboxCount: 0,
           introCount: 0,
+          sectionCount: 0,
           items: [],
         }
         civicDays.set(dayKey, bucket)
@@ -376,6 +386,7 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
       bucket.count += 1
       const mode = row.metadata?.mode
       if (mode === 'intro') bucket.introCount += 1
+      else if (mode === 'section') bucket.sectionCount += 1
       else bucket.infoboxCount += 1
       if (bucket.items.length < 30) {
         bucket.items.push({
@@ -508,8 +519,9 @@ export async function listEconomyReviewFlags(db) {
 export function updateEconomyPolicy(db, actor, input) {
   return transaction(db, async client => {
     if (!actor?.isSiteAdmin) throw fail(403, 'Only site administrators can update monetary policy.')
-    const workTypes = ['infobox', 'intro', 'intro_long']
+    const workTypes = ['infobox', 'intro', 'intro_long', 'section', 'section_100', 'section_200']
     for (const workType of workTypes) {
+      if (input[`rate_${workType}`] === undefined) continue
       const amountMilli = parseMarksInput(input[`rate_${workType}`], {
         allowZero: true,
         maxMilli: 1000000000n,
