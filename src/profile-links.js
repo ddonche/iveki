@@ -1,7 +1,7 @@
 import { findProfileLinkNames } from './accounts.js'
-import { articlePatterns, infoboxFactParts, profilePath, splitReferences, uuidPattern, wikiArticleAddress, wikiArticlePath } from './links.js'
+import { articlePatterns, facebookEmbedText, infoboxFactParts, profilePath, splitReferences, uuidPattern, wikiArticleAddress, wikiArticlePath } from './links.js'
 import { notifyMentions } from './notifications.js'
-import { forumLinkNodes } from './forum-document.js'
+import { forumLinkNodes, normalizeFacebookVideoDocument } from './forum-document.js'
 import { loadPostMedia } from './post-media.js'
 import { publicContent } from './policy.js'
 
@@ -101,8 +101,9 @@ export async function prepareContentBodies(db, items, siteOrigin) {
   await loadPostMedia(db, items.filter(item => !item.deleted_at && (!item.rich_body || item.parent_article_id)))
   for (const item of items) {
     const split = text => splitReferences(text, siteOrigin, { external: true, wikiScope: item.address_scope ?? undefined })
-    item.bodyParts = split(item.body ?? '')
+    item.bodyParts = split(facebookEmbedText(item.body ?? ''))
     if (item.rich_body) {
+      if (item.body?.includes('<')) item.rich_body = normalizeFacebookVideoDocument(item.rich_body)
       item.richParts = new Map()
       item.richLinks = new Map()
       for (const node of forumLinkNodes(item.rich_body, { includeLinked: true })) {

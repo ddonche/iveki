@@ -137,8 +137,7 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
-export async function chooseImageCrop(file, { signal, nextLabel, square = false, aspect = null, maxWidth = null, maxHeight = null, selection, onSelect } = {}) {
-  const lockedAspect = aspect ?? (square ? 1 : null)
+async function withImageCrop(file, { signal, nextLabel, aspect, selection }, apply) {
   if (!file?.size || (file.type && !file.type.startsWith('image/'))) throw new Error('Choose a PNG, JPEG, or WebP image.')
   if (choosing) throw new Error('Finish cropping the current image first.')
   choosing = true
@@ -149,9 +148,36 @@ export async function chooseImageCrop(file, { signal, nextLabel, square = false,
     await image.decode().catch(() => { throw new Error('This image could not be opened.') })
     signal?.throwIfAborted()
     const dialog = document.querySelector('[data-image-crop]')
-    const crop = await selectCrop(dialog, image, { signal, nextLabel, aspect: lockedAspect, selection })
+    const crop = await selectCrop(dialog, image, { signal, nextLabel, aspect, selection })
     if (!crop) return null
     signal?.throwIfAborted()
+    return await apply(image, crop)
+  } finally {
+    URL.revokeObjectURL(source)
+    choosing = false
+  }
+}
+
+export function chooseImageFrame(file, { selection } = {}) {
+  const cropSelection = selection && { x: selection.x, y: selection.y, width: selection.width, height: selection.height }
+  return withImageCrop(file, { aspect: 1, selection: cropSelection, nextLabel: 'Apply crop' }, (image, crop) => ({
+    ...crop, sourceWidth: image.naturalWidth, sourceHeight: image.naturalHeight,
+  }))
+}
+
+export function imageFrameStyle(frame) {
+  if (!frame) return undefined
+  return {
+    '--image-frame-left': -100 * frame.x / frame.width + '%',
+    '--image-frame-top': -100 * frame.y / frame.height + '%',
+    '--image-frame-width': 100 * frame.sourceWidth / frame.width + '%',
+    '--image-frame-height': 100 * frame.sourceHeight / frame.height + '%',
+  }
+}
+
+export function chooseImageCrop(file, { signal, nextLabel, square = false, aspect = null, maxWidth = null, maxHeight = null, selection, onSelect } = {}) {
+  const lockedAspect = aspect ?? (square ? 1 : null)
+  return withImageCrop(file, { signal, nextLabel, aspect: lockedAspect, selection }, async (image, crop) => {
     const { x, y, width, height } = crop
     const outScale = Math.min(
       1,
@@ -183,10 +209,15 @@ export async function chooseImageCrop(file, { signal, nextLabel, square = false,
     if (!blob?.size || blob.size > maxUploadSize) throw new Error('Try selecting a smaller area to fit the 4 MB upload limit.')
     onSelect?.(crop)
     return new File([blob], file.name ?? 'image', { type: blob.type })
-  } finally {
-    URL.revokeObjectURL(source)
-    choosing = false
-  }
+  })
+}
+
+export async function prepareEditorImage(file, options = {}) {
+  const signature = await file.slice(0, 6).text()
+  options.signal?.throwIfAborted()
+  if (signature !== 'GIF87a' && signature !== 'GIF89a') return chooseImageCrop(file, options)
+  if (file.size > maxUploadSize) throw new Error('Choose a GIF up to 4 MB.')
+  return file.type === 'image/gif' ? file : new File([file], file.name, { type: 'image/gif' })
 }
 
 export async function uploadEditorImage(file, mode, { signal } = {}) {
@@ -195,6 +226,6 @@ export async function uploadEditorImage(file, mode, { signal } = {}) {
     body: file, redirect: 'error', signal,
   })
   const result = await response.json()
-  if (!response.ok) throw new Error(result.message)
+  if (!response.ok) throw new Error(result.message || 'Could not upload this image.')
   return result.url
 }

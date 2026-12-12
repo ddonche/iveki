@@ -62,7 +62,7 @@ export const WikiImage = Image.extend({
   },
 })
 
-export function createWikiImageEditor(dialog, cropImage, uploadImage, options) {
+export function createWikiImageEditor(dialog, prepareImage, uploadImage, options) {
   const form = dialog.querySelector('form')
   const { alt, caption, size, align } = form.elements
   const preview = dialog.querySelector('img')
@@ -108,8 +108,8 @@ export function createWikiImageEditor(dialog, cropImage, uploadImage, options) {
     if (!file || !target) return
     save.disabled = replace.disabled = true
     try {
-      const cropped = await cropImage(file, status, 'Continue to image settings')
-      if (cropped && selected === target) setFile(target, cropped)
+      const prepared = await prepareImage(file, status, 'Continue to image settings')
+      if (prepared && selected === target) setFile(target, prepared)
     } finally {
       save.disabled = replace.disabled = false
     }

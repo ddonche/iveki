@@ -36,6 +36,10 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
       return
     }
 
+    if (!replyId) {
+      const trivia = await client.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [id])
+      if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
+    }
     let writing
     let result
     if (rootKind === 'post') await loadPostMedia(client, [Object.assign(content, { id })])

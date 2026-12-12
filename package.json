@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "esbuild src/start.jsx src/app.jsx --bundle --splitting --platform=node --format=esm --packages=external --outdir=build --out-extension:.js=.mjs && esbuild src/forum-editor.js src/sheriff-import.js --bundle --format=esm --minify --outdir=build/assets",
+    "build": "esbuild src/start.jsx src/app.jsx --bundle --splitting --platform=node --format=esm --packages=external --outdir=build --out-extension:.js=.mjs && esbuild src/forum-editor.js src/sheriff-import.js src/links.js --bundle --format=esm --minify --outdir=build/assets",
     "start": "node --env-file-if-exists=.env build/start.mjs",
     "dev": "npm run build && npm start",
     "db:migrate": "node --env-file-if-exists=.env src/migrate.js",

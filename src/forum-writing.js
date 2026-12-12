@@ -1,5 +1,6 @@
 import { fail, inputText } from './accounts.js'
-import { documentLimits, forumDocumentText, forumLinkNodes, forumTag, parseForumDocument } from './forum-document.js'
+import { documentLimits, forumDocumentText, forumLinkNodes, forumTag, normalizeFacebookVideoDocument, parseForumDocument } from './forum-document.js'
+import { facebookEmbedText } from './links.js'
 import { emptyCitations, readArticleCitations, readAttachedCitations } from './wiki-citations.js'
 
 export function readRichCitations(document, raw, previous = emptyCitations, previousDocument) {
@@ -14,7 +15,7 @@ export function readPlainCitations(raw, previous = emptyCitations) {
 
 export function forumWriting(input, label, { allowEmpty = false } = {}) {
   const limits = documentLimits(label)
-  let body = inputText(input.body)
+  let body = facebookEmbedText(inputText(input.body))
   let document = null
   let imageIds = []
   if (input.richBody !== undefined && input.richBody !== '') {
@@ -22,7 +23,7 @@ export function forumWriting(input, label, { allowEmpty = false } = {}) {
     if (!rich) throw fail(400, limits.citations
       ? 'Check the article’s formatting, images, and citations in the editor.'
       : `Use the editor’s upload button for images. You can attach up to ${limits.images} images.`, 'body')
-    document = rich.document
+    document = normalizeFacebookVideoDocument(rich.document)
     imageIds = rich.imageIds
     body = forumDocumentText(document).trim() || (imageIds.length ? 'Image attachment' : '')
   }

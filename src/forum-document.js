@@ -1,4 +1,4 @@
-import { uuidPattern, wikiReadPath } from './links.js'
+import { choosePreview, externalUrl, facebookEmbedText, previewForText, splitReferences, uuidPattern, wikiReadPath } from './links.js'
 
 export const forumImagePath = id => '/forum-images/' + id
 export const citationLocatorLimit = 120
@@ -113,9 +113,39 @@ export function forumDocumentText(node) {
   return (node.content ?? []).map(forumDocumentText).join(separator)
 }
 
+export function normalizeFacebookVideoDocument(node) {
+  if (node.type === 'paragraph' && node.content?.length && node.content.every(child => child.type === 'text' && !child.marks?.some(mark => mark.type === 'code'))) {
+    const text = forumDocumentText(node).trim()
+    const href = facebookEmbedText(text)
+    if (href !== text && href.startsWith('https://www.facebook.com/') && !/\s/.test(href)) {
+      return { ...node, content: [{ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }] }
+    }
+  }
+  if (!node.content || node.type === 'codeBlock') return node
+  const content = node.content.map(normalizeFacebookVideoDocument)
+  return content.some((child, index) => child !== node.content[index]) ? { ...node, content } : node
+}
+
 export function* forumLinkNodes(node, { includeLinked = false } = {}) {
   if (node.type === 'text' && !node.marks?.some(mark => mark.type === 'code' || (!includeLinked && mark.type === 'link'))) yield node
   if (node.type !== 'codeBlock') for (const child of node.content ?? []) yield* forumLinkNodes(child, { includeLinked })
+}
+
+export function discussionLinkPreview(body, document, siteOrigin) {
+  if (!document) return previewForText(body ?? '', siteOrigin)
+  const plain = []
+  const linked = []
+  for (const node of forumLinkNodes(document, { includeLinked: true })) {
+    const mark = node.marks?.find(mark => mark.type === 'link')
+    if (mark) {
+      const url = externalUrl(mark.attrs.href)
+      if (url && url.origin !== siteOrigin) linked.push(url.href)
+    } else {
+      const parts = splitReferences(facebookEmbedText(node.text), siteOrigin, { external: true })
+      for (const part of parts) if (part.external) plain.push(part.href)
+    }
+  }
+  return choosePreview([...plain, ...linked])
 }
 
 export function forumMedia(root) {

@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { authorizeWrite, publicContent } from './policy.js'
+import { authorizeWrite, hasOwnershipAccess, publicContent } from './policy.js'
 
 export const withoutResolution = id => `NOT EXISTS (
   SELECT 1 FROM iveki.issue_resolutions resolution WHERE resolution.content_id = ${id}
@@ -25,7 +25,7 @@ export async function setIssueResolution(db, actor, id, resolve, input) {
       LEFT JOIN iveki.forum_topics t ON t.content_id = c.id
       WHERE c.id = $1 AND c.kind IN ('post', 'topic') AND ${publicContent('c')} FOR UPDATE OF c`, [id])
     if (!item || item.designation !== 'issue') throw fail(404, 'That issue could not be found.')
-    if (item.author_id !== actor.id) throw fail(403, 'Only the person who opened this issue can change its status.')
+    if (!hasOwnershipAccess(actor, item.author_id)) throw fail(403, 'Only the issue opener or a site administrator can change its status.')
     if (resolve) {
       await client.query(`INSERT INTO iveki.issue_resolutions (content_id, note) VALUES ($1, $2)
         ON CONFLICT (content_id) DO NOTHING`, [id, note])

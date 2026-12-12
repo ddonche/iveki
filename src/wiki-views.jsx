@@ -2,7 +2,7 @@ import React from 'react'
 import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
-import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
+import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
 import { AvatarStack, CitationControls, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { articleCitations, citationDraft, citationTitle, emptyCitations } from './wiki-citations.js'
@@ -422,11 +422,7 @@ function PatternValueField({ prefix = '', index = 0, label, value, help }) {
   return <div className="field">
     <div className="wiki-pattern-value-heading">
       <label htmlFor={fieldId}>{label}</label>
-      <button type="button" className="wiki-pattern-help-button" data-pattern-help-button="" hidden={!help}
-        aria-label={'Help for ' + (label ?? '')} aria-describedby={help ? helpId : undefined}>
-        <Icon name="info" size={16} />
-      </button>
-      <span className="wiki-pattern-tooltip" id={helpId} role="tooltip" data-pattern-help="" hidden>{help}</span>
+      <HelpTooltip id={helpId} label={label ?? ''}>{help}</HelpTooltip>
     </div>
     <input id={fieldId} name={prefix + 'infoboxValue'} maxLength={infoboxLimits.value} defaultValue={value}
       aria-describedby={help ? helpId : undefined} />
@@ -470,7 +466,7 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
       </details>
       <fieldset className="wiki-infobox-image-inputs" data-infobox-image-inputs="" hidden={!showImage} disabled={!showImage}>
         <input type="hidden" name={prefix + 'infoboxImageId'} defaultValue={image ?? ''} />
-        <input type="file" accept="image/png,image/jpeg,image/webp" data-infobox-file="" hidden />
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-infobox-file="" hidden />
         <div className="wiki-infobox-image-fields" data-infobox-image-fields="" hidden={!image}>
           <img className="wiki-infobox-thumbnail" src={image ? forumImagePath(image) : undefined} alt={fields?.alt ?? ''} data-infobox-preview="" />
           <label className="field">Image alt text
@@ -577,7 +573,7 @@ function WikiImageDialog() {
         <label className="field">Alt text
           <input name="alt" type="text" maxLength={imageAltLimit} />
         </label>
-        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose a replacement image" hidden />
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Choose a replacement image" hidden />
         <p className="field-message" role="status" />
         <div className="form-actions">
           <Action type="button" icon="image" data-wiki-replace-image>Replace image</Action>
@@ -2218,7 +2214,7 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
         <Panel as="div" className="ui-panel-inset wiki-document">
           <ArticleStatusAdmonition item={item} portal={portal} canEdit={canEdit} archived={archived} />
           {beside.length > 0 && <div className="wiki-vertical-patterns">{beside.map(renderPattern)}</div>}
-          <DiscussionBody item={item} forum headings={headings} annotationMarker={citations.marker} />
+          <DiscussionBody item={item} revision={item.revision} headings={headings} annotationMarker={citations.marker} />
           <ArticleFootnotes notes={citations.notes} />
           <ArticleReferences references={citations.references} style={item.citations?.style} />
           {below.length > 0 && <div className="wiki-horizontal-patterns">{below.map(renderPattern)}</div>}

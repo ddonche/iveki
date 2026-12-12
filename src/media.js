@@ -16,6 +16,8 @@ export function mimeOf(buffer) {
   if (buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png'
   if (buffer.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'image/jpeg'
   if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+  const signature = buffer.toString('latin1', 0, 6)
+  if (signature === 'GIF87a' || signature === 'GIF89a') return 'image/gif'
   return null
 }
 
@@ -72,9 +74,13 @@ export async function discardImage(store, id) {
   try { await store.remove(id) } catch (error) { console.error('Media cleanup failed', error.message) }
 }
 
-async function saveImage(db, store, body, requestedMime, currentImage, attachImage) {
+async function saveImage(db, store, body, requestedMime, currentImage, attachImage, { allowGif = false } = {}) {
   const mime = Buffer.isBuffer(body) && body.length <= maxImage && mimeOf(body)
-  if (!mime || !allowedImageMimes.has(requestedMime)) throw fail(400, 'Choose a PNG, JPEG, or WebP image up to 4 MB.')
+  const stillImage = allowedImageMimes.has(mime) && allowedImageMimes.has(requestedMime)
+  const gif = allowGif && mime === 'image/gif' && requestedMime === mime
+  if (!stillImage && !gif) {
+    throw fail(400, allowGif ? 'Choose a PNG, JPEG, WebP, or GIF image up to 4 MB.' : 'Choose a PNG, JPEG, or WebP image up to 4 MB.')
+  }
   const id = randomUUID()
   let uploaded = false
   try {
@@ -202,7 +208,7 @@ export async function getImage(db, store, id) {
 }
 
 const editorActions = { post: 'post.create', 'edit-post': 'post.edit', topic: 'topic.create', 'edit-topic': 'topic.edit',
-  article: 'article.create', 'edit-article': 'article.edit',
+  article: 'article.create', 'edit-article': 'article.edit', trivia: 'trivia.create',
   reply: 'discussion.reply', 'edit-reply': 'reply.edit' }
 
 export async function saveForumImage(db, store, actor, mode, body, requestedMime) {
@@ -210,7 +216,7 @@ export async function saveForumImage(db, store, actor, mode, body, requestedMime
   const id = await saveImage(db, store, body, requestedMime, async client => {
     await authorizeWrite(client, actor, editorActions[mode], { accountId: actor.id })
   }, (client, id, mime) => client.query('INSERT INTO iveki.forum_images (id, uploader_id, mime) VALUES ($1, $2, $3)',
-    [id, actor.id, mime]))
+    [id, actor.id, mime]), { allowGif: true })
   const { rows } = await db.query(`DELETE FROM iveki.forum_images image
     WHERE uploader_id = $1 AND content_id IS NULL AND created_at < now() - interval '1 day'
       AND NOT EXISTS (SELECT 1 FROM iveki.wiki_draft_images held WHERE held.image_id = image.id)

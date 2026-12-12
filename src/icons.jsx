@@ -16,6 +16,7 @@ import Code from 'lucide-react/icons/code'
 import Compass from 'lucide-react/icons/compass'
 import Copy from 'lucide-react/icons/copy'
 import CornerDownRight from 'lucide-react/icons/corner-down-right'
+import Crop from 'lucide-react/icons/crop'
 import Ellipsis from 'lucide-react/icons/ellipsis'
 import FileText from 'lucide-react/icons/file-text'
 import GitFork from 'lucide-react/icons/git-fork'
@@ -50,11 +51,11 @@ import UserPlus from 'lucide-react/icons/user-plus'
 import Users from 'lucide-react/icons/users'
 import X from 'lucide-react/icons/x'
 
-function PortalGrid({ size, className, joined = false }) {
+function PortalGrid({ size, className, marker: Marker }) {
   // Match the filled four-tile icon supplied in REACTHOME.
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M4 4h7v7H4V4zm0 9h7v7H4v-7zm9-9h7v7h-7V4z" />
-    {joined ? <Check x={11} y={11} size={11} strokeWidth={4} /> : <path d="M13 13h7v7h-7z" />}
+    {Marker ? <Marker x={10} y={10} size={13} strokeWidth={3.6} /> : <path d="M13 13h7v7h-7z" />}
   </svg>
 }
 
@@ -69,15 +70,17 @@ function QuestionCircle({ size, className, strokeWidth = 1.8 }) {
 
 const icons = {
   search: Search, feed: House, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
-  options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck,
-  follow: UserPlus, following: UserCheck, join: PortalGrid, joined: (props) => <PortalGrid {...props} joined />,
+  options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck, check: Check,
+  follow: UserPlus, following: UserCheck,
+  join: (props) => <PortalGrid {...props} marker={Plus} />,
+  joined: (props) => <PortalGrid {...props} marker={Check} />,
   history: History, edit: Pencil, settings: Settings, emoji: Smile, info: Info, question: QuestionCircle,
   arrowUp: ArrowUp, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
   chevronUp: ChevronUp, chevronDown: ChevronDown, chevronRight: ChevronRight, replies: MessageSquare,
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
-  fork: GitFork, share: Share2, pin: Pin, trophy: Trophy, compass: Compass,
+  fork: GitFork, share: Share2, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
 }
 
 export function Icon({ name, size = 16, className }) {

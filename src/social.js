@@ -1,8 +1,8 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { getForumTopicsById, topicInput } from './forums.js'
-import { readActivityCursor, uuidPattern } from './links.js'
-import { authorizeWrite, publicContent } from './policy.js'
+import { facebookEmbedText, readActivityCursor, uuidPattern } from './links.js'
+import { authorizeWrite, publicContent, readableReply } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
 import { readDesignation, readQuoteAttribution } from './designations.js'
@@ -15,6 +15,7 @@ import { readPlainCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
 import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
+import { joinedPortal } from './portals.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
   p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
@@ -31,21 +32,21 @@ const wikiArticlePreviewJoins = `LEFT JOIN iveki.wiki_articles article ON articl
   LEFT JOIN iveki.wiki_article_revisions revision ON revision.content_id = article.content_id
     AND revision.revision = article.current_revision`
 
+const withoutSeedTrivia = `NOT EXISTS (
+  SELECT 1 FROM iveki.trivia_questions q WHERE q.content_id = c.id AND q.seed_key IS NOT NULL
+)`
+
 const timelineActivity = profile => `WITH accounts AS (
     ${profile ? 'SELECT $1::uuid AS id' : 'SELECT followed_id AS id FROM iveki.follows WHERE follower_id = $1'}
   ), activity AS (
     SELECT c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id
     FROM accounts a JOIN iveki.content c ON c.author_id = a.id AND c.kind = 'post'
-    WHERE c.parent_article_id IS NULL AND ${publicContent('c')}
+    WHERE c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia}
     UNION ALL
     SELECT r.post_id, r.id, r.created_at, r.account_id
     FROM accounts a JOIN iveki.reposts r ON r.account_id = a.id
     JOIN iveki.content original ON original.id = r.post_id AND ${publicContent('original')}
   )`
-
-const joinedPortal = `(portal.owner_id = $1 OR EXISTS (
-  SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = portal.id AND f.account_id = $1
-))`
 
 function portalActivity(mode) {
   const scope = {
@@ -64,6 +65,7 @@ function discoveryFilter(filter, table) {
   if (filter === 'needs-reply') {
     return `AND ${table}.designation IS DISTINCT FROM 'question'
       AND (${table}.designation IS DISTINCT FROM 'issue' OR ${withoutResolution('c.id')})
+      AND NOT EXISTS (SELECT 1 FROM iveki.trivia_questions q WHERE q.content_id = c.id)
       AND ${withoutExternalReply(`${table}.content_id`, 'c.author_id')}`
   }
   return ''
@@ -107,10 +109,91 @@ function feedWikiArticles(mode) {
   return ''
 }
 
+function joinedPortalTriviaActivity() {
+  return `UNION ALL SELECT c.id, c.id, c.created_at, NULL::uuid, portal.id, NULL::uuid, NULL::uuid
+    FROM iveki.trivia_questions quiz
+    JOIN iveki.portals portal ON portal.id = quiz.portal_id
+    JOIN iveki.content c ON c.id = quiz.content_id
+    WHERE quiz.seed_key IS NULL AND ${publicContent('c')} AND ${joinedPortal}`
+}
+
+const feedStamp = column => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+const windowHours = 7 * 24
+const recentSignalLimit = 2000
+
+function readHotCursor(value) {
+  if (typeof value !== 'string') return null
+  const [prefix, asOf, heat, stamp, id, extra] = value.split('|')
+  const activity = readActivityCursor(stamp + '|' + id)
+  if (prefix !== 'hot' || extra !== undefined || !activity || !readActivityCursor(asOf + '|' + id) ||
+    !/^\d{1,8}$/.test(heat)) return null
+  return { ...activity, asOf, heat: Number(heat) }
+}
+
+function hotFeed(candidates, values, before) {
+  const cursor = readHotCursor(before)
+  values.push(cursor?.asOf ?? null)
+  if (cursor) values.push(cursor.heat, cursor.stamp, cursor.id)
+  const rankedCursor = cursor
+    ? 'AND (rank.heat, event.feed_at, event.feed_id) < ($2::int, $3::timestamptz, $4::uuid)'
+    : ''
+  const start = `(SELECT cutoff - interval '${windowHours} hours' FROM clock)`
+  const stop = '(SELECT cutoff FROM clock)'
+  return `WITH RECURSIVE clock AS (
+    SELECT coalesce($1::timestamptz, statement_timestamp()) AS cutoff
+  ), recent_replies AS MATERIALIZED (
+    SELECT c.id, r.discussion_id, r.parent_id, c.author_id, c.created_at
+    FROM iveki.content c JOIN iveki.replies r ON r.content_id = c.id
+    WHERE c.kind = 'reply' AND ${publicContent('c')} AND c.created_at > ${start} AND c.created_at <= ${stop}
+    ORDER BY c.created_at DESC, c.id DESC LIMIT ${recentSignalLimit}
+  ), reply_ancestors AS (
+    SELECT id, parent_id FROM recent_replies
+    UNION
+    SELECT r.content_id, r.parent_id FROM reply_ancestors child
+    JOIN iveki.replies r ON r.content_id = child.parent_id
+    JOIN iveki.content c ON c.id = r.content_id AND ${readableReply('c')}
+  ), blocked_replies AS (
+    SELECT child.id FROM reply_ancestors child
+    WHERE child.parent_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM reply_ancestors parent WHERE parent.id = child.parent_id
+    )
+    UNION ALL
+    SELECT child.id FROM reply_ancestors child JOIN blocked_replies parent ON child.parent_id = parent.id
+  ), signals AS (
+    SELECT reply.discussion_id AS content_id, reply.author_id AS account_id, reply.created_at, 3 AS weight
+    FROM recent_replies reply WHERE reply.id NOT IN (SELECT id FROM blocked_replies)
+    UNION ALL
+    (SELECT content_id, account_id, created_at, 1 FROM iveki.content_likes
+      WHERE created_at > ${start} AND created_at <= ${stop}
+      ORDER BY created_at DESC, content_id, account_id LIMIT ${recentSignalLimit})
+    UNION ALL
+    (SELECT post_id, account_id, created_at, 2 FROM iveki.reposts
+      WHERE created_at > ${start} AND created_at <= ${stop}
+      ORDER BY created_at DESC, id DESC LIMIT ${recentSignalLimit})
+  ), contributions AS (
+    SELECT s.content_id, s.account_id,
+      max(s.weight * (${windowHours} - floor(extract(epoch FROM (clock.cutoff - s.created_at)) / 3600)::int)) AS points
+    FROM signals s JOIN iveki.content root ON root.id = s.content_id AND ${publicContent('root')}
+    CROSS JOIN clock
+    WHERE root.kind IN ('post', 'topic') AND root.author_id <> s.account_id
+    GROUP BY s.content_id, s.account_id
+  ), ranking AS MATERIALIZED (
+    SELECT content_id, sum(points)::int AS heat FROM contributions GROUP BY content_id
+  ), candidates AS NOT MATERIALIZED (${candidates}), feed AS (
+    SELECT event.*, rank.heat
+    FROM ranking rank CROSS JOIN LATERAL (
+      SELECT * FROM candidates WHERE feed_id = rank.content_id LIMIT 1
+    ) event
+    WHERE event.feed_at <= ${stop} ${rankedCursor}
+    ORDER BY rank.heat DESC, event.feed_at DESC, event.feed_id DESC LIMIT 21
+  )`
+}
+
 async function getTimeline(db, accountId, before, mode, filter) {
+  const hot = mode === 'discover' && !filter
   const values = mode === 'discover' ? [] : [accountId]
   let older = ''
-  if (typeof before === 'string') {
+  if (!hot && typeof before === 'string') {
     const cursor = readActivityCursor(before)
     if (cursor) {
       values.push(cursor.stamp, cursor.id)
@@ -122,15 +205,18 @@ async function getTimeline(db, accountId, before, mode, filter) {
   }
 
   let timeline
-  if (mode === 'discover') timeline = `WITH feed AS (
-    SELECT c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id,
+  if (mode === 'discover') {
+    const candidates = `SELECT c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id,
       NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id
     FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id
-    WHERE c.parent_article_id IS NULL AND ${publicContent('c')} ${discoveryFilter(filter, 'p')}
-    ${filter ? '' : `UNION ALL ${portalActivity(mode)}`}
-    ${portalDiscussions(mode, filter)}
+    WHERE c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia} ${discoveryFilter(filter, 'p')}
+    ${filter === 'latest' ? `UNION ALL ${portalActivity(mode)}` : ''}
+    ${portalDiscussions(mode, filter)}`
+    timeline = hot ? hotFeed(candidates, values, before) : `WITH feed AS (${candidates})`
+  }
+  else if (mode === 'portals') timeline = `WITH feed AS (
+    ${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)} ${joinedPortalTriviaActivity()}
   )`
-  else if (mode === 'portals') timeline = `WITH feed AS (${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)})`
   else timeline = `${timelineActivity(mode === 'profile')}, latest AS (
     SELECT DISTINCT ON (post_id) * FROM activity ORDER BY post_id, feed_at DESC, feed_id DESC
   ), feed AS (
@@ -146,7 +232,8 @@ async function getTimeline(db, accountId, before, mode, filter) {
     portal.image_id AS portal_image_id, portal.accent AS portal_accent,
     portal.owner_id AS creator_id, creator.display_name AS creator_name, creator_handle.username AS creator_username,
     event.feed_at AS activity_at,
-    to_char(event.feed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || event.feed_id AS feed_cursor
+    ${hot ? `'hot|' || ${feedStamp('(SELECT cutoff FROM clock)')} || '|' || event.heat || '|' ||` : ''}
+    ${feedStamp('event.feed_at')} || '|' || event.feed_id AS feed_cursor
   FROM feed event
   LEFT JOIN (${postRelations}) ON c.id = event.post_id AND ${publicContent('c')}
   ${wikiArticlePreviewJoins}
@@ -156,7 +243,7 @@ async function getTimeline(db, accountId, before, mode, filter) {
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
   WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL) ${older}
-  ORDER BY event.feed_at DESC, event.feed_id DESC LIMIT 21`, values)
+  ORDER BY ${hot ? 'event.heat DESC, ' : ''}event.feed_at DESC, event.feed_id DESC LIMIT 21`, values)
   const page = rows.slice(0, 20)
   const [topics, articles] = await Promise.all([
     getForumTopicsById(db, page.flatMap(row => row.topic_id ? [row.topic_id] : [])),
@@ -206,19 +293,6 @@ export async function getProfileActivity(db, accountId, before) {
   const items = combined.slice(0, 20)
   const hasMore = combined.length > items.length || timeline.before || contributions.before
   return { items, before: hasMore ? items.at(-1).feed_cursor : null }
-}
-
-export function selectDiscussionNeedingReply(discussions, activity, now = Date.now()) {
-  const hour = 60 * 60 * 1000
-  const oldest = now - 7 * 24 * hour
-  const candidates = discussions.filter(discussion => {
-    const createdAt = new Date(discussion.created_at).getTime()
-    const replies = activity.get(discussion.id)
-    return discussion.designation !== 'question' && !discussion.resolution &&
-      createdAt >= oldest && createdAt <= now && !replies?.answered && !replies?.viewerReplied
-  })
-  if (!candidates.length) return null
-  return candidates[Math.floor(now / hour) % candidates.length]
 }
 
 export async function countProfilePosts(db, accountId) {
@@ -277,7 +351,7 @@ export async function listWikiDiscussions(db, articleId, { before, tag, filter }
 }
 
 export function postInput(input, media, previousCitations) {
-  const body = inputText(input.body)
+  const body = facebookEmbedText(inputText(input.body))
   if ((!body && !media?.images.length) || body.length > 5000) throw fail(400, 'Enter a post of up to 5,000 characters or attach an image.')
   const designation = readDesignation(input.designation)
   const quoteAttribution = designation === 'quote' ? readQuoteAttribution(input.quoteAttribution) : ''
@@ -306,8 +380,8 @@ export async function publishPost(db, actor, input, siteOrigin, { quoteId, artic
       if (!rowCount) throw fail(404, 'This article is not open for new discussions.')
     }
     const { rows: [content] } = await client.query(`
-      INSERT INTO iveki.content (kind, author_id, owner_id, parent_article_id)
-      VALUES ('post', $1, $1, $2) RETURNING id`, [actor.id, articleId ?? null])
+      INSERT INTO iveki.content (kind, author_id, owner_id, parent_article_id, participation_points)
+      VALUES ('post', $1, $1, $2, 1) RETURNING id`, [actor.id, articleId ?? null])
     await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, title, rich_body, citations, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
       [content.id, designation, quoteAttribution, body, title ?? null, document ? JSON.stringify(document) : null, JSON.stringify(citations), tags ?? []])
     await savePostMedia(client, actor.id, content.id, media)
@@ -364,20 +438,42 @@ export async function listPeople(db, profile, direction) {
   return rows
 }
 
-export async function searchPeople(db, query) {
+export async function listMembers(db, { query = '', view = 'all', accountId = null, after, limit = 24 } = {}) {
   const term = query.replace(/^@/, '')
-  if (!term || term.length > 80) return []
-  const { rows } = await db.query(`
-    SELECT p.account_id, u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id
+  if ((query && !term) || term.length > 80) return { items: [], after: null }
+
+  const columns = view === 'new' ? ['created_at', 'account_id']
+    : term ? ['match_rank', 'no_handle', 'sort_handle', 'display_name', 'account_id']
+      : ['sort_name', 'no_handle', 'sort_handle', 'account_id']
+  const key = columns.join(', ')
+  const descending = view === 'new'
+  const order = columns.map(column => descending ? column + ' DESC' : column).join(', ')
+  const cursor = typeof after === 'string' && uuidPattern.test(after) ? after : null
+  const { rows } = await db.query(`WITH directory AS (
+    SELECT p.account_id, u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id, a.created_at,
+      lower(p.display_name) AS sort_name, u.username IS NULL AS no_handle, coalesce(u.username, '') AS sort_handle,
+      CASE WHEN u.username = lower($1) THEN 0 WHEN starts_with(u.username, lower($1)) THEN 1 ELSE 2 END AS match_rank,
+      f.follower_id IS NOT NULL AS following
     FROM iveki.profiles p
     JOIN iveki.accounts a ON a.id = p.account_id AND NOT a.is_system
     LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
-    LEFT JOIN iveki.profile_media m ON m.account_id = u.account_id AND m.slot = 'avatar'
-    WHERE strpos(u.username, lower($1)) > 0 OR strpos(lower(p.display_name), lower($1)) > 0
-    ORDER BY (u.username = lower($1)) DESC NULLS LAST, starts_with(u.username, lower($1)) DESC NULLS LAST,
-      u.username, p.display_name, p.account_id
-    LIMIT 20`, [term])
-  return rows
+    LEFT JOIN iveki.profile_media m ON m.account_id = p.account_id AND m.slot = 'avatar'
+    LEFT JOIN iveki.follows f ON f.follower_id = $2 AND f.followed_id = p.account_id
+    WHERE (NOT $3::boolean OR f.follower_id IS NOT NULL)
+      AND ($1 = '' OR strpos(u.username, lower($1)) > 0 OR strpos(lower(p.display_name), lower($1)) > 0)
+  ), cursor AS (
+    SELECT * FROM directory WHERE account_id = $4
+  )
+  SELECT account_id, username, display_name, default_avatar, avatar_id, following
+  FROM directory
+  WHERE NOT EXISTS (SELECT 1 FROM cursor) OR (${key}) ${descending ? '<' : '>'} (SELECT ${key} FROM cursor)
+  ORDER BY ${order} LIMIT $5`, [term, accountId, view === 'following', cursor, limit + 1])
+  return { items: rows.slice(0, limit), after: rows[limit] ? rows[limit - 1].account_id : null }
+}
+
+export async function searchPeople(db, query) {
+  if (!query) return []
+  return (await listMembers(db, { query, limit: 20 })).items
 }
 
 export async function suggestMentions(db, query) {

@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY src ./src
+COPY public ./public
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim
@@ -12,7 +13,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
 COPY package.json ./
 COPY src ./src
-COPY public ./public
+COPY --from=build /app/public ./public
 COPY migrations ./migrations
 COPY deploy/supabase-ca.crt /app/deploy/supabase-ca.crt
 USER node

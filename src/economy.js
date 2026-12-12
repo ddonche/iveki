@@ -144,8 +144,8 @@ export async function postDoubleEntry(client, {
 }
 
 export async function payCivicWork(client, { accountId, contributionId, mode, points, memo = '', metadata = {} }) {
-  const workType = mode === 'infobox'
-    ? 'infobox'
+  const workType = mode === 'infobox' || mode === 'trivia'
+    ? mode
     : mode === 'intro'
       ? (Number(points) >= 10 ? 'intro_long' : 'intro')
       : mode === 'section'
@@ -171,7 +171,7 @@ export async function payCivicWork(client, { accountId, contributionId, mode, po
     kind: 'civic_work',
     memo: memo || rate.label,
     actorId: accountId,
-    referenceType: 'wiki_contribution',
+    referenceType: mode === 'trivia' ? 'trivia_question' : 'wiki_contribution',
     referenceId: contributionId,
     metadata: { ...metadata, workType, mode },
     legs: [
@@ -377,6 +377,7 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
           infoboxCount: 0,
           introCount: 0,
           sectionCount: 0,
+          triviaCount: 0,
           items: [],
         }
         civicDays.set(dayKey, bucket)
@@ -387,13 +388,14 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
       const mode = row.metadata?.mode
       if (mode === 'intro') bucket.introCount += 1
       else if (mode === 'section') bucket.sectionCount += 1
+      else if (mode === 'trivia') bucket.triviaCount += 1
       else bucket.infoboxCount += 1
       if (bucket.items.length < 30) {
         bucket.items.push({
           id: row.transaction_id,
           memo: row.memo,
-          articleTitle: row.metadata?.articleTitle || '',
-          fieldLabel: row.metadata?.fieldLabel || row.metadata?.targetKey || '',
+          articleTitle: row.metadata?.articleTitle || row.metadata?.question || '',
+          fieldLabel: row.metadata?.fieldLabel || row.metadata?.targetKey || (mode === 'trivia' ? 'Trivia question' : ''),
           mode: mode || 'infobox',
           amountMilli,
           createdAt,
@@ -519,7 +521,7 @@ export async function listEconomyReviewFlags(db) {
 export function updateEconomyPolicy(db, actor, input) {
   return transaction(db, async client => {
     if (!actor?.isSiteAdmin) throw fail(403, 'Only site administrators can update monetary policy.')
-    const workTypes = ['infobox', 'intro', 'intro_long', 'section', 'section_100', 'section_200']
+    const workTypes = ['infobox', 'intro', 'intro_long', 'section', 'section_100', 'section_200', 'trivia']
     for (const workType of workTypes) {
       if (input[`rate_${workType}`] === undefined) continue
       const amountMilli = parseMarksInput(input[`rate_${workType}`], {

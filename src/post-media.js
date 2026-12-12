@@ -1,5 +1,6 @@
 import { fail, inputText } from './accounts.js'
-import { externalUrl, splitReferences, uuidPattern, youtubeVideo } from './links.js'
+import { socialVideo, uuidPattern } from './links.js'
+import { discussionLinkPreview, normalizeFacebookVideoDocument } from './forum-document.js'
 import { attachForumImages } from './media.js'
 import { publicContent, reachableReplies } from './policy.js'
 
@@ -45,23 +46,29 @@ export async function savePostMedia(client, accountId, contentId, media, existin
   return true
 }
 
-export function choosePreview(links) {
-  const video = links.map(href => ({ href, video: youtubeVideo(href) })).find(link => link.video)
-  if (video) return video
-  const href = links.find(link => externalUrl(link))
-  return href ? { href } : null
-}
-
-export async function publicLinkPreview(db, id, siteOrigin) {
+export async function publicLinkPreview(db, id, siteOrigin, revision = null) {
   if (!uuidPattern.test(id)) return null
   const { rows: [item] } = await db.query(`WITH RECURSIVE ${reachableReplies('SELECT $1::uuid')}
-    SELECT COALESCE(p.body, r.body) AS body FROM iveki.content c
+    SELECT COALESCE(p.body, t.body, r.body, w.body) AS body,
+      COALESCE(p.rich_body, t.rich_body, r.rich_body, w.rich_body) AS rich_body, quiz.video_url
+    FROM iveki.content c
     LEFT JOIN iveki.posts p ON p.content_id = c.id
+    LEFT JOIN iveki.forum_topics t ON t.content_id = c.id
+    LEFT JOIN iveki.trivia_questions quiz ON quiz.content_id = c.id
+    LEFT JOIN iveki.wiki_articles a ON a.content_id = c.id
+    LEFT JOIN iveki.wiki_article_revisions w ON w.content_id = a.content_id AND w.revision = COALESCE($2::int, a.current_revision)
     LEFT JOIN iveki.replies r ON r.content_id = c.id
     LEFT JOIN iveki.content root ON root.id = r.discussion_id
     LEFT JOIN iveki.post_media media ON media.content_id = c.id
     WHERE c.id = $1 AND ${publicContent('c')} AND NOT COALESCE(media.hide_preview, false)
-      AND (c.kind = 'post' OR (root.kind = 'post' AND c.id IN (SELECT reply_id FROM reachable_replies)))`, [id])
+      AND (c.kind IN ('post', 'topic') OR w.content_id IS NOT NULL OR c.id IN (SELECT reply_id FROM reachable_replies))
+      AND ($2::int IS NULL OR w.content_id IS NOT NULL)
+      AND NOT EXISTS (
+        SELECT 1 FROM iveki.wiki_articles a JOIN iveki.portals portal ON portal.id = a.origin_portal_id
+        WHERE a.content_id = COALESCE(c.parent_article_id, root.parent_article_id) AND NOT portal.wiki_enabled
+      )`, [id, revision])
   if (!item) return null
-  return choosePreview(splitReferences(item.body, siteOrigin, { external: true }).filter(part => part.external).map(part => part.href))
+  if (item.video_url) return socialVideo(item.video_url)
+  const document = item.rich_body && item.body?.includes('<') ? normalizeFacebookVideoDocument(item.rich_body) : item.rich_body
+  return discussionLinkPreview(item.body, document, siteOrigin)
 }

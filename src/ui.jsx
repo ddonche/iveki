@@ -31,6 +31,15 @@ export function Panel({ as: Element = 'section', className, ...props }) {
   return <Element className={className ? `card ui-panel ${className}` : 'card ui-panel'} {...props} />
 }
 
+export function StatGrid({ stats }) {
+  return <dl className="ui-stat-grid">
+    {stats.map(({ label, value, accent }) => <div className="ui-stat-tile" data-accent={accent || undefined} key={label}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>)}
+  </dl>
+}
+
 export function ContentCard({ as = 'article', className, ...props }) {
   return <Panel as={as} className={className ? `ui-content-card ${className}` : 'ui-content-card'} {...props} />
 }
@@ -69,12 +78,23 @@ export function PageJumpControls() {
   </div>
 }
 
-export function EditorActions({ alignEnd, children }) {
-  return <div className="form-actions ui-editor-actions" data-align-end={alignEnd || undefined}>{children}</div>
+export function EditorActions({ alignEnd, inline, children }) {
+  return <div className="form-actions ui-editor-actions" data-align-end={alignEnd || undefined}
+    data-inline={inline || undefined}>{children}</div>
 }
 
-export function Pill({ href, children }) {
-  return <a className="ui-pill" href={href}>{children}</a>
+export function HelpTooltip({ id, label, children }) {
+  return <>
+    <button type="button" className="ui-help-button" data-help-button hidden={!children}
+      aria-label={'Help for ' + label} aria-describedby={children ? id : undefined}>
+      <Icon name="info" size={16} />
+    </button>
+    <span className="ui-help-tooltip" id={id} role="tooltip" data-help-tooltip hidden>{children}</span>
+  </>
+}
+
+export function Pill({ href, children, ...props }) {
+  return <a className="ui-pill" href={href} {...props}>{children}</a>
 }
 
 export function Badge({ href, tone, className, ...props }) {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { portalSlugPattern, uuidPattern } from './links.js'
@@ -229,20 +230,33 @@ export function topicInput(input, { newTopic = false, previousCitations, previou
   return { title, designation, tags: forumTags(input), ...writing, citations }
 }
 
-export function publishForumTopic(db, actor, portal, category, input, siteOrigin) {
+export function publishForumTopic(db, actor, portal, categorySlug, input, siteOrigin) {
+  const key = inputText(input.submissionKey)
+  const submissionKey = uuidPattern.test(key)
+    ? createHash('sha256').update(JSON.stringify([actor.id, portal.id, key.toLowerCase()])).digest('hex')
+    : null
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'topic.create')
+    if (submissionKey) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 39557))', [submissionKey])
+      const { rows: [existing] } = await client.query(`SELECT t.content_id AS id, cat.slug AS category_slug
+        FROM iveki.forum_topics t JOIN iveki.forum_categories cat ON cat.id = t.category_id
+        WHERE t.submission_key = $1`, [submissionKey])
+      if (existing) return existing
+    }
+    const category = await findForumCategory(client, portal.id, categorySlug)
+    if (!category) throw fail(400, 'Choose a category in this forum.', 'category')
     const { title, body, tags, designation, document, citations, imageIds, linkText } = topicInput(input, { newTopic: true })
     const parent = await client.query('SELECT id FROM iveki.portals WHERE id = $1 FOR KEY SHARE', [portal.id])
     if (!parent.rowCount) throw fail(404, 'That portal could not be found.')
-    const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id)
-      VALUES ('topic', $1, $1) RETURNING id`, [actor.id])
-    const result = await client.query(`INSERT INTO iveki.forum_topics (content_id, category_id, title, body, rich_body, citations, tags, designation)
-      SELECT $1, id, $4, $5, $6, $7, $8, $9 FROM iveki.forum_categories WHERE id = $2 AND portal_id = $3`,
-    [content.id, category.id, portal.id, title, body, document && JSON.stringify(document), JSON.stringify(citations), tags, designation])
+    const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, participation_points)
+      VALUES ('topic', $1, $1, 1) RETURNING id`, [actor.id])
+    const result = await client.query(`INSERT INTO iveki.forum_topics (content_id, category_id, title, body, rich_body, citations, tags, designation, submission_key)
+      SELECT $1, id, $4, $5, $6, $7, $8, $9, $10 FROM iveki.forum_categories WHERE id = $2 AND portal_id = $3`,
+    [content.id, category.id, portal.id, title, body, document && JSON.stringify(document), JSON.stringify(citations), tags, designation, submissionKey])
     if (!result.rowCount) throw fail(404, 'That category could not be found.')
     if (imageIds.length) await attachForumImages(client, actor.id, content.id, imageIds)
     await captureProfileLinks(client, content.id, linkText, siteOrigin, { actorId: actor.id })
-    return content.id
+    return { id: content.id, category_slug: category.slug }
   })
 }

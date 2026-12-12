@@ -13,7 +13,6 @@ import { transaction } from '../src/db.js'
 import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { can, recordPrivilege, recordReputation } from '../src/policy.js'
-import { selectDiscussionNeedingReply } from '../src/social.js'
 import { starterWords } from '../src/starter-names.js'
 
 test('has 261,632 distinct two-word starter handles within the username limit', () => {
@@ -57,6 +56,46 @@ test('indexes current Wiki links and media from before the migrations', async t 
   assert.deepEqual(rows.map(row => row.target_path), ['/p/programming/wiki/ruby', '/wiki/current-link'])
   const media = await db.query('SELECT image_count, video_count FROM iveki.wiki_article_revisions WHERE content_id = $1 ORDER BY revision', [id])
   assert.deepEqual(media.rows, [{ image_count: null, video_count: null }, { image_count: 0, video_count: 1 }])
+})
+
+test('moves legacy forum trivia into its portal and preserves discussion and scores', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const directory = new URL('../migrations/', import.meta.url)
+  const upgrade = '051_portal_trivia.sql'
+  const apply = async name => postgres.exec(await readFile(new URL(name, directory), 'utf8'))
+  for (const file of (await readdir(directory)).sort()) {
+    if (/^[0-9]{3}_[a-z_]+[.]sql$/.test(file) && file < upgrade) await apply(file)
+  }
+  const { rows: [author, player] } = await postgres.query(`INSERT INTO iveki.accounts (id) VALUES ($1), ($2) RETURNING id`,
+    [randomUUID(), randomUUID()])
+  const { rows: [portal] } = await postgres.query("INSERT INTO iveki.portals (owner_id, slug, name) VALUES ($1, 'legacy-trivia', 'Legacy Trivia') RETURNING id", [author.id])
+  const { rows: [category] } = await postgres.query(`INSERT INTO iveki.forum_categories (portal_id, slug, name, accent, position)
+    VALUES ($1, 'general', 'General', 'blue', 0) RETURNING id`, [portal.id])
+  const { rows: [question, reply] } = await postgres.query(`INSERT INTO iveki.content (kind, author_id, owner_id)
+    VALUES ('topic', $1, $1), ('reply', $2, $2) RETURNING id`, [author.id, player.id])
+  const source = { style: 'numbered', sources: [{ id: randomUUID(), kind: 'book', title: 'Planet Atlas' }] }
+  await postgres.query(`INSERT INTO iveki.forum_topics (content_id, category_id, title, body, tags, citations)
+    VALUES ($1, $2, 'Legacy quiz', 'Legacy quiz', ARRAY['orbits'], $3)`, [question.id, category.id, JSON.stringify(source)])
+  await postgres.query(`INSERT INTO iveki.trivia_questions (content_id, prompt, choices, correct_choice, points)
+    VALUES ($1, 'Legacy quiz', ARRAY['A','B','C','D'], 2, 1)`, [question.id])
+  await postgres.query(`INSERT INTO iveki.trivia_attempts (question_id, account_id, choice, correct) VALUES ($1, $2, 2, true)`,
+    [question.id, player.id])
+  await postgres.query(`INSERT INTO iveki.replies (content_id, discussion_id, body) VALUES ($1, $2, 'Legacy reply')`,
+    [reply.id, question.id])
+
+  await postgres.exec('BEGIN')
+  await apply(upgrade)
+  await postgres.exec('COMMIT')
+  const { rows: [after] } = await postgres.query(`SELECT c.kind, q.portal_id, q.correct_choice, q.points, p.tags, p.citations
+    FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id JOIN iveki.posts p ON p.content_id = c.id
+    WHERE q.content_id = $1`, [question.id])
+  assert.deepEqual(after, { kind: 'post', portal_id: portal.id, correct_choice: 2, points: 1, tags: ['orbits'], citations: source })
+  assert.deepEqual((await postgres.query('SELECT correct FROM iveki.trivia_attempts WHERE question_id = $1', [question.id])).rows,
+    [{ correct: true }])
+  assert.deepEqual((await postgres.query('SELECT discussion_id FROM iveki.replies WHERE content_id = $1', [reply.id])).rows,
+    [{ discussion_id: question.id }])
+  assert.equal((await postgres.query('SELECT content_id FROM iveki.forum_topics WHERE content_id = $1', [question.id])).rows.length, 0)
 })
 
 test('upgrades legacy Sheriff placeholders to their usernames', async t => {
@@ -136,24 +175,6 @@ test('assigns readable addresses to existing Wiki articles with duplicate or res
   assert.deepEqual(byId.get(reserved), ['', 'patterns-article'])
 })
 
-test('rotates eligible posts and topics in Discover by hour', () => {
-  const start = Date.UTC(2026, 0, 1)
-  const hour = 60 * 60 * 1000
-  const discussions = [
-    { id: 'one', created_at: new Date(start) },
-    { id: 'answered', created_at: new Date(start) },
-    { id: 'two', topic_id: 'two', created_at: new Date(start) },
-    { id: 'old', created_at: new Date(start - 8 * 24 * hour) },
-    { id: 'future', created_at: new Date(start + 9 * 24 * hour) },
-  ]
-  const activity = new Map([['answered', { answered: true }], ['two', { answered: false, total: 1 }]])
-  const chosen = now => selectDiscussionNeedingReply(discussions, activity, now)?.id
-  assert.deepEqual(new Set([chosen(start), chosen(start + hour)]), new Set(['one', 'two']))
-  assert.equal(chosen(start), chosen(start + hour - 1))
-  assert.equal(chosen(start), chosen(start + 2 * hour))
-  assert.equal(selectDiscussionNeedingReply(discussions, activity, start + 8 * 24 * hour), null)
-})
-
 function notificationAction(html, message) {
   const row = html.split('<li class="notification-item"').slice(1).find(item => item.includes(message))
   const action = row?.match(/action="(\/notifications\/\d+\/open)"/)?.[1]
@@ -229,7 +250,9 @@ test('local account, authorization, profile and social workflows', async t => {
   const migrations = new URL('../migrations/', import.meta.url)
   await migrate(db, migrations)
   await migrate(db, migrations)
-  assert.equal((await db.query('SELECT name FROM iveki.migrations')).rowCount, 48)
+  const migrationFiles = (await readdir(migrations)).filter(name => /^\d{3}_[a-z_]+\.sql$/.test(name)).sort()
+  const { rows: appliedMigrations } = await db.query('SELECT name FROM iveki.migrations')
+  assert.deepEqual(appliedMigrations.map(({ name }) => name).sort(), migrationFiles)
   const directory = await mkdtemp(join(tmpdir(), 'iveki-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const origin = new URL('http://127.0.0.1')
@@ -239,13 +262,16 @@ test('local account, authorization, profile and social workflows', async t => {
   origin.port = String(server.address().port)
   t.after(() => new Promise(resolve => server.close(resolve)))
 
-  function request(path, { cookie, form, upload, crossOrigin, referer, method, accept, targetOrigin = origin } = {}) {
+  function request(path, { cookie, form, upload, crossOrigin, referer, method, accept, triviaAnswer, triviaAdvance, portalActivity, uploadType = 'image/png', targetOrigin = origin } = {}) {
     const headers = {}
     if (cookie) headers.cookie = cookie
     if (accept) headers.accept = accept
+    if (triviaAnswer) headers['X-Iveki-Trivia'] = 'answers'
+    if (triviaAdvance) headers['X-Iveki-Trivia'] = 'round'
+    if (portalActivity) headers['X-Iveki-Portal-Activity'] = 'results'
     if ((form || upload || method === 'DELETE') && crossOrigin !== null) headers.origin = crossOrigin ?? targetOrigin.origin
     if (referer) headers.referer = referer
-    if (upload) headers['content-type'] = 'image/png'
+    if (upload) headers['content-type'] = uploadType
     return fetch(new URL(path, targetOrigin), { headers, redirect: 'manual', method: method ?? (form || upload ? 'POST' : 'GET'),
       body: upload || (form && new URLSearchParams(form)) })
   }
@@ -818,6 +844,16 @@ test('local account, authorization, profile and social workflows', async t => {
       assert.deepEqual(Buffer.from(await (await request(url)).arrayBuffer()), png)
       assert.ok((await (await request('/u/alicia')).text()).includes(`src="${url}"`))
     }
+    const inDirectory = await (await request('/people?q=Alicia')).text()
+    assert.ok(inDirectory.includes('class="profile-card-banner" alt="" src="' + images.banner.url + '"'))
+    assert.ok(inDirectory.includes('src="' + images.avatar.url + '"'))
+    assert.match(inDirectory, /<h2>Alicia Example<\/h2>/)
+    const profileHtmlForCard = await (await request('/u/alicia')).text()
+    const publicDetails = html => html.match(/class="profile-card-stats"[\s\S]*?(?=<div class="profile-card-actions">)/)?.[0]
+    assert.ok(publicDetails(inDirectory))
+    assert.equal(publicDetails(inDirectory), publicDetails(profileHtmlForCard))
+    assert.doesNotMatch(inDirectory, /aria-label="Profile navigation"|data-profile-post-count/)
+    assert.match(profileHtmlForCard, /aria-label="Profile navigation"/)
     const withImages = await (await request('/u/alicia', { cookie: alice })).text()
     for (const label of ['Edit photo', 'Edit banner', 'Remove photo', 'Remove banner']) {
       assert.ok(withImages.includes(`>${label}</button>`))
@@ -905,6 +941,14 @@ test('local account, authorization, profile and social workflows', async t => {
   })
 
   await t.test('finds members and gives follow and unfollow their intended behavior', async () => {
+    const directory = await (await request('/people', { cookie: alex })).text()
+    assert.match(directory, /<h1>Members<\/h1>/)
+    assert.match(directory, /aria-label="Search members"/)
+    assert.match(directory, /aria-label="Member filters".*>All members<\/a>.*>Following<\/a>.*>New members<\/a>/s)
+    assert.match(directory, /aria-label="Follow Alicia Example"/)
+    assert.doesNotMatch(directory, /aria-label="Follow Alex Reader"|data-open-image-editor|>Edit profile<|aria-label="Profile navigation"/)
+    assert.equal((await request('/people?view=following')).headers.get('location'), '/login')
+    assert.match(await (await request('/people?view=following', { cookie: alex })).text(), /aren’t following anyone yet/)
     const results = await (await request('/people?q=Example')).text()
     assert.match(results, /href="\/u\/alicia"/)
     assert.doesNotMatch(results, /Alex Reader/)
@@ -913,7 +957,14 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await request('/u/alicia/follow', { form: {} })).status, 401)
     assert.equal((await request('/u/alex/follow', { cookie: alex, form: {} })).status, 400)
     assert.equal((await request('/u/alicia/FOLLOW/', { cookie: alex, form: {} })).status, 303)
-    assert.equal((await request('/u/alicia/follow', { cookie: alex, form: {} })).status, 303)
+    const fromDirectory = await request('/u/alicia/follow', { cookie: alex, form: { returnTo: '/people?q=Example' } })
+    assert.equal(fromDirectory.headers.get('location'), '/people?q=Example')
+    const externalReturn = await request('/u/alicia/follow', { cookie: alex, form: { returnTo: '//example.net/people' } })
+    assert.equal(externalReturn.headers.get('location'), '/u/alicia')
+    const following = await (await request('/people?view=following&q=Example', { cookie: alex })).text()
+    assert.match(following, /aria-label="Unfollow Alicia Example"/)
+    assert.match(following, /Working through ideas/)
+    assert.match(await (await request('/people?view=following&q=Alex', { cookie: alex })).text(), /No matching profiles/)
     assert.equal((await db.query('SELECT * FROM iveki.follows')).rowCount, 1)
     assert.match(await (await request('/u/alicia/followers/')).text(), /Alex Reader/)
     assert.match(await (await request('/u/alex/following/')).text(), /Alicia Example/)
@@ -939,7 +990,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const url = post.headers.get('location')
     const id = url.split('/').at(-1)
     assert.equal((await request('/posts', { cookie: alex, form: { body: 'A later public post', designation: 'opinion' } })).status, 303)
-    const discover = await (await request('/')).text()
+    const discover = await (await request('/?view=latest')).text()
     assert.match(discover, /A later public post/)
     assert.match(discover, /&lt;script&gt;example/)
     assert.match(discover, /<a href="\/\?type=quote">Quotes<\/a>/)
@@ -980,8 +1031,11 @@ test('local account, authorization, profile and social workflows', async t => {
     const fromDiscover = await request('/posts', { cookie: alex,
       form: { body: `Published from Discover. See ${url} and (${origin.origin}${url}).`, designation: 'opinion', source: 'discover' } })
     assert.equal(fromDiscover.status, 303)
-    assert.equal(fromDiscover.headers.get('location'), '/')
-    const refreshed = await (await request('/', { cookie: alex })).text()
+    assert.equal(fromDiscover.headers.get('location'), '/?view=latest')
+    const fromQuotes = await request('/posts', { cookie: alex,
+      form: { body: 'A regular post from another feed filter', designation: 'post', source: 'quote' } })
+    assert.equal(fromQuotes.headers.get('location'), '/?view=latest')
+    const refreshed = await (await request('/?view=latest', { cookie: alex })).text()
     assert.match(refreshed, /Published from Discover/)
     assert.ok(refreshed.includes(`<a href="${url}">${url}</a>`))
     assert.ok(refreshed.includes(`<a href="${url}">${origin.origin}${url}</a>`))
@@ -1008,7 +1062,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(timeline, /Published from my profile/)
     assert.match(timeline, /Published from Discover/)
     assert.ok(timeline.indexOf('Published from my profile') < timeline.indexOf('Published from Discover'))
-    assert.match(await (await request('/')).text(), /Published from my profile/)
+    assert.match(await (await request('/?view=latest')).text(), /Published from my profile/)
   })
 
   await t.test('publishes public reply branches and enforces thread boundaries and write permissions', async () => {
@@ -1161,7 +1215,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(overview.split('aria-label="View profile of Same Name"').length - 1, 2)
     assert.doesNotMatch(overview.split('</section>')[0], /View profile of Same Name/)
     const feedCard = async () => {
-      const feed = await (await request('/')).text()
+      const feed = await (await request('/?view=latest')).text()
       return feed.split(`data-post-url="${post}"`)[1].split('</article>')[0]
     }
     const card = await feedCard()
@@ -1343,6 +1397,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const edit = `${post}/reply/${branch}/edit`
     const remove = `${post}/reply/${branch}/delete`
     assert.equal((await request('/notifications')).headers.get('location'), '/login')
+    assert.equal((await request('/notifications/recent')).headers.get('location'), '/login')
     assert.equal((await request('/u/owner-social/follow', { cookie: reader, form: {} })).status, 303)
     assert.equal((await request('/u/owner-social/follow', { cookie: reader, form: {} })).status, 303)
     const inbox = async cookie => (await request('/notifications', { cookie })).text()
@@ -1352,8 +1407,17 @@ test('local account, authorization, profile and social workflows', async t => {
     const notification = notificationAction(ownerInbox, 'replied to your post.')
     const followNotice = notificationAction(ownerInbox, 'followed you.')
     assert.match(ownerInbox, /Notifications, 2 unread/)
+    assert.match(ownerInbox, /<summary class="notification-bell"/)
+    const recent = await (await request('/notifications/recent', { cookie: owner })).json()
+    assert.equal(recent.unread, 2)
+    assert.equal(notificationAction(recent.markup, 'replied to your post.'), notification)
+    assert.doesNotMatch(recent.markup, /replied to your reply/)
     assert.match(await inbox(reader), /replied to your reply/)
     assert.match(await inbox(outsider), /No notifications yet/)
+    const outsiderRecent = await (await request('/notifications/recent', { cookie: outsider })).json()
+    assert.equal(outsiderRecent.unread, 0)
+    assert.match(outsiderRecent.markup, /No notifications yet/)
+    assert.doesNotMatch(outsiderRecent.markup, /Social Reader/)
     assert.equal((await request(notification, { cookie: reader, form: {} })).headers.get('location'), '/notifications')
     assert.equal((await request(notification.replace('/open', '/delete'), { cookie: reader, form: {} })).status, 404)
     assert.match(await inbox(owner), /Notifications, 2 unread/)
@@ -1364,14 +1428,21 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await request('/notifications/clear-read', { cookie: owner, form: {}, crossOrigin: 'https://elsewhere.example' })).status, 403)
     assert.equal((await request('/notifications/clear-read', { cookie: owner, form: {} })).status, 303)
     const afterClearing = await inbox(owner)
-    assert.doesNotMatch(afterClearing, /replied to your post|Clear read/)
+    assert.doesNotMatch(afterClearing, /replied to your post/)
+    assert.match(afterClearing, /data-clear-read-notifications="true" hidden=""/)
     assert.match(afterClearing, /followed you|Notifications, 1 unread/)
     assert.equal((await request(followNotice.replace('/open', '/delete'), { cookie: owner, form: {} })).status, 303)
     assert.equal((await request('/u/owner-social/follow', { cookie: reader, form: {} })).status, 303)
     assert.match(await inbox(owner), /No notifications yet/)
     assert.doesNotMatch(await inbox(owner), /Notifications, \d+ unread|data-unread=/)
     assert.match(await inbox(reader), /Notifications, 1 unread/)
+    const read = await request('/notifications/read', { cookie: reader, form: {}, accept: 'application/json' })
+    assert.equal(read.status, 200)
+    assert.deepEqual(await read.json(), { unread: 0 })
     assert.equal((await request('/notifications/read', { cookie: reader, form: {} })).status, 303)
+    const recentAfterRead = await (await request('/notifications/recent', { cookie: reader })).json()
+    assert.equal(recentAfterRead.unread, 0)
+    assert.doesNotMatch(recentAfterRead.markup, /data-unread=/)
     assert.doesNotMatch(await inbox(reader), /Notifications, \d+ unread|data-unread=/)
     assert.equal((await request('/u/owner-social/unfollow', { cookie: reader, form: {} })).status, 303)
     assert.doesNotMatch(await inbox(owner), /followed you/)
@@ -1475,7 +1546,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(await saved(reader), /A post to save privately/)
   })
 
-  await t.test('features a recent post or forum topic that needs a reply on the first Discover page', async t => {
+  await t.test('ranks Hot Content by recent public engagement and keeps the reply filters', async t => {
     const { cookie: author } = await fixture('discover-writer', 'Discover Writer')
     const { cookie: reader } = await fixture('discover-reader', 'Discover Reader')
     const posts = []
@@ -1489,44 +1560,66 @@ test('local account, authorization, profile and social workflows', async t => {
     const ids = posts.map(post => post.split('/').at(-1))
     await db.query(`UPDATE iveki.content c SET created_at = now() - (22 - seed.position) * interval '1 millisecond'
       FROM unnest($1::uuid[]) WITH ORDINALITY AS seed(id, position) WHERE c.id = seed.id`, [ids])
-    const featured = posts[2]
+    const [hot, liked, unreplied] = posts
+    const { cookie: secondReader } = await fixture('discover-voter', 'Discover Voter')
+    await db.query("UPDATE iveki.content SET created_at = now() - interval '21 days' WHERE id = $1", [ids[0]])
     const reply = async (post, cookie, body, parentId = '') => {
       const response = await request(`${post}/replies`, { cookie, form: { body, parentId }, accept: 'application/json' })
       assert.equal(response.status, 201)
       return (await response.json()).id
     }
     for (const post of posts.slice(3)) await reply(post, reader, 'An answer from another member.')
-    await reply(featured, author, 'A self-reply.')
-    const hiddenRoot = await reply(featured, author, 'Root of a private branch.')
-    await reply(featured, reader, 'An answer in the private branch.', hiddenRoot)
+    await reply(hot, reader, 'A new contribution to an older discussion.')
+    const like = (post, cookie) => request('/content/' + post.split('/').at(-1) + '/like',
+      { cookie, form: { active: '1' }, accept: 'application/json' })
+    assert.equal((await like(hot, secondReader)).status, 200)
+    assert.equal((await like(liked, secondReader)).status, 200)
+    await reply(unreplied, author, 'A self-reply.')
+    const hiddenRoot = await reply(unreplied, author, 'Root of a private branch.')
+    await reply(unreplied, reader, 'An answer in the private branch.', hiddenRoot)
     await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [hiddenRoot])
 
     const highlight = /data-needs-reply=""/
     const cards = html => [...html.matchAll(/data-post-url="([^"]+)"/g)].map(([, path]) => path)
+    const needsReply = async () => (await request('/?filter=needs-reply')).text()
     const first = await (await request('/')).text()
-    assert.equal([...first.matchAll(/data-needs-reply=""/g)].length, 1)
-    assert.deepEqual(cards(first), [featured, ...posts.slice(3).reverse()])
-    assert.match(first, /Needs a reply/)
-    assert.doesNotMatch(await (await request('/', { cookie: author })).text(), highlight)
+    assert.doesNotMatch(first, highlight)
+    const firstCards = cards(first)
+    assert.ok(firstCards.includes(hot), 'old discussions with recent engagement can make the first page')
+    assert.ok(firstCards.includes(posts.at(-1)))
+    assert.ok(firstCards.indexOf(hot) < firstCards.indexOf(posts.at(-1)))
+    assert.ok(!firstCards.includes(unreplied))
+    assert.match(first, /href="\/\?view=latest">Latest<\/a>/)
+    const latest = await (await request('/?view=latest')).text()
+    assert.equal(cards(latest)[0], posts.at(-1))
+    assert.ok(cards(latest).includes(unreplied))
+    assert.match(first, /href="\/\?filter=needs-reply">Needs a reply<\/a>/)
+    assert.match(first, /href="\/\?type=question&amp;filter=unanswered">Unanswered<\/a>/)
+    assert.ok(cards(await needsReply()).includes(unreplied))
+    assert.ok(!cards(await needsReply()).includes(posts.at(-1)))
     const older = first.match(/href="(\/\?before=[^"]+)"/)?.[1]
     assert.ok(older)
-    assert.ok(decodeURIComponent(older).endsWith(`|${ids[2]}`))
-    const second = await (await request(older)).text()
-    assert.deepEqual(cards(second).slice(0, 2), posts.slice(0, 2).reverse())
-    assert.ok(!cards(second).includes(featured))
-    assert.doesNotMatch(second, highlight)
-    assert.doesNotMatch(await (await request('/?type=opinion')).text(), highlight)
-    assert.doesNotMatch(await (await request('/following', { cookie: author })).text(), highlight)
-    assert.doesNotMatch(await (await request('/u/discover-writer', { cookie: author })).text(), highlight)
+    assert.match(decodeURIComponent(older), /before=hot\|/)
+    const cardPages = []
+    let page = first
+    for (let step = 0; step < 3; step++) {
+      cardPages.push(...cards(page))
+      const next = page.match(/href="(\/\?before=[^"]+)"/)?.[1]
+      if (!next) break
+      page = await (await request(next)).text()
+    }
+    assert.equal(new Set(cardPages).size, cardPages.length)
+    assert.ok(cardPages.includes(liked))
+    assert.ok(!cardPages.includes(unreplied), 'author replies and private activity do not make a discussion hot')
+    assert.ok(cardPages.indexOf(hot) < cardPages.indexOf(liked), 'a reply carries more weight than a like')
+    assert.doesNotMatch(page, highlight)
 
-    const answer = await reply(featured, reader, 'A public answer.')
-    const thread = await (await request(`${featured}/replies`, { cookie: author })).text()
+    const answer = await reply(unreplied, reader, 'A public answer.')
+    const thread = await (await request(`${unreplied}/replies`, { cookie: author })).text()
     assert.match(thread, /data-discussion-answered=""/)
-    const answered = await (await request('/')).text()
-    assert.doesNotMatch(answered, highlight)
-    assert.deepEqual(cards(answered), posts.slice(2).reverse())
-    assert.equal((await request(`${featured}/reply/${answer}/delete`, { cookie: reader, form: {} })).status, 303)
-    assert.match(await (await request('/')).text(), highlight)
+    assert.ok(!cards(await needsReply()).includes(unreplied))
+    assert.equal((await request(`${unreplied}/reply/${answer}/delete`, { cookie: reader, form: {} })).status, 303)
+    assert.ok(cards(await needsReply()).includes(unreplied))
 
     const portal = '/p/first-reply-workshop'
     assert.equal((await request('/portals/new', { cookie: author, form: { name: 'First Reply Workshop' } })).status, 303)
@@ -1545,11 +1638,13 @@ test('local account, authorization, profile and social workflows', async t => {
     const topic = created.headers.get('location')
     topicId = topic.split('/').at(-1)
     topicReplies.push(await reply(topic, author, 'A self-reply in a forum topic.'))
-    const home = await (await request('/')).text()
-    assert.ok(home.includes(`data-forum-topic="${topicId}"><p class="needs-reply" data-needs-reply=""`))
-    assert.equal([...home.matchAll(/data-needs-reply=""/g)].length, 1)
+    const topicCard = `data-forum-topic="${topicId}"`
+    assert.ok((await needsReply()).includes(topicCard))
     topicReplies.push(await reply(topic, reader, 'The first reply from another account.'))
-    assert.doesNotMatch(await (await request('/')).text(), highlight)
+    const home = await (await request('/')).text()
+    assert.ok(home.includes(topicCard))
+    assert.doesNotMatch(home, highlight)
+    assert.ok(!(await needsReply()).includes(topicCard))
   })
 
   await t.test('reposts and quotes public posts while keeping Following ordered, deduplicated, and pageable', async () => {
@@ -1953,6 +2048,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const create = name => request('/portals/new', { cookie: writer.cookie, form: { name, description: 'Plants and growing tips.', portalType: 'community' } })
     const portalsFeed = '/following/portals'
     const readerPage = async path => (await request(path, { cookie: reader.cookie })).text()
+    const readerFeed = async path => (await readerPage(path)).split('<section aria-labelledby="feed-title" class="feed">')[1]
     const profile = '/u/activity-creator'
     const post = await request('/posts', { cookie: writer.cookie,
       form: { body: 'A personal post from the portal founder.', designation: 'opinion' } })
@@ -1964,9 +2060,28 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(field.status, 303)
     const gardenPath = garden.headers.get('location')
     const fieldPath = field.headers.get('location')
-    assert.match(await readerPage('/'), /<a href="\/portals\?view=joined">0 joined<\/a>/)
+    assert.match(await readerPage('/'), /<a href="\/portals\?view=joined" data-joined-portal-count="">0 joined<\/a>/)
     assert.match(await readerPage('/'), /href="\/saved"[^>]*>.*Bookmarks<\/a>/)
-    assert.match(await readerPage('/'), /id="recommended-portals">Recommended Portals<\/h2>/)
+    const shownPortals = html => [...html.matchAll(/class="home-portal-link" href="([^"]+)"/g)].map(match => match[1])
+    const initialMarkup = await readerPage('/')
+    assert.match(initialMarkup, /id="home-portals">Portals<\/h2>/)
+    assert.match(initialMarkup, /data-home-portal-tab="new" aria-current="true">New/)
+    assert.deepEqual(shownPortals(initialMarkup).slice(0, 2), [fieldPath, gardenPath])
+    const mine = await (await request('/portals/sidebar?view=created', { cookie: writer.cookie })).text()
+    assert.deepEqual(shownPortals(mine), [fieldPath, gardenPath])
+    assert.doesNotMatch(mine, /data-follow-portal/)
+    assert.match(await readerPage('/portals/sidebar?view=created'), /You haven’t created any portals yet/)
+    for (const view of ['created', 'joined']) {
+      assert.equal((await request('/portals/sidebar?view=' + view)).headers.get('location'), '/login')
+    }
+    const guest = await (await request('/')).text()
+    assert.doesNotMatch(guest, /data-home-portal-tab="(?:created|joined)"/)
+    const official = shownPortals(await readerPage('/portals/sidebar?view=official'))
+    const secondPage = shownPortals(await readerPage('/portals/sidebar?view=official&after=' + official.at(-1).split('/').at(-1)))
+    assert.equal(official.length, 8)
+    assert.equal(secondPage.length, 8)
+    assert.equal(new Set([...official, ...secondPage]).size, 16)
+    assert.doesNotMatch(official.join(' '), /garden-club|field-club/)
     const createdPortals = await (await request('/portals?view=created', { cookie: writer.cookie })).text()
     assert.match(createdPortals, /Created portals/)
     assert.match(createdPortals, /p\/garden-club/)
@@ -2013,8 +2128,11 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await readerPage(forumPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
     assert.match(await readerPage(gardenPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
     assert.match(await readerPage(gardenPath), /Members<\/span><span class="profile-card-count">2<\/span>/)
-    assert.match(await readerPage('/'), /<a href="\/portals\?view=joined">1 joined<\/a>/)
+    assert.match(await readerPage('/'), /<a href="\/portals\?view=joined" data-joined-portal-count="">1 joined<\/a>/)
     assert.match(await readerPage('/portals?view=joined'), /p\/garden-club/)
+    const joined = await readerPage('/portals/sidebar?view=joined')
+    assert.deepEqual(shownPortals(joined), [gardenPath])
+    assert.match(joined, /aria-pressed="true" aria-label="Leave p\/garden-club"/)
     assert.doesNotMatch(await readerPage('/portals?view=joined'), /p\/field-club/)
     assert.match(await readerPage(gardenPath), /href="\/u\/activity-reader"[^>]*aria-label="Portal Reader"/)
     assert.match(await readerPage(`${gardenPath}/members`), /class="person" href="\/u\/activity-reader"/)
@@ -2036,33 +2154,33 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(ownerPreview, /portal-preview-joined">Joined/)
     assert.doesNotMatch(ownerPreview, /\/unfollow/)
     assert.doesNotMatch(await (await request(previewPath)).text(), /data-follow-label|portal-preview-joined/)
-    const portalOnly = await readerPage(portalsFeed)
+    const portalOnly = await readerFeed(portalsFeed)
     assert.match(portalOnly, /href="\/following\/portals" aria-current="page">Portals/)
     assert.match(portalOnly, /Portal Founder<\/a> created the <a class="ui-card-title" href="\/p\/garden-club" data-portal-preview="garden-club">p\/garden-club<\/a> portal/)
     assert.doesNotMatch(portalOnly, /A personal post|p\/field-club/)
     assert.ok(portalOnly.includes(`src="${gardenImage}"`))
     assert.ok(portalOnly.includes(`data-follow-portal="${gardenRow.id}"`))
     assert.match(portalOnly, /aria-label="Leave p\/garden-club"/)
-    assert.doesNotMatch(await readerPage('/following'), /p\/garden-club|A personal post|p\/field-club/)
+    assert.doesNotMatch(await readerFeed('/following'), /p\/garden-club|A personal post|p\/field-club/)
     assert.equal((await change(profile, true)).status, 303)
     assert.equal((await change(fieldPath, true)).status, 303)
-    const combined = await readerPage('/following')
+    const combined = await readerFeed('/following')
     assert.equal([...combined.matchAll(/data-portal-activity=/g)].length, 2)
     assert.match(combined, /<article class="[^"]*\bui-content-card\b[^"]*\bpost-card\b/)
     assert.match(combined, /<article class="[^"]*\bui-content-card\b[^"]*\bportal-activity\b/)
     assert.ok(combined.indexOf('p/garden-club') < combined.indexOf('A personal post'))
     assert.ok(combined.indexOf('A personal post') < combined.indexOf('p/field-club'))
-    const followed = await readerPage(portalsFeed)
+    const followed = await readerFeed(portalsFeed)
     assert.doesNotMatch(followed, /A personal post/)
     assert.ok(followed.indexOf('p/garden-club') < followed.indexOf('p/field-club'))
-    let discover = await readerPage('/')
+    let discover = await readerFeed('/?view=latest')
     assert.match(discover, /data-portal-activity=/)
     const seen = new Set()
     while (!discover.includes(`src="${gardenImage}"`)) {
-      const more = discover.match(/href="(\/\?before=[^"]+)"/)?.[1]
+      const more = discover.match(/href="(\/\?view=latest&amp;before=[^"]+)"/)?.[1].replaceAll('&amp;', '&')
       assert.ok(more && !seen.has(more))
       seen.add(more)
-      discover = await readerPage(more)
+      discover = await readerFeed(more)
     }
     assert.ok(discover.includes(`src="${gardenImage}"`))
     assert.match(discover, /p\/garden-club/)
@@ -2073,31 +2191,31 @@ test('local account, authorization, profile and social workflows', async t => {
       SELECT 'post', $1, $1, now() - interval '2 minutes' + s * interval '1 millisecond'
       FROM generate_series(1, 19) s RETURNING id
     ) INSERT INTO iveki.posts (content_id, designation, body) SELECT id, 'opinion', 'Page boundary post' FROM added`, [writer.id])
-    const first = await readerPage('/following')
+    const first = await readerFeed('/following')
     const cursor = first.match(/href="(\/following\?before=[^"]+)"/)?.[1]
     assert.ok(cursor)
     assert.match(first, /p\/garden-club/)
     assert.doesNotMatch(first, /A personal post|p\/field-club/)
-    const next = await readerPage(cursor)
+    const next = await readerFeed(cursor)
     assert.match(next, /A personal post/)
     assert.match(next, /p\/field-club/)
     assert.doesNotMatch(next, /p\/garden-club|Page boundary post/)
 
     const unfollowed = await change(gardenPath, false, { accept: 'application/json' })
     assert.equal(unfollowed.status, 200)
-    assert.deepEqual(await unfollowed.json(), { following: false, allowed: true, followsCreator: true, members: 1 })
+    assert.deepEqual(await unfollowed.json(), { following: false, allowed: true, followsCreator: true, members: 1, joinedPortals: 1 })
     assert.match(await readerPage(gardenPath), /Members<\/span><span class="profile-card-count">1<\/span>/)
     assert.doesNotMatch(await readerPage(`${gardenPath}/members`), /class="person" href="\/u\/activity-reader"/)
     assert.match(await readerPage(previewPath), /data-follow-label="true">Join<\/span>/)
-    assert.doesNotMatch(await readerPage(portalsFeed), /p\/garden-club/)
-    assert.match(await readerPage('/following'), /p\/garden-club/)
+    assert.doesNotMatch(await readerFeed(portalsFeed), /p\/garden-club/)
+    assert.match(await readerFeed('/following'), /p\/garden-club/)
     assert.equal((await change(profile, false)).status, 303)
-    assert.doesNotMatch(await readerPage('/following'), /p\/garden-club/)
+    assert.doesNotMatch(await readerFeed('/following'), /p\/garden-club/)
     assert.equal((await change(gardenPath, true)).status, 303)
     assert.equal((await request(`${gardenPath}/delete`, { cookie: writer.cookie, form: { portalId: gardenRow.id } })).status, 303)
     assert.equal((await request(previewPath)).status, 404)
     assert.equal((await request(`${gardenPath}/members`)).status, 404)
-    assert.doesNotMatch(await readerPage(portalsFeed), /p\/garden-club/)
+    assert.doesNotMatch(await readerFeed(portalsFeed), /p\/garden-club/)
     assert.doesNotMatch(await (await request(profile)).text(), /p\/garden-club/)
     assert.equal((await db.query('SELECT portal_id FROM iveki.portal_follows WHERE portal_id = $1', [gardenRow.id])).rowCount, 0)
   })
@@ -2156,7 +2274,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await page(category), /A workshop question/)
     assert.doesNotMatch(await page(`${forum}/events`), /A workshop question/)
     const card = html => html.match(new RegExp(`<article[^>]*data-forum-topic="${id}"[^>]*>[\\s\\S]*?<\\/article>`))?.[0] ?? ''
-    const ownerDiscover = await page('/', owner)
+    const ownerDiscover = await page('/?view=latest', owner)
     const discoverCard = card(ownerDiscover)
     assert.match(discoverCard, /class="[^"]*\bui-content-card\b[^"]*\bforum-topic-card\b/)
     assert.ok(discoverCard.includes(`class="ui-card-title" href="${topic}"`))
@@ -2166,7 +2284,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(discoverCard, /aria-label="Joined p\/forum-workshop"/)
     assert.doesNotMatch(ownerDiscover, /aria-label="(?:Join|Leave) p\/forum-workshop"/)
     assert.match(ownerDiscover, /aria-label="Join p\/forum-elsewhere"/)
-    assert.match(card(await page('/', reader)), /aria-label="Join p\/forum-workshop"/)
+    assert.match(card(await page('/?view=latest', reader)), /aria-label="Join p\/forum-workshop"/)
     assert.match(discoverCard, /data-compose-reply/)
     assert.match(discoverCard, /aria-label="Bookmark topic"/)
     const forumCard = card(await page(forum, owner))
@@ -2187,7 +2305,7 @@ test('local account, authorization, profile and social workflows', async t => {
     for (const action of ['follow', 'unfollow']) {
       const response = await send(`${portal}/${action}`, owner, {}, 'application/json')
       assert.equal(response.status, 200)
-      assert.deepEqual(await response.json(), { following: true, allowed: false, followsCreator: false, members: 1 })
+      assert.deepEqual(await response.json(), { following: true, allowed: false, followsCreator: false, members: 1, joinedPortals: 0 })
     }
     assert.equal((await db.query('SELECT portal_id FROM iveki.portal_follows WHERE account_id = $1', [owner.id])).rowCount, 0)
     assert.doesNotMatch(await page('/following/portals', reader), /A workshop question/)
@@ -2459,7 +2577,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await request(nextTopics.replace('/craft', '/CRAFT'))).headers.get('location'), nextTopics)
     const first = await html(portal)
     assert.equal([...first.matchAll(/data-portal-feed-event=/g)].length, 20)
-    const next = first.match(/href="([^" ]+)">Older activity</)?.[1]
+    const next = first.match(/href="([^" ]+)"[^>]*>Older activity</)?.[1]
     assert.ok(next)
     const cursorId = new URL(next, origin).searchParams.get('before').split('|')[1]
     assert.ok(first.includes(`/topic/${cursorId}`))
@@ -2472,6 +2590,11 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(older, /Nested reply in the feed/)
     assert.doesNotMatch(older, /Recent activity/)
     assert.equal((await request(next.replace('activity-workshop', 'ACTIVITY-WORKSHOP'))).headers.get('location'), next.split('#')[0])
+    const forumFirst = await html(portal + '?filter=forum')
+    const forumNext = forumFirst.match(/href="([^"]+)"[^>]*>Older activity<\/a>/)?.[1].replaceAll('&amp;', '&')
+    assert.ok(forumNext?.includes('filter=forum'))
+    assert.match(await html(forumNext), /A public workshop topic/)
+    assert.equal((await request(forumNext.replace('activity-workshop', 'ACTIVITY-WORKSHOP'))).headers.get('location'), forumNext.split('#')[0])
     await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [topicId])
     assert.doesNotMatch(await html(portal, reader), /A public workshop topic|Nested reply in the feed/)
     assert.doesNotMatch(await html(forum, reader), /A public workshop topic/)
@@ -2539,7 +2662,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.ok(rendered.includes(`href="${url}" data-enlarge-image=""`))
     assert.match(rendered, /#getting-started/)
     assert.match(rendered, /href="\/u\/[0-9a-f-]+">@rich-forum-reader/)
-    for (const path of [portal, forum, category, '/']) {
+    for (const path of [portal, forum, category, '/?view=latest']) {
       const listing = await (await request(path)).text()
       assert.match(listing, /\/assets\/post-expansion\.js/)
       assert.match(listing, /data-expandable-post/)
@@ -2561,9 +2684,14 @@ test('local account, authorization, profile and social workflows', async t => {
 
     const edits = await (await request(`${topic}/edit`, { cookie: writer.cookie })).text()
     assert.ok(edits.includes(url) && edits.includes('getting-started'))
-    const replyUpload = await request('/forum-images/reply', { cookie: reader.cookie, upload: png })
+    const gif = Buffer.from('R0lGODlhAgACAIEAAOsmSwAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFQAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBFQABACwAAAAAAgACAIEecvQAAAAAAAAAAAAIBgABCAQQEAA7', 'base64')
+    const uploadGif = (upload, uploadType) => request('/forum-images/reply', { cookie: reader.cookie, upload, uploadType })
+    assert.equal((await uploadGif(png, 'image/gif')).status, 400)
+    assert.equal((await uploadGif(gif, 'image/png')).status, 400)
+    const replyUpload = await uploadGif(gif, 'image/gif')
     assert.equal(replyUpload.status, 201)
     const { url: replyImage } = await replyUpload.json()
+    assert.equal((await request(replyImage)).status, 404)
     const reply = await send(`${topic}/replies`, reader,
       { richBody: doc(paragraph(text('Styled reply', { type: 'italic' })), imageNode(replyImage)) }, 'application/json')
     assert.equal(reply.status, 201)
@@ -2571,6 +2699,10 @@ test('local account, authorization, profile and social workflows', async t => {
     const replies = await (await request(`${topic}/replies`)).text()
     assert.match(replies, /<em>Styled reply<\/em>/)
     assert.ok(replies.includes(`href="${replyImage}" data-enlarge-image=""`))
+    const publishedGif = await request(replyImage)
+    assert.equal(publishedGif.status, 200)
+    assert.equal(publishedGif.headers.get('content-type'), 'image/gif')
+    assert.deepEqual(Buffer.from(await publishedGif.arrayBuffer()), gif)
     assert.equal((await send(`${topic}/reply/${replyId}/edit`, reader,
       { richBody: doc(paragraph(text('Edited reply', { type: 'underline' }))) }, 'application/json')).status, 204)
     assert.match(await (await request(topic)).text(), /<u>Edited reply<\/u>/)
@@ -2736,7 +2868,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(named.headers.get('location'), '/u/book-reader')
     assert.equal((await visit(permanent)).headers.get('location'), '/u/book-reader')
     assert.equal((await visit(starter)).status, 404)
-    assert.ok((await (await visit('/')).text()).includes(`(${reference('u/book-reader')}).`))
+    assert.ok((await (await visit('/?view=latest')).text()).includes(`(${reference('u/book-reader')}).`))
     assert.equal((await visit('/settings/profile', signedForm({ displayName: 'SSO Book Reader', username: 'new-reader' })))
       .headers.get('location'), '/u/new-reader')
     assert.equal((await visit(permanent)).headers.get('location'), '/u/new-reader')
@@ -2940,11 +3072,33 @@ test('local account, authorization, profile and social workflows', async t => {
     const hidden = (await publish(author, { body: youtube, designation: 'opinion', hidePreview: '1' })).headers.get('location')
     assert.doesNotMatch(await (await request(hidden)).text(), /data-youtube-video/)
 
+    const draftPreview = '/link-preview/draft'
     const external = 'http://127.0.0.1/private'
+    const previewForm = { href: external }
+    assert.equal((await request(draftPreview, { form: previewForm })).status, 401)
+    assert.equal((await request(draftPreview, { cookie: author.cookie, form: previewForm, crossOrigin: 'https://elsewhere.example' })).status, 403)
+    assert.equal((await request(draftPreview, { cookie: author.cookie, form: { href: new URL(post, origin).href } })).status, 404)
+    const draft = await request(draftPreview, { cookie: author.cookie, form: previewForm })
+    assert.equal(draft.status, 200)
+    const draftCard = await draft.text()
+    assert.match(draftCard, /class="post-link-preview"/)
+    assert.ok(draftCard.includes(`href="${external}"`))
+    assert.doesNotMatch(draftCard, /<img|post-link-description/)
+    assert.equal((await request(draftPreview + '/image', { cookie: author.cookie, form: previewForm })).status, 404)
+    const draftVideo = await request(draftPreview, { cookie: author.cookie, form: { href: youtube } })
+    assert.match(await draftVideo.text(), /data-youtube-video="M7lc1UVf-VE"/)
     const link = (await publish(author, { body: external, designation: 'opinion' })).headers.get('location')
     const linkId = link.split('/').at(-1)
+    const linkMarkup = await (await request(link)).text()
+    assert.equal(linkMarkup.split(`href="${external}"`).length - 1, 1)
     const preview = await request(`/link-preview/${linkId}`)
     assert.deepEqual(await preview.json(), { href: external })
+    const publishedCard = await request(`/link-preview/${linkId}`, { accept: 'text/html' })
+    assert.equal(await publishedCard.text(), draftCard)
+    const hiddenLink = await publish(author, { body: external, designation: 'opinion', hidePreview: '1' })
+    const hiddenPage = await (await request(hiddenLink.headers.get('location'))).text()
+    assert.ok(hiddenPage.includes(`href="${external}"`))
+    assert.doesNotMatch(hiddenPage, /class="post-link-preview"/)
     await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [linkId])
     assert.equal((await request(`/link-preview/${linkId}`)).status, 404)
   })
@@ -3469,7 +3623,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await request(article)).status, 200)
   })
 
-  await t.test('discusses Wiki articles and lets only issue openers resolve or reopen them', async () => {
+  await t.test('lets issue openers and site administrators resolve or reopen Wiki and forum issues', async t => {
     const owner = await fixture('wiki-issue-owner', 'Issue Owner')
     const opener = await fixture('wiki-issue-opener', 'Issue Opener')
     const read = async (path, actor) => (await request(path, { cookie: actor?.cookie })).text()
@@ -3527,7 +3681,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.ok((await read(issue)).includes(`href="${article}/history/1"`))
     assert.match(await read(discussion), /Resolved/)
     assert.doesNotMatch(await read(`${discussion}?filter=needs-reply`), /Missing image/)
-    for (const path of [portal, '/', '/following/portals']) {
+    for (const path of [portal, '/?view=latest', '/following/portals']) {
       const feed = await read(path, owner)
       assert.ok(feed.includes(`href="${issue}">Missing image`))
       assert.ok(feed.includes(`href="${discussion}">Image guide discussion`))
@@ -3581,8 +3735,23 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal(topic.status, 303)
     const topicPath = topic.headers.get('location')
     assert.match(await read(topicPath, opener), /Resolve issue/)
-    assert.equal((await send(`${topicPath}/resolve`, opener, { note: 'Fixed.' })).status, 303)
+    assert.doesNotMatch(await read(topicPath, owner), /Resolve issue/)
+    assert.equal((await send(`${topicPath}/resolve`, owner, { note: 'Portal owner request.' })).status, 403)
+
+    const adminOrigin = new URL('http://127.0.0.1')
+    const adminServer = createApp({ db, store, env: { IVEKI_SUPER_ADMIN_ID: owner.id }, origin: adminOrigin }).listen(0, '127.0.0.1')
+    await once(adminServer, 'listening')
+    adminOrigin.port = String(adminServer.address().port)
+    t.after(() => new Promise(resolve => adminServer.close(resolve)))
+    const asAdmin = (path, form) => request(path, { targetOrigin: adminOrigin, cookie: owner.cookie, form })
+    assert.match(await (await asAdmin(topicPath)).text(), /Resolve issue/)
+    assert.equal((await asAdmin(`${topicPath}/resolve`, { note: 'Fixed by a site administrator.' })).status, 303)
     assert.match(await read(`${portal}/forum`), /class="ui-badge issue-status" data-tone="success"[^>]*>Resolved/)
+    assert.match(await read(topicPath, opener), /Fixed by a site administrator\./)
+    assert.match(await (await asAdmin(topicPath)).text(), /Reopen issue/)
+    assert.equal((await send(`${topicPath}/reopen`, owner, {})).status, 403)
+    assert.equal((await asAdmin(`${topicPath}/reopen`, {})).status, 303)
+    assert.match(await read(topicPath, opener), /Resolve issue/)
     const question = await send('/posts', opener, { body: 'Why do images compress?', designation: 'question' })
     assert.equal((await send(`${question.headers.get('location')}/resolve`, opener)).status, 404)
   })
@@ -4796,8 +4965,9 @@ test('local account, authorization, profile and social workflows', async t => {
     const helperContribHtml = await htmlAs(helper, '/u/contrib-helper/contributions')
     assert.match(helperContribHtml, /Wiki Contribution Points/)
     assert.match(helperContribHtml, /Wind Instruments/)
-    assert.match(helperContribHtml, /<strong>16<\/strong><span>Points<\/span>/)
-    assert.match(helperContribHtml, /<strong>2<\/strong><span>Introductions<\/span>/)
+    const contributionGrid = helperContribHtml.match(/<dl class="ui-stat-grid">([^]*?)<\/dl>/)[1]
+    assert.match(contributionGrid, /<dt>Points<\/dt><dd>16<\/dd>/)
+    assert.match(contributionGrid, /<dt>Introductions<\/dt><dd>2<\/dd>/)
 
     // Inoran Digital Economy: helper earned 0.010 (infobox) + 0.050 (short intro) + 0.100 (long intro) = 0.160 IM from National Treasury
     const bankHtml = await htmlAs(helper, '/bank')
@@ -4997,6 +5167,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     // System steward account is excluded from human people search and @mention suggestions
     assert.doesNotMatch(await htmlAs(null, '/people?q=iveki'), /href="\/u\/iveki"/)
+    assert.doesNotMatch(await htmlAs(null, '/people'), /href="\/u\/iveki"/)
     const mentions = await (await request('/mentions/suggestions?q=ive', { cookie: member.cookie })).json()
     assert.ok(!mentions.some(entry => entry.username === 'iveki'))
   })
@@ -5428,6 +5599,747 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await draft.text(), /My private saved work/)
     assert.equal((await send(draftPath, { ...staged, draftVersion: '1' })).headers.get('location'), current)
     assert.match(await (await request(current)).text(), /My private saved work/)
+  })
+
+  await t.test('publishes and plays trivia, keeps answer keys private, and imports as site admin', async t => {
+    const author = await fixture('trivia-author', 'Trivia Author')
+    const player = await fixture('trivia-player', 'Trivia Player')
+    const other = await fixture('trivia-guest', 'Another Player')
+    const read = async (path, user) => (await request(path, { cookie: user?.cookie })).text()
+    const send = (path, user, form) => request(path, { cookie: user?.cookie, form })
+    const submissionKey = randomUUID()
+    const form = new URLSearchParams({ prompt: 'Which planet is closest to the Sun?', correct: '0', submissionKey })
+    const answers = ['Mercury', 'Venus', 'Earth', 'Mars']
+    for (const text of answers) form.append('choices', text)
+
+    for (const page of ['/', '/following', '/u/trivia-author']) {
+      const html = await read(page, author)
+      assert.match(html, /<option[^>]*data-composer-mode="trivia"[^>]*>/)
+      assert.match(html, /<fieldset\b(?=[^>]*\bdata-trivia-fields=)(?=[^>]*\bhidden="")(?=[^>]*\bdisabled="")[^>]*>/)
+      assert.match(html, /\/assets\/trivia\.js/)
+    }
+    assert.doesNotMatch(await read('/'), /data-composer-mode="trivia"/)
+    const mine = '/trivia/mine'
+    const signedOut = await request(mine)
+    assert.equal(signedOut.status, 303)
+    assert.equal(signedOut.headers.get('location'), '/login')
+    assert.doesNotMatch(await read('/trivia'), /href="\/trivia\/mine"/)
+    assert.match(await read('/trivia', author), /href="\/trivia\/mine">My Questions/)
+    const citationToolbar = /class="media-tools"[^>]*aria-label="Editor tools"[^>]*>(?:(?!<\/div>).)*data-toggle-sources=[^>]*aria-label="Add citation"/s
+    const postComposer = await read('/', author)
+    assert.match(postComposer, citationToolbar)
+    assert.match(await read('/trivia/new', author), citationToolbar)
+    const typeChoices = postComposer.match(/aria-label="Post type">([^]*?)<\/select>/)[1]
+    assert.deepEqual([...typeChoices.matchAll(/data-composer-mode="([^"]+)"/g)].map(match => match[1]), ['post', 'question', 'quote', 'trivia'])
+    assert.doesNotMatch(typeChoices, /data-toggle-sources|data-add-image|data-emoji-picker/)
+    assert.match(await read('/quests', author), /href="\/trivia\/new">/)
+    assert.equal((await send('/trivia/new', undefined, form)).status, 401)
+    const invalid = new URLSearchParams(form)
+    invalid.delete('correct')
+    assert.equal((await send('/trivia/new', author, invalid)).status, 400)
+    const inline = new URLSearchParams(form)
+    inline.set('designation', 'trivia')
+    inline.set('body', inline.get('prompt'))
+    inline.delete('prompt')
+    const badInline = new URLSearchParams(inline)
+    badInline.delete('correct')
+    const submitInline = form => request('/posts', { cookie: author.cookie, form, accept: 'application/json' })
+    const invalidInline = await submitInline(badInline)
+    assert.equal(invalidInline.status, 400)
+    assert.match((await invalidInline.json()).message, /Mark one answer as correct/)
+    const sourceUrl = 'https://example.org/planet-reference'
+    const citations = JSON.stringify({ style: 'numbered', sources: [
+      { id: randomUUID(), kind: 'web', title: 'Planet Reference', url: sourceUrl },
+    ] })
+    inline.set('citations', citations)
+    inline.set('tags', 'Outer Space, Outer Space, #orbits')
+    const published = await submitInline(inline)
+    assert.equal(published.status, 201)
+    const { location } = await published.json()
+    assert.match(location, /^\/post\/[a-f0-9-]{36}$/)
+    const id = location.split('/').at(-1)
+    const path = '/trivia/' + id
+    const publishedPost = await read(location, author)
+    assert.equal(publishedPost.split('data-content-sources="' + id + '"').length, 2)
+    for (const page of [location, path, '/trivia']) {
+      assert.doesNotMatch(await read(page, player), /Planet Reference|planet-reference|data-content-sources/)
+      assert.doesNotMatch(await read(page), /Planet Reference|planet-reference|data-content-sources/)
+    }
+    assert.ok(publishedPost.includes(sourceUrl))
+    assert.match(publishedPost, /Which planet is closest to the Sun\?/)
+    assert.equal((await send('/trivia/new', author, form)).headers.get('location'), path)
+    const unanswered = await read(path, player)
+    assert.ok(!unanswered.includes(sourceUrl))
+    assert.match(unanswered, /href="\/trivia\?tag=outer-space">#outer-space/)
+    assert.match(await read('/trivia?tag=orbits'), /Which planet is closest/)
+    assert.doesNotMatch(unanswered, /data-correct=""|Correct answer<\/span>/)
+    const { rows: [row] } = await db.query('SELECT choices, correct_choice FROM iveki.trivia_questions WHERE content_id = $1', [id])
+    assert.equal(row.choices[row.correct_choice], 'Mercury')
+    assert.equal((await send(path + '/answer', author, { answer: row.correct_choice })).status, 403)
+    const answerResult = await request(path + '/answer', {
+      cookie: player.cookie, form: { answer: row.correct_choice }, triviaAnswer: true,
+    })
+    assert.equal(answerResult.status, 200)
+    assert.match(await answerResult.text(), /data-result="correct".*planet-reference/s)
+    assert.equal((await send(path + '/answer', player, { answer: (row.correct_choice + 1) % 4 })).status, 303)
+    assert.equal((await send(path + '/answer', other, { answer: (row.correct_choice + 1) % 4 })).status, 303)
+    const played = await read(path, player)
+    assert.match(played, /data-result="correct"/)
+    assert.match(played, /Attempts<\/dt><dd>2<\/dd>.*Correct<\/dt><dd>1<\/dd>.*Incorrect<\/dt><dd>1<\/dd>/s)
+    const incorrect = await read(path, other)
+    assert.match(incorrect, /Incorrect\./)
+    assert.ok(incorrect.includes(sourceUrl))
+    assert.match(await read('/u/trivia-player'), /<dt>Attempted<\/dt><dd>1<\/dd>.*<dt>Accuracy<\/dt><dd>100%/s)
+    assert.match(await read('/u/trivia-guest'), /<dt>Accuracy<\/dt><dd>0%/)
+    assert.match(await read('/trivia', player), /class="trivia-accuracy-ring" data-trivia-correct-share="100%"><dt>Accuracy<\/dt><dd>100%/)
+    assert.match(await read('/trivia', other), /class="trivia-accuracy-ring" data-trivia-correct-share="0%"><dt>Accuracy<\/dt><dd>0%/)
+    assert.match(await read('/trivia', author), /class="trivia-accuracy-ring"><dt>Accuracy<\/dt><dd>—/)
+    const { rows: [award] } = await db.query("SELECT count(*)::int AS total FROM iveki.bank_transactions WHERE reference_type = 'trivia_question' AND reference_id = $1", [id])
+    assert.equal(award.total, 1)
+    assert.equal((await db.query('SELECT points FROM iveki.trivia_questions WHERE content_id = $1', [id])).rows[0].points, 1)
+    assert.equal((await send('/u/trivia-author/follow', player, {})).status, 303)
+    const following = await read('/following', player)
+    assert.match(following, /Which planet is closest.*data-result="correct"/s)
+    assert.match(following, /Attempts<\/dt><dd>2<\/dd>/)
+    assert.ok(following.includes(sourceUrl))
+    assert.doesNotMatch(await read('/following', other), /Which planet is closest/)
+    assert.equal((await send('/post/' + id + '/edit', author, { body: 'A changed question' })).status, 400)
+
+    assert.equal((await send('/portals/new', author, { name: 'Trivia Sports' })).status, 303)
+    const portal = '/p/trivia-sports'
+    const portalSection = portal + '/trivia'
+    const setting = portal + '/settings/trivia'
+    async function assertPortalTriviaCount(count) {
+      for (const page of [portal, '/portals?view=created']) {
+        const html = await read(page, author)
+        const row = html.match(/<a[^>]+href="\/p\/trivia-sports\/trivia"[^>]*>([^]*?)<\/a>/)
+        if (count === null) assert.equal(row, null, page)
+        else assert.ok(row?.[1].includes('>Trivia</span><span class="profile-card-count">' + count + '</span>'), page)
+      }
+    }
+    await assertPortalTriviaCount(0)
+    assert.match(await read(portal + '/settings', author), /Disable trivia/)
+    const composePortal = await read(portalSection + '/new', author)
+    assert.match(composePortal, /name="tags"/)
+    assert.doesNotMatch(composePortal, /name="category"/)
+    assert.equal((await request('/trivia/new?portal=trivia-sports', { cookie: author.cookie })).headers.get('location'), portalSection + '/new')
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF1sAAAAASUVORK5CYII=', 'base64')
+    const uploaded = await request('/forum-images/trivia', { cookie: author.cookie, upload: png })
+    assert.equal(uploaded.status, 201)
+    const { url } = await uploaded.json()
+    const portalForm = new URLSearchParams(form)
+    portalForm.set('submissionKey', randomUUID())
+    portalForm.set('prompt', 'Which planet is shown in this portal quiz?')
+    portalForm.set('tags', 'Astronomy, Planet Facts, astronomy')
+    portalForm.set('imageId', url.split('/').at(-1))
+    portalForm.set('imageAlt', 'Planet quiz image')
+    portalForm.set('videoUrl', 'https://youtu.be/dQw4w9WgXcQ')
+    portalForm.set('citations', citations)
+    const tooManyTags = new URLSearchParams(portalForm)
+    tooManyTags.set('tags', 'one,two,three,four,five,six,seven')
+    assert.equal((await send(portalSection + '/new', author, tooManyTags)).status, 400)
+    const savedPortal = await send(portalSection + '/new', author, portalForm)
+    assert.equal(savedPortal.status, 303)
+    const portalPath = savedPortal.headers.get('location')
+    assert.ok(portalPath.startsWith(portalSection + '/'))
+    const portalQuestionId = portalPath.split('/').at(-1)
+    await assertPortalTriviaCount(1)
+    for (const route of ['/?view=latest', '/following', '/trivia?tag=astronomy', '/post/' + portalQuestionId]) {
+      const card = await read(route, player)
+      assert.match(card, /data-portal-preview="trivia-sports"[^>]*>[^]*?Trivia Sports/, route)
+      assert.match(card, /data-follow-path="\/p\/trivia-sports"[^>]*>[^]*?aria-label="Join p\/trivia-sports"[^>]*>[^]*?follow-plus/, route)
+      assert.match(card, /trivia-author-credit"[^>]*>[^]*?Trivia Author/, route)
+    }
+    assert.doesNotMatch(await read('/following/portals', player), /Which planet is shown/)
+    assert.equal((await send(portal + '/follow', player, {})).status, 303)
+    for (const route of [portal, '/following/portals']) {
+      const feedCard = await read(route, player)
+      assert.match(feedCard, /Which planet is shown/)
+      assert.ok(feedCard.includes('data-portal-trivia='))
+      assert.ok(!feedCard.includes(sourceUrl))
+    }
+    assert.match(await read('/following/portals', player), /aria-label="Leave p\/trivia-sports"[^>]*>[^]*?follow-check/)
+    const portalTrivia = await read(portalPath, player)
+    assert.match(portalTrivia, /p\/trivia-sports/)
+    assert.match(portalTrivia, /Planet quiz image/)
+    assert.match(portalTrivia, /data-youtube-video="dQw4w9WgXcQ"/)
+    assert.ok(!portalTrivia.includes(sourceUrl))
+    assert.doesNotMatch(portalTrivia, /data-trivia-frame-action/)
+    assert.match(await read(portalPath, author), /data-trivia-frame-action/)
+    assert.match(portalTrivia, /tag=planet-facts/)
+    assert.equal(portalTrivia.split('#astronomy').length, 2)
+    assert.match(await read(portalSection + '?tag=astronomy', player), /Which planet is shown/)
+    assert.doesNotMatch(await read(portalSection + '?tag=orbits', player), /Which planet is shown/)
+    assert.match(await read('/trivia?tag=astronomy', player), /Which planet is shown/)
+    assert.match(await read('/following', player), /Which planet is shown/)
+    assert.doesNotMatch(await read(portal + '/forum', player), /Which planet is shown/)
+    assert.equal((await db.query('SELECT count(*)::int AS total FROM iveki.forum_topics WHERE content_id = $1', [portalQuestionId])).rows[0].total, 0)
+    assert.equal((await request(url)).status, 200)
+    const imageId = url.split('/').at(-1)
+    const frame = { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 }
+    const framePath = '/trivia/' + portalQuestionId + '/image-frame'
+    const cropInput = { imageId, imageFrame: JSON.stringify(frame) }
+    assert.equal((await send(framePath, player, cropInput)).status, 403)
+    assert.equal((await send(framePath, author, { ...cropInput, imageFrame: JSON.stringify({ ...frame, x: 5 }) })).status, 400)
+    const savedFrame = await send(framePath, author, cropInput)
+    assert.equal(savedFrame.status, 200)
+    assert.deepEqual((await savedFrame.json()).frame, frame)
+    assert.deepEqual(Buffer.from(await (await request(url)).arrayBuffer()), png)
+    const croppedPortalTrivia = await read(portalPath, player)
+    assert.match(croppedPortalTrivia, /data-image-selection="[^"]*&quot;sourceWidth&quot;:1/)
+    assert.doesNotMatch(croppedPortalTrivia, /style="[^"]*--image-frame-/)
+    assert.equal((await db.query('SELECT count(*)::int AS total FROM iveki.trivia_attempts WHERE question_id = $1', [portalQuestionId])).rows[0].total, 0)
+
+    const correctChoice = (await db.query('SELECT correct_choice FROM iveki.trivia_questions WHERE content_id = $1',
+      [portalQuestionId])).rows[0].correct_choice
+    const answer = '/trivia/' + portalQuestionId + '/answer'
+    assert.equal((await send(answer, player, { answer: correctChoice })).headers.get('location'), portalPath)
+    for (const route of [portal, '/following/portals']) {
+      const feedCard = await read(route, player)
+      assert.match(feedCard, /data-result="correct"/)
+      assert.ok(feedCard.includes(sourceUrl))
+    }
+    assert.equal((await send(setting, other, { trivia: 'disable' })).status, 403)
+    assert.equal((await send(setting, author, { trivia: 'disable' })).headers.get('location'), portal + '/settings#trivia-settings')
+    await assertPortalTriviaCount(null)
+    const disabledMine = await read(mine, author)
+    assert.doesNotMatch(disabledMine, /Which planet is shown/)
+    assert.match(disabledMine, /<dt>Questions<\/dt><dd>1<\/dd>.*<dt>Times played<\/dt><dd>2<\/dd>/s)
+    for (const route of [portalSection, portalPath, '/trivia/' + portalQuestionId, '/post/' + portalQuestionId, url]) {
+      assert.equal((await request(route, { cookie: player.cookie })).status, 404, route)
+    }
+    assert.match(await read(portal + '/settings', author), /Enable trivia/)
+    assert.equal((await send(portalSection + '/new', author, portalForm)).status, 404)
+    assert.equal((await send(answer, other, { answer: correctChoice })).status, 404)
+    assert.equal((await send(framePath, author, cropInput)).status, 404)
+    assert.doesNotMatch(await read('/following', player), /Which planet is shown/)
+    assert.doesNotMatch(await read('/trivia', player), /Which planet is shown/)
+    assert.doesNotMatch(await read('/following/portals', player), /Which planet is shown/)
+    assert.doesNotMatch(await read(portal, player), /Which planet is shown/)
+    assert.equal((await send(setting, author, { trivia: 'enable' })).status, 303)
+    await assertPortalTriviaCount(1)
+    assert.match(await read(portalPath, player), /data-result="correct"/)
+    assert.match(await read('/following', player), /Which planet is shown/)
+
+    const minePage = await read(mine, author)
+    assert.match(minePage, /<h1>My Questions<\/h1>/)
+    assert.match(minePage, /<dt>Questions<\/dt><dd>2<\/dd>.*<dt>Times played<\/dt><dd>3<\/dd>.*<dt>Correct answer rate<\/dt><dd>67%<\/dd>/s)
+    const hardest = minePage.match(/class="trivia-hardest-question">([^]*?)<\/dl>/)[1]
+    assert.ok(hardest.includes('href="' + path + '"'))
+    assert.match(hardest, /Which planet is closest.*50% correct · 2 attempts/s)
+    assert.match(minePage, /Which planet is shown/)
+    assert.match(minePage, /Which planet is closest/)
+    assert.match(minePage, /Attempts<\/dt><dd>2<\/dd>.*?Correct<\/dt><dd>1<\/dd>.*?Incorrect<\/dt><dd>1<\/dd>.*?Accuracy<\/dt><dd>50%<\/dd>/s)
+    assert.match(minePage, /Accuracy<\/dt><dd>100%<\/dd>/)
+    assert.ok(minePage.includes('data-trivia-frame-action="' + framePath + '"'))
+    assert.ok(minePage.includes('href="/post/' + portalQuestionId + '"'))
+    const otherMine = await read(mine + '?authorId=' + author.id, player)
+    assert.match(otherMine, /You have no published trivia questions to show/)
+    assert.match(otherMine, /<dt>Questions<\/dt><dd>0<\/dd>.*<dt>Times played<\/dt><dd>0<\/dd>.*<dt>Correct answer rate<\/dt><dd>—<\/dd>/s)
+    assert.match(otherMine, /No attempts yet/)
+    assert.doesNotMatch(otherMine, /Which planet is (?:closest|shown)|Planet Reference/)
+
+    const adminOrigin = new URL('http://127.0.0.1')
+    const adminServer = createApp({ db, store, env: { IVEKI_SUPER_ADMIN_ID: author.id }, origin: adminOrigin }).listen(0, '127.0.0.1')
+    await once(adminServer, 'listening')
+    adminOrigin.port = String(adminServer.address().port)
+    t.after(() => new Promise(resolve => adminServer.close(resolve)))
+    const imported = (user, rows) => request('/trivia/seed', {
+      cookie: user.cookie, form: { questions: JSON.stringify(rows) }, targetOrigin: adminOrigin,
+    })
+    const bulk = Array.from({ length: 100 }, (_, index) => ({ prompt: 'Starter trivia ' + (index + 1), choices: answers, correct: 0 }))
+    bulk[0].tags = ['Shuffled Starters']
+    assert.equal((await imported(player, bulk)).status, 403)
+    assert.match(await (await imported(author, bulk)).text(), /100 imported · 0 duplicates skipped/)
+    assert.match(await (await imported(author, bulk)).text(), /0 imported · 100 duplicates skipped/)
+    assert.match(await read('/trivia'), /Starter trivia/)
+    assert.match(await read('/trivia?tag=shuffled-starters'), /Starter trivia 1</)
+    assert.doesNotMatch(await read('/following', player), /Starter trivia/)
+    const firstMinePage = await read(mine, author)
+    const moreMine = firstMinePage.match(/href="(\/trivia\/mine\?before=[^"]+)">More questions/)
+    assert.ok(moreMine)
+    const secondMinePage = await read(moreMine[1], author)
+    for (const page of [firstMinePage, secondMinePage]) {
+      assert.match(page, /<dt>Questions<\/dt><dd>102<\/dd>.*<dt>Times played<\/dt><dd>3<\/dd>.*<dt>Correct answer rate<\/dt><dd>67%<\/dd>/s)
+      assert.match(page, /class="trivia-hardest-question">[^]*?Which planet is closest[^]*?50% correct · 2 attempts/)
+    }
+    const questionIds = html => [...html.matchAll(/data-trivia-response="([^"]+)"/g)].map(match => match[1])
+    const firstIds = questionIds(firstMinePage)
+    const secondIds = questionIds(secondMinePage)
+    assert.equal(firstIds.length, 12)
+    assert.equal(secondIds.length, 12)
+    assert.equal(new Set([...firstIds, ...secondIds]).size, 24)
+    const { rows: [seeded] } = await db.query('SELECT count(*)::int AS total, sum(points)::int AS points FROM iveki.trivia_questions WHERE seed_key IS NOT NULL')
+    assert.deepEqual(seeded, { total: 100, points: 0 })
+  })
+
+  await t.test('plays one site-wide question at a time with portal and tag filters and private history', async () => {
+    const writer = await fixture('round-writer', 'Round Writer')
+    const player = await fixture('round-player', 'Round Player')
+    const other = await fixture('round-outsider', 'Round Outsider')
+    const send = (path, user, form) => request(path, { cookie: user.cookie, form })
+    const read = async (path, user) => (await request(path, { cookie: user.cookie })).text()
+    for (const name of ['Round Math', 'Round History']) {
+      assert.equal((await send('/portals/new', writer, { name })).status, 303)
+    }
+    const math = '/p/round-math'
+    const history = '/p/round-history'
+    assert.equal((await send(math + '/follow', player, {})).status, 303)
+    async function question(path, user, prompt, tags) {
+      const form = new URLSearchParams({ prompt, tags, correct: '0', submissionKey: randomUUID() })
+      for (const choice of ['Yes', 'No', 'Sometimes', 'Never']) form.append('choices', choice)
+      const published = await send(path, user, form)
+      assert.equal(published.status, 303)
+      return published.headers.get('location').split('/').at(-1)
+    }
+    const older = await question(math + '/trivia/new', writer, 'Older math question?', 'round-flow,math')
+    const current = await question(math + '/trivia/new', writer, 'Newest math question?', 'round-flow,math')
+    const outside = await question(history + '/trivia/new', writer, 'History question?', 'round-flow,history')
+    const own = await question('/trivia/new', player, 'Question I already know?', 'round-flow')
+    const tagCloud = html => html.match(/id="trivia-tags"[^>]*>([^]*?)<\/section>/)[1]
+    const cloud = tagCloud(await read('/trivia?tagSearch=round', player))
+    assert.match(cloud, /data-weight="0"><a[^>]*title="3 unanswered questions"[^>]*>#round-flow<\/a>/)
+    assert.doesNotMatch(cloud, /#math|#history/)
+    const weighted = tagCloud(await read('/trivia', player))
+    assert.match(weighted, /data-weight="3"><a[^>]*title="3 unanswered questions"[^>]*>#round-flow<\/a>/)
+    assert.match(weighted, /data-weight="0"><a[^>]*title="1 unanswered question"[^>]*>#history<\/a>/)
+    const scoped = tagCloud(await read('/trivia?portal=%40mine&tag=round-flow&tagSearch=%23math&history=correct', player))
+    assert.match(scoped, /aria-label="Remove #round-flow filter"/)
+    assert.match(scoped, /href="\/trivia\?portal=%40mine&amp;tag=round-flow&amp;tag=math&amp;tagSearch=math&amp;history=correct" aria-label="Add #math filter"/)
+    assert.match(scoped, /href="\/trivia\?portal=%40mine&amp;tagSearch=math&amp;history=correct"[^>]*aria-label="Clear tag filters"/)
+    assert.doesNotMatch(scoped, /#history/)
+    assert.match(tagCloud(await read('/trivia?tagSearch=no-such-tag', player)), /No tags match/)
+    const roundId = [older, current].sort().at(-1)
+    const firstMath = roundId
+    const secondMath = firstMath === current ? older : current
+    const matching = '/trivia?portal=%40mine&tag=round-flow&tag=math&round=' + roundId
+    const questionId = html => html.match(/data-trivia-response="([^"]+)"/)?.[1]
+    const advance = html => html.match(/href="([^"]*before=[^"]*#trivia-round)"[^>]*>/)?.[1].replaceAll('&amp;', '&')
+    assert.equal(questionId(await read(matching + '&tagSearch=history', player)), firstMath)
+    const first = await read(matching, player)
+    assert.equal(questionId(first), firstMath)
+    assert.ok(!first.includes(own))
+    assert.ok(!first.includes(outside))
+    const skip = advance(first)
+    assert.ok(skip, 'skip link includes the current round position')
+    const response = await request(skip, { cookie: player.cookie, triviaAdvance: true })
+    const skipped = await response.text()
+    assert.equal(questionId(skipped), secondMath)
+    assert.doesNotMatch(skipped, /<!doctype html|Recently answered|id="trivia-tags"/)
+    assert.match(skipped, /aria-label="Follow Round Writer"/)
+    assert.equal(questionId(await read(skip, player)), secondMath)
+    assert.match(await read('/trivia?portal=round-history&tag=round-flow', player), /History question/)
+    assert.match(await read('/trivia?portal=round-history&tag=history&tag=math', player), /History question/)
+    const empty = await read('/trivia?portal=round-history&tag=math&tag=physics', player)
+    assert.match(empty, /No unanswered questions for #math or #physics in Round History\./)
+    assert.match(empty, /href="\/trivia\?portal=round-history"[^>]*data-trivia-focus="round-tags">Clear tags/)
+    assert.match(empty, /href="\/trivia\?tag=math&amp;tag=physics"[^>]*data-trivia-focus="round-portals">Clear portals/)
+    const skippedRound = await read(advance(skipped), player)
+    assert.match(skippedRound, /You reached the end of this round for #round-flow or #math in your portals\./)
+    assert.match(skippedRound, /data-trivia-focus="round">Revisit skipped questions/)
+    const mixed = await read('/trivia?tag=math&tag=history', player)
+    assert.match(mixed, /aria-label="Selected tags"/)
+    async function playAll(html) {
+      const played = []
+      for (let step = 0; advance(html); step++) {
+        assert.ok(step < 200, 'the round must eventually end')
+        const id = questionId(html)
+        if (id) {
+          assert.ok(!played.includes(id), 'each question should appear once per round')
+          played.push(id)
+        }
+        html = await read(advance(html), player)
+      }
+      return played
+    }
+    const mathAndHistory = [older, current, outside].sort()
+    assert.deepEqual((await playAll(mixed)).sort(), mathAndHistory)
+    assert.deepEqual((await playAll(await read('/trivia?tag=round-flow', player))).sort(), mathAndHistory)
+
+    const sources = '/trivia?portal=round-history&portal=round-math'
+    const multi = await read(sources, player)
+    assert.match(multi, /aria-label="Choose one or more portals"/)
+    assert.match(multi, /aria-label="Remove Round History"/)
+    assert.match(multi, /aria-label="Remove Round Math"/)
+    assert.match(multi, /href="\/trivia"[^>]*data-trivia-reset[^>]*>All trivia<\/a>/)
+    assert.match(multi, /aria-label="Help for trivia tags" aria-describedby="trivia-tags-help"/)
+    assert.match(multi, /id="trivia-tags-help" role="tooltip"[^>]*hidden="">Pick tags to play questions about any/)
+    assert.deepEqual((await playAll(multi)).sort(), mathAndHistory)
+    assert.deepEqual((await playAll(await read(sources + '&tag=math', player))).sort(), [older, current].sort())
+    assert.deepEqual((await playAll(await read('/trivia?portal=%40mine&portal=round-history', player))).sort(), mathAndHistory)
+
+    const { rows: [key] } = await db.query('SELECT correct_choice FROM iveki.trivia_questions WHERE content_id = $1', [current])
+    const answered = await send('/trivia/' + current + '/answer', player, {
+      answer: key.correct_choice, playReturn: firstMath === current ? skip : advance(skipped),
+    })
+    const review = answered.headers.get('location')
+    assert.equal(answered.status, 303)
+    assert.ok(review.includes('review=' + current))
+    const result = await read(review, player)
+    assert.match(result, /data-result="correct"/)
+    assert.match(result, /Next question/)
+    assert.match(result, /Recently answered.*Newest math question.*You answered <strong>Yes/s)
+    assert.match(await read(matching, player), /Older math question/)
+    assert.doesNotMatch(await read(review, other), /data-result="correct"|You answered <strong>Yes/)
+    assert.doesNotMatch(await read(matching + '&history=incorrect', player), /You answered <strong>Yes/)
+    assert.equal((await send('/trivia/' + older + '/answer', player, {
+      answer: '0', playReturn: 'https://example.org/trivia',
+    })).headers.get('location'), math + '/trivia/' + older)
+    const finished = await read(skip, player)
+    assert.match(finished, /reached the end of this round/)
+    assert.doesNotMatch(finished, /Revisit skipped questions/)
+    const standalone = await question('/trivia/new', other, 'A standalone trivia question?', 'round-flow')
+    assert.ok((await playAll(await read('/trivia?tag=round-flow', player))).includes(standalone))
+    assert.doesNotMatch(await read(sources, player), /A standalone trivia question/)
+
+    const writerQuestions = await read('/trivia/mine', writer)
+    assert.match(writerQuestions, /Newest math question/)
+    assert.doesNotMatch(writerQuestions, /Question I already know/)
+    const playerQuestions = await read('/trivia/mine', player)
+    assert.match(playerQuestions, /Question I already know/)
+    assert.doesNotMatch(playerQuestions, /Newest math question/)
+    await db.query("UPDATE iveki.content SET publication = 'withdrawn' WHERE id = $1", [current])
+    const mathPage = await read(math, player)
+    assert.match(mathPage, /href="\/p\/round-math\/trivia">[^]*?>Trivia<\/span><span class="profile-card-count">1<\/span>/)
+    assert.doesNotMatch(await read('/trivia/mine', writer), /Newest math question/)
+
+    const archive = await question(math + '/trivia/new', writer, 'An older question in a busy portal?', 'upload-burst')
+    await db.query("UPDATE iveki.content SET created_at = now() - interval '1 year' WHERE id = $1", [archive])
+    const bulk = []
+    for (let i = 0; i < 25; i++) {
+      bulk.push(await question(math + '/trivia/new', writer, 'Fresh upload ' + i + '?', 'upload-burst,latest-uploads'))
+    }
+    const picked = '/trivia?portal=round-math&tag=upload-burst&tag=latest-uploads&round=00000000-0000-0000-0000-000000000000'
+    const rotated = await playAll(await read(picked, player))
+    assert.deepEqual([...rotated].sort(), [archive, ...bulk].sort())
+    assert.deepEqual(await playAll(await read(picked, player)), rotated)
+    assert.equal(questionId(await read(picked.replace(/round=[^&]+/, 'round=' + [archive, ...bulk].sort().at(-1)), player)),
+      [archive, ...bulk].sort().at(-1))
+    await db.query("UPDATE iveki.posts SET tags = ARRAY['archived-trivia'] WHERE content_id = $1", [archive])
+    assert.equal(questionId(await read('/trivia?portal=round-math&tag=archived-trivia', player)), archive)
+    assert.doesNotMatch(await read('/trivia?tag=upload-burst', player), /An older question in a busy portal/)
+  })
+
+  await t.test('publishes a portal forum form once and distinguishes separate submissions', async () => {
+    const author = await fixture('topic-retry-author', 'Topic Retry Author')
+    const other = await fixture('topic-retry-member', 'Topic Retry Member')
+    const portal = '/p/topic-retry-workshop'
+    const formPath = portal + '/forum/new'
+    const send = (path, actor, form) => request(path, { cookie: actor.cookie, form })
+    assert.equal((await send('/portals/new', author, { name: 'Topic Retry Workshop' })).status, 303)
+    assert.equal((await send(portal + '/settings/forum', author, { name: 'General' })).status, 303)
+
+    const form = await (await request(formPath, { cookie: author.cookie })).text()
+    const key = form.match(/name="submissionKey" value="([a-f0-9-]{36})"/)?.[1]
+    assert.ok(key)
+    const draft = { submissionKey: key, title: 'Link posted from a forum form', body: 'https://example.com/story' }
+    const invalid = await send(formPath, author, { ...draft, category: '' })
+    assert.equal(invalid.status, 400)
+    assert.ok((await invalid.text()).includes(`name="submissionKey" value="${key}"`))
+    const valid = { ...draft, category: 'general' }
+    const created = await send(formPath, author, valid)
+    const path = created.headers.get('location')
+    assert.equal(created.status, 303)
+    assert.ok(path.startsWith(portal + '/forum/general/topic/'))
+    assert.equal((await send(formPath, author, valid)).headers.get('location'), path)
+    assert.equal((await send(formPath, author, { ...valid, submissionKey: key.toUpperCase() })).headers.get('location'), path)
+
+    const feed = (await (await request('/following/portals', { cookie: author.cookie })).text())
+    assert.equal(feed.split(`href="${path}">Link posted from a forum form`).length - 1, 1)
+
+    const fresh = await send(formPath, author, { ...valid, submissionKey: randomUUID() })
+    assert.equal(fresh.status, 303)
+    assert.notEqual(fresh.headers.get('location'), path)
+    const separate = await send(formPath, other, valid)
+    assert.equal(separate.status, 303)
+    assert.notEqual(separate.headers.get('location'), path)
+    const { rows: [tally] } = await db.query("SELECT count(*)::int AS total FROM iveki.forum_topics WHERE title = $1", [draft.title])
+    assert.equal(tally.total, 3)
+  })
+
+  await t.test('awards profile points for publishing posts, forum topics, and replies without paying Inoran Marks', async () => {
+    const author = await fixture('participation-author', 'Participation Author')
+    const reader = await fixture('participation-reader', 'Participation Reader')
+    const portal = '/p/participation-workshop'
+    const send = (path, actor, form, accept) => request(path, { cookie: actor.cookie, form, accept })
+    const profilePoints = async username => {
+      const response = await request('/u/' + username)
+      assert.equal(response.status, 200)
+      const profile = await response.text()
+      return Number(profile.match(/<strong>(\d+)<\/strong><span>Points<\/span>/)?.[1])
+    }
+
+    assert.equal(await profilePoints('participation-author'), 0)
+    assert.equal((await send('/posts', author, { body: '' })).status, 400)
+    const post = await send('/posts', author, { body: 'A new post for participation points' })
+    assert.equal(post.status, 303)
+    const postPath = post.headers.get('location')
+    const reply = await send(postPath + '/replies', reader, { body: 'A new reply' }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: parentId } = await reply.json()
+    assert.equal((await send(postPath + '/replies', author,
+      { body: 'A nested reply', parentId }, 'application/json')).status, 201)
+
+    assert.equal((await send('/portals/new', author, { name: 'Participation Workshop' })).status, 303)
+    assert.equal((await send(portal + '/settings/forum', author, { name: 'General' })).status, 303)
+    const topicForm = { category: 'general', title: 'A new forum topic', body: 'Taking part in the forum', submissionKey: randomUUID() }
+    const topic = await send(portal + '/forum/new', author, topicForm)
+    assert.equal(topic.status, 303)
+    const topicPath = topic.headers.get('location')
+    assert.equal((await send(portal + '/forum/new', author, topicForm)).headers.get('location'), topicPath)
+    assert.equal((await send(topicPath + '/replies', reader, { body: 'A forum reply' }, 'application/json')).status, 201)
+
+    assert.equal(await profilePoints('participation-author'), 3)
+    assert.equal(await profilePoints('participation-reader'), 2)
+    const { rows: [bank] } = await db.query('SELECT count(*)::int AS total FROM iveki.bank_transactions WHERE actor_account_id = ANY($1::uuid[])',
+      [[author.id, reader.id]])
+    assert.equal(bank.total, 0)
+
+    const progressCard = async actor => {
+      const response = await request('/', { cookie: actor?.cookie })
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+      const html = await response.text()
+      return html.match(/<section class="[^"]*\bfeed-progress\b[^"]*" aria-labelledby="home-progress">.*?<\/section>/s)?.[0] ?? ''
+    }
+    await transaction(db, client => recordReputation(client, {
+      accountId: author.id, sourceKey: 'seed:home-progress', amount: 6, reason: 'Test next privilege',
+    }))
+    const { rows: [{ id: walletId }] } = await db.query(`INSERT INTO iveki.bank_accounts (kind, owner_account_id, balance_milli)
+      VALUES ('member', $1, 123450) RETURNING id`, [author.id])
+    try {
+      const card = await progressCard(author)
+      assert.match(card, /href="\/u\/participation-author\/reputation"><strong>6<\/strong><span>Reputation<\/span>/)
+      assert.match(card, /href="\/u\/participation-author\/contributions"><strong>3<\/strong><span>Points<\/span>/)
+      assert.match(card, /href="\/bank"><strong>123\.450<\/strong><span>IM balance<\/span>/)
+      assert.match(card, /value="6" max="10" aria-label="Progress toward Mark correct answers"/)
+      assert.doesNotMatch(await progressCard(reader), /123\.450/)
+      assert.equal(await progressCard(), '')
+      assert.doesNotMatch(await (await request('/u/participation-author', { cookie: reader.cookie })).text(), /123\.450|IM balance/)
+
+      await transaction(db, async client => {
+        await recordPrivilege(client, { accountId: author.id, action: 'answer.mark', decision: 'restrict', reason: 'Test restriction' })
+        await recordPrivilege(client, { accountId: author.id, action: 'question.duplicate', decision: 'grant', reason: 'Test grant' })
+      })
+      assert.doesNotMatch(await progressCard(author), /Next privilege|<progress/)
+    } finally {
+      await db.query('DELETE FROM iveki.bank_accounts WHERE id = $1', [walletId])
+    }
+  })
+
+  await t.test('filters portal activity by its enabled sections and serves the same cards in a fragment', async () => {
+    const owner = await fixture('activity-filters-owner', 'Activity Filters Owner')
+    const reader = await fixture('activity-filters-reader', 'Activity Filters Reader')
+    const portal = '/p/activity-filters'
+    const send = (path, form, actor = owner) => request(path, { cookie: actor.cookie, form })
+    const read = async (filter = '') => (await request(portal + filter, { cookie: reader.cookie })).text()
+    assert.equal((await send('/portals/new', { name: 'Activity Filters' })).status, 303)
+    const empty = await read('?filter=trivia')
+    assert.match(empty, /No trivia questions yet/)
+    assert.doesNotMatch(empty, /data-portal-activity-filter="wiki"/)
+    assert.equal((await send(portal + '/settings/forum', { name: 'General' })).status, 303)
+    const topic = await send(portal + '/forum/new', { category: 'general', title: 'An old forum topic', body: 'Forum activity.' })
+    assert.equal(topic.status, 303)
+    assert.equal((await send(topic.headers.get('location') + '/replies', { body: 'A distinct forum reply' }, reader)).status, 303)
+
+    assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' })).status, 303)
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const article = await send(portal + '/wiki/new', {
+      title: 'An activity wiki article', body: 'Wiki activity.', categoryId: category.id,
+    })
+    assert.equal(article.status, 303)
+    const discussion = await send(article.headers.get('location') + '/discussion/new',
+      { title: 'An activity wiki discussion', body: 'Wiki discussion activity.' })
+    assert.equal(discussion.status, 303)
+    assert.equal((await send(discussion.headers.get('location').split('#')[0] + '/replies',
+      { body: 'A distinct wiki discussion reply' }, reader)).status, 303)
+
+    const question = new URLSearchParams({ prompt: 'A separate trivia question?', correct: '0' })
+    for (const answer of ['One', 'Two', 'Three', 'Four']) question.append('choices', answer)
+    assert.equal((await send(portal + '/trivia/new', question)).status, 303)
+
+    const all = await read()
+    assert.match(all, /class="card ui-panel ui-tabs"[^>]*aria-label="Activity filters"/)
+    assert.match(all, /data-portal-activity-filter="" aria-current="page">All/)
+    for (const kind of ['topic', 'reply', 'article', 'trivia']) assert.ok(all.includes('data-portal-feed-event="' + kind + '"'))
+
+    const forum = await read('?filter=forum')
+    assert.match(forum, /data-portal-activity-filter="forum" aria-current="page">Forum/)
+    assert.match(forum, /An old forum topic/)
+    assert.match(forum, /A distinct forum reply/)
+    assert.doesNotMatch(forum, /A separate trivia question|An activity wiki article|An activity wiki discussion|A distinct wiki discussion reply/)
+    assert.match(forum, /\/assets\/trivia\.js/)
+    const wiki = await read('?filter=wiki')
+    assert.match(wiki, /An activity wiki article/)
+    assert.match(wiki, /An activity wiki discussion/)
+    assert.match(wiki, /A distinct wiki discussion reply/)
+    assert.doesNotMatch(wiki, /A separate trivia question|An old forum topic|A distinct forum reply/)
+
+    const fragment = await request(portal + '?filter=trivia', { cookie: reader.cookie, portalActivity: true })
+    assert.equal(fragment.status, 200)
+    assert.match(fragment.headers.get('vary'), /X-Iveki-Portal-Activity/)
+    const result = await fragment.text()
+    assert.match(result, /^<div data-portal-activity-results="trivia">/)
+    assert.match(result, /A separate trivia question/)
+    assert.doesNotMatch(result, /<!doctype|Activity filters|An old forum topic|An activity wiki article/)
+    assert.equal((await read('?filter=unknown')).includes('data-portal-activity-filter="" aria-current="page"'), true)
+
+    assert.equal((await send(portal + '/settings/trivia', { trivia: 'disable' })).status, 303)
+    assert.doesNotMatch(await read('?filter=trivia'), /data-portal-activity-filter="trivia"|A separate trivia question/)
+  })
+
+  await t.test('shows Facebook video previews in drafts, published posts, and old forum topics', async () => {
+    const author = await fixture('facebook-preview-author', 'Facebook Preview Author')
+    const send = (path, form) => request(path, { cookie: author.cookie, form })
+    const href = 'https://www.facebook.com/reel/1146141468030904/'
+    const player = 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(href) + '&show_text=false'
+    const snippet = '<iframe src="' + player.replaceAll('&', '&amp;') + '" width="267" height="476"></iframe>'
+    const draft = await send('/link-preview/draft', { href })
+    assert.equal(draft.status, 200)
+    const draftCard = await draft.text()
+    assert.ok(draftCard.includes('data-facebook-video="' + href + '"'))
+    assert.match(draftCard, /Watch on Facebook/)
+    assert.doesNotMatch(draftCard, /<iframe/)
+    assert.match(draft.headers.get('content-security-policy'), /frame-src[^;]*https:\/\/www\.facebook\.com/)
+
+    const post = await send('/posts', { body: snippet })
+    assert.equal(post.status, 303)
+    const postPage = await (await request(post.headers.get('location'))).text()
+    assert.ok(postPage.includes('data-facebook-video="' + href + '"'))
+    assert.doesNotMatch(postPage, /&lt;iframe|<iframe/)
+    const hidden = await send('/posts', { body: href, hidePreview: '1' })
+    assert.doesNotMatch(await (await request(hidden.headers.get('location'))).text(), /data-facebook-video/)
+
+    const portal = '/p/facebook-preview'
+    assert.equal((await send('/portals/new', { name: 'Facebook Preview' })).status, 303)
+    assert.equal((await send(portal + '/settings/forum', { name: 'General' })).status, 303)
+    const topic = await send(portal + '/forum/new', { category: 'general', title: 'Kudo vs Sambo', body: href })
+    assert.equal(topic.status, 303)
+    const path = topic.headers.get('location')
+    const topicId = path.split('/').at(-1)
+    const oldBody = { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: '<iframe src="' },
+      { type: 'text', text: player, marks: [{ type: 'link', attrs: { href: player } }] },
+      { type: 'text', text: '" width="267" height="476"></iframe>' },
+    ] }] }
+    await db.query('UPDATE iveki.forum_topics SET rich_body = $2, body = $3 WHERE content_id = $1',
+      [topicId, JSON.stringify(oldBody), snippet])
+    for (const route of [path, portal, portal + '/forum/general']) {
+      const markup = await (await request(route)).text()
+      assert.ok(markup.includes('data-facebook-video="' + href + '"'), route)
+      assert.doesNotMatch(markup, /&lt;iframe|<iframe/, route)
+    }
+
+    for (const [provider, href] of [
+      ['instagram', 'https://www.instagram.com/reel/DeTUk4sDSp-/'],
+      ['tiktok', 'https://www.tiktok.com/@scout2015/video/6718335390845095173'],
+      ['x', 'https://x.com/NASA/status/2123798314843787300/video/1'],
+    ]) {
+      const saved = await send(portal + '/forum/new', { category: 'general', title: 'Video from ' + provider, body: href })
+      assert.equal(saved.status, 303)
+      const path = saved.headers.get('location')
+      const full = await (await request(path)).text()
+      assert.ok(full.includes('data-video-provider="' + provider + '"'))
+      assert.match(full, /class="video-cover"[^>]*data-social-video=/)
+      assert.match(full, /class="video-play"[^>]*>.*?Play video<\/span>/)
+      assert.doesNotMatch(full, /<iframe/)
+      const id = path.split('/').at(-1)
+      await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [id])
+      assert.equal((await request('/link-preview/' + id + '/image')).status, 404)
+    }
+
+    const articleUrl = 'https://example.com/article-about-sambo'
+    const richArticle = { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Read the article', marks: [{ type: 'link', attrs: { href: articleUrl } }] },
+    ] }] }
+    const articleTopic = await send(portal + '/forum/new', {
+      category: 'general', title: 'External article preview', richBody: JSON.stringify(richArticle),
+    })
+    assert.equal(articleTopic.status, 303)
+    const articlePath = articleTopic.headers.get('location')
+    for (const route of [articlePath, portal, portal + '?filter=forum', portal + '/forum/general']) {
+      const markup = await (await request(route)).text()
+      assert.match(markup, /<a(?=[^>]*class="post-link-preview")(?=[^>]*href="https:\/\/example\.com\/article-about-sambo")/, route)
+    }
+    const articleId = articlePath.split('/').at(-1)
+    const articlePreview = await request('/link-preview/' + articleId, { accept: 'text/html' })
+    assert.equal(articlePreview.status, 200)
+    assert.match(await articlePreview.text(), /<a(?=[^>]*class="post-link-preview")(?=[^>]*href="https:\/\/example\.com\/article-about-sambo")/)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [articleId])
+    assert.equal((await request('/link-preview/' + articleId)).status, 404)
+
+    const share = await send('/link-preview/draft', { href: 'https://www.facebook.com/share/r/example/' })
+    assert.equal(share.status, 200)
+    const shareCard = await share.text()
+    assert.match(shareCard, /Watch on Facebook/)
+    assert.doesNotMatch(shareCard, /data-facebook-video|<iframe/)
+  })
+
+  await t.test('shares link previews across Wiki revisions and reply activity and accepts social video in Trivia', async () => {
+    const author = await fixture('sitewide-preview-author', 'Sitewide Preview Author')
+    const send = (path, form) => request(path, { cookie: author.cookie, form })
+    const first = 'https://example.com/original'
+    const second = 'https://example.com/updated'
+    const { rows: [category] } = await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'computing-and-information'")
+    const portal = '/p/sitewide-previews'
+    assert.equal((await send('/portals/new', { name: 'Sitewide Previews' })).status, 303)
+    assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' })).status, 303)
+    const title = 'Preview Example Article'
+    const created = await send(portal + '/wiki/new', { title, body: first, categoryId: category.id })
+    assert.equal(created.status, 303)
+    const path = created.headers.get('location')
+    const articleId = await wikiId(path)
+    const updated = await send('/wiki/' + articleId + '/edit', { title, body: second, revision: '1', categoryId: category.id })
+    assert.equal(updated.status, 303)
+    const hasCard = (markup, href) => markup.includes('href="' + href + '" class="post-link-preview"')
+    assert.ok(hasCard(await (await request(path)).text(), second))
+    const old = await (await request(path + '/history/1')).text()
+    assert.ok(hasCard(old, first))
+    assert.match(old, /data-preview-revision="1"/)
+    assert.ok(hasCard(await (await request(portal + '?filter=wiki')).text(), second))
+    assert.equal((await request('/link-preview/' + articleId + '?revision=1')).status, 200)
+    assert.equal((await request('/link-preview/' + articleId + '?revision=999999999')).status, 404)
+
+    assert.equal((await send(portal + '/settings/forum', { name: 'General' })).status, 303)
+    const topic = await send(portal + '/forum/new', { category: 'general', title: 'Preview in reply', body: 'A topic for replies.' })
+    assert.equal(topic.status, 303)
+    const topicPath = topic.headers.get('location')
+    const reply = await request(topicPath + '/replies', { cookie: author.cookie, form: { body: first }, accept: 'application/json' })
+    assert.equal(reply.status, 201)
+    assert.ok(hasCard(await (await request(topicPath)).text(), first))
+    assert.ok(hasCard(await (await request(portal + '?filter=forum')).text(), first))
+
+    const url = 'https://www.tiktok.com/@scout2015/video/6718335390845095173'
+    const form = new URLSearchParams({ prompt: 'A question with an attached clip?', correct: '0', videoUrl: url })
+    for (const choice of ['One', 'Two', 'Three', 'Four']) form.append('choices', choice)
+    const trivia = await send(portal + '/trivia/new', form)
+    assert.equal(trivia.status, 303)
+    const triviaPath = trivia.headers.get('location')
+    const quiz = await (await request(triviaPath)).text()
+    assert.match(quiz, /class="trivia-media".*?data-video-provider="tiktok"/)
+    const triviaId = triviaPath.split('/').at(-1)
+    const { rows: [record] } = await db.query('SELECT video_id, video_url FROM iveki.trivia_questions WHERE content_id = $1', [triviaId])
+    assert.deepEqual(record, { video_id: null, video_url: url })
+  })
+
+  await t.test('paginates matching members without duplicates and sorts new members by signup date', async () => {
+    await db.query(`WITH identifiers AS (
+      SELECT gen_random_uuid() AS id, sequence FROM generate_series(1, 25) AS sequence
+    ), accounts AS (
+      INSERT INTO iveki.accounts (id, created_at)
+      SELECT id, now() + sequence * interval '1 second' FROM identifiers RETURNING id
+    )
+    INSERT INTO iveki.profiles (account_id, display_name)
+    SELECT id, 'Directory fixture ' || lpad(sequence::text, 2, '0')
+    FROM identifiers JOIN accounts USING (id)`)
+    const names = html => [...html.matchAll(/<h2>(Directory fixture \d\d)<\/h2>/g)].map(match => match[1])
+    const firstPage = await (await request('/people?q=Directory+fixture')).text()
+    assert.deepEqual(names(firstPage), Array.from({ length: 24 }, (_, index) => 'Directory fixture ' + String(index + 1).padStart(2, '0')))
+    const more = firstPage.match(/href="(\/people\?q=Directory\+fixture&amp;after=[a-f0-9-]+)">More members/)
+    assert.ok(more)
+    const secondPage = await (await request(more[1].replace('&amp;', '&'))).text()
+    assert.deepEqual(names(secondPage), ['Directory fixture 25'])
+    const newest = await (await request('/people?view=new&q=Directory+fixture')).text()
+    assert.deepEqual(names(newest).slice(0, 3), ['Directory fixture 25', 'Directory fixture 24', 'Directory fixture 23'])
   })
 
   await t.test('claims a free starter handle after repeated clashes', async () => {

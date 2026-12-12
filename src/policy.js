@@ -8,7 +8,11 @@ export const publicContent = alias => `${published(alias)} AND (
   ${alias}.parent_article_id IS NULL OR EXISTS (
     SELECT 1 FROM iveki.content article_parent
     WHERE article_parent.id = ${alias}.parent_article_id AND ${published('article_parent')}
-  ))`
+  )) AND NOT EXISTS (
+    SELECT 1 FROM iveki.trivia_questions quiz
+    JOIN iveki.portals quiz_portal ON quiz_portal.id = quiz.portal_id
+    WHERE quiz.content_id = ${alias}.id AND NOT quiz_portal.trivia_enabled
+  )`
 
 export const wikiDraftContent = alias =>
   `${alias}.kind = 'article' AND ${alias}.publication = 'draft' AND

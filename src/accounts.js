@@ -230,12 +230,25 @@ export async function findProfileLinkNames(db, accountIds) {
   return new Map(rows.map(profile => [profile.account_id, profile]))
 }
 
+const profileTotals = account => `COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = ${account}), 0) AS reputation,
+  (COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = ${account}), 0)
+    + COALESCE((SELECT sum(q.points) FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
+      WHERE c.author_id = ${account}), 0)
+    + COALESCE((SELECT sum(participation_points) FROM iveki.content
+      WHERE author_id = ${account} AND participation_points > 0), 0))::int AS points`
+
+export async function directoryProfiles(db, accountIds) {
+  if (!accountIds.length) return new Map()
+  const { rows } = await db.query(`SELECT profile.*, ${profileTotals('profile.id')}
+    FROM (${profileSelect} WHERE a.id = ANY($1::uuid[])) profile`, [accountIds])
+  return new Map(rows.map(profile => [profile.id, profile]))
+}
+
 export async function accountSettings(db, actor) {
   const { rows: [record] } = await db.query(`
     SELECT EXISTS (SELECT 1 FROM iveki.passwords WHERE account_id = $1) AS has_password,
       ARRAY(SELECT DISTINCT issuer FROM iveki.identities WHERE account_id = $1) AS identity_issuers,
-      COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = $1), 0) AS reputation,
-      COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = $1), 0)::int AS points`, [actor.id])
+      ${profileTotals('$1')}`, [actor.id])
   return record
 }
 

@@ -1,17 +1,20 @@
 import React, { createContext, useContext, useId } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
-import { customPortalAccent, portalAccents, portalTypes } from './portals.js'
+import { formatMarks } from './economy.js'
+import { customPortalAccent, portalAccents, portalSidebarTabs, portalTypes } from './portals.js'
 import { replyOrders } from './replies.js'
-import { citationLocatorLimit, documentLimits, footnoteTextLimit, forumImagePath, forumMedia, parseForumDocument } from './forum-document.js'
+import { citationLocatorLimit, discussionLinkPreview, documentLimits, footnoteTextLimit, forumImagePath, forumMedia, parseForumDocument } from './forum-document.js'
 import { citationDraft, citationFields, citationKinds, citationStyles, citationTitle, discussionCitations, emptyCitations } from './wiki-citations.js'
-import { choosePreview } from './post-media.js'
 import { hasOwnershipAccess } from './policy.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
-import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, ReferenceClipboard, Tabs } from './ui.jsx'
+import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
+import { triviaCreatePath, triviaLimits } from './trivia.js'
+import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, ReferenceClipboard, StatGrid, Tabs } from './ui.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -25,7 +28,7 @@ function Wordmark() {
   </a>
 }
 
-function Avatar({ user, size = '' }) {
+export function Avatar({ user, size = '' }) {
   const initials = user.display_name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase()
   const fallback = defaultAvatarPath(defaultAvatarFor(user))
   const image = user.avatar_id ? `/media/${user.avatar_id}` : fallback
@@ -52,6 +55,26 @@ function AccountMenu({ actor }) {
   </details>
 }
 
+function NotificationsMenu({ unread = 0 }) {
+  return <details className="header-menu notification-menu" data-notification-menu>
+    <summary className="notification-bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} title="Notifications">
+      <Icon name="notifications" size={18} />
+      <span className="notification-count" data-notification-count aria-hidden="true" hidden={!unread}>{unread}</span>
+    </summary>
+    <section className="header-menu-panel notification-panel" aria-labelledby="notification-panel-title">
+      <div className="notification-panel-heading">
+        <h2 id="notification-panel-title">Notifications</h2>
+        <NotificationReadForm unread={unread} />
+      </div>
+      <div className="notification-panel-body">
+        <p className="notification-panel-status" data-notification-status role="status" />
+        <div data-recent-notifications="/notifications/recent" />
+      </div>
+      <a className="notification-panel-all" href="/notifications">View all notifications</a>
+    </section>
+  </details>
+}
+
 function AppearanceField() {
   return <label className="field appearance-field" data-appearance-field hidden>
     Theme
@@ -73,6 +96,7 @@ function HeaderNavigation({ path }) {
       <NavLink href="/" current={path === '/' || /^\/following(?:\/|$)/i.test(path)}><Icon name="feed" size={19} />Home</NavLink>
       <NavLink href="/portals" current={inPortal}><Icon name="portals" size={19} />Portals</NavLink>
       <NavLink href={wikiPath()} current={inWiki}><Icon name="citation" size={19} />Wiki</NavLink>
+      <NavLink href="/trivia" current={/^\/trivia(?:\/|$)/i.test(path)}><Icon name="question" size={19} />Trivia</NavLink>
       <NavLink href={wikiContributePath()} current={inQuests}><Icon name="compass" size={19} />Quests</NavLink>
       <NavLink href="/people" current={/^\/(?:people|u)(?:\/|$)/i.test(path)}><Icon name="members" size={19} />Members</NavLink>
     </div>
@@ -103,6 +127,7 @@ function Header({ actor, path, searchQuery, unread, creation }) {
             </summary>
             <div className="header-menu-panel header-menu-list">
               {creation.post && <a href="/#body">Write a post</a>}
+              {creation.post && creation.trivia && <a href={triviaCreatePath()}>Write trivia</a>}
               {creation.portal && <a href="/portals/new">Create a portal</a>}
             </div>
           </details>}
@@ -113,9 +138,7 @@ function Header({ actor, path, searchQuery, unread, creation }) {
             <div className="header-menu-panel appearance-panel"><AppearanceField /></div>
           </details>
           {actor ? <>
-            <a className="notification-bell" href="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} title="Notifications">
-              <Icon name="notifications" size={18} />{unread > 0 && <span className="notification-count" aria-hidden="true">{unread}</span>}
-            </a>
+            <NotificationsMenu unread={unread} />
             <AccountMenu actor={actor} />
           </> : <>
             <a href="/login">Sign in</a>
@@ -132,7 +155,7 @@ export function PortalCard({ portal, section, isHome = false }) {
   const { portalHeader, portalSection, currentPath = '', returnTo } = useContext(InlineActions)
   const home = portalPath(portal.slug)
   const address = portalReference(portal.slug)
-  const { following, canFollow, memberCount = 0, topicCount = 0, articleCount = 0, canManage } = portalHeader ?? {}
+  const { following, canFollow, canManage } = portalHeader ?? {}
   const type = portalTypes[portal.portal_type]
   const custom = !portal.official_category_slug && customPortalAccent.test(portal.accent)
   const heroClass = [
@@ -146,9 +169,7 @@ export function PortalCard({ portal, section, isHome = false }) {
   const active = section ?? portalSection ?? (segment === 'settings' ? settingsSection : segment || 'activity')
   const navItems = [
     { id: 'activity', label: 'Activity', icon: 'feed', href: home },
-    { id: 'members', label: 'Members', icon: 'members', href: `${home}/members`, count: memberCount },
-    { id: 'forum', label: 'Forum', icon: 'replies', href: forumPath(portal.slug), count: topicCount },
-    ...(portal.wiki_enabled ? [{ id: 'wiki', label: 'Wiki', icon: 'citation', href: wikiPath(portal.slug), count: articleCount }] : []),
+    ...portalFeatureMetrics(portal, portalHeader),
   ]
   const currentFor = (id, href) => id === active ? (normalizedPath === href ? 'page' : 'location') : undefined
   return <Panel as="section" className="profile-card portal-profile-card" aria-label={portal.name}>
@@ -263,6 +284,7 @@ export function page(res, title, actor, content, status = 200) {
       {(settingsWorkspace || res.locals.forumStyles) && <link rel="stylesheet" href="/assets/forum.css" />}
       {(settingsWorkspace || res.locals.wikiStyles) && <link rel="stylesheet" href="/assets/wiki.css" />}
       {res.locals.economyStyles && <link rel="stylesheet" href="/assets/economy.css" />}
+      {res.locals.triviaStyles && <link rel="stylesheet" href="/assets/trivia.css" />}
     </head>
     <body>
       <a className="skip" href="#main">Skip to content</a>
@@ -277,6 +299,7 @@ export function page(res, title, actor, content, status = 200) {
       <script src="/assets/responsive.js" defer />
       <script src="/assets/portal-header.js" defer />
       {actor && <script src="/assets/account.js" defer />}
+      {actor && <script src="/assets/notifications.js" defer />}
       {actor && <script type="module" src="/assets/mentions.js" />}
       {actor && <EmojiPicker />}
       {actor && res.locals.forumEditor && <>
@@ -292,9 +315,10 @@ export function page(res, title, actor, content, status = 200) {
       <ReferenceClipboard />
       <script type="module" src="/assets/replies.js" />
       <script type="module" src="/assets/post-media.js" />
+      {res.locals.triviaStyles && <script type="module" src="/assets/trivia.js" />}
       <script type="module" src="/assets/post-expansion.js" />
       {actor && <script type="module" src="/assets/reply-reading.js" />}
-      {portal && <script src="/assets/portal-colors.js" defer />}
+      {(portal || res.locals.triviaPortalColors) && <script src="/assets/portal-colors.js" defer />}
       {settingsWorkspace && <>
         <script src="/assets/upload.js" defer />
         <script type="module" src="/assets/portal-settings.js" />
@@ -318,14 +342,37 @@ function PeopleList({ people, label, empty }) {
   </section>
 }
 
-export function PeopleSearch({ people, query }) {
-  return <div className="container narrow">
-    <div className="feed-heading">
-      <h1>Find people</h1>
-      <p>{query ? <>Results for “{query}”</> : 'Search by display name or username.'}</p>
-    </div>
-    {query && <PeopleList people={people} label="People found" empty="No matching profiles." />}
-  </div>
+export function MembersDirectory({ actor, cards, after, query, view, follow, unfollow, returnTo }) {
+  const views = { all: 'All members', ...(actor && { following: 'Following' }), new: 'New members' }
+  const directoryPath = (selected, after) => {
+    const params = new URLSearchParams()
+    if (selected !== 'all') params.set('view', selected)
+    if (query) params.set('q', query)
+    if (after) params.set('after', after)
+    return params.size ? '/people?' + params : '/people'
+  }
+  const empty = query ? 'No matching profiles.' : view === 'following' ? 'You aren’t following anyone yet.' : 'No members yet.'
+  return <section className="container members-directory-page" data-members-following={view === 'following' ? '' : undefined}>
+    <PageHeading title="Members" />
+    <form className="members-search" action="/people" role="search" aria-label="Search members">
+      {view !== 'all' && <input type="hidden" name="view" value={view} />}
+      <div className="members-search-field">
+        <label className="visually-hidden" htmlFor="members-search">Search by name or username</label>
+        <Icon name="search" size={18} />
+        <input id="members-search" type="search" name="q" defaultValue={query} maxLength={81}
+          placeholder="Search by name or @handle" enterKeyHint="search" />
+      </div>
+      <Action>Search</Action>
+    </form>
+    <Tabs panel scrollable aria-label="Member filters">
+      {Object.entries(views).map(([key, label]) => <NavLink key={key} href={directoryPath(key)} current={view === key}>{label}</NavLink>)}
+    </Tabs>
+    {cards.length ? <ul className="members-directory">
+      {cards.map(({ profile, follows }) => <ProfileCard key={profile.id} {...{ actor, profile, follows, returnTo }}
+        canFollow={follows ? unfollow : follow} reputation={profile.reputation} points={profile.points} directory />)}
+    </ul> : <Panel as="p" className="empty">{empty}</Panel>}
+    {after && <Action tone="more" href={directoryPath(view, after)}>More members</Action>}
+  </section>
 }
 
 export function ContentLink({ href, rel, ...props }) {
@@ -393,37 +440,80 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
   </Tag> : null
 }
 
-export function EnlargeableImage({ href, alt }) {
-  return <a href={href} data-enlarge-image="" aria-label={alt ? `Enlarge image. ${alt}` : 'Enlarge image'}>
+export function EnlargeableImage({ href, alt, ...props }) {
+  return <a href={href} data-enlarge-image="" aria-label={alt ? `Enlarge image. ${alt}` : 'Enlarge image'} {...props}>
     <img src={href} loading="lazy" alt={alt} />
   </a>
 }
 
-function PublishedMedia({ item, forum, card }) {
+function visibleDiscussionPreview(item, siteOrigin) {
+  return item.postMedia?.hide_preview ? null : discussionLinkPreview(item.body, item.rich_body, siteOrigin)
+}
+
+function DiscussionLinkCard({ item, revision }) {
+  const { siteOrigin } = useContext(InlineActions)
+  const preview = visibleDiscussionPreview(item, siteOrigin)
+  return preview && <PostLinkPreview preview={preview} postId={item.id} revision={revision} />
+}
+
+function PublishedMedia({ item, card, revision, preview }) {
   const media = item.postMedia
   const rich = forumMedia(item.rich_body)
   const images = [
     ...(media?.images.map(({ id, alt }) => ({ href: forumImagePath(id), alt })) ?? []),
     ...(card ? rich.images : []),
   ]
-  const links = item.richParts ? [...item.richParts.values()].flat() : item.bodyParts
-  const preview = !media?.hide_preview && choosePreview([
-    ...links.filter(part => part.external).map(part => part.href), ...rich.links,
-  ])
   return <div className="published-media" data-published-media="">
     {images.length > 0 && <div className="post-image-grid" data-image-count={images.length}>
       {images.map(({ href, alt }) => <EnlargeableImage key={href} href={href} alt={alt} />)}
     </div>}
-    {preview?.video ? <div className="youtube-preview">
-      <button type="button" data-youtube-video={preview.video} aria-label="Play YouTube video">
-        <img src={`https://i.ytimg.com/vi/${preview.video}/hqdefault.jpg`} alt="" loading="lazy" referrerPolicy="no-referrer" />
-        <span className="youtube-play"><Icon name="play" size={23} />Play video</span>
-      </button>
-      <ContentLink href={preview.href}>Watch on YouTube</ContentLink>
-    </div> : preview && !forum && <ContentLink className="post-link-preview" data-link-preview={item.id} href={preview.href}>
-      <span><strong data-link-title>{new URL(preview.href).hostname}</strong>
-        <small data-link-source hidden>{new URL(preview.href).hostname}</small></span>
-    </ContentLink>}
+    {preview && <PostLinkPreview preview={preview} postId={item.id} revision={revision} />}
+  </div>
+}
+
+export function PostLinkPreview({ preview, postId, metadata, thumbnail, draftImage, previewSource, revision }) {
+  if (preview.video) return <YouTubePreview video={preview.video} href={preview.href} />
+  if (preview.provider) return <VideoPreview {...{ preview, metadata, thumbnail, draftImage, postId, previewSource, revision }} />
+  const hostname = new URL(preview.href).hostname
+  const title = metadata?.title || hostname
+  const source = metadata?.siteName || hostname
+  return <ContentLink className="post-link-preview" data-link-preview={postId} data-preview-revision={revision} href={preview.href}>
+    {(thumbnail || draftImage) && <img className="post-link-image" src={thumbnail} alt="" width={640} height={335}
+      decoding="async" loading={draftImage ? 'eager' : 'lazy'} hidden={!thumbnail}
+      data-draft-preview-image={draftImage ? '' : undefined} />}
+    <span className="post-link-summary">
+      {source !== title && <small className="post-link-source">{source}</small>}
+      <strong>{title}</strong>
+      {metadata?.description && <span className="post-link-description">{metadata.description}</span>}
+    </span>
+  </ContentLink>
+}
+
+export function YouTubePreview({ video, href }) {
+  const portrait = new URL(href).pathname.startsWith('/shorts/')
+  return <VideoPreview preview={{ href, provider: 'youtube', video, portrait }} thumbnail={`https://i.ytimg.com/vi/${video}/hqdefault.jpg`} />
+}
+
+function VideoPreview({ preview, metadata, thumbnail, draftImage, postId, previewSource, revision }) {
+  const { href, provider, portrait, short, explicitVideo, video, facebook } = preview
+  const providerName = videoProviderNames[provider]
+  const playsVideo = !short && (provider !== 'x' || explicitVideo || metadata?.video)
+  const label = playsVideo ? 'Play video' : short ? 'Watch on ' + providerName : 'Open post'
+  const cover = <>
+    {(thumbnail || draftImage) && <img src={thumbnail} alt="" loading={draftImage ? 'eager' : 'lazy'} width={640} height={360}
+      decoding="async" referrerPolicy="no-referrer" hidden={!thumbnail} data-draft-preview-image={draftImage ? '' : undefined} />}
+    <span className="video-play"><Icon name={playsVideo || short ? 'play' : 'link'} size={23} />{label}</span>
+  </>
+  return <div className="video-preview" data-video-provider={provider} data-video-portrait={portrait ? '' : undefined}
+    data-facebook-preview={facebook || undefined} data-link-preview={postId} data-preview-revision={revision}
+    data-preview-href={postId ? href : previewSource}>
+    <div className="video-stage">
+      {short ? <ContentLink className="video-cover" href={href}>{cover}</ContentLink>
+        : <button type="button" className="video-cover" data-youtube-video={video}
+          data-social-video={video ? undefined : href} data-facebook-video={facebook ? href : undefined}
+          aria-label={playsVideo ? 'Play ' + providerName + ' video' : 'Open post from ' + providerName}>{cover}</button>}
+    </div>
+    {!short && <ContentLink href={href}>{playsVideo ? 'Watch on ' + providerName : 'View on ' + providerName}</ContentLink>}
   </div>
 }
 
@@ -438,28 +528,33 @@ function ExpandablePostText({ children, className, listOnly }) {
   </div>
 }
 
-export function DiscussionBody({ item, forum, card, listOnly, textClass, headings, annotationMarker }) {
+export function DiscussionBody({ item, card, revision, listOnly, textClass, headings, annotationMarker }) {
+  const { siteOrigin } = useContext(InlineActions)
+  const preview = visibleDiscussionPreview(item, siteOrigin)
+  const linkOnly = preview && !preview.video && !preview.provider && item.body?.trim() === preview.href
   const text = item.rich_body ? <div className="post-body forum-rich-body">
     {item.rich_body.content.map((node, index) =>
       <ForumNode key={index} node={node} parts={item.richParts} links={item.richLinks} inlineImages={!card}
         headingId={headings?.get(node)?.id} annotationMarker={annotationMarker} />)}
   </div> : !item.postMedia?.captionless && <PostBody parts={item.bodyParts} />
   return <>
-    {text && (card || listOnly ? <ExpandablePostText className={textClass} listOnly={listOnly}>{text}</ExpandablePostText> : text)}
-    <PublishedMedia item={item} forum={forum} card={card} />
+    {!linkOnly && text && (card || listOnly ? <ExpandablePostText className={textClass} listOnly={listOnly}>{text}</ExpandablePostText> : text)}
+    <PublishedMedia item={item} card={card} revision={revision} preview={preview} />
   </>
 }
 
-function TopicTags({ tags, path, filter }) {
-  return tags?.length > 0 && <ul className="forum-topic-tags" aria-label="Topic tags">
-    {tags.map(tag => <li key={tag}><Pill href={forumTopicListPath(path, { tag, filter })}>#{tag}</Pill></li>)}
+export function TopicTags({ tags, path, filter, label = "Topic tags", linkFor }) {
+  return tags?.length > 0 && <ul className="forum-topic-tags" aria-label={label}>
+    {tags.map(tag => <li key={tag}>
+      <Pill {...(linkFor ? linkFor(tag) : { href: forumTopicListPath(path, { tag, filter }) })}>#{tag}</Pill>
+    </li>)}
   </ul>
 }
 
 function ContentActions({ item, kind, href }) {
-  const { actor, contentActions } = useContext(InlineActions)
+  const { actor, contentActions, triviaCards } = useContext(InlineActions)
   if (!hasOwnershipAccess(actor, item.owner_id)) return null
-  const edit = contentActions?.has(`${kind}.edit`)
+  const edit = !triviaCards?.has(item.id) && contentActions?.has(`${kind}.edit`)
   const remove = contentActions?.has(`${kind}.delete`)
   if (!edit && !remove) return null
   return <details className="content-options content-options-header">
@@ -501,7 +596,7 @@ function Interaction({ item, kind, type, savedPage }) {
   </form>
 }
 
-function InlineFollow({ user }) {
+export function InlineFollow({ user }) {
   const { inlineFollow } = useContext(InlineActions)
   const following = inlineFollow?.following.has(user.account_id)
   if (!inlineFollow?.actorId || inlineFollow.actorId === user.account_id || !inlineFollow[following ? 'unfollow' : 'follow']) return null
@@ -566,7 +661,7 @@ function ReputationAward({ item, kind }) {
   </>
 }
 
-function DiscussionSources({ item, citations }) {
+export function DiscussionSources({ item, citations }) {
   if (!citations || (!citations.references.length && !citations.notes.length)) return null
   const refCount = citations.references.length
   const noteCount = citations.notes.length
@@ -646,7 +741,7 @@ function AnswerMark({ reply }) {
   </form>
 }
 
-function FollowForm({ user, portal, following, preview }) {
+function FollowForm({ user, portal, following, showLabel }) {
   const name = portal ? portalReference(portal.slug) : user.display_name
   const path = portal ? portalPath(portal.slug) : profilePath(user.account_id)
   const [enter, leave] = portal ? ['Join', 'Leave'] : ['Follow', 'Unfollow']
@@ -654,7 +749,7 @@ function FollowForm({ user, portal, following, preview }) {
   return <form className="inline-follow" method="post" action={`${path}/${following ? 'unfollow' : 'follow'}`}
     data-follow-account={user?.account_id} data-follow-portal={portal?.id} data-follow-name={name} data-follow-path={path}>
     <button aria-pressed={Boolean(following)} aria-label={label} title={portal && following ? `Joined ${name} · Leave portal` : label}>
-      {preview ? <span data-follow-label>{portal ? (following ? 'Joined' : 'Join') : (following ? 'Following' : 'Follow')}</span> :
+      {showLabel ? <span data-follow-label>{portal ? (following ? 'Joined' : 'Join') : (following ? 'Following' : 'Follow')}</span> :
         <><Icon name={portal ? 'join' : 'follow'} size={14} className="follow-plus" />
           <Icon name={portal ? 'joined' : 'following'} size={14} className="follow-check" /></>}
     </button>
@@ -668,7 +763,7 @@ export function renderProfilePreview(res, { profile, following, followsYou, canF
   const markup = renderToStaticMarkup(<PreviewCard id="profile-preview"
     aria-label={`Profile preview for ${profile.display_name}`} data-preview-account={profile.id}
     name={profile.display_name} href={path} subtitle={profile.username && `@${profile.username}`}
-    mark={<Avatar user={profile} />} action={canFollow && <FollowForm user={user} following={following} preview />}>
+    mark={<Avatar user={profile} />} action={canFollow && <FollowForm user={user} following={following} showLabel />}>
     {followsYou && <p className="profile-preview-relationship">Follows you</p>}
     {profile.bio && <p className="profile-preview-bio">{profile.bio}</p>}
     <div className="profile-preview-counts">
@@ -683,7 +778,7 @@ export function renderPortalPreview(res, { portal, following, canFollow, members
   const markup = renderToStaticMarkup(<PreviewCard id="portal-preview" className="portal-preview"
     aria-label={`Portal preview for ${portalReference(portal.slug)}`} data-preview-portal={portal.id}
     name={portalReference(portal.slug)} href={portalPath(portal.slug)} subtitle={portalTypes[portal.portal_type]?.label}
-    mark={<PortalMark portal={portal} />} action={canFollow ? <FollowForm portal={portal} following={following} preview />
+    mark={<PortalMark portal={portal} />} action={canFollow ? <FollowForm portal={portal} following={following} showLabel />
       : following && <span className="portal-preview-joined">Joined</span>}>
     {portal.description && <p className="profile-preview-bio">{portal.description}</p>}
     <p className="profile-preview-counts muted">
@@ -729,13 +824,11 @@ function QuotePreview({ original }) {
   </div>
 }
 
-function NeedsReply() {
-  return <p className="needs-reply" data-needs-reply="">Needs a reply</p>
-}
-
 const designationTones = { quote: 'info', question: 'question', issue: 'attention', opinion: 'success', claim: 'info' }
 
 function DiscussionBadges({ item, href }) {
+  const { triviaCards } = useContext(InlineActions)
+  if (triviaCards?.has(item.id)) return <TriviaBadge />
   const { designation, resolution } = item
   if (!designation || designation === 'post') return null
   const badge = <Badge tone={designationTones[designation]} data-designation={designation}>
@@ -888,53 +981,56 @@ function DiscussionActions({ item, kind, href, total, panelId, standalone = fals
   </div>
 }
 
-function Post({ item, kind = 'post', standalone = false, featured = false }) {
+function Post({ item, kind = 'post', standalone = false, portalContext = false }) {
   const href = discussionPath(item)
   const topic = kind === 'topic' || Boolean(item.wiki_article)
-  const { replyActions, sharing } = useContext(InlineActions)
+  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia } = useContext(InlineActions)
+  const trivia = triviaCards?.get(item.id)
   const { total = 0, participants } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
   const citations = discussionCitations(item)
-  return <div className="post-with-replies"><ContentCard className="post post-card" id={`discussion-${item.id}`} data-post-url={href} data-post-author={item.account_id}
+  return <div className="post-with-replies" data-portal-trivia={trivia?.portal_id ?? undefined}>
+    <ContentCard className="post post-card" id={`discussion-${item.id}`} data-post-url={href} data-post-author={item.account_id}
     data-post-listing={standalone ? undefined : ''}
     data-delete-return={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
       : topic ? forumCategoryPath(item.portal_slug, item.category_slug) : undefined}>
-    {featured && <NeedsReply />}
     {item.reposter_id && <p className="repost-byline"><Icon name="repost" />
       <a href={profilePath(item.reposter_username ?? item.reposter_id)} data-profile-preview={item.reposter_id}>{item.reposter_name}</a> reposted
     </p>}
     <div className="post-card-content">
-      <header className="post-header">
-        <Avatar user={item} />
-        <div className="post-byline">
-          <div className="post-author-line">
-            <a className="person" href={profilePath(item.username ?? item.account_id)}
-              data-profile-preview={item.account_id}
-              aria-label={item.username ? `${item.display_name} @${item.username}` : undefined}><strong>{item.display_name}</strong></a>
-            <InlineFollow user={item} />
-            <a className="post-date" href={href}><time dateTime={new Date(item.created_at).toISOString()}>{date.format(new Date(item.created_at))}</time></a>
-            {item.edited_at && <span className="post-date">Edited</span>}
-            <ThreadFocusLabel root />
+      <header className={trivia?.portal_id ? 'post-header trivia-portal-header' : 'post-header'}>
+        {trivia?.portal_id ? (!portalContext && <TriviaPortalSource question={trivia} />) : <>
+          <Avatar user={item} />
+          <div className="post-byline">
+            <div className="post-author-line">
+              <a className="person" href={profilePath(item.username ?? item.account_id)}
+                data-profile-preview={item.account_id}
+                aria-label={item.username ? `${item.display_name} @${item.username}` : undefined}><strong>{item.display_name}</strong></a>
+              <InlineFollow user={item} />
+              <a className="post-date" href={href}><time dateTime={new Date(item.created_at).toISOString()}>{date.format(new Date(item.created_at))}</time></a>
+              {item.edited_at && <span className="post-date">Edited</span>}
+              <ThreadFocusLabel root />
+            </div>
           </div>
-        </div>
+        </>}
         <div className="content-header-actions">
           <DiscussionBadges item={item} href={standalone ? undefined : href} />
           <ContentActions item={item} kind={kind} href={href} />
         </div>
       </header>
-      {item.designation === 'quote' && !topic ? (
+      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
-              <DiscussionBody item={item} forum={false} listOnly annotationMarker={citations.marker} />
+              <DiscussionBody item={item} listOnly annotationMarker={citations.marker} />
             </blockquote>
             {item.quote_attribution && <figcaption className="quote-post-attribution">— {item.quote_attribution}</figcaption>}
           </div>
         </figure>
       ) : (
-        <DiscussionBody item={item} forum={topic} listOnly={!topic} annotationMarker={citations.marker} />
+        <DiscussionBody item={item} listOnly={!topic} annotationMarker={citations.marker} />
       )}
-      <DiscussionSources item={item} citations={citations} />
+      {!trivia && <DiscussionSources item={item} citations={citations} />}
       {topic && <TopicTags tags={item.tags} path={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
         : forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
@@ -942,10 +1038,13 @@ function Post({ item, kind = 'post', standalone = false, featured = false }) {
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </div>
     <footer className="discussion-card-footer post-card-footer">
-      <DiscussionParticipants participants={participants} />
+      {!trivia?.portal_id && <DiscussionParticipants participants={participants} />}
       <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </footer>
+    {trivia?.portal_id && <TriviaAuthorCredit question={trivia} discussionHref={href}>
+      <ThreadFocusLabel root /><DiscussionParticipants participants={participants} />
+    </TriviaAuthorCredit>}
   </ContentCard>{!standalone && <RepliesPanel postId={item.id} collapsed />}</div>
 }
 
@@ -1003,6 +1102,23 @@ function InlinePortalJoin({ portal }) {
   return <span className="inline-portal-joined" role="img" aria-label={label} title={label}><Icon name="joined" size={14} /></span>
 }
 
+export function PortalSource({ portal, href = portalPath(portal.slug), children }) {
+  return <span className="forum-topic-byline">
+    <a className="forum-topic-source" href={href} data-portal-preview={portal.slug}>
+      <PortalMark portal={portal} />{children ?? portalReference(portal.slug)}
+    </a>
+    <InlinePortalJoin portal={portal} />
+  </span>
+}
+
+export function DiscussionAuthor({ user, replied }) {
+  return <span className="forum-topic-byline">
+    <a href={profilePath(user.username ?? user.account_id)} data-profile-preview={user.account_id}>
+      <Avatar user={user} /><strong>{user.display_name}</strong></a>
+    {replied ? <span>replied</span> : <InlineFollow user={user} />}
+  </span>
+}
+
 function PortalCreation({ item, showCreator }) {
   const portal = { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
   const created = new Date(item.activity_at)
@@ -1017,16 +1133,16 @@ function PortalCreation({ item, showCreator }) {
   </ContentCard>
 }
 
-function ActivityList({ feed, empty, path, featured, showCreator = true, moreLabel = 'Older activity' }) {
+function ActivityList({ feed, empty, path, showCreator = true, moreLabel = 'Older activity' }) {
   const separator = path.includes('?') ? '&' : '?'
-  const items = featured ? [featured, ...feed.items.filter(item => item.id !== featured.id)] : feed.items
+  const { items } = feed
   return <>
     <div className="activity-list" data-activity-list>
       {items.map(item => {
         if (item.kind) return <PortalActivityCard key={item.feed_cursor} item={item} showPortal />
-        if (item.topic_id || item.wiki_article) return <ForumTopicCard key={item.id} item={item} showPortal featured={item === featured} />
-        if (item.portal_id) return <PortalCreation key={`portal-${item.portal_id}`} item={item} showCreator={showCreator} />
-        return <Post key={item.id} item={item} featured={item === featured} />
+        if (item.topic_id || item.wiki_article) return <ForumTopicCard key={item.id} item={item} showPortal />
+        if (!item.id && item.portal_id) return <PortalCreation key={`portal-${item.portal_id}`} item={item} showCreator={showCreator} />
+        return <Post key={item.id} item={item} />
       })}
     </div>
     <Panel as="div" className="empty" data-posts-empty hidden={items.length > 0}>{empty}</Panel>
@@ -1074,7 +1190,7 @@ function EmojiPicker() {
 const forumToolbar = [
   ['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline'],
   ['heading', 'Heading'], ['bulletList', 'Bulleted list'], ['orderedList', 'Numbered list'],
-  ['blockquote', 'Quote'], ['codeBlock', 'Code block'], ['horizontalRule', 'Divider'], ['link', 'Link'], ['image', 'Upload image'],
+  ['blockquote', 'Quote'], ['codeBlock', 'Code block'], ['horizontalRule', 'Divider'], ['link', 'Link'],
 ]
 
 function EditorLinkDialog() {
@@ -1231,45 +1347,67 @@ export function CitationControls({ initial, kind = 'article' }) {
   </>
 }
 
-export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft }) {
+function ForumTool({ command, label, compact }) {
+  const opensDialog = ['link', 'citation', 'footnote', 'editImage'].includes(command)
+  const controls = command === 'link' ? 'editor-link-dialog' : command === 'editImage' ? 'wiki-image-dialog' : undefined
+  const toggle = !['image', 'horizontalRule', 'citation', 'footnote', 'editImage'].includes(command)
+  return <button type="button" className={compact ? 'reply-action' : undefined} data-editor-command={command}
+    aria-haspopup={opensDialog ? 'dialog' : undefined} aria-controls={controls}
+    aria-label={label} title={label} aria-pressed={toggle ? false : undefined}
+    disabled={command === 'editImage' || undefined}><Icon name={command === 'editImage' ? 'edit' : command} /></button>
+}
+
+export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, children }) {
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
   const resolvedCitations = citationControls ?? (limits.citations
     ? <CitationControls initial={citationsDraft === undefined ? (citations ?? emptyCitations) : citationDraft(citationsDraft)} kind={mode} />
     : null)
+  const replyFooter = Boolean(children)
+  const mediaTools = <>
+    <ForumTool command="image" label="Upload image" compact={replyFooter} />
+    {resolvedCitations && <>
+      <ForumTool command="citation" label="Insert citation" compact={replyFooter} />
+      <ForumTool command="footnote" label="Insert footnote" compact={replyFooter} />
+    </>}
+    <EmojiButton className={replyFooter ? 'reply-action' : undefined} />
+  </>
   return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode}>
     <label className={compact ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
     <MentionInput id={id} name="body" rows={compact ? 2 : 7} required maxLength={limits.text} defaultValue={body} emoji
       aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder={placeholder ?? (compact ? 'Add a reply…' : 'Write your topic…')} />
     <textarea data-forum-document hidden defaultValue={initial ? JSON.stringify(initial) : ''} />
     <div data-forum-editor-ui hidden>
-      <div className="forum-editor-toolbar" role="group" aria-label="Formatting">
-        {forumToolbar.map(([command, name]) => <button type="button" key={command} data-editor-command={command}
-          aria-haspopup={command === 'link' ? 'dialog' : undefined}
-          aria-controls={command === 'link' ? 'editor-link-dialog' : undefined}
-          aria-label={name} title={name} aria-pressed={command === 'image' || command === 'horizontalRule' ? undefined : false}><Icon name={command} /></button>)}
-        <EmojiButton />
-        {limits.wikiImages && <button type="button" data-editor-command="editImage" aria-haspopup="dialog"
-          aria-controls="wiki-image-dialog" aria-label="Edit selected image" title="Edit selected image" disabled><Icon name="edit" /></button>}
-        {resolvedCitations && <>
-          <button type="button" data-editor-command="citation" aria-haspopup="dialog"
-            aria-label="Insert citation" title="Insert citation"><Icon name="citation" /></button>
-          <button type="button" data-editor-command="footnote" aria-haspopup="dialog"
-            aria-label="Insert footnote" title="Insert footnote"><Icon name="footnote" /></button>
+      <div className="forum-editor-toolbar" data-editor-tools role="group" aria-label="Formatting">
+        {forumToolbar.map(([command, name]) => <ForumTool key={command} command={command} label={name} />)}
+        {!replyFooter && <>
+          <ForumTool command="image" label="Upload image" />
+          <EmojiButton />
+          {limits.wikiImages && <ForumTool command="editImage" label="Edit selected image" />}
+          {resolvedCitations && <>
+            <ForumTool command="citation" label="Insert citation" />
+            <ForumTool command="footnote" label="Insert footnote" />
+          </>}
         </>}
       </div>
       <div data-forum-editor-mount />
-      <input type="file" accept="image/png,image/jpeg,image/webp" data-forum-image hidden />
+      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-forum-image hidden />
       <p data-forum-editor-status className="forum-editor-status" role="status" />
     </div>
+    <div className="link-preview-draft" data-link-preview-draft aria-live="polite" />
     {resolvedCitations}
+    {replyFooter && <EditorActions inline>
+      <div className="media-tools" data-editor-tools data-reply-media-tools role="group" aria-label="Editor tools" hidden>{mediaTools}</div>
+      <div className="reply-submit-actions">{children}</div>
+    </EditorActions>}
   </div>
 }
 
-function ForumTagsField({ value }) {
+export function ForumTagsField({ value }) {
+  const id = useId()
   return <div className="field forum-tag-field" data-forum-tags>
-    <label htmlFor="forum-topic-tags">Tags <small>· up to 6</small></label>
-    <input id="forum-topic-tags" name="tags" defaultValue={typeof value === 'string' ? value : ''}
+    <label htmlFor={id}>Tags <small>· up to 6</small></label>
+    <input id={id} name="tags" defaultValue={typeof value === 'string' ? value : ''}
       maxLength={210} placeholder="Separate tags with commas" />
     <template data-tag-remove-icon><Icon name="close" size={12} /></template>
   </div>
@@ -1293,68 +1431,65 @@ function QuestionFilters({ pathFor, filter }) {
   </nav>
 }
 
+const postBodyLimit = 5000
 const composerModes = [
   { value: 'post', label: 'Post', icon: 'edit', placeholder: 'Share a thought, question, quote, or link…' },
   { value: 'question', label: 'Question', icon: 'question', placeholder: 'Ask a question…' },
   { value: 'quote', label: 'Quote', icon: 'blockquote', placeholder: 'Enter a quote…' },
+  { value: 'trivia', label: 'Trivia', icon: 'question', placeholder: 'Write a trivia question…' },
 ]
 
 function Composer({ actor, mode, filter }) {
+  const { headerCreation } = useContext(InlineActions)
   const question = ['questions', 'unanswered'].includes(filter)
   const quote = filter === 'quote'
   const initialMode = question ? 'question' : quote ? 'quote' : 'post'
   const initialPlaceholder = composerModes.find(entry => entry.value === initialMode).placeholder
-  const source = question || quote || filter === 'needs-reply' ? filter : mode
+  const modes = composerModes.filter(({ value }) => value !== 'trivia' || headerCreation?.trivia)
+  const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
   return <Panel as="form" className="ui-panel-inset composer" action="/posts" method="post" data-post-composer>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
-    <input type="hidden" name="designation" defaultValue={initialMode} data-composer-designation />
     <div className="composer-top">
       {actor && <Avatar user={actor} />}
       <div className="composer-fields">
-        <label className="visually-hidden" htmlFor="body">Create a post</label>
-        <MentionInput rows={2} id="body" name="body" placeholder={initialPlaceholder} required maxLength={5000} />
+        <div className="composer-type">
+          {modes.map(({ value, icon }) => <span key={value} data-composer-type-icon={value} hidden={value !== initialMode}>
+            <Icon name={icon} size={15} />
+          </span>)}
+          <select name="designation" defaultValue={initialMode} data-composer-designation aria-label="Post type">
+            {modes.map(({ value, label, placeholder }) => <option key={value} value={value} data-composer-mode={value}
+              data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : postBodyLimit}
+              disabled={value === 'trivia'}>{label}</option>)}
+          </select>
+        </div>
+        <label className="visually-hidden" htmlFor="body" data-composer-body-label>Create a post</label>
+        <MentionInput rows={2} id="body" name="body" placeholder={initialPlaceholder} required maxLength={postBodyLimit} />
         <div className="composer-attribution" data-quote-attribution-row hidden={!quote}>
           <span className="composer-attribution-dash" aria-hidden="true">—</span>
           <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
             placeholder="Attribution (optional, e.g. Nathaniel Hawthorne)" aria-label="Quote attribution" />
         </div>
+        {headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
+          <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
+          <TriviaFields />
+          <p className="form-error" data-trivia-compose-error role="alert" hidden />
+        </fieldset>}
+        <MediaComposer mode="post" compactTools submit={<Action type="submit" tone="primary" data-composer-submit>Post</Action>} />
       </div>
-    </div>
-    <div className="media-composer composer-media" data-media-composer="post">
-      <input type="hidden" name="images" defaultValue="[]" />
-      <input type="hidden" name="hidePreview" defaultValue="0" />
-      <input type="file" data-media-file accept="image/png,image/jpeg,image/webp" multiple hidden />
-      <div className="media-drafts" data-media-drafts />
-      <p className="media-status" data-media-status role="status"></p>
-      <div className="composer-toolbar">
-        <div className="composer-tools" role="group" aria-label="Post options">
-          {composerModes.map(({ value, label, icon, placeholder }) => (
-            <button key={value} type="button" className="composer-pill" data-composer-mode={value}
-              data-composer-placeholder={placeholder} aria-pressed={initialMode === value ? 'true' : 'false'}>
-              <Icon name={icon} size={15} />
-              <span>{label}</span>
-            </button>
-          ))}
-          <button type="button" className="composer-pill" data-add-image aria-label="Add images">
-            <Icon name="image" size={15} />
-            <span>Media</span>
-          </button>
-          <button type="button" className="composer-pill" data-toggle-sources aria-expanded="false">
-            <Icon name="citation" size={15} />
-            <span>Sources</span>
-            <span className="sources-count-badge" data-sources-count hidden />
-          </button>
-          <EmojiButton className="composer-pill composer-emoji-pill" />
-          <button type="button" className="composer-pill" data-toggle-preview hidden>Hide link preview</button>
-        </div>
-        <Action tone="primary">Post</Action>
-      </div>
-      <SourcesDrawer />
     </div>
   </Panel>
 }
 
-function SourcesDrawer({ item, draft }) {
+export function SourcesButton({ compact = false }) {
+  return <button type="button" className="reply-action" data-toggle-sources aria-expanded="false"
+    aria-label="Add citation" title={compact ? 'Add citation' : undefined}>
+    <Icon name="citation" size={15} />
+    {!compact && 'Sources'}
+    <span className="sources-count-badge" data-sources-count hidden />
+  </button>
+}
+
+export function SourcesDrawer({ item, draft }) {
   const value = typeof draft?.citations === 'string' ? draft.citations : JSON.stringify(item?.citations ?? emptyCitations)
   return <>
     <input type="hidden" name="citations" defaultValue={value} data-sources-data />
@@ -1394,32 +1529,33 @@ function SourcesDrawer({ item, draft }) {
   </>
 }
 
-function MediaComposer({ mode, item, draft, compactTools }) {
+function MediaComposer({ mode, item, draft, compactTools, submit }) {
   const media = item?.postMedia
   const images = typeof draft?.images === 'string' ? draft.images : JSON.stringify(media?.images ?? [])
   const hidden = draft?.hidePreview === undefined ? media?.hide_preview : draft.hidePreview === '1'
-  return <div className="media-composer" data-media-composer={mode} hidden>
+  const previewToggle = <button type="button" className="reply-action" data-toggle-preview hidden>Hide link preview</button>
+  const tools = <div className="media-tools" role="group" aria-label="Editor tools" hidden={Boolean(submit)}>
+    <button type="button" className="reply-action" aria-label="Add images" title={compactTools ? 'Add images' : undefined} data-add-image>
+      <Icon name="image" />{!compactTools && 'Add images'}
+    </button>
+    <SourcesButton compact={compactTools} />
+    <EmojiButton className="reply-action" />
+    {!submit && previewToggle}
+  </div>
+  return <div className="media-composer" data-media-composer={mode} hidden={!submit}>
     <input type="hidden" name="images" defaultValue={images} />
     <input type="hidden" name="hidePreview" defaultValue={hidden ? '1' : '0'} />
-    <input type="file" data-media-file accept="image/png,image/jpeg,image/webp" multiple hidden />
-    <div className="media-tools">
-      <button type="button" className="reply-action" aria-label="Add images" title={compactTools ? 'Add images' : undefined} data-add-image>
-        <Icon name="image" />{!compactTools && 'Add images'}
-      </button>
-      <button type="button" className="reply-action" aria-label="Add sources" aria-expanded="false"
-        title={compactTools ? 'Add sources' : undefined} data-toggle-sources>
-        <Icon name="citation" size={15} />{!compactTools && 'Sources'}<span className="sources-count-badge" data-sources-count hidden />
-      </button>
-      <EmojiButton className="reply-action" />
-      <button type="button" className="reply-action" data-toggle-preview hidden>Hide link preview</button>
-    </div>
+    <input type="file" data-media-file accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+    {submit ? <div className="composer-toolbar">{tools}{submit}</div> : tools}
     <div className="media-drafts" data-media-drafts />
+    {submit && previewToggle}
+    <div className="link-preview-draft" data-link-preview-draft aria-live="polite" />
     <SourcesDrawer item={item} draft={draft} />
     <p className="media-status" data-media-status role="status"></p>
   </div>
 }
 
-function HomeSidebar({ actor, portalCounts, recommendedPortals, canJoinPortals }) {
+function HomeSidebar({ actor, portalCounts, sidebarPortals }) {
   return <>
     <Panel as="nav" className="site-rail feed-sidebar" aria-labelledby="home-navigation">
       <h2 className="ui-panel-heading" id="home-navigation">Navigation</h2>
@@ -1427,50 +1563,112 @@ function HomeSidebar({ actor, portalCounts, recommendedPortals, canJoinPortals }
       <div className="home-portal-nav">
         <NavLink href="/portals"><Icon name="portals" />Portals</NavLink>
         {portalCounts && <div className="home-portal-links">
-          <a href="/portals?view=joined">{portalCounts.joined.toLocaleString('en-US')} joined</a>
+          <a href="/portals?view=joined" data-joined-portal-count="">{portalCounts.joined.toLocaleString('en-US')} joined</a>
           <a href="/portals?view=created">{portalCounts.created.toLocaleString('en-US')} created</a>
         </div>}
       </div>
       {actor && <NavLink href="/saved"><Icon name="bookmark" />Bookmarks</NavLink>}
     </Panel>
-    {recommendedPortals.length > 0 && <Panel className="ui-panel-inset home-recommendations" aria-labelledby="recommended-portals">
-      <h2 className="ui-panel-heading" id="recommended-portals">Recommended Portals</h2>
-      <ul>
-        {recommendedPortals.map(portal => {
-          const path = portalPath(portal.slug)
-          return <li key={portal.id}>
-            <div className="recommended-portal-heading">
-              <a href={path} data-portal-preview={portal.slug}><PortalMark portal={portal} showInitial />{portalReference(portal.slug)}</a>
-              {canJoinPortals ? <form method="post" action={`${path}/follow`}><Action size="small" aria-label={`Join ${portalReference(portal.slug)}`}>Join</Action></form>
-                : !actor && <Action href="/login" size="small" aria-label={`Sign in to join ${portalReference(portal.slug)}`}>Join</Action>}
-            </div>
-            {portal.description && <p className="recommended-portal-description">{portal.description}</p>}
-            <p className="recommended-portal-members"><Icon name="members" size={13} />
-              {portal.members.toLocaleString('en-US')} {portal.members === 1 ? 'member' : 'members'}
-            </p>
-          </li>
-        })}
-      </ul>
-    </Panel>}
+    <HomePortalBrowser actor={actor} portals={sidebarPortals} />
   </>
 }
 
-export function Home({ actor, feed, mode, canPost, filter, title, featured, reputation, portalCounts, recommendedPortals, canJoinPortals }) {
+function HomePortalBrowser({ actor, portals }) {
+  const view = 'new'
+  const tabs = Object.entries(portalSidebarTabs).filter(([key]) => actor || key === 'new' || key === 'official')
+  return <Panel className="ui-panel-inset home-portal-browser" aria-labelledby="home-portals" data-home-portal-browser>
+    <h2 className="ui-panel-heading" id="home-portals">Portals</h2>
+    <Tabs aria-label="Home portals">
+      {tabs.map(([key, label]) => <a key={key} href={`/portals?view=${key}`}
+        data-home-portal-tab={key} aria-current={key === view ? 'true' : undefined}>{label}</a>)}
+    </Tabs>
+    <p className="home-portal-status visually-hidden" role="status" data-home-portal-status />
+    <HomePortalResults {...{ actor, portals, view }} />
+  </Panel>
+}
+
+function HomePortalResults({ actor, portals, view }) {
+  const empty = { created: 'You haven’t created any portals yet.', joined: 'You haven’t joined any portals yet.',
+    new: 'No member-created portals yet.', official: 'No official portals yet.' }
+  const next = portals.after && new URLSearchParams({ view, after: portals.after })
+  return <div data-home-portal-results={view}>
+    {portals.items.length ? <ul className="home-portal-list">{portals.items.map(portal => {
+      const name = portalReference(portal.slug)
+      const count = portal.members.toLocaleString('en-US')
+      const memberLabel = portal.members === 1 ? 'member' : 'members'
+      const signIn = `Sign in to join ${name}`
+      return <li key={portal.id} className="home-portal-row" data-home-portal-row={portal.id}>
+        <a className="home-portal-link" href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={name}>
+          <PortalMark portal={portal} showInitial />
+          <span className="home-portal-name">{name}</span>
+          {portal.description && <span className="home-portal-description">{portal.description}</span>}
+        </a>
+        <span className="home-portal-members" data-home-portal-members={portal.id}>
+          <Icon name="members" size={13} />
+          <span aria-hidden="true" data-home-portal-member-count>{count}</span>
+          <span className="visually-hidden" data-home-portal-member-label>{count} {memberLabel}</span>
+        </span>
+        {!actor ? <span className="inline-follow">
+          <a href="/login" aria-label={signIn} title={signIn}><Icon name="join" size={14} /></a>
+        </span> : portal.creator_id !== actor.id && <InlinePortalJoin portal={portal} />}
+      </li>
+    })}</ul> : <p className="home-portal-empty" data-home-portal-empty>{empty[view]}</p>}
+    {next && <Action size="small" className="home-portal-more" href={`/portals?${next}`} data-home-portal-more>Show more</Action>}
+  </div>
+}
+
+export function renderHomePortalResults(res, { actor, portals, view }) {
+  return res.type('html').send(renderToStaticMarkup(<InlineActions.Provider value={res.locals}>
+    <HomePortalResults {...{ actor, portals, view }} />
+  </InlineActions.Provider>))
+}
+
+function HomeProgress({ actor, progress }) {
+  const { reputation, points, balance, nextPrivilege } = progress
+  const profile = profilePath(actor.username ?? actor.id)
+  const reputationLabel = reputation.toLocaleString('en-US')
+  const threshold = nextPrivilege?.minimumReputation
+  const targetLabel = threshold?.toLocaleString('en-US')
+  return <Panel className="ui-panel-inset feed-progress" aria-labelledby="home-progress">
+    <h2 className="ui-panel-heading" id="home-progress">Your progress</h2>
+    <a className="feed-progress-reputation" href={`${profile}/reputation`}>
+      <strong>{reputationLabel}</strong><span>Reputation</span>
+    </a>
+    {nextPrivilege && <div className="feed-progress-next">
+      <p className="feed-progress-label">Next privilege</p>
+      <div className="feed-progress-target">
+        <strong>{nextPrivilege.name}</strong><span>{targetLabel} rep</span>
+      </div>
+      {threshold > 0 && <progress className="ui-progress feed-progress-meter"
+        value={Math.max(0, Number(reputation))} max={threshold}
+        aria-label={`Progress toward ${nextPrivilege.name}`}
+        aria-valuetext={`${reputationLabel} of ${targetLabel} reputation`} />}
+    </div>}
+    <div className="profile-card-stats feed-progress-stats">
+      <a className="profile-card-stat" href={`${profile}/contributions`}>
+        <strong>{points.toLocaleString('en-US')}</strong><span>Points</span>
+      </a>
+      <a className="profile-card-stat" href="/bank">
+        <strong>{formatMarks(balance, { withCode: false })}</strong><span>IM balance</span>
+      </a>
+    </div>
+  </Panel>
+}
+
+export function Home({ actor, feed, mode, canPost, filter, title, progress, portalCounts, sidebarPortals }) {
   const following = mode === 'following'
   const portals = mode === 'portals'
   const path = portals ? '/following/portals' : following ? '/following' : discoverPath(filter)
   const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
     : ({ opinion: 'There are no public opinions yet.', quote: 'There are no public quotes yet.',
       questions: 'There are no public questions yet.', unanswered: 'No unanswered questions.',
-      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.' })[filter] ?? 'There are no public posts yet.'
+      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.',
+      latest: 'There are no public posts yet.' })[filter] ?? 'No discussions have recent engagement yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label="Explore Iveki">
-      <HomeSidebar {...{ actor, portalCounts, recommendedPortals, canJoinPortals }} />
-    </MobileDisclosure>} aside={actor ? <Panel className="ui-panel-inset feed-progress">
-      <h2 className="ui-panel-heading">Your progress</h2>
-      <strong>{reputation}</strong>
-      <p>reputation</p>
-    </Panel> : <Panel className="ui-panel-inset join-card">
+      <HomeSidebar {...{ actor, portalCounts, sidebarPortals }} />
+    </MobileDisclosure>} aside={actor ? <HomeProgress actor={actor} progress={progress} />
+      : <Panel className="ui-panel-inset join-card">
       <h2>Join Iveki</h2>
       <p>Share what you’re learning and follow people whose ideas you want to explore.</p>
       <Action tone="primary" href="/register">Create an account</Action>
@@ -1488,6 +1686,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
           <nav className="home-feed-picks" aria-label="Quick picks">
             <span>Quick picks</span>
             <a href="/">Reset</a>
+            <a href={discoverPath('latest')} aria-current={filter === 'latest' ? 'page' : undefined}>Latest</a>
             <a href={discoverPath('needs-reply')} aria-current={filter === 'needs-reply' ? 'page' : undefined}>Needs a reply</a>
             {actor && <a href="/following" aria-current={following ? 'page' : undefined}>Following</a>}
             {actor && <a href="/following/portals" aria-current={portals ? 'page' : undefined}>Portals</a>}
@@ -1495,11 +1694,12 @@ export function Home({ actor, feed, mode, canPost, filter, title, featured, repu
         </Panel>
         {canPost && <Composer actor={actor} mode={mode} filter={filter} />}
         {actor && <p className="visually-hidden" role="status" data-portal-follow-status />}
-        <ActivityList feed={feed} empty={empty} path={path} featured={featured}
-          moreLabel={filter === 'wiki' ? 'Older articles' : mode === 'discover' ? 'Older posts' : 'Older activity'} />
+        <ActivityList feed={feed} empty={empty} path={path}
+          moreLabel={filter === 'wiki' ? 'Older articles' : mode === 'discover' ? filter ? 'Older posts' : 'More posts' : 'Older activity'} />
       </section>
     </PageColumns>
-    {recommendedPortals.length > 0 && <script src="/assets/portal-colors.js" defer />}
+    <script src="/assets/portal-colors.js" defer />
+    <script type="module" src="/assets/home-portals.js" />
   </div>
 }
 
@@ -1642,28 +1842,13 @@ function ContributionsOverview({ stats, own }) {
         </div>
         {own && <Action href={wikiContributePath()} tone="primary" size="small">Contribute</Action>}
       </div>
-      <div className="profile-contributions-grid">
-        <div className="profile-contributions-tile profile-contributions-tile-points">
-          <strong>{summary.points.toLocaleString('en-US')}</strong>
-          <span>Points</span>
-        </div>
-        <div className="profile-contributions-tile">
-          <strong>{summary.infoboxFields.toLocaleString('en-US')}</strong>
-          <span>Infobox fields</span>
-        </div>
-        <div className="profile-contributions-tile">
-          <strong>{summary.introductions.toLocaleString('en-US')}</strong>
-          <span>Introductions</span>
-        </div>
-        <div className="profile-contributions-tile">
-          <strong>{summary.articlesImproved.toLocaleString('en-US')}</strong>
-          <span>Articles improved</span>
-        </div>
-        <div className="profile-contributions-tile">
-          <strong>{summary.todayCount.toLocaleString('en-US')}</strong>
-          <span>Last 24h</span>
-        </div>
-      </div>
+      <StatGrid stats={[
+        { label: 'Points', value: summary.points.toLocaleString('en-US'), accent: true },
+        { label: 'Infobox fields', value: summary.infoboxFields.toLocaleString('en-US') },
+        { label: 'Introductions', value: summary.introductions.toLocaleString('en-US') },
+        { label: 'Articles improved', value: summary.articlesImproved.toLocaleString('en-US') },
+        { label: 'Last 24h', value: summary.todayCount.toLocaleString('en-US') },
+      ]} />
     </Panel>
 
     <Panel as="section" className="ui-panel-inset profile-contributions-categories" aria-labelledby="profile-contributions-categories-title">
@@ -1676,88 +1861,107 @@ function ContributionsOverview({ stats, own }) {
               {entry.total.toLocaleString('en-US')} · {entry.points.toLocaleString('en-US')} {entry.points === 1 ? 'pt' : 'pts'}
             </span>
           </div>
-          <progress className="profile-contributions-progress" max={topMax} value={entry.total} aria-hidden="true" />
+          <progress className="ui-progress" max={topMax} value={entry.total} aria-hidden="true" />
         </li>)}
       </ul> : <p className="muted">No wiki micro-contributions yet.{own ? <> <a href={wikiContributePath()}>Start contributing</a> to earn points.</> : ''}</p>}
     </Panel>
   </div>
 }
 
-export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, points = 0, portals = [], repHistory = [], privileges = [], contribStats = null }) {
+function ProfileCardHero({ profile, href, canManageImages }) {
+  const Identity = href ? 'a' : 'div'
+  const Heading = href ? 'h2' : 'h1'
+  return <div className={`profile-card-hero ${profile.banner_id ? 'has-custom-banner' : ''}`}>
+    {profile.banner_id && <img className="profile-card-banner" alt="" src={`/media/${profile.banner_id}`} />}
+    <div className="profile-card-scrim" aria-hidden="true" />
+    {canManageImages && <ImageEditButton slot="banner" imageId={profile.banner_id} />}
+    <Identity className="profile-card-identity" href={href} data-profile-preview={href ? profile.id : undefined}>
+      <div className="profile-card-avatar">
+        <Avatar user={profile} size="large" />
+        {canManageImages && <ImageEditButton slot="avatar" imageId={profile.avatar_id} />}
+      </div>
+      <div className="profile-card-title">
+        <Heading>{profile.display_name}</Heading>
+        {profile.username && <p className="profile-card-handle">@{profile.username}</p>}
+      </div>
+    </Identity>
+  </div>
+}
+
+function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, postCount, reputation, points, directory, returnTo }) {
+  const own = actor?.id === profile.id
+  const canManageImages = !directory && own && canEdit
+  const path = profilePath(profile.username ?? profile.id)
+  return <Panel as={directory ? 'li' : 'section'} className={directory ? 'profile-card member-card' : 'profile-card'}
+    aria-label={directory ? profile.display_name : 'Profile'}>
+    <ProfileCardHero {...{ profile, canManageImages }} href={directory ? path : undefined} />
+
+    <div className="profile-card-stats" role="list">
+      <a className="profile-card-stat" role="listitem" href={`${path}/reputation`} aria-current={direction === 'reputation' ? 'page' : undefined}>
+        <strong>{reputation.toLocaleString('en-US')}</strong>
+        <span>Reputation</span>
+      </a>
+      <a className="profile-card-stat" role="listitem" href={`${path}/contributions`} aria-current={direction === 'contributions' ? 'page' : undefined}>
+        <strong>{points.toLocaleString('en-US')}</strong>
+        <span>Points</span>
+      </a>
+      <a className="profile-card-stat" role="listitem" href={`${path}/followers`} aria-current={direction === 'followers' ? 'page' : undefined}>
+        <strong>{profile.followers.toLocaleString('en-US')}</strong>
+        <span>Followers</span>
+      </a>
+      <a className="profile-card-stat" role="listitem" href={`${path}/following`} aria-current={direction === 'following' ? 'page' : undefined}>
+        <strong>{profile.following.toLocaleString('en-US')}</strong>
+        <span>Following</span>
+      </a>
+    </div>
+
+    <div className="profile-card-about">
+      {profile.bio && <p className="bio">{profile.bio}</p>}
+      <p className="profile-card-meta">
+        <span>Member since {month.format(new Date(profile.created_at))}</span>
+        {profile.website && <>
+          <span aria-hidden="true">·</span>
+          <ContentLink className="website" href={profile.website}>{new URL(profile.website).hostname}</ContentLink>
+        </>}
+      </p>
+      <div className="profile-card-actions">
+        {!own && canFollow && <form method="post" action={`${path}/${follows ? 'unfollow' : 'follow'}`}>
+          {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
+          <Action tone={follows ? 'secondary' : 'primary'}
+            aria-label={directory ? (follows ? 'Unfollow ' : 'Follow ') + profile.display_name : undefined}>
+            {follows ? 'Unfollow' : 'Follow'}
+          </Action>
+        </form>}
+        {canManageImages && <Action href="/settings">Edit profile</Action>}
+        <CopyReference href={path} kind="profile" showReference={!directory} />
+      </div>
+    </div>
+
+    {!directory && <nav className="profile-card-nav" aria-label="Profile navigation">
+      <div data-profile-post-count>
+        <NavLink href={path} current={!direction}>
+          <Icon name="feed" size={16} />
+          <span><strong>{postCount}</strong> Posts</span>
+        </NavLink>
+      </div>
+      {own && <>
+        <NavLink href="/bank"><Icon name="portals" size={16} /><span className="profile-card-nav-label">Bank of Inora</span></NavLink>
+        <NavLink href="/saved"><Icon name="bookmark" size={16} /><span className="profile-card-nav-label">Bookmarks</span></NavLink>
+        <NavLink href={wikiDraftsPath}><Icon name="footnote" size={16} /><span className="profile-card-nav-label">My Wiki drafts</span></NavLink>
+        <NavLink href="/settings"><Icon name="settings" size={16} /><span className="profile-card-nav-label">Settings</span></NavLink>
+      </>}
+    </nav>}
+  </Panel>
+}
+
+export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, points = 0, portals = [], repHistory = [], privileges = [], contribStats = null, playerTrivia }) {
   const own = actor?.id === profile.id
   const canManageImages = own && canEdit
   const permanentPath = profilePath(profile.id)
   const path = profile.username ? profilePath(profile.username) : permanentPath
   const rail = <div className="profile-rail">
-    <Panel as="section" className="profile-card" aria-label="Profile">
-      <div className={`profile-card-hero ${profile.banner_id ? 'has-custom-banner' : ''}`}>
-        {profile.banner_id && <img className="profile-card-banner" alt="" src={`/media/${profile.banner_id}`} />}
-        <div className="profile-card-scrim" aria-hidden="true" />
-        {canManageImages && <ImageEditButton slot="banner" imageId={profile.banner_id} />}
-        <div className="profile-card-identity">
-          <div className="profile-card-avatar">
-            <Avatar user={profile} size="large" />
-            {canManageImages && <ImageEditButton slot="avatar" imageId={profile.avatar_id} />}
-          </div>
-          <div className="profile-card-title">
-            <h1>{profile.display_name}</h1>
-            {profile.username && <p className="profile-card-handle">@{profile.username}</p>}
-          </div>
-        </div>
-      </div>
-
-      <div className="profile-card-stats" role="list">
-        <a className="profile-card-stat" role="listitem" href={`${path}/reputation`} aria-current={direction === 'reputation' ? 'page' : undefined}>
-          <strong>{reputation.toLocaleString('en-US')}</strong>
-          <span>Reputation</span>
-        </a>
-        <a className="profile-card-stat" role="listitem" href={`${path}/contributions`} aria-current={direction === 'contributions' ? 'page' : undefined}>
-          <strong>{points.toLocaleString('en-US')}</strong>
-          <span>Points</span>
-        </a>
-        <a className="profile-card-stat" role="listitem" href={`${path}/followers`} aria-current={direction === 'followers' ? 'page' : undefined}>
-          <strong>{profile.followers.toLocaleString('en-US')}</strong>
-          <span>Followers</span>
-        </a>
-        <a className="profile-card-stat" role="listitem" href={`${path}/following`} aria-current={direction === 'following' ? 'page' : undefined}>
-          <strong>{profile.following.toLocaleString('en-US')}</strong>
-          <span>Following</span>
-        </a>
-      </div>
-
-      <div className="profile-card-about">
-        {profile.bio && <p className="bio">{profile.bio}</p>}
-        <p className="profile-card-meta">
-          <span>Member since {month.format(new Date(profile.created_at))}</span>
-          {profile.website && <>
-            <span aria-hidden="true">·</span>
-            <ContentLink className="website" href={profile.website}>{new URL(profile.website).hostname}</ContentLink>
-          </>}
-        </p>
-        <div className="profile-card-actions">
-          {!own && canFollow && <form method="post" action={`${path}/${follows ? 'unfollow' : 'follow'}`}>
-            <Action tone={follows ? 'secondary' : 'primary'}>{follows ? 'Unfollow' : 'Follow'}</Action>
-          </form>}
-          {canManageImages && <Action href="/settings">Edit profile</Action>}
-          <CopyReference href={path} kind="profile" showReference />
-        </div>
-      </div>
-
-      <nav className="profile-card-nav" aria-label="Profile navigation">
-        <div data-profile-post-count>
-          <NavLink href={path} current={!direction}>
-            <Icon name="feed" size={16} />
-            <span><strong>{postCount}</strong> Posts</span>
-          </NavLink>
-        </div>
-        {own && <>
-          <NavLink href="/bank"><Icon name="portals" size={16} /><span className="profile-card-nav-label">Bank of Inora</span></NavLink>
-          <NavLink href="/saved"><Icon name="bookmark" size={16} /><span className="profile-card-nav-label">Bookmarks</span></NavLink>
-          <NavLink href={wikiDraftsPath}><Icon name="footnote" size={16} /><span className="profile-card-nav-label">My Wiki drafts</span></NavLink>
-          <NavLink href="/settings"><Icon name="settings" size={16} /><span className="profile-card-nav-label">Settings</span></NavLink>
-        </>}
-      </nav>
-    </Panel>
+    <ProfileCard {...{ actor, profile, direction, canEdit, canFollow, follows, postCount, reputation, points }} />
+    <TriviaProfileStats stats={playerTrivia} />
 
     {portals.length > 0 && <Panel as="section" className="profile-widget" aria-labelledby="profile-portals-title">
       <header className="profile-widget-header">
@@ -1814,13 +2018,12 @@ function ReplyComposer({ postId, action, order, parent, draft, compose, kind = '
       <ForumEditor id={inputId} label={label} mode="reply" compact body={draft?.body}
         richDraft={draft?.richBody} citationsDraft={draft?.citations} invalid={Boolean(draft)}
         describedBy={draft ? `${inputId}-error` : undefined}
-        placeholder={parent ? 'Say your piece.' : 'Add a reply…'} />
-      {draft && <p id={`${inputId}-error`} className="form-error" role="alert">{draft.message}</p>}
-      <p className="reply-form-status" role="alert" data-reply-form-status></p>
-      <EditorActions alignEnd>
+        placeholder="Add a reply…">
         <button className="reply-action" type="button" data-cancel-reply>Cancel</button>
         <Action tone="primary" size="small">Post reply</Action>
-      </EditorActions>
+      </ForumEditor>
+      {draft && <p id={`${inputId}-error`} className="form-error" role="alert">{draft.message}</p>}
+      <p className="reply-form-status" role="alert" data-reply-form-status></p>
     </form>
   if (!parent) return form
   return <details className="reply-composer" open={draft ? true : undefined}>
@@ -1913,7 +2116,7 @@ function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previo
         <ThreadFocusLabel /><ThreadFocusLabel direct />
         {!deleted && <ContentActions item={node} kind="reply" href={permalink} />}
       </header>
-      {!deleted && <DiscussionBody item={node} forum={kind === 'topic'} annotationMarker={citations?.marker} />}
+      {!deleted && <DiscussionBody item={node} annotationMarker={citations?.marker} />}
       {!deleted && <DiscussionSources item={node} citations={citations} />}
       <div className="reply-actions">
         {canReply && !deleted && <ReplyComposer postId={postId} action={action} order={order} parent={node} draft={draft} kind={kind} />}
@@ -2008,12 +2211,16 @@ function RepliesPanel({ postId, path = postPath(postId), collapsed = false, chil
   </div>
 }
 
+export function renderContentFragment(res, content) {
+  const markup = renderToStaticMarkup(<InlineActions.Provider value={res.locals}>{content}</InlineActions.Provider>)
+  return res.type('html').send(markup)
+}
+
 export function renderReplyFragment(res, discussion, participantStack) {
-  const markup = renderToStaticMarkup(<InlineActions.Provider value={res.locals}>
+  return renderContentFragment(res, <>
     <ReplyThread {...discussion} />
     <template data-discussion-participants><DiscussionParticipants participants={participantStack} /></template>
-  </InlineActions.Provider>)
-  return res.type('html').send(markup)
+  </>)
 }
 
 export function PostPage({ item, forumNav, ...discussion }) {
@@ -2106,32 +2313,48 @@ export function QuotePage({ original, draft, error }) {
   </section></div>
 }
 
+function NotificationReadForm({ unread }) {
+  return <form method="post" action="/notifications/read" data-mark-notifications-read hidden={!unread}>
+    <Action size="small">Mark all as read</Action>
+  </form>
+}
+
+function NotificationList({ items, dismiss = true }) {
+  if (!items.length) return <Panel as="p" className="empty notification-empty">No notifications yet.</Panel>
+  return <Panel as="ul" className="notification-list">{items.map(item => {
+    const root = item.root_kind === 'topic' ? 'topic' : 'post'
+    const message = item.mention_id ? `mentioned you in a ${item.discussion_id ? 'reply' : root}`
+      : item.reply_id ? `replied to your ${item.parent_id ? 'reply' : root}` : 'followed you'
+    return <li className="notification-item" key={item.id} data-unread={item.read_at ? undefined : ''}>
+      <form className="notification-open" method="post" action={`/notifications/${item.id}/open`}>
+        <button className="notification-row">
+          <Avatar user={item} />
+          <span><strong>{item.display_name}</strong> {message}.
+            <small>{date.format(new Date(item.created_at))}{!item.read_at &&
+              <span className="visually-hidden" data-notification-unread> · Unread</span>}</small>
+          </span>
+        </button>
+      </form>
+      {dismiss && <form method="post" action={`/notifications/${item.id}/delete`}>
+        <button className="notification-delete" aria-label={`Delete notification from ${item.display_name}`} title="Delete notification">
+          <Icon name="close" size={15} />
+        </button>
+      </form>}
+    </li>
+  })}</Panel>
+}
+
+export function renderRecentNotifications(res, { items, unread }) {
+  return res.json({ unread, markup: renderToStaticMarkup(<NotificationList items={items} dismiss={false} />) })
+}
+
 export function Notifications({ items, before, unread, hasRead }) {
   return <section className="container narrow">
-    <PageHeading title="Notifications" actions={(unread > 0 || hasRead) && <div className="notification-actions">
-      {unread > 0 && <form method="post" action="/notifications/read"><Action size="small">Mark all as read</Action></form>}
-      {hasRead && <form method="post" action="/notifications/clear-read"><Action size="small">Clear read</Action></form>}
+    <PageHeading title="Notifications" actions={<div className="notification-actions">
+      <NotificationReadForm unread={unread} />
+      <form method="post" action="/notifications/clear-read" data-clear-read-notifications hidden={!hasRead}><Action size="small">Clear read</Action></form>
     </div>} />
-    {items.length ? <Panel as="ul" className="notification-list">{items.map(item => {
-      const root = item.root_kind === 'topic' ? 'topic' : 'post'
-      const message = item.mention_id ? `mentioned you in a ${item.discussion_id ? 'reply' : root}`
-        : item.reply_id ? `replied to your ${item.parent_id ? 'reply' : root}` : 'followed you'
-      return <li className="notification-item" key={item.id} data-unread={item.read_at ? undefined : ''}>
-        <form className="notification-open" method="post" action={`/notifications/${item.id}/open`}>
-          <button className="notification-row">
-            <Avatar user={item} />
-            <span><strong>{item.display_name}</strong> {message}.
-              <small>{date.format(new Date(item.created_at))}{!item.read_at && <span className="visually-hidden"> · Unread</span>}</small>
-            </span>
-          </button>
-        </form>
-        <form method="post" action={`/notifications/${item.id}/delete`}>
-          <button className="notification-delete" aria-label={`Delete notification from ${item.display_name}`} title="Delete notification">
-            <Icon name="close" size={15} />
-          </button>
-        </form>
-      </li>
-    })}</Panel> : <Panel as="p" className="empty">No notifications yet.</Panel>}
+    <NotificationList items={items} />
     {before && <Action tone="more" href={`/notifications?before=${before}`}>Older notifications</Action>}
   </section>
 }
@@ -2147,7 +2370,7 @@ export function Saved({ items, before }) {
         <div className="saved-content">
           <a className="person" href={profilePath(item.username ?? item.account_id)}><strong>{item.display_name}</strong></a>
           {item.kind !== 'reply' && item.title && <a className="saved-topic-title" href={href}>{item.title}</a>}
-          <DiscussionBody item={item} forum={Boolean(item.portal_slug)} card />
+          <DiscussionBody item={item} card />
           <a className="post-date" href={href}>Open {item.kind}</a>
         </div>
         <CopyReference href={href} kind={item.kind} />
@@ -2167,15 +2390,18 @@ export function Field({ label, name, multiline, ...props }) {
   return <label className="field">{label}<input name={name} {...props} /></label>
 }
 
-function portalFeatureMetrics(portal) {
+function portalFeatureMetrics(portal, {
+  memberCount = portal.members ?? 0,
+  topicCount = portal.topic_count ?? 0,
+  triviaCount = portal.trivia_count ?? 0,
+  articleCount = portal.article_count ?? 0,
+} = {}) {
   const path = portalPath(portal.slug)
-  const members = portal.members ?? 0
-  const topics = portal.topic_count ?? 0
-  const articles = portal.article_count ?? 0
   return [
-    { id: 'members', icon: 'members', href: `${path}/members`, count: members, label: 'Members' },
-    { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topics, label: 'Forum' },
-    ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articles, label: 'Wiki' }] : []),
+    { id: 'members', icon: 'members', href: `${path}/members`, count: memberCount, label: 'Members' },
+    { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topicCount, label: 'Forum' },
+    ...(portal.trivia_enabled ? [{ id: 'trivia', icon: 'trophy', href: portalTriviaPath(portal.slug), count: triviaCount, label: 'Trivia' }] : []),
+    ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articleCount, label: 'Wiki' }] : []),
   ]
 }
 
@@ -2283,8 +2509,8 @@ function PortalImageEditor({ portal, returnUrl, includeScript = false }) {
   </>
 }
 
-function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false, heading = 'h2', featured, filter, article = item.wiki_article }) {
-  const { replyActions, inlineFollow, interactions } = useContext(InlineActions)
+function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false, heading = 'h2', filter, article = item.wiki_article }) {
+  const { actor, replyActions, inlineFollow, interactions } = useContext(InlineActions)
   const rootId = reply ? item.topic_id : item.id
   const path = article ? postPath(rootId) : discussionPath({ ...item, id: rootId })
   const target = reply ? discussionReplyPath(path, item.id) : path
@@ -2300,21 +2526,13 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
   const replies = item.direct_replies
   const showProvenance = article ? Boolean(item.wiki_article) : showPortal || !categoryScope
   const provenance = <>
-    {showPortal && <span className="forum-topic-byline">
-      <a className="forum-topic-source" href={article ? portalPath(portal.slug) : forum} data-portal-preview={portal.slug}><PortalMark portal={portal} />{portalReference(portal.slug)}</a>
-      <InlinePortalJoin portal={portal} />
-    </span>}
+    {showPortal && <PortalSource portal={portal} href={article ? portalPath(portal.slug) : forum} />}
     {showPortal && (article || !categoryScope) && <span aria-hidden="true">›</span>}
     {article ? <a className="forum-topic-category" href={wikiDiscussionPath(article)}>{article.title} discussion</a>
       : !categoryScope && <a className="forum-topic-category" href={category}>
       <CategoryDot accent={item.category_accent} />{item.category_name}</a>}
   </>
-  const author = <span className="forum-topic-byline">
-    <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>
-      <Avatar user={item} /><strong>{item.display_name}</strong></a>
-    {!reply && <InlineFollow user={item} />}
-    {reply && <span>replied</span>}
-  </span>
+  const author = <DiscussionAuthor user={item} replied={reply} />
   const citations = reply ? null : discussionCitations(item)
   const timestamp = <time dateTime={created.toISOString()}>{date.format(created)}</time>
   return <div className="forum-topic-entry" data-topic-portal={!reply && showPortal ? portal.id : undefined}
@@ -2322,7 +2540,6 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
     data-followed-topic-author={!reply && showPortal && inlineFollow?.following.has(item.account_id) ? '' : undefined}>
     <ContentCard className="forum-topic-card" id={reply ? undefined : `discussion-${item.id}`}
       data-forum-topic={reply ? undefined : item.id} data-portal-reply={reply ? item.id : undefined}>
-      {featured && <NeedsReply />}
       <header className="forum-topic-heading">
         <Title><CardTitleLink href={target} aria-describedby={previewId}
           aria-label={reply ? `Open reply in ${item.title}` : undefined}>{item.title}</CardTitleLink></Title>
@@ -2333,9 +2550,12 @@ function ForumTopicCard({ item, showPortal = false, categoryScope, reply = false
       </header>
       {showProvenance && <div className="forum-topic-meta forum-topic-provenance">{provenance}</div>}
       {reply
-        ? <a className="forum-topic-excerpt" href={target} id={previewId}>{replyExcerpt(item, 180)}</a>
+        ? <>
+          <a className="forum-topic-excerpt" href={target} id={previewId}>{replyExcerpt(item, 180)}</a>
+          <DiscussionLinkCard item={item} />
+        </>
         : <>
-          <DiscussionBody item={item} forum card textClass="forum-topic-excerpt" annotationMarker={citations?.marker} />
+          <DiscussionBody item={item} card textClass="forum-topic-excerpt" annotationMarker={citations?.marker} />
           <DiscussionSources item={item} citations={citations} />
         </>}
       <footer className="forum-topic-footer">
@@ -2446,6 +2666,8 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
         <img src={image.href} alt={image.alt ?? ''} loading="lazy" />
       </a>}
     </div>}
+    <DiscussionLinkCard item={{ id: item.id, body: item.article_body, rich_body: item.article_document }}
+      revision={item.shown_revision ?? item.pinned_revision} />
     <footer className="forum-topic-footer">
       <hr />
       <div className="forum-topic-meta forum-topic-author">
@@ -2481,21 +2703,38 @@ function PortalActivityCard({ item, showPortal = false, heading = 'h2' }) {
   if (item.kind === 'article') {
     return <WikiPublicationCard item={item} showPortal={showPortal} heading={heading} />
   }
+  if (item.kind === 'trivia') return <Post item={item} portalContext={!showPortal} />
   return <ForumTopicCard item={item} showPortal={showPortal} reply={item.kind === 'reply'} heading={heading} />
 }
 
-function PortalActivityFeed({ portal, activity }) {
-  const path = portalPath(portal.slug)
-  return <section className="portal-home-feed" id="activity" aria-labelledby="portal-activity-title">
-    <h2 className="activity-heading" id="portal-activity-title">Activity</h2>
+export function PortalActivityResults({ portal, activity, filter }) {
+  const empty = { forum: 'No forum activity yet.', trivia: 'No trivia questions yet.', wiki: 'No Wiki activity yet.' }
+  const sections = { trivia: [portalTriviaPath, 'Visit Trivia'], wiki: [wikiPath, 'Visit the Wiki'] }
+  const [sectionPath, sectionLabel] = sections[filter] ?? [forumPath, 'Visit the forum']
+  return <div data-portal-activity-results={filter}>
     {activity.items.length ? <ul className="forum-topic-list">
       {activity.items.map(event => <li key={event.id} data-portal-feed-event={event.kind}>
         <PortalActivityCard item={event} heading="h3" />
       </li>)}
-    </ul> : <Panel as="div" className="empty portal-activity-empty"><p>No activity here yet.</p>
-      <a href={forumPath(portal.slug)}>Visit the forum</a>
+    </ul> : <Panel as="div" className="empty portal-activity-empty">
+      <p>{empty[filter] ?? 'No activity here yet.'}</p>
+      <a href={sectionPath(portal.slug)}>{sectionLabel}</a>
     </Panel>}
-    {activity.before && <Action tone="more" href={`${path}?before=${encodeURIComponent(activity.before)}#activity`}>Older activity</Action>}
+    {activity.before && <Action tone="more" data-portal-activity-more=""
+      href={portalActivityPath(portal.slug, { filter, before: activity.before }) + '#activity'}>Older activity</Action>}
+  </div>
+}
+
+function PortalActivityFeed({ portal, activity, filter, filters }) {
+  return <section className="portal-home-feed" id="activity" aria-labelledby="portal-activity-title" data-portal-activity>
+    <h2 className="activity-heading" id="portal-activity-title" tabIndex={-1}>Activity</h2>
+    <Tabs panel aria-label="Activity filters">
+      {filters.map(({ value, label }) => <a key={value} href={portalActivityPath(portal.slug, { filter: value })}
+        data-portal-activity-filter={value} aria-current={filter === value ? 'page' : undefined}>{label}</a>)}
+    </Tabs>
+    <p className="visually-hidden" role="status" data-portal-activity-status></p>
+    <PortalActivityResults {...{ portal, activity, filter }} />
+    <script type="module" src="/assets/portal-activity.js" />
   </section>
 }
 
@@ -2531,7 +2770,7 @@ export function PortalMembers({ portal, members }) {
   </div>
 }
 
-export function PortalPage({ portal, activity, memberCount, members }) {
+export function PortalPage({ portal, activity, filter, filters, memberCount, members }) {
   const rail = <div className="profile-rail">
     <PortalCard portal={portal} section="activity" isHome />
     {portal.welcome && <Panel className="ui-panel-inset ui-panel-stack portal-welcome" id="welcome" aria-labelledby="portal-welcome-title">
@@ -2542,7 +2781,7 @@ export function PortalPage({ portal, activity, memberCount, members }) {
   </div>
   return <div className="container portal-layout portal-page">
     <PageColumns rail={rail}>
-      <PortalActivityFeed portal={portal} activity={activity} />
+      <PortalActivityFeed {...{ portal, activity, filter, filters }} />
     </PageColumns>
   </div>
 }
@@ -2851,6 +3090,8 @@ export function ForumTopicForm({ portal, article, categories = [], sections, sel
       <h1 id="new-topic-heading" className="visually-hidden">New topic</h1>
       {error && <p id={errorId} className="form-error" role="alert">{error.message}</p>}
       {article || categories.length ? <form method="post" action={`${forum}/new`}>
+        {!article && <input type="hidden" name="submissionKey"
+          value={uuidPattern.test(draft?.submissionKey) ? draft.submissionKey : randomUUID()} />}
         <div className="forum-compose-title"><Field label={<span className="visually-hidden">Topic title</span>} name="title" defaultValue={draft?.title} maxLength={150}
           placeholder="Topic title" required aria-invalid={error?.field === 'title' || undefined}
           aria-describedby={error?.field === 'title' ? errorId : undefined} /></div>
@@ -2968,6 +3209,15 @@ export function PortalForm({ title, portal, draft, error }) {
         portal.official_category_slug ? 'portal-profile-hero-official' : custom ? '' : `accent-${portal.accent}`,
       ].filter(Boolean).join(' ')
       return <>
+        <Panel className="form-card" id="trivia-settings">
+          <PageHeading title="Trivia" actions={portal.trivia_enabled && <Action href={portalTriviaPath(portal.slug)}>View trivia</Action>} />
+          <p className="muted">Turning Trivia off hides the section and pauses play and submissions. Questions and scores are kept.</p>
+          <form action={`${path}/settings/trivia`} method="post">
+            <Action name="trivia" value={portal.trivia_enabled ? 'disable' : 'enable'}>
+              {portal.trivia_enabled ? 'Disable trivia' : 'Enable trivia'}
+            </Action>
+          </form>
+        </Panel>
         <Panel className="form-card">
           <h2>Portal images</h2>
           <div className="image-setting">

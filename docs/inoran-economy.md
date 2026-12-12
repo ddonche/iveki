@@ -15,7 +15,7 @@ Although the currency is simulated, the productivity, commerce, scarcity, econom
 Inoran Marks operate independently of Iveki’s participation, recognition, and privilege systems:
 
 - **Statistics** record raw lifetime activity totals.
-- **Points** measure lifetime participation (never decrease when currency is spent).
+- **Points** measure lifetime participation (never decrease when currency is spent). New posts, forum topics, and replies each earn one point and zero Inoran Marks.
 - **Achievements** recognize milestones and accomplishments.
 - **Reputation** reflects peer-evaluated contribution quality and unlocks privileges.
 - **Inoran Marks (IM)** represent spendable economic resources.

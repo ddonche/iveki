@@ -1,3 +1,5 @@
+import './help.js'
+
 for (const picker of document.querySelectorAll('[data-wiki-category-fields]')) {
   const main = picker.querySelector('[name="categoryId"]')
   const sub = picker.querySelector('[name="subcategoryId"]')
@@ -74,11 +76,11 @@ function setupArticlePattern(box, syncRows) {
     box.dataset.uploading = ""
     status.textContent = ''
     try {
-      const { chooseImageCrop, uploadEditorImage } = await import('./image-crop.js')
-      const cropped = await chooseImageCrop(selected)
-      if (!cropped) return
+      const { prepareEditorImage, uploadEditorImage } = await import('./image-crop.js')
+      const prepared = await prepareEditorImage(selected)
+      if (!prepared) return
       status.textContent = 'Uploading image…'
-      const url = await uploadEditorImage(cropped, box.dataset.uploadMode)
+      const url = await uploadEditorImage(prepared, box.dataset.uploadMode)
       setImage(url, selected.name.replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ').slice(0, alt.maxLength))
       status.textContent = 'Image added.'
     } catch (error) {
@@ -113,7 +115,7 @@ function setupArticlePattern(box, syncRows) {
       placement: summaryPlacement.textContent,
       hasImage: picker.dataset.patternImage === 'yes',
       fields: [...patternValues.querySelectorAll('label')].map(label => label.textContent),
-      fieldHelp: [...patternValues.querySelectorAll('[data-pattern-help]')].map(help => help.textContent),
+      fieldHelp: [...patternValues.querySelectorAll('[data-help-tooltip]')].map(help => help.textContent),
       values: [],
     })
   }
@@ -174,8 +176,8 @@ function setupArticlePattern(box, syncRows) {
       input.value = next.values[index] ?? priorValues.get(text.toLowerCase()) ?? ''
       const help = next.fieldHelp?.[index]
       if (help) {
-        const button = field.querySelector('[data-pattern-help-button]')
-        const tooltip = field.querySelector('[data-pattern-help]')
+        const button = field.querySelector('[data-help-button]')
+        const tooltip = field.querySelector('[data-help-tooltip]')
         tooltip.id = prefix + 'help.' + index
         tooltip.textContent = help
         button.hidden = false
@@ -223,49 +225,6 @@ for (const panel of document.querySelectorAll('[data-article-patterns]')) {
   const add = panel.querySelector('[data-add-pattern]')
   const template = panel.querySelector('[data-article-pattern-template]')
   let nextSlot = Math.max(-1, ...Array.from(list.children, box => Number(box.dataset.slot))) + 1
-  let helpButton
-
-  function closeHelp() {
-    if (!helpButton) return
-    helpButton.nextElementSibling.hidden = true
-    helpButton = undefined
-  }
-
-  function openHelp(button) {
-    if (!button || button === helpButton) return
-    closeHelp()
-    helpButton = button
-    button.nextElementSibling.hidden = false
-  }
-
-  panel.addEventListener('pointerover', event => {
-    if (event.pointerType === 'touch') return
-    const button = event.target.closest('[data-pattern-help-button]')
-    if (button && !button.contains(event.relatedTarget)) openHelp(button)
-  })
-
-  panel.addEventListener('pointerout', event => {
-    const heading = helpButton?.parentElement
-    if (event.pointerType !== 'touch' && heading?.contains(event.target) && !heading.contains(event.relatedTarget)
-      && !helpButton.matches(':focus-visible')) closeHelp()
-  })
-
-  panel.addEventListener('click', event => openHelp(event.target.closest('[data-pattern-help-button]')))
-  document.addEventListener('pointerdown', event => {
-    if (helpButton && !helpButton.parentElement.contains(event.target)) closeHelp()
-  })
-  document.addEventListener('focusin', event => {
-    const button = event.target.closest('[data-pattern-help-button]')
-    if (button && panel.contains(button) && button.matches(':focus-visible')) openHelp(button)
-    else if (event.target !== helpButton) closeHelp()
-  })
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && helpButton) {
-      event.preventDefault()
-      closeHelp()
-    }
-  })
-
   function syncRows() {
     add.disabled = list.childElementCount >= Number(panel.dataset.limit)
     for (const box of list.children) {
@@ -812,6 +771,8 @@ function setupContributeHelpers(root = document) {
     const area = wrap.querySelector('textarea[name="body"]')
     const meter = wrap.querySelector('[data-contrib-word-meter]')
     const basePts = Number(wrap.dataset.basePoints) || 5
+    const midPts = Number(wrap.dataset.midPoints) || 0
+    const midThreshold = Number(wrap.dataset.midWords) || 0
     const longPts = Number(wrap.dataset.longPoints) || 10
     const threshold = Number(wrap.dataset.longWords) || 100
     const sync = () => {
@@ -820,10 +781,19 @@ function setupContributeHelpers(root = document) {
       const raw = writer ? (writer.textContent || '') : (area?.value || '')
       const clean = raw.trim()
       const words = clean ? clean.split(/\s+/).length : 0
-      const earned = words >= threshold ? longPts : basePts
-      const hint = words >= threshold
-        ? `+${earned} pts`
-        : `+${earned} pts (${threshold - words} more words for +${longPts} pts)`
+      let earned = basePts
+      let hint
+      if (words >= threshold) {
+        earned = longPts
+        hint = `+${earned} pts`
+      } else if (midPts && midThreshold && words >= midThreshold) {
+        earned = midPts
+        hint = `+${earned} pts (${threshold - words} more words for +${longPts} pts)`
+      } else if (midPts && midThreshold) {
+        hint = `+${earned} pts (${midThreshold - words} more words for +${midPts} pts)`
+      } else {
+        hint = `+${earned} pts (${threshold - words} more words for +${longPts} pts)`
+      }
       meter.textContent = `${words} ${words === 1 ? 'word' : 'words'} · ${hint}`
     }
     wrap.addEventListener('input', sync)

@@ -514,7 +514,8 @@ export async function listArticles(db, { portal, category, local, before, query 
     SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
   )
   SELECT ${articleColumns}, 'article' AS kind, r.title, left(r.body, 600) AS excerpt,
-    r.rich_body AS article_document, r.infobox, r.revision AS shown_revision,
+    r.rich_body AS article_document, CASE WHEN r.rich_body IS NULL THEN r.body END AS article_body,
+    r.infobox, r.revision AS shown_revision,
     placement.pinned_revision, ($1::uuid IS NOT NULL AND a.origin_portal_id IS DISTINCT FROM $1::uuid) AS is_shared,
     p.default_avatar, m.object_id AS avatar_id,
     CASE WHEN origin.wiki_enabled THEN origin.id ELSE NULL END AS portal_id,
@@ -746,7 +747,7 @@ export async function articleCategoryPaths(db, item) {
 
 const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'article' AS kind,
   a.address_scope, a.slug, a.current_revision, a.article_status, r.title, left(r.body, 600) AS excerpt,
-  r.rich_body AS article_document, r.infobox,
+  r.rich_body AS article_document, CASE WHEN r.rich_body IS NULL THEN r.body END AS article_body, r.infobox,
   a.forked_from_article_id, a.forked_from_revision,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,

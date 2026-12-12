@@ -7,15 +7,24 @@ export const portalWikiTopicRelations = `iveki.posts p JOIN iveki.content c ON c
   JOIN iveki.content article_content ON article_content.id = article.content_id AND ${publicContent('article_content')}
   JOIN iveki.portals portal ON portal.id = article.origin_portal_id AND portal.wiki_enabled`
 
-export function listPortalActivity(db, portalId, before) {
-  return listActivity(db, { portalId, before })
+export function portalActivityFilters(portal) {
+  return [
+    { value: '', label: 'All' },
+    { value: 'forum', label: 'Forum' },
+    ...(portal.trivia_enabled ? [{ value: 'trivia', label: 'Trivia' }] : []),
+    ...(portal.wiki_enabled ? [{ value: 'wiki', label: 'Wiki' }] : []),
+  ]
+}
+
+export function listPortalActivity(db, portalId, { before, filter }) {
+  return listActivity(db, { portalId, before, filter })
 }
 
 export function listProfileContributions(db, accountId, before) {
   return listActivity(db, { accountId, before })
 }
 
-async function listActivity(db, { portalId = null, accountId = null, before }) {
+async function listActivity(db, { portalId = null, accountId = null, before, filter = null }) {
   const cursor = readActivityCursor(before)
   const { rows } = await db.query(`WITH RECURSIVE topic_candidates AS (
       SELECT c.id, c.author_id, c.owner_id, c.created_at, t.title, t.body, t.tags, t.designation,
@@ -23,7 +32,7 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
         c.parent_article_id, NULL::json AS wiki_article, cat.portal_id
       FROM iveki.forum_categories cat JOIN iveki.forum_topics t ON t.category_id = cat.id
       JOIN iveki.content c ON c.id = t.content_id AND ${publicContent('c')}
-      WHERE ($1::uuid IS NULL OR cat.portal_id = $1)
+      WHERE ($1::uuid IS NULL OR cat.portal_id = $1) AND ($5::text IS NULL OR $5 = 'forum')
       UNION ALL
       SELECT c.id, c.author_id, c.owner_id, c.created_at, p.title, p.body, p.tags, p.designation,
         NULL, NULL, NULL, c.parent_article_id,
@@ -31,7 +40,8 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
       FROM ${portalWikiTopicRelations}
       JOIN iveki.wiki_article_revisions revision ON revision.content_id = article.content_id
         AND revision.revision = article.current_revision
-      WHERE ($1::uuid IS NULL OR portal.id = $1) AND ${publicContent('c')}
+      WHERE ($1::uuid IS NULL OR portal.id = $1) AND ($5::text IS NULL OR $5 = 'wiki')
+        AND ${publicContent('c')}
     ), topics AS (
       SELECT * FROM topic_candidates t
       WHERE $4::uuid IS NULL OR t.author_id = $4 OR t.id IN (
@@ -48,11 +58,18 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
       JOIN topics t ON t.id = v.discussion_id
       WHERE v.deleted_at IS NULL AND ($4::uuid IS NULL OR v.author_id = $4)
       UNION ALL
+      SELECT c.id, c.author_id, c.created_at, 'trivia', NULL, NULL, quiz.portal_id
+      FROM iveki.trivia_questions quiz
+      JOIN iveki.portals quiz_portal ON quiz_portal.id = quiz.portal_id AND quiz_portal.trivia_enabled
+      JOIN iveki.content c ON c.id = quiz.content_id
+      WHERE quiz.portal_id = $1 AND ($5::text IS NULL OR $5 = 'trivia')
+        AND quiz.seed_key IS NULL AND ${publicContent('c')}
+      UNION ALL
       SELECT c.id, c.author_id, c.created_at, 'article', NULL, NULL, a.origin_portal_id
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
       LEFT JOIN iveki.portals p ON p.id = a.origin_portal_id
-      WHERE a.article_status <> 'wanted' AND (($1::uuid IS NOT NULL AND p.id = $1 AND p.wiki_enabled AND EXISTS (
+      WHERE ($5::text IS NULL OR $5 = 'wiki') AND a.article_status <> 'wanted' AND (($1::uuid IS NOT NULL AND p.id = $1 AND p.wiki_enabled AND EXISTS (
         SELECT 1 FROM iveki.wiki_portal_articles placement WHERE placement.portal_id = p.id AND placement.content_id = a.content_id
       )) OR ($4::uuid IS NOT NULL AND c.author_id = $4 AND (a.address_scope = '' OR p.wiki_enabled)))
     ), page AS (
@@ -65,7 +82,7 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
       GROUP BY child.parent_id
     )
     SELECT event.*, t.owner_id, t.parent_article_id, t.wiki_article,
-      COALESCE(topic_document.rich_body, wiki_topic_document.rich_body) AS rich_body,
+      COALESCE(topic_document.rich_body, wiki_topic_document.rich_body, reply_document.rich_body) AS rich_body,
       COALESCE(topic_document.citations, wiki_topic_document.citations) AS citations,
       COALESCE(direct_replies.total, 0) AS direct_replies,
       COALESCE(t.title, revision.title) AS title, t.tags, t.designation,
@@ -74,7 +91,7 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
       t.category_accent,
       local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,
       a.address_scope, a.slug, left(revision.body, 600) AS excerpt,
-      revision.rich_body AS article_document, revision.infobox,
+      revision.rich_body AS article_document, CASE WHEN revision.rich_body IS NULL THEN revision.body END AS article_body, revision.infobox,
       COALESCE(portal.wiki_enabled, false) AS portal_wiki_enabled,
       CASE WHEN event.kind = 'article' THEN (
         SELECT count(*)::int FROM iveki.content d WHERE d.parent_article_id = a.content_id AND ${publicContent('d')}
@@ -87,6 +104,7 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
     LEFT JOIN iveki.forum_topics topic_document ON event.kind = 'topic' AND topic_document.content_id = event.id
     LEFT JOIN iveki.posts wiki_topic_document ON t.parent_article_id IS NOT NULL AND event.kind = 'topic'
       AND wiki_topic_document.content_id = event.id
+    LEFT JOIN iveki.replies reply_document ON event.kind = 'reply' AND reply_document.content_id = event.id
     LEFT JOIN iveki.wiki_articles a ON event.kind = 'article' AND a.content_id = event.id
     LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
     LEFT JOIN iveki.wiki_article_revisions revision ON revision.content_id = a.content_id AND revision.revision = a.current_revision
@@ -98,6 +116,6 @@ async function listActivity(db, { portalId = null, accountId = null, before }) {
     JOIN iveki.profiles p ON p.account_id = event.account_id
     LEFT JOIN iveki.usernames u ON u.account_id = event.account_id AND u.is_current
     LEFT JOIN iveki.profile_media m ON m.account_id = event.account_id AND m.slot = 'avatar'
-    ORDER BY event.created_at DESC, event.id DESC`, [portalId, cursor?.stamp ?? null, cursor?.id ?? null, accountId])
+    ORDER BY event.created_at DESC, event.id DESC`, [portalId, cursor?.stamp ?? null, cursor?.id ?? null, accountId, filter || null])
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].feed_cursor : null }
 }

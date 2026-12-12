@@ -26,7 +26,7 @@ export const contributionModes = {
     questTitle: 'Fact Hunter',
     label: 'Infoboxes',
     shortLabel: 'Infobox field',
-    icon: 'list',
+    icon: 'bulletList',
     description: 'Fill in one missing fact on a wiki infobox card.',
     basePoints: 1,
     sourceBonus: 0,
@@ -283,6 +283,21 @@ export async function contributorStats(db, accountId) {
   }
 }
 
+function emptySectionNextSql(blocksExpr, ordExpr) {
+  return `(
+    (${blocksExpr}->(${ordExpr}::int)) IS NULL
+    OR (${blocksExpr}->(${ordExpr}::int)->>'type') = 'heading'
+    OR (
+      (${blocksExpr}->(${ordExpr}::int)->>'type') = 'paragraph'
+      AND jsonb_array_length(COALESCE(${blocksExpr}->(${ordExpr}::int)->'content', '[]'::jsonb)) = 0
+      AND (
+        (${blocksExpr}->(${ordExpr}::int + 1)) IS NULL
+        OR (${blocksExpr}->(${ordExpr}::int + 1)->>'type') = 'heading'
+      )
+    )
+  )`
+}
+
 export async function listEmptySections(db, { portal = null, category = null, local = false, accountId = null }) {
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
       SELECT id FROM iveki.wiki_categories WHERE id = $2
@@ -304,10 +319,7 @@ export async function listEmptySections(db, { portal = null, category = null, lo
       CROSS JOIN LATERAL jsonb_array_elements(s.blocks) WITH ORDINALITY AS blk(node, ord)
       WHERE blk.node->>'type' = 'heading'
         AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
-        AND (
-          (s.blocks->(blk.ord::int)) IS NULL
-          OR (s.blocks->(blk.ord::int)->>'type') = 'heading'
-        )
+        AND ${emptySectionNextSql('s.blocks', 'blk.ord')}
     )
     SELECT min(heading_label) AS label, count(*)::int AS total
     FROM expanded
@@ -457,6 +469,101 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
     }
   }
 
+  if (mode === 'section') {
+    const params = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, cleanField ? cleanField.toLowerCase() : null, ignoredSectionHeadings]
+    const { rows } = await db.query(`WITH RECURSIVE branch AS (
+        SELECT id FROM iveki.wiki_categories WHERE id = $2
+        UNION ALL
+        SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+      ), scoped AS (
+        SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
+          r.title, r.body, r.rich_body, r.infobox, r.citations,
+          cat.name AS category_name, cat.slug AS category_slug,
+          local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
+          origin.slug AS portal_slug, origin.name AS portal_name
+        FROM iveki.wiki_articles a
+        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+        LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+        LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
+        LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+        LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
+        LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
+        WHERE r.rich_body IS NOT NULL
+          AND jsonb_typeof(r.rich_body->'content') = 'array'
+          AND ${categoryScopeSql(1, 2, 3)}
+      ), expanded AS (
+        SELECT s.*,
+          (blk.ord - 1)::int AS block_index,
+          btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), '')) AS heading_label
+        FROM scoped s
+        CROSS JOIN LATERAL jsonb_array_elements(s.rich_body->'content') WITH ORDINALITY AS blk(node, ord)
+        WHERE blk.node->>'type' = 'heading'
+          AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
+          AND ${emptySectionNextSql("s.rich_body->'content'", 'blk.ord')}
+      ), filtered AS (
+        SELECT * FROM expanded
+        WHERE heading_label <> ''
+          AND NOT (lower(heading_label) = ANY($6::text[]))
+          AND ($5::text IS NULL OR lower(heading_label) = $5)
+          AND NOT EXISTS (
+            SELECT 1 FROM iveki.wiki_contribution_field_states fs
+            WHERE fs.content_id = expanded.id AND fs.mode = 'section' AND fs.target_key = lower(expanded.heading_label)
+          )
+          AND ($4::uuid IS NULL OR NOT EXISTS (
+            SELECT 1 FROM iveki.wiki_contribution_skips sk
+            WHERE sk.account_id = $4 AND sk.content_id = expanded.id AND sk.mode = 'section' AND sk.target_key = lower(expanded.heading_label)
+          ))
+      )
+      SELECT *, (SELECT count(*)::int FROM filtered) AS remaining
+      FROM filtered
+      ORDER BY (article_status <> 'wanted') DESC, lower(title) ASC, id ASC, block_index ASC
+      LIMIT 1`, params)
+    const row = rows[0]
+    if (!row) return { task: null, remaining: 0, skippedCount }
+    const existingFacts = articlePatterns(row.infobox)
+      .flatMap(box => box.facts ?? [])
+      .filter(fact => fact.label && fact.value)
+      .slice(0, 5)
+    const headings = extractHeadings(row.rich_body).slice(0, 8)
+    const firstBlock = Array.isArray(row.rich_body?.content) ? row.rich_body.content[0] : null
+    const firstPara = firstBlock?.type === 'paragraph'
+      ? (firstBlock.content ?? []).map(ch => ch.text ?? '').join('').trim()
+      : ''
+    const introExcerpt = firstPara && !firstPara.startsWith(placeholderPrefix)
+      ? (firstPara.length > 260 ? `${firstPara.slice(0, 258)}…` : firstPara)
+      : null
+    return {
+      remaining: row.remaining,
+      skippedCount,
+      task: {
+        mode: 'section',
+        articleId: row.id,
+        revision: row.current_revision,
+        title: row.title,
+        href: wikiArticlePath(row),
+        categoryName: row.local_category_name || row.category_name || null,
+        portalSlug: row.portal_slug || null,
+        fieldLabel: row.heading_label,
+        targetKey: row.heading_label.toLowerCase(),
+        prompt: `Write the “${row.heading_label}” section`,
+        help: `Add 1 or more clear, encyclopedic paragraphs under the “${row.heading_label}” heading on ${row.title}.`,
+        introExcerpt,
+        contextFacts: existingFacts,
+        existingSources: taskExistingSources(row.citations),
+        citations: row.citations ?? emptyCitations,
+        headings,
+        researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${row.heading_label}`)}`,
+        points: contributionModes.section.basePoints,
+        midPoints: contributionModes.section.midBasePoints,
+        midWordThreshold: contributionModes.section.midWordThreshold,
+        maxPoints: contributionModes.section.longBasePoints,
+        longWordThreshold: contributionModes.section.longWordThreshold,
+        sourceBonus: contributionModes.section.sourceBonus,
+      },
+    }
+  }
+
   // Default: infobox mode
   const params = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, cleanField ? cleanField.toLowerCase() : null]
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
@@ -586,6 +693,41 @@ export async function contributeCategoryOptions(db, { portal = null, mode = 'inf
       ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope, accountId ?? null, `${placeholderPrefix}%`])
     return rows
   }
+  if (mode === 'section') {
+    const { rows } = await db.query(`WITH RECURSIVE tree AS (
+        SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
+        UNION ALL
+        SELECT t.ancestor_id, c.id FROM tree t JOIN iveki.wiki_categories c ON c.parent_id = t.descendant_id AND c.scope_id = $1
+      ), candidates AS (
+        SELECT a.content_id, r.rich_body->'content' AS blocks
+        FROM iveki.wiki_articles a
+        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+        WHERE r.rich_body IS NOT NULL AND jsonb_typeof(r.rich_body->'content') = 'array'
+      ), with_empty AS (
+        SELECT DISTINCT cand.content_id
+        FROM candidates cand
+        CROSS JOIN LATERAL jsonb_array_elements(cand.blocks) WITH ORDINALITY AS blk(node, ord)
+        WHERE blk.node->>'type' = 'heading'
+          AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
+          AND ${emptySectionNextSql('cand.blocks', 'blk.ord')}
+          AND NOT (lower(btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), ''))) = ANY($2::text[]))
+      ), counts AS (
+        SELECT t.ancestor_id AS id, count(DISTINCT we.content_id)::int AS total
+        FROM tree t
+        ${portal
+          ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.category_id = t.descendant_id
+             JOIN with_empty we ON we.content_id = wpa.content_id`
+          : `JOIN iveki.wiki_article_categories ac ON ac.category_id = t.descendant_id
+             JOIN with_empty we ON we.content_id = ac.content_id`}
+        GROUP BY t.ancestor_id
+      )
+      SELECT cat.id, cat.slug, cat.name, cat.parent_id, counts.total
+      FROM counts
+      JOIN iveki.wiki_categories cat ON cat.id = counts.id
+      ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope, ignoredSectionHeadings])
+    return rows
+  }
   const { rows } = await db.query(`WITH RECURSIVE tree AS (
       SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
       UNION ALL
@@ -645,6 +787,179 @@ function replaceIntroBlocks(richBody, introBlocks) {
   return { type: 'doc', content: [...introBlocks, ...blocks] }
 }
 
+function isEmptyParagraphNode(node) {
+  if (node?.type !== 'paragraph') return false
+  const content = Array.isArray(node.content) ? node.content : []
+  if (content.length === 0) return true
+  return content.every(ch => ch?.type === 'text' && !String(ch.text ?? '').trim())
+}
+
+function insertSectionBlocks(richBody, targetHeadingKey, sectionBlocks) {
+  const blocks = Array.isArray(richBody?.content) ? [...richBody.content] : []
+  for (let i = 0; i < blocks.length; i++) {
+    const node = blocks[i]
+    if (node?.type !== 'heading') continue
+    if ((node.attrs?.level ?? 2) !== 2) continue
+    const text = (node.content ?? []).map(ch => ch.text ?? '').join('').trim()
+    if (text.toLowerCase() !== targetHeadingKey) continue
+    let afterIndex = i + 1
+    while (afterIndex < blocks.length && isEmptyParagraphNode(blocks[afterIndex])) {
+      afterIndex += 1
+    }
+    const nextNode = blocks[afterIndex]
+    if (nextNode && nextNode.type !== 'heading') {
+      throw fail(409, 'Someone already filled in this section. Moving to the next quest.', 'value')
+    }
+    return {
+      doc: { type: 'doc', content: [...blocks.slice(0, i + 1), ...sectionBlocks, ...blocks.slice(afterIndex)] },
+      headingLabel: text,
+    }
+  }
+  throw fail(409, 'This section heading is no longer empty. Moving to the next quest.', 'value')
+}
+
+export async function communityProgress(db, { portal = null, mode = 'infobox', category = null, local = false, field = '' }) {
+  if (!category && !field) return null
+  const cleanField = inputText(field)
+  if (mode === 'infobox') {
+    const { rows: [row] } = await db.query(`WITH RECURSIVE branch AS (
+        SELECT id FROM iveki.wiki_categories WHERE id = $2
+        UNION ALL
+        SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+      ), scoped AS (
+        SELECT a.content_id, r.infobox
+        FROM iveki.wiki_articles a
+        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+        LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+        WHERE r.infobox IS NOT NULL AND ${categoryScopeSql(1, 2, 3)}
+      ), slots AS (
+        SELECT s.content_id, f.field_label,
+          (EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(box->'facts', '[]'::jsonb)) AS fact
+            WHERE (fact->>'index')::int = (f.field_ord - 1) AND btrim(COALESCE(fact->>'value', '')) <> ''
+          ) OR EXISTS (
+            SELECT 1 FROM iveki.wiki_contribution_field_states fs
+            WHERE fs.content_id = s.content_id AND fs.mode = 'infobox' AND fs.target_key = lower(f.field_label)
+          )) AS done
+        FROM scoped s
+        CROSS JOIN LATERAL jsonb_array_elements(
+          CASE WHEN s.infobox ? 'patterns' THEN s.infobox->'patterns' ELSE jsonb_build_array(s.infobox) END
+        ) AS box
+        JOIN iveki.wiki_pattern_revisions pr
+          ON pr.pattern_id = (box->'pattern'->>'id')::uuid AND pr.revision = (box->'pattern'->>'revision')::int
+        CROSS JOIN LATERAL jsonb_array_elements_text(pr.fields) WITH ORDINALITY AS f(field_label, field_ord)
+        WHERE box ? 'pattern'
+          AND lower(btrim(f.field_label)) <> 'name'
+          AND ($4::text IS NULL OR lower(f.field_label) = $4)
+      )
+      SELECT count(*)::int AS total, count(*) FILTER (WHERE done)::int AS completed
+      FROM slots`, [portal?.id ?? null, category?.id ?? null, local, cleanField ? cleanField.toLowerCase() : null])
+    if (!row?.total) return null
+    const label = [category?.name, cleanField].filter(Boolean).join(' · ')
+    return { completed: row.completed, total: row.total, label }
+  }
+  if (mode === 'intro' && category) {
+    const { rows: [row] } = await db.query(`WITH RECURSIVE branch AS (
+        SELECT id FROM iveki.wiki_categories WHERE id = $2
+        UNION ALL
+        SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+      )
+      SELECT count(*)::int AS total,
+        count(*) FILTER (WHERE NOT (a.article_status = 'wanted' OR r.body LIKE $4 OR btrim(r.body) = ''))::int AS completed
+      FROM iveki.wiki_articles a
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+      WHERE ${categoryScopeSql(1, 2, 3)}`, [portal?.id ?? null, category.id, local, `${placeholderPrefix}%`])
+    if (!row?.total) return null
+    return { completed: row.completed, total: row.total, label: `${category.name} · Introductions` }
+  }
+  return null
+}
+
+export async function quickPlaySuggestions(db, { portal = null, accountId = null }) {
+  const scope = portal?.id ?? siteCategoryScope
+  const suggestions = []
+  const [{ rows: [topField] }, { rows: [introReady] }, { rows: [sectionReady] }] = await Promise.all([
+    db.query(`SELECT cat.slug AS cat_slug, cat.name AS cat_name, count(DISTINCT a.content_id)::int AS total
+      FROM iveki.wiki_articles a
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      ${portal
+        ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.content_id = a.content_id
+           JOIN iveki.wiki_categories cat ON cat.id = wpa.category_id`
+        : `JOIN iveki.wiki_article_categories ac ON ac.content_id = a.content_id AND ac.is_primary
+           JOIN iveki.wiki_categories cat ON cat.id = ac.category_id AND cat.scope_id = $1`}
+      WHERE r.infobox IS NOT NULL
+      GROUP BY cat.id, cat.slug, cat.name
+      ORDER BY total DESC, lower(cat.name) ASC
+      LIMIT 1`, [scope]),
+    db.query(`SELECT count(*)::int AS total
+      FROM iveki.wiki_articles a
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+      WHERE ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+        AND r.infobox IS NOT NULL
+        AND (a.article_status = 'wanted' OR r.body LIKE $3 OR btrim(r.body) = '')
+        AND ($2::uuid IS NULL OR NOT EXISTS (
+          SELECT 1 FROM iveki.wiki_contribution_skips sk
+          WHERE sk.account_id = $2 AND sk.content_id = a.content_id AND sk.mode = 'intro' AND sk.target_key = 'intro'
+        ))`, [portal?.id ?? null, accountId ?? null, `${placeholderPrefix}%`]),
+    db.query(`WITH scoped AS (
+        SELECT r.rich_body->'content' AS blocks
+        FROM iveki.wiki_articles a
+        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+        LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+        WHERE ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+          AND r.rich_body IS NOT NULL AND jsonb_typeof(r.rich_body->'content') = 'array'
+      ), empty_sec AS (
+        SELECT btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), '')) AS heading_label
+        FROM scoped s
+        CROSS JOIN LATERAL jsonb_array_elements(s.blocks) WITH ORDINALITY AS blk(node, ord)
+        WHERE blk.node->>'type' = 'heading'
+          AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
+          AND ${emptySectionNextSql('s.blocks', 'blk.ord')}
+      )
+      SELECT min(heading_label) AS heading_label, count(*)::int AS total
+      FROM empty_sec
+      WHERE heading_label <> '' AND NOT (lower(heading_label) = ANY($2::text[]))
+      GROUP BY lower(heading_label)
+      ORDER BY total DESC, lower(min(heading_label)) ASC
+      LIMIT 1`, [portal?.id ?? null, ignoredSectionHeadings]),
+  ])
+  if (topField?.cat_slug) {
+    suggestions.push({
+      kicker: 'Fact Hunter',
+      label: `${topField.cat_name} facts`,
+      mode: 'infobox',
+      category: topField.cat_slug,
+      field: '',
+    })
+  }
+  if (introReady?.total > 0) {
+    suggestions.push({
+      kicker: 'First Words',
+      label: `Turn wanted pages into stubs (${introReady.total.toLocaleString('en-US')})`,
+      mode: 'intro',
+      category: '',
+      field: '',
+    })
+  }
+  if (sectionReady?.heading_label) {
+    suggestions.push({
+      kicker: 'Section Builder',
+      label: `Write “${sectionReady.heading_label}” (${sectionReady.total.toLocaleString('en-US')})`,
+      mode: 'section',
+      category: '',
+      field: sectionReady.heading_label,
+    })
+  }
+  return suggestions
+}
+
 function mergeCitationPools(existingCitations, submittedCitations) {
   const base = existingCitations && Array.isArray(existingCitations.sources)
     ? { style: existingCitations.style ?? 'numbered', sources: [...existingCitations.sources] }
@@ -699,7 +1014,9 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     const articleRef = { id: articleId, slug: current.slug, address_scope: current.address_scope }
 
     if (action === 'not_applicable' || action === 'unknown') {
-      if (mode !== 'infobox') throw fail(400, 'Only infobox fields can be marked N/A or unknown.')
+      if (mode !== 'infobox' && !(mode === 'section' && action === 'not_applicable')) {
+        throw fail(400, 'That resolution action is not available for this quest.')
+      }
       await client.query(`INSERT INTO iveki.wiki_contribution_field_states (content_id, mode, target_key, state, marked_by)
         VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (content_id, mode, target_key) DO UPDATE SET state = excluded.state, marked_by = excluded.marked_by, created_at = now()`,
@@ -814,6 +1131,50 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       summaryLabel = 'Introduction'
       points = introductionPoints(introPlain, Boolean(sourceUrl))
       usedSource = usedSource || docContainsCitation(introBlocks)
+    } else if (mode === 'section') {
+      const rawRich = typeof input.richBody === 'string' && input.richBody.trim() ? input.richBody : ''
+      let sectionBlocks
+      let sectionPlain
+      if (rawRich) {
+        const parsed = parseForumDocument(rawRich, documentLimits('post'))
+        const plain = parsed ? plainTextFromDoc(parsed.document) : ''
+        if (!parsed || !plain) {
+          throw fail(400, `Write a section between ${sectionLimits.min} and ${sectionLimits.max.toLocaleString('en-US')} characters.`, 'value')
+        }
+        sectionBlocks = parsed.document.content
+        sectionPlain = plain
+      } else {
+        sectionPlain = inputText(input.body ?? input.value)
+        sectionBlocks = [{ type: 'paragraph', content: [{ type: 'text', text: sectionPlain }] }]
+      }
+      if (sectionPlain.length < sectionLimits.min || sectionPlain.length > sectionLimits.max) {
+        throw fail(400, `Write a section between ${sectionLimits.min} and ${sectionLimits.max.toLocaleString('en-US')} characters.`, 'value')
+      }
+      const editorCitations = typeof input.citations === 'string' && input.citations.trim()
+        ? citationDraft(input.citations)
+        : null
+      const mergedCitations = mergeCitationPools(nextCitations, editorCitations)
+      const attached = attachUrlCitation(mergedCitations, sourceUrl, existingSourceId)
+      if (attached.sourceId) {
+        sectionBlocks = appendCitationToBlocks(sectionBlocks, attached.sourceId)
+      }
+      const inserted = insertSectionBlocks(current.rich_body, targetKey, sectionBlocks)
+      nextRichBody = inserted.doc
+      try {
+        nextCitations = readArticleCitations(
+          nextRichBody,
+          JSON.stringify(attached.citations),
+          current.citations ?? emptyCitations,
+          current.rich_body,
+          current.infobox,
+        )
+      } catch (citationError) {
+        throw fail(400, citationError.message, 'citations')
+      }
+      nextBody = plainTextFromDoc(nextRichBody)
+      summaryLabel = inserted.headingLabel
+      points = sectionPoints(sectionPlain)
+      usedSource = usedSource || docContainsCitation(sectionBlocks)
     } else {
       throw fail(400, 'That contribution mode is not enabled yet.')
     }
@@ -846,7 +1207,11 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       contributionId: recorded.id,
       mode,
       points,
-      memo: mode === 'intro' ? `Wiki introduction: ${current.title}` : `Wiki infobox (${summaryLabel}): ${current.title}`,
+      memo: mode === 'intro'
+        ? `Wiki introduction: ${current.title}`
+        : mode === 'section'
+          ? `Wiki section (${summaryLabel}): ${current.title}`
+          : `Wiki infobox (${summaryLabel}): ${current.title}`,
       metadata: {
         articleId,
         articleTitle: current.title,

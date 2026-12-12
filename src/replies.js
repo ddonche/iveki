@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { uuidPattern } from './links.js'
+import { facebookEmbedText, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent, readableReply } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
@@ -24,7 +24,7 @@ export function replyOrder(value) {
 }
 
 export function replyBody(input, media) {
-  const body = inputText(input.body)
+  const body = facebookEmbedText(inputText(input.body))
   if ((!body && !media?.images.length) || body.length > 5000) throw fail(400, 'Enter a reply of up to 5,000 characters or attach an image.')
   return body || 'Image attachment'
 }
@@ -51,12 +51,11 @@ export function withoutExternalReply(discussion, author) {
   )`
 }
 
-export async function replyActivity(db, discussionIds, viewerId = null) {
+export async function replyActivity(db, discussionIds) {
   if (!discussionIds.length) return new Map()
   const { rows } = await db.query(`${visibleReplies}, counts AS (
-      SELECT v.discussion_id, count(*)::int AS total, bool_or(v.author_id <> root.author_id) AS answered,
-        bool_or(v.author_id = $2) AS viewer_replied
-      FROM visible_replies v JOIN iveki.content root ON root.id = v.discussion_id
+      SELECT v.discussion_id, count(*)::int AS total
+      FROM visible_replies v
       WHERE v.deleted_at IS NULL GROUP BY v.discussion_id
     ), authors AS (
       SELECT id AS discussion_id, id AS contribution_id, author_id, created_at, 0 AS position
@@ -72,17 +71,16 @@ export async function replyActivity(db, discussionIds, viewerId = null) {
         count(*) OVER (PARTITION BY discussion_id)::int AS participant_total
       FROM first_contribution
     )
-    SELECT r.discussion_id, COALESCE(counts.total, 0) AS total, COALESCE(counts.answered, false) AS answered,
-      COALESCE(counts.viewer_replied, false) AS viewer_replied,
+    SELECT r.discussion_id, COALESCE(counts.total, 0) AS total,
       r.participant_total, p.account_id, p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id
     FROM ranked r JOIN iveki.profiles p ON p.account_id = r.author_id
     LEFT JOIN counts ON counts.discussion_id = r.discussion_id
     LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
     LEFT JOIN iveki.profile_media m ON m.account_id = p.account_id AND m.slot = 'avatar'
-    WHERE r.rank <= $3 ORDER BY r.discussion_id, r.rank`, [discussionIds, viewerId, cardParticipantLimit])
+    WHERE r.rank <= $2 ORDER BY r.discussion_id, r.rank`, [discussionIds, cardParticipantLimit])
   const result = new Map()
-  for (const { discussion_id, total, answered, viewer_replied, participant_total, ...person } of rows) {
-    if (!result.has(discussion_id)) result.set(discussion_id, { total, answered, viewerReplied: viewer_replied, participants: { total: participant_total, people: [] } })
+  for (const { discussion_id, total, participant_total, ...person } of rows) {
+    if (!result.has(discussion_id)) result.set(discussion_id, { total, participants: { total: participant_total, people: [] } })
     result.get(discussion_id).participants.people.push(person)
   }
   return result
@@ -275,7 +273,8 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
       ? readRichCitations(writing.document, input.citations)
       : readPlainCitations(input.citations)
     const { rows: [content] } = await client.query(`
-      INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('reply', $1, $1) RETURNING id`, [actor.id])
+      INSERT INTO iveki.content (kind, author_id, owner_id, participation_points)
+      VALUES ('reply', $1, $1, 1) RETURNING id`, [actor.id])
     await client.query(`
       INSERT INTO iveki.replies (content_id, discussion_id, parent_id, body, rich_body, citations)
       VALUES ($1, $2, $3, $4, $5, $6)`,

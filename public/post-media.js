@@ -1,4 +1,5 @@
-import { chooseImageCrop } from './image-crop.js'
+import { prepareEditorImage, uploadEditorImage } from './image-crop.js'
+import { facebookEmbedText, previewForText, socialPlayerUrl, videoProviderNames } from './links.js'
 
 const composers = new WeakSet()
 const dialog = document.querySelector('[data-post-image-dialog]')
@@ -16,6 +17,7 @@ function initComposer(shell) {
   const toggle = shell.querySelector('[data-toggle-preview]')
   const drafts = shell.querySelector('[data-media-drafts]')
   const status = shell.querySelector('[data-media-status]')
+  const showPreview = createDraftPreview(shell.querySelector('[data-link-preview-draft]'))
   let refs = readImages()
   let uploading = false
 
@@ -27,17 +29,21 @@ function initComposer(shell) {
     return []
   }
 
-  function updatePreviewToggle() {
-    const urls = body.value.match(/https?:\/\/[^\s<>"']+/gi) ?? []
-    toggle.hidden = !urls.some(value => {
-      try { const url = new URL(value); return url.origin !== location.origin && !url.username && !url.password } catch { return false }
-    })
-    toggle.textContent = hidePreview.value === '1' ? 'Show link preview' : 'Hide link preview'
+  function updatePreview() {
+    const preview = !form.hasAttribute('data-trivia-mode') && previewForText(body.value, location.origin)
+    const hidden = hidePreview.value === '1'
+    toggle.hidden = !preview
+    toggle.textContent = hidden ? 'Show link preview' : 'Hide link preview'
+    showPreview(preview && !hidden ? preview.href : null)
+  }
+
+  function syncBodyRequired() {
+    body.required = form.hasAttribute('data-trivia-mode') || refs.length === 0
   }
 
   function render() {
     images.value = JSON.stringify(refs)
-    body.required = refs.length === 0
+    syncBodyRequired()
     picker.disabled = uploading || refs.length >= 4
     add.disabled = picker.disabled
     drafts.replaceChildren(...refs.map((ref, index) => {
@@ -69,7 +75,7 @@ function initComposer(shell) {
       tile.append(image, alt, remove)
       return tile
     }))
-    updatePreviewToggle()
+    updatePreview()
   }
 
   async function attach(files) {
@@ -80,24 +86,20 @@ function initComposer(shell) {
     }
     uploading = true
     add.disabled = picker.disabled = true
-    const submit = form.querySelector('button:not([type]), button[type="submit"]')
+    const submit = form.querySelector('[data-composer-submit]') ?? form.querySelector('button:not([type]), button[type="submit"]')
     const submitDisabled = submit?.disabled
     if (submit) submit.disabled = true
     const originalRefs = refs
     status.textContent = ''
     try {
       for (const file of files) {
-        const cropped = await chooseImageCrop(file)
+        const prepared = await prepareEditorImage(file)
         if (refs !== originalRefs || !shell.isConnected) return
-        if (!cropped) continue
+        if (!prepared) continue
         status.textContent = 'Uploading image…'
-        const response = await fetch(`/forum-images/${shell.dataset.mediaComposer}`, {
-          method: 'POST', headers: { 'Content-Type': cropped.type, Accept: 'application/json' }, body: cropped, redirect: 'error',
-        })
-        const result = await response.json()
-        if (!response.ok) throw new Error(result.message || 'Could not upload this image.')
+        const url = await uploadEditorImage(prepared, shell.dataset.mediaComposer)
         if (refs !== originalRefs || !shell.isConnected) return
-        refs.push({ id: result.url.split('/').at(-1), alt: '' })
+        refs.push({ id: url.split('/').at(-1), alt: '' })
       }
       status.textContent = ''
     } catch (error) {
@@ -116,10 +118,19 @@ function initComposer(shell) {
     void attach(files)
   })
   body.addEventListener('paste', event => {
+    if (form.hasAttribute('data-trivia-mode')) return
     const files = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'))
-    if (!files.length) return
+    if (files.length) {
+      event.preventDefault()
+      void attach(files)
+      return
+    }
+    const text = event.clipboardData?.getData('text/plain') ?? ''
+    const normalized = facebookEmbedText(text)
+    if (normalized === text) return
     event.preventDefault()
-    void attach(files)
+    body.setRangeText(normalized, body.selectionStart, body.selectionEnd, 'end')
+    body.dispatchEvent(new Event('input', { bubbles: true }))
   })
   form.addEventListener('submit', event => {
     if (!uploading) return
@@ -129,9 +140,9 @@ function initComposer(shell) {
   })
   toggle.addEventListener('click', () => {
     hidePreview.value = hidePreview.value === '1' ? '0' : '1'
-    updatePreviewToggle()
+    updatePreview()
   })
-  body.addEventListener('input', updatePreviewToggle)
+  body.addEventListener('input', updatePreview)
   form.addEventListener('reset', () => queueMicrotask(() => {
     refs = readImages()
     status.textContent = ''
@@ -139,8 +150,12 @@ function initComposer(shell) {
   }))
   render()
   shell.hidden = false
+  shell.querySelector('.media-tools').hidden = false
   initSources(shell, form)
-  initComposerModes(form)
+  initComposerModes(form, () => {
+    syncBodyRequired()
+    updatePreview()
+  })
 }
 
 function validSourceDate(value) {
@@ -158,7 +173,7 @@ function validSourceUrl(value) {
   } catch { return null }
 }
 
-function initSources(shell, form) {
+export function initSources(shell, form) {
   const input = shell.querySelector('[data-sources-data]')
   const toggleBtn = shell.querySelector('[data-toggle-sources]')
   const countBadge = shell.querySelector('[data-sources-count]')
@@ -319,14 +334,17 @@ function initSources(shell, form) {
 
 const modeForms = new WeakSet()
 
-function initComposerModes(form) {
+function initComposerModes(form, syncBodyRequired) {
   if (!form || modeForms.has(form)) return
   modeForms.add(form)
   const designation = form.querySelector('[data-composer-designation]')
-  const modes = [...form.querySelectorAll('[data-composer-mode]')]
+  const typeIcons = form.querySelectorAll('[data-composer-type-icon]')
   const attributionRow = form.querySelector('[data-quote-attribution-row]')
   const attributionInput = attributionRow?.querySelector('input[name="quoteAttribution"]')
   const body = form.elements.namedItem('body')
+  const bodyLabel = form.querySelector('[data-composer-body-label]')
+  const submit = form.querySelector('[data-composer-submit]')
+  const triviaFields = form.querySelector('[data-trivia-fields]')
 
   function syncAttribution(value) {
     if (!attributionRow || !attributionInput) return
@@ -335,18 +353,32 @@ function initComposerModes(form) {
     attributionInput.disabled = !isQuote
   }
 
-  if (designation && modes.length) {
-    for (const button of modes) {
-      button.addEventListener('click', () => {
-        const next = button.dataset.composerMode
-        designation.value = next
-        for (const pill of modes) pill.setAttribute('aria-pressed', pill === button ? 'true' : 'false')
-        if (body && button.dataset.composerPlaceholder) body.placeholder = button.dataset.composerPlaceholder
-        syncAttribution(next)
-        if (next === 'quote' && body && !body.value) body.focus()
-      })
+  if (designation) {
+    const triviaOption = designation.querySelector('option[value="trivia"]')
+    if (triviaOption) triviaOption.disabled = false
+    let current = designation.value
+    function syncMode() {
+      const option = designation.selectedOptions[0]
+      current = option.value
+      const isTrivia = current === 'trivia'
+      for (const icon of typeIcons) icon.hidden = icon.dataset.composerTypeIcon !== current
+      body.placeholder = option.dataset.composerPlaceholder
+      body.maxLength = Number(option.dataset.composerLimit)
+      bodyLabel.textContent = isTrivia ? 'Trivia question' : 'Create a post'
+      submit.textContent = isTrivia ? 'Post trivia' : 'Post'
+      if (triviaFields) {
+        form.toggleAttribute('data-trivia-mode', isTrivia)
+        triviaFields.hidden = triviaFields.disabled = !isTrivia
+      }
+      syncAttribution(current)
+      syncBodyRequired()
     }
-    syncAttribution(designation.value)
+    designation.addEventListener('change', () => {
+      if (submit.disabled) designation.value = current
+      else syncMode()
+    })
+    form.addEventListener('reset', () => queueMicrotask(syncMode))
+    syncMode()
   }
 
   const editSelect = form.querySelector('[data-edit-designation]')
@@ -356,24 +388,77 @@ function initComposerModes(form) {
   }
 }
 
+export function createDraftPreview(draft) {
+  let currentHref
+  let timer
+  let request
+  return href => {
+    if (href === currentHref) return
+    currentHref = href
+    clearTimeout(timer)
+    request?.abort()
+    draft.replaceChildren()
+    if (!href) return
+    request = new AbortController()
+    const { signal } = request
+    timer = setTimeout(() => {
+      if (draft.isConnected) void showDraftPreview(draft, href, signal)
+    }, 300)
+  }
+}
+
+function previewMarkup(html) {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  return template.content.firstElementChild
+}
+
+async function showDraftPreview(draft, href, signal) {
+  const options = { method: 'POST', body: new URLSearchParams({ href }), signal, redirect: 'error' }
+  try {
+    const response = await fetch('/link-preview/draft', options)
+    if (!response.ok) return
+    const card = previewMarkup(await response.text())
+    if (!card || !draft.isConnected || signal.aborted) return
+    draft.replaceChildren(card)
+    const image = card.querySelector('[data-draft-preview-image]')
+    if (!image) return
+    const thumbnail = await fetch('/link-preview/draft/image', options)
+    if (!thumbnail.ok) return
+    const blob = await thumbnail.blob()
+    if (!image.isConnected || signal.aborted) return
+    const src = URL.createObjectURL(blob)
+    const release = () => {
+      URL.revokeObjectURL(src)
+      signal.removeEventListener('abort', release)
+    }
+    signal.addEventListener('abort', release, { once: true })
+    image.addEventListener('load', () => { image.hidden = false; release() }, { once: true })
+    image.addEventListener('error', release, { once: true })
+    image.src = src
+  } catch {
+    // The author's link remains in the draft if the preview is unavailable.
+  }
+}
+
 const previewObserver = new IntersectionObserver(entries => {
   for (const { target, isIntersecting } of entries) {
     if (!isIntersecting) continue
     previewObserver.unobserve(target)
-    fetch(`/link-preview/${target.dataset.linkPreview}`).then(response => response.ok ? response.json() : null).then(preview => {
-      if (!preview || !target.isConnected || preview.href !== target.href) return
-      if (preview.title) {
-        target.querySelector('[data-link-title]').textContent = preview.title
-        target.querySelector('[data-link-source]').hidden = false
-      }
-      if (preview.thumbnail) {
-        const image = document.createElement('img')
-        image.alt = ''
-        image.src = preview.thumbnail
-        image.addEventListener('error', () => image.remove(), { once: true })
-        target.prepend(image)
-      }
-    }).catch(() => {})
+    const revision = target.dataset.previewRevision
+    const query = revision ? '?' + new URLSearchParams({ revision }) : ''
+    fetch('/link-preview/' + target.dataset.linkPreview + query, { headers: { Accept: 'text/html' } })
+      .then(response => response.ok ? response.text() : '')
+      .then(html => {
+        const card = previewMarkup(html)
+        if (!card || !target.isConnected || target.querySelector('iframe')) return
+        if ((card.dataset.previewHref ?? card.href) !== (target.dataset.previewHref ?? target.href)) return
+        const focused = target.contains(document.activeElement)
+        const image = card.querySelector('img')
+        image?.addEventListener('error', () => image.remove(), { once: true })
+        target.replaceWith(card)
+        if (focused) card.querySelector('.video-cover')?.focus({ preventScroll: true })
+      }).catch(() => {})
   }
 }, { rootMargin: '200px' })
 
@@ -395,12 +480,26 @@ new MutationObserver(records => {
   }
 }).observe(document.body, { childList: true, subtree: true })
 
+document.addEventListener('load', event => {
+  const image = event.target
+  if (!(image instanceof HTMLImageElement) || image.naturalHeight <= image.naturalWidth) return
+  image.closest('.video-cover')?.closest('.video-preview')?.setAttribute('data-video-portrait', '')
+}, true)
+
 document.addEventListener('click', event => {
-  const video = event.target.closest('[data-youtube-video]')
+  const video = event.target.closest('[data-youtube-video], [data-social-video]')
   if (video) {
+    const preview = video.closest('[data-video-provider]')
+    const provider = preview.dataset.videoProvider
+    const height = video.clientHeight
+    const width = preview.hasAttribute('data-video-portrait')
+      ? Math.min(video.clientWidth, Math.floor(height * 9 / 16)) : video.clientWidth
+    const src = video.dataset.socialVideo ? socialPlayerUrl(video.dataset.socialVideo, width, height)
+      : `https://www.youtube.com/embed/${video.dataset.youtubeVideo}?autoplay=1`
+    if (!src) return
     const player = document.createElement('iframe')
-    player.title = 'YouTube video player'
-    player.src = `https://www.youtube.com/embed/${video.dataset.youtubeVideo}?autoplay=1`
+    player.title = videoProviderNames[provider] + ' video player'
+    player.src = src
     player.referrerPolicy = 'strict-origin-when-cross-origin'
     player.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
     player.allowFullscreen = true

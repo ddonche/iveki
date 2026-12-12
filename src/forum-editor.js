@@ -4,7 +4,8 @@ import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { common, createLowlight } from 'lowlight'
-import { documentLimits, forumDocumentText, forumLink, forumTag, imageAltLimit, parseForumDocument } from './forum-document.js'
+import { discussionLinkPreview, documentLimits, forumDocumentText, forumLink, forumTag, imageAltLimit, parseForumDocument } from './forum-document.js'
+import { facebookEmbedText } from './links.js'
 import { createCitationEditor } from './wiki-citation-editor.js'
 import { createWikiImageEditor, WikiImage } from './wiki-image-editor.js'
 import { createWikiLinkPicker } from './wiki-link-picker.js'
@@ -18,6 +19,7 @@ const commands = {
 const editors = new WeakMap()
 const tagFields = new WeakSet()
 const imageCropModule = '/assets/image-crop.js'
+const postMediaModule = '/assets/post-media.js'
 const sheriffImportModule = '/assets/sheriff-import.js'
 const emojiImageAlt = /^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?)$/u
 
@@ -179,15 +181,18 @@ function mountEditor(wrapper) {
   const toolbar = wrapper.querySelector('.forum-editor-toolbar')
   const imageInput = wrapper.querySelector('[data-forum-image]')
   const status = wrapper.querySelector('[data-forum-editor-status]')
-  const imageButton = toolbar.querySelector('[data-editor-command=image]')
+  const imageButton = wrapper.querySelector('[data-editor-command=image]')
   const imageEditButton = toolbar.querySelector('[data-editor-command=editImage]')
+  const replyTools = wrapper.querySelector('[data-reply-media-tools]')
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   const citations = createCitationEditor(wrapper, options)
   const openImageEditor = imageEditButton && createWikiImageEditor(
-    document.querySelector('[data-wiki-image-dialog]'), cropImage, uploadImage, options,
+    document.querySelector('[data-wiki-image-dialog]'), prepareImage, uploadImage, options,
   )
   let handlingImage = false
+  let showPreview
+  const preview = wrapper.querySelector('[data-link-preview-draft]')
   const hadFocus = document.activeElement === fallback
   const editor = new Editor({
     element: mount,
@@ -221,6 +226,11 @@ function mountEditor(wrapper) {
         return template.innerHTML
       },
       handlePaste(_view, event, slice) {
+        const text = event.clipboardData?.getData('text/plain') ?? ''
+        if (preview && !editor.isActive('codeBlock') && !editor.isActive('code')) {
+          const normalized = facebookEmbedText(text)
+          if (normalized !== text) return editor.commands.insertContent({ type: 'text', text: normalized })
+        }
         const file = [...(event.clipboardData?.files ?? [])].find(file => file.type.startsWith('image/'))
         if (!file || slice.content.textBetween(0, slice.content.size).trim()) return false
         addImage(file)
@@ -245,6 +255,12 @@ function mountEditor(wrapper) {
     documentInput.value = JSON.stringify(content)
     citations?.refresh(content)
     fallback.value = editor.getText()
+    refreshPreview(content)
+  }
+
+  function refreshPreview(content) {
+    if (!showPreview) return
+    showPreview(discussionLinkPreview(null, content, location.origin)?.href ?? null)
   }
   async function handleImage(action, message) {
     if (handlingImage || editor.isDestroyed) return
@@ -264,8 +280,8 @@ function mountEditor(wrapper) {
       if (!editor.isDestroyed) refreshToolbar({ editor })
     }
   }
-  function cropImage(file, message = status, nextLabel) {
-    return handleImage(({ chooseImageCrop }) => chooseImageCrop(file, { ...options, nextLabel }), message)
+  function prepareImage(file, message = status, nextLabel) {
+    return handleImage(({ prepareEditorImage }) => prepareEditorImage(file, { ...options, nextLabel }), message)
   }
   function uploadImage(file, message = status) {
     return handleImage(({ uploadEditorImage }) => {
@@ -275,19 +291,19 @@ function mountEditor(wrapper) {
   }
   async function addImage(file) {
     const alt = file.name.replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ').slice(0, imageAltLimit)
-    const cropped = await cropImage(file, status, openImageEditor ? 'Continue to image settings' : undefined)
-    if (!cropped || editor.isDestroyed) return
+    const prepared = await prepareImage(file, status, openImageEditor ? 'Continue to image settings' : undefined)
+    if (!prepared || editor.isDestroyed) return
     if (openImageEditor) {
-      openImageEditor(editor, { file: cropped, alt })
+      openImageEditor(editor, { file: prepared, alt })
       return
     }
-    const src = await uploadImage(cropped)
+    const src = await uploadImage(prepared)
     if (src && !editor.isDestroyed) editor.chain().focus().setImage({ src, alt }).run()
   }
-  toolbar.addEventListener('mousedown', event => {
-    if (event.target.closest('button')) event.preventDefault()
+  wrapper.addEventListener('mousedown', event => {
+    if (event.target.closest('[data-editor-tools] button')) event.preventDefault()
   }, options)
-  toolbar.addEventListener('click', event => {
+  wrapper.addEventListener('click', event => {
     const command = event.target.closest('[data-editor-command]')?.dataset.editorCommand
     if (!command) return
     status.textContent = ''
@@ -348,11 +364,21 @@ function mountEditor(wrapper) {
   sync()
   refreshToolbar({ editor })
   mountSheriffImport(form, editor, limits, status, options)
-  editors.set(wrapper, () => { listeners.abort(); editor.destroy() })
+  if (preview) void import(postMediaModule).then(({ createDraftPreview }) => {
+    if (editor.isDestroyed) return
+    showPreview = createDraftPreview(preview)
+    refreshPreview(editor.getJSON())
+  }).catch(() => {})
+  editors.set(wrapper, () => {
+    listeners.abort()
+    showPreview?.(null)
+    editor.destroy()
+  })
   fallback.disabled = true
   fallback.parentElement.hidden = true
   documentInput.name = 'richBody'
   ui.hidden = false
+  if (replyTools) replyTools.hidden = false
   if (hadFocus) editor.commands.focus(form.dataset.contentOperation === 'edit' ? 'start' : 'end')
 }
 

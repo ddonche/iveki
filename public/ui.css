@@ -15,6 +15,46 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
 .ui-panel-stack { display: grid; gap: .4rem; }
 .ui-panel-stack p { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 
+.ui-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.2rem), 1fr));
+  gap: .55rem;
+  margin: 0;
+}
+.ui-stat-tile {
+  display: grid;
+  gap: .1rem;
+  padding: .6rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--surface);
+  text-align: center;
+}
+.ui-stat-tile dd {
+  grid-row: 1;
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ui-stat-tile dt { grid-row: 2; font-size: .75rem; color: var(--muted); }
+.ui-stat-tile[data-accent] { background: var(--ui-accent-soft); border-color: color-mix(in srgb, var(--ui-accent) 30%, var(--line)); }
+.ui-stat-tile[data-accent] dd { color: var(--ui-accent); }
+
+.ui-progress {
+  width: 100%;
+  height: var(--ui-progress-height, 5px);
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--ui-progress-track, var(--surface));
+}
+.ui-progress::-webkit-progress-bar { background: var(--ui-progress-track, var(--surface)); border-radius: 999px; }
+.ui-progress::-webkit-progress-value { background: var(--ui-accent); border-radius: 999px; }
+.ui-progress::-moz-progress-bar { background: var(--ui-accent); border-radius: 999px; }
+
 .ui-content-card {
   border-color: var(--ui-card-border, var(--line));
   transition: border-color 120ms, box-shadow 120ms;
@@ -42,6 +82,40 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
 
 .ui-action { gap: .4rem; border-radius: var(--ui-button-radius); }
 .ui-action:disabled { cursor: default; opacity: .45; }
+.ui-help-button:not([hidden]) {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-button-radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ui-help-button:is(:hover, :focus-visible) { background: var(--ui-surface-hover); color: var(--ink); }
+.ui-help-tooltip {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  inline-size: max-content;
+  max-inline-size: min(100%, 18rem);
+  padding: .4rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-button-radius);
+  background: var(--surface);
+  box-shadow: 0 4px 12px var(--ui-shadow-color);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .ui-pill { display: inline-flex; align-items: center; padding: .2rem .55rem; border: 1px solid var(--ui-border-light); border-radius: var(--ui-control-radius); background: var(--ui-surface-hover); color: var(--muted); font-size: .72rem; font-weight: 600; }
 .ui-badge {
   display: inline-flex;
@@ -144,15 +218,17 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
   .ui-column-aside { grid-column: auto; }
 }
 .ui-editor-actions {
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.ui-editor-actions:not([data-inline]) {
   position: sticky;
   inset-block-end: 0;
   z-index: 3;
   padding-block: .65rem max(.65rem, env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--line);
-  background: var(--surface);
 }
 .ui-editor-actions[data-align-end] { justify-content: flex-end; }
-:root:has(.ui-editor-actions), .content-dialog:has(.ui-editor-actions) {
+:root:has(.ui-editor-actions:not([data-inline])), .content-dialog:has(.ui-editor-actions:not([data-inline])) {
   --ui-editor-actions-clearance: calc(4.5rem + env(safe-area-inset-bottom));
   scroll-padding-block-end: var(--ui-editor-actions-clearance);
 }
@@ -179,7 +255,7 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
 .ui-page-jump .ui-action:hover { border-color: var(--ui-accent); background: var(--ui-header-hover); filter: none; }
 .ui-page-jump .ui-icon { inline-size: 1.25rem; block-size: 1.25rem; }
 @media (max-width: 900px) {
-  body:has(> main .ui-editor-actions:not(.composer > .ui-editor-actions)) > .ui-page-jump {
+  body:has(> main .ui-editor-actions:not([data-inline], .composer > .ui-editor-actions)) > .ui-page-jump {
     inset-block-end: var(--ui-editor-actions-clearance);
   }
 }

@@ -23,6 +23,13 @@ function writingField(form) {
   return form.querySelector('[data-forum-writer], textarea[name="body"]:not(:disabled)')
 }
 
+function focusComposer(form) {
+  writingField(form)?.focus({ preventScroll: true })
+  requestAnimationFrame(() => {
+    if (form.contains(document.activeElement)) form.scrollIntoView({ block: 'nearest' })
+  })
+}
+
 function showStatus(panel, message = '', confirmation = false) {
   const status = panel.querySelector('[data-reply-status]')
   status.toggleAttribute('data-confirmation', confirmation)
@@ -441,8 +448,6 @@ async function refreshThread(panel, order = '', focus, expansion) {
   const oldStack = card?.querySelector('[data-discussion-participant-stack]')
   const newStack = template.content.querySelector('[data-discussion-participants]')?.content.firstElementChild
   if (oldStack && newStack && oldStack.outerHTML !== newStack.outerHTML) oldStack.replaceWith(newStack)
-  const featured = card?.querySelector('[data-needs-reply]')
-  if (featured) featured.hidden = next.hasAttribute('data-discussion-answered') || next.hasAttribute('data-viewer-replied')
 }
 
 for (const panel of document.querySelectorAll('[data-replies-url]')) {
@@ -451,7 +456,6 @@ for (const panel of document.querySelectorAll('[data-replies-url]')) {
   if (draft) revealReply(draft.closest('[data-reply-node]'))
   else updateReplyVisibility(panel)
 }
-for (const control of document.querySelectorAll('[data-thread-focus][aria-controls]')) control.hidden = false
 revealHashReply()
 window.addEventListener('hashchange', revealHashReply)
 window.addEventListener('popstate', revealHashReply)
@@ -467,34 +471,40 @@ function loadThread(panel) {
   return loading.get(panel)
 }
 
-for (const trigger of document.querySelectorAll('[data-open-replies], [data-compose-reply]')) {
-  const panel = document.getElementById(trigger.getAttribute('aria-controls'))
-  if (!panel) continue
-  const reading = trigger.hasAttribute('data-open-replies')
-  if (reading) trigger.setAttribute('aria-expanded', String(!panel.hidden))
-  trigger.addEventListener('click', async event => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    panel.hidden = reading && !panel.hidden
-    threadTrigger(panel, '[data-open-replies]')?.setAttribute('aria-expanded', String(!panel.hidden))
-    if (panel.hidden) {
-      if (focusIn(panel)) clearThreadFocus()
-      return
-    }
-    await loadThread(panel)
-    if (reading || panel.hidden) return
-    const form = panel.querySelector('[data-root-composer]')
-    if (form) {
-      form.hidden = false
-      writingField(form)?.focus()
-    }
-  })
+function setupDiscussionControls(root) {
+  for (const control of root.querySelectorAll('[data-thread-focus][aria-controls]')) control.hidden = false
+  for (const trigger of root.querySelectorAll('[data-open-replies], [data-compose-reply]')) {
+    const panel = document.getElementById(trigger.getAttribute('aria-controls'))
+    if (!panel) continue
+    const reading = trigger.hasAttribute('data-open-replies')
+    if (reading) trigger.setAttribute('aria-expanded', String(!panel.hidden))
+    trigger.addEventListener('click', async event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      panel.hidden = reading && !panel.hidden
+      threadTrigger(panel, '[data-open-replies]')?.setAttribute('aria-expanded', String(!panel.hidden))
+      if (panel.hidden) {
+        if (focusIn(panel)) clearThreadFocus()
+        return
+      }
+      await loadThread(panel)
+      if (reading || panel.hidden) return
+      const form = panel.querySelector('[data-root-composer]')
+      if (form) {
+        form.hidden = false
+        focusComposer(form)
+      }
+    })
+  }
 }
+
+setupDiscussionControls(document)
+document.addEventListener('iveki:portal-activity', event => setupDiscussionControls(event.detail))
 
 document.addEventListener('toggle', event => {
   const composer = event.target
   if (event.newState === 'open' && composer.matches('.reply-composer') && document.activeElement === composer.querySelector('summary')) {
-    writingField(composer)?.focus()
+    focusComposer(composer.querySelector('form'))
   }
 }, true)
 
@@ -862,7 +872,7 @@ async function submitFollow(form) {
   try {
     const response = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, redirect: 'error' })
     if (!response.ok) throw new Error('Unable to update follow')
-    const { following, allowed, followers, followsCreator, members } = await response.json()
+    const { following, allowed, followers, followsCreator, members, joinedPortals } = await response.json()
     const selector = portal ? `[data-follow-portal="${portal}"]` : `[data-follow-account="${account}"]`
     const [enter, leave] = portal ? ['Join', 'Leave'] : ['Follow', 'Unfollow']
     for (const control of document.querySelectorAll(selector)) {
@@ -883,6 +893,14 @@ async function submitFollow(form) {
         preview.querySelector('[data-preview-member-count]').textContent = members
         preview.querySelector('[data-preview-member-label]').textContent = members === 1 ? 'member' : 'members'
       }
+      const sidebarMembers = document.querySelector(`[data-home-portal-members="${portal}"]`)
+      if (sidebarMembers) {
+        const count = members.toLocaleString('en-US')
+        sidebarMembers.querySelector('[data-home-portal-member-count]').textContent = count
+        sidebarMembers.querySelector('[data-home-portal-member-label]').textContent = count + (members === 1 ? ' member' : ' members')
+      }
+      const joined = document.querySelector('[data-joined-portal-count]')
+      if (joined && Number.isInteger(joinedPortals)) joined.textContent = joinedPortals.toLocaleString('en-US') + ' joined'
     } else {
       for (const topic of document.querySelectorAll(`[data-topic-author="${account}"]`)) {
         topic.toggleAttribute('data-followed-topic-author', following)
@@ -895,11 +913,16 @@ async function submitFollow(form) {
     const [entered, left] = portal ? ['Joined', 'Left'] : ['Now following', 'Unfollowed']
     const message = `${following ? entered : left} ${form.dataset.followName}.`
     const current = location.pathname.replace(/\/$/, '').toLowerCase()
+    if (!portal && !following && document.querySelector('[data-members-following]')) {
+      location.reload()
+      return
+    }
     const remove = portal && !following && (current === '/following/portals' || current === '/following')
     if (remove) {
-      const feed = form.closest('.feed')
+      const feed = document.querySelector('.feed')
       const keepFollowed = current === '/following'
-      const cards = feed.querySelectorAll(`[data-portal-activity="${portal}"], [data-topic-portal="${portal}"]`)
+      const portalCards = `[data-portal-activity="${portal}"], [data-topic-portal="${portal}"]`
+      const cards = feed.querySelectorAll(keepFollowed ? portalCards : `${portalCards}, [data-portal-trivia="${portal}"]`)
       for (const card of cards) {
         if (keepFollowed && (card.hasAttribute('data-topic-portal') ? card.hasAttribute('data-followed-topic-author') : followsCreator)) continue
         if (card.contains(document.activeElement)) feed.querySelector('.ui-tabs [aria-current]')?.focus({ preventScroll: true })
@@ -910,6 +933,7 @@ async function submitFollow(form) {
       if (!empty.hidden && feed.querySelector('.more')) empty.textContent = 'No activity on this page.'
       feed.querySelector('[data-portal-follow-status]').textContent = message
     } else status.textContent = message
+    if (portal) document.dispatchEvent(new CustomEvent('iveki:portal-membership', { detail: { portal, following, message } }))
   } catch {
     status.textContent = portal ? 'Couldn’t update your portal membership. Try again.' : 'Couldn’t update your follow. Try again.'
   } finally {

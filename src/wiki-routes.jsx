@@ -14,7 +14,8 @@ import { diffRevisions } from './wiki-diff.js'
 import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
-import { contributeCategoryOptions, contributorStats, listMissingInfoboxFields, nextContributionTask, resolveContributionMode, submitContribution } from './wiki-contribute.js'
+import { listCivicWorkRates } from './economy.js'
+import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, quickPlaySuggestions, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
@@ -871,7 +872,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const source = isPost ? (req.body ?? {}) : req.query
     const mode = resolveContributionMode(source.mode)
     const rawCategory = inputText(source.category).toLowerCase()
-    const rawField = mode === 'infobox' ? inputText(source.field) : ''
+    const rawField = (mode === 'infobox' || mode === 'section') ? inputText(source.field) : ''
     const keepSource = inputText(source.keepSource) === '1'
     const rawPinnedSource = keepSource ? inputText(source.sourceUrl).slice(0, 2048) : ''
     const pinnedSourceUrl = /^https?:\/\//i.test(rawPinnedSource) ? rawPinnedSource : ''
@@ -914,18 +915,25 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       }
     }
 
-    const [allCategories, categoryOptions, stats] = await Promise.all([
+    const [allCategories, categoryOptions, stats, civicRates, quickPlay] = await Promise.all([
       wikiCategories(db, portal),
       contributeCategoryOptions(db, { portal, mode, accountId: actor?.id }),
       contributorStats(db, actor?.id),
+      listCivicWorkRates(db),
+      quickPlaySuggestions(db, { portal, accountId: actor?.id }),
     ])
     const activeCategory = rawCategory ? allCategories.find(cat => cat.slug === rawCategory) ?? null : null
     const local = Boolean(portal)
-    const [fields, queue] = await Promise.all([
-      mode === 'infobox' ? listMissingInfoboxFields(db, { portal, category: activeCategory, local, accountId: actor?.id }) : [],
+    const [fields, queue, progress] = await Promise.all([
+      mode === 'infobox'
+        ? listMissingInfoboxFields(db, { portal, category: activeCategory, local, accountId: actor?.id })
+        : mode === 'section'
+          ? listEmptySections(db, { portal, category: activeCategory, local, accountId: actor?.id })
+          : [],
       nextContributionTask(db, { portal, mode, category: activeCategory, local, field: rawField, accountId: actor?.id }),
+      communityProgress(db, { portal, mode, category: activeCategory, local, field: rawField }),
     ])
-    const activeField = mode === 'infobox' && rawField
+    const activeField = (mode === 'infobox' || mode === 'section') && rawField
       ? (fields.find(entry => entry.label.toLowerCase() === rawField.toLowerCase())?.label ?? rawField)
       : ''
     const feedback = !isPost && req.query.done ? {
@@ -938,7 +946,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       diff: inputText(req.query.doneDiff).startsWith('/') ? inputText(req.query.doneDiff) : null,
     } : null
 
-    if (mode === 'intro') {
+    if (mode === 'intro' || mode === 'section') {
       res.locals.forumStyles = true
       res.locals.forumEditor = true
     }
@@ -948,6 +956,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         actor, portal, mode, categories: categoryOptions, activeCategory, fields, activeField,
         task: queue.task, remaining: queue.remaining, skippedCount: queue.skippedCount,
         stats, feedback, draft, error, keepSource, pinnedSourceUrl,
+        civicRates, quickPlay, communityProgress: progress,
       }} />, error?.status ?? 200)
   }
 

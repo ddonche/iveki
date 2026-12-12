@@ -37,16 +37,24 @@ export async function countUnreadNotifications(db, actorId) {
   return row.total
 }
 
+async function notificationRows(db, actorId, cursor, limit) {
+  const { rows } = await db.query(`${inbox('AND ($3::bigint IS NULL OR id < $3::bigint)')}
+    SELECT n.*, r.discussion_id, r.parent_id, root.kind AS root_kind, p.display_name, p.default_avatar, m.object_id AS avatar_id
+    FROM visible n JOIN iveki.profiles p ON p.account_id = n.actor_id
+    LEFT JOIN iveki.replies r ON r.content_id = COALESCE(n.reply_id, n.mention_id)
+    LEFT JOIN iveki.content root ON root.id = COALESCE(r.discussion_id, n.mention_id)
+    LEFT JOIN iveki.profile_media m ON m.account_id = n.actor_id AND m.slot = 'avatar'
+    ORDER BY n.id DESC LIMIT $4`, [actorId, false, cursor, limit])
+  return rows
+}
+
+export function recentNotifications(db, actorId) {
+  return notificationRows(db, actorId, null, 12)
+}
+
 export async function listNotifications(db, actorId, before) {
-  const cursor = inboxId(before)
-  const [{ rows }, read] = await Promise.all([
-    db.query(`${inbox('AND ($3::bigint IS NULL OR id < $3::bigint)')}
-      SELECT n.*, r.discussion_id, r.parent_id, root.kind AS root_kind, p.display_name, p.default_avatar, m.object_id AS avatar_id
-      FROM visible n JOIN iveki.profiles p ON p.account_id = n.actor_id
-      LEFT JOIN iveki.replies r ON r.content_id = COALESCE(n.reply_id, n.mention_id)
-      LEFT JOIN iveki.content root ON root.id = COALESCE(r.discussion_id, n.mention_id)
-      LEFT JOIN iveki.profile_media m ON m.account_id = n.actor_id AND m.slot = 'avatar'
-      ORDER BY n.id DESC LIMIT 31`, [actorId, false, cursor]),
+  const [rows, read] = await Promise.all([
+    notificationRows(db, actorId, inboxId(before), 31),
     db.query(`${inbox('AND read_at IS NOT NULL')} SELECT 1 FROM visible LIMIT 1`, [actorId, false]),
   ])
   return { items: rows.slice(0, 30), before: rows.length > 30 ? rows[29].id : null, hasRead: read.rowCount > 0 }

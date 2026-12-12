@@ -25,11 +25,18 @@ export const postPath = id => `/post/${id}`
 export const articlePath = (id, slug) => `/article/${id}${slug ? '/' + slug : ''}`
 export const portalReference = slug => `p/${slug}`
 export const portalPath = slug => `/${portalReference(slug)}`
+export function portalActivityPath(slug, { filter, before } = {}) {
+  const query = new URLSearchParams()
+  if (before) query.set('before', before)
+  if (filter) query.set('filter', filter)
+  return portalPath(slug) + (query.size ? '?' + query : '')
+}
 export const portalSettingsPath = slug => portalPath(slug) + '/settings'
 export const portalWikiSettingsPath = slug => portalSettingsPath(slug) + '/wiki'
 export const portalCategorySettingsPath = slug => portalWikiSettingsPath(slug) + '/categories'
 export const portalPatternSettingsPath = slug => portalWikiSettingsPath(slug) + '/patterns'
 export const portalSeedSettingsPath = slug => portalWikiSettingsPath(slug) + '/seed'
+export const portalTriviaPath = (slug, id) => `${portalPath(slug)}/trivia${id ? '/' + id : ''}`
 export const forumPath = portal => `${portalPath(portal)}/forum`
 export const wikiPath = portal => portal ? `${portalPath(portal)}/wiki` : '/wiki'
 export const wikiWantedPath = portal => `${wikiPath(portal)}/wanted`
@@ -62,6 +69,7 @@ export function forumTopicListPath(path, { filter, tag, before }) {
   return query.size ? `${path}?${query}` : path
 }
 export function discoverPath(filter) {
+  if (filter === 'latest') return '/?view=latest'
   if (filter === 'opinion') return '/?type=opinion'
   if (filter === 'quote') return '/?type=quote'
   if (filter === 'questions') return '/?type=question'
@@ -97,6 +105,107 @@ export function youtubeVideo(value) {
     id = url.pathname === '/watch' ? url.searchParams.get('v') : url.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)\/?$/)?.[1]
   }
   return typeof id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
+}
+
+const facebookHost = /^(?:(?:www|m|web)\.)?facebook\.com$/
+const facebookOrigin = 'https://www.facebook.com'
+
+export function facebookVideo(value) {
+  const url = externalUrl(value)
+  if (!url || url.port) return null
+  if (url.hostname === 'fb.watch' && /^\/[\w-]+\/?$/.test(url.pathname)) {
+    return { href: url.origin.replace(/^http:/, 'https:') + url.pathname, facebook: 'share' }
+  }
+  if (!facebookHost.test(url.hostname)) return null
+
+  const reel = url.pathname.match(/^\/reels?\/(\d+)\/?$/i)
+  if (reel) return { href: facebookOrigin + '/reel/' + reel[1] + '/', facebook: 'reel' }
+  const video = url.pathname.match(/^\/(?:[\w.]+\/)?videos\/(\d+)\/?$/i)
+  if (video) return { href: facebookOrigin + url.pathname, facebook: 'video' }
+  const id = (/^\/(?:watch\/?|video\.php)$/i.test(url.pathname) ? url.searchParams.get('v') : null)
+  if (/^\d+$/.test(id ?? '')) return { href: facebookOrigin + '/watch/?v=' + id, facebook: 'video' }
+  if (/^\/share\/[rv]\/[\w-]+\/?$/.test(url.pathname)) return { href: facebookOrigin + url.pathname, facebook: 'share' }
+  return null
+}
+
+function facebookPluginVideo(value) {
+  const url = externalUrl(value.replace(/&(?:amp|#38|#x26);/gi, '&'))
+  if (!url || url.port || !facebookHost.test(url.hostname) || url.pathname !== '/plugins/video.php') return null
+  return facebookVideo(url.searchParams.get('href'))
+}
+
+export function facebookEmbedUrl(value, width, height) {
+  const video = facebookVideo(value)
+  if (!video || video.facebook === 'share') return null
+  height ??= Math.round(width * (video.facebook === 'reel' ? 16 / 9 : 9 / 16))
+  const params = new URLSearchParams({ href: video.href, show_text: 'false', width: String(width), height: String(height) })
+  return facebookOrigin + '/plugins/video.php?' + params
+}
+
+export function facebookEmbedText(text) {
+  return text.replace(/<iframe\b((?:"[^"]*"|'[^']*'|[^"'<>])*)>\s*<\/iframe\s*>/gi, (markup, attributes) => {
+    for (const [, name, double, single] of attributes.matchAll(/([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|[^\s"'=<>]+))?/g)) {
+      if (name.toLowerCase() === 'src') return facebookPluginVideo(double ?? single ?? '')?.href ?? markup
+    }
+    return markup
+  })
+}
+
+export const videoProviderNames = {
+  youtube: 'YouTube',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  x: 'X',
+}
+
+export function socialVideo(value) {
+  const facebook = facebookVideo(value) ?? (typeof value === 'string' ? facebookPluginVideo(value) : null)
+  if (facebook) return { ...facebook, provider: 'facebook', portrait: facebook.facebook === 'reel', short: facebook.facebook === 'share' }
+
+  const url = externalUrl(value)
+  if (!url || url.port) return null
+  const { hostname, pathname } = url
+
+  if (/^(?:www\.)?instagram\.com$/.test(hostname)) {
+    const media = pathname.match(/^\/(?:(?:[\w.]+)\/)?(reels?|tv)\/([\w-]+)(?:\/embed(?:\/captioned)?)?\/?$/i)
+    if (media) {
+      const format = media[1].toLowerCase() === 'tv' ? 'tv' : 'reel'
+      return { href: 'https://www.instagram.com/' + format + '/' + media[2] + '/', provider: 'instagram', portrait: true }
+    }
+    if (/^\/share\/reel\/[\w-]+\/?$/.test(pathname)) {
+      return { href: 'https://www.instagram.com' + pathname, provider: 'instagram', short: true }
+    }
+  }
+
+  if (/^(?:www\.|m\.)?tiktok\.com$/.test(hostname)) {
+    const video = pathname.match(/^\/@[\w.]+\/video\/(\d+)\/?$/)
+    if (video) return { href: 'https://www.tiktok.com' + pathname.replace(/\/$/, ''), provider: 'tiktok', id: video[1], portrait: true }
+    if (/^\/t\/[\w-]+\/?$/.test(pathname)) return { href: 'https://www.tiktok.com' + pathname, provider: 'tiktok', short: true }
+  }
+  if (/^(?:vm|vt)\.tiktok\.com$/.test(hostname) && /^\/[\w-]+\/?$/.test(pathname)) {
+    return { href: 'https://' + hostname + pathname, provider: 'tiktok', short: true }
+  }
+
+  if (/^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/.test(hostname)) {
+    const post = pathname.match(/^\/([\w]+|i\/web)\/status\/(\d+)(\/video\/\d+)?\/?$/)
+    if (post) return { href: 'https://x.com/' + post[1] + '/status/' + post[2] + (post[3] || ''),
+      provider: 'x', id: post[2], explicitVideo: Boolean(post[3]) }
+  }
+  return null
+}
+
+export function socialPlayerUrl(value, width, height) {
+  const source = socialVideo(value)
+  if (!source || source.short) return null
+  switch (source.provider) {
+    case 'facebook': return facebookEmbedUrl(source.href, width, height)
+    case 'instagram': return source.href + 'embed/'
+    case 'tiktok': return 'https://www.tiktok.com/player/v1/' + source.id + '?autoplay=1&rel=0'
+    case 'x': return 'https://platform.twitter.com/embed/Tweet.html?' + new URLSearchParams({
+      id: source.id, dnt: 'true', hideThread: 'true',
+    })
+  }
 }
 
 const candidates = /(^|[\s(\[{"'“‘<])(https?:\/\/[^\s<>"'“”‘’]+|\/?(?:p\/[a-z0-9-]+\/)?wiki\/patterns\/[a-z0-9-]+(?:\/\d+)?\/?|\/?(?:p\/[a-z0-9-]+\/)?wiki\/[a-z0-9-]+(?:\/(?:history(?:\/\d+)?|discussion))?\/?|\/?article\/[a-z0-9-]+(?:\/[a-z0-9-]+)?\/?|\/?p\/[a-z0-9-]+\/forum(?:\/[a-z0-9-]+(?:\/topic\/[a-z0-9-]+(?:\/reply\/[a-z0-9-]+)?)?)?\/?|\/?(?:u|post|p)\/[a-z0-9_-]+(?:\/reply\/[a-z0-9_-]+)?\/?|@[a-z0-9][a-z0-9_-]{2,29}(?!\.[a-z0-9]))(?=$|[\s).,!?;:\]}>”’"'])/giu
@@ -208,6 +317,25 @@ export function splitReferences(text, siteOrigin, { external = false, wikiScope 
   }
   parts.push(...splitBareReferences(text.slice(cursor), siteOrigin, external))
   return parts
+}
+
+export function choosePreview(links) {
+  let share
+  for (const href of links) {
+    const video = youtubeVideo(href)
+    if (video) return { href, video }
+    const social = socialVideo(href)
+    if (social?.short) share ??= social
+    else if (social) return social
+  }
+  if (share) return share
+  const href = links.find(link => externalUrl(link))
+  return href ? { href } : null
+}
+
+export function previewForText(text, siteOrigin) {
+  const links = splitReferences(facebookEmbedText(text), siteOrigin, { external: true })
+  return choosePreview(links.filter(part => part.external).map(part => part.href))
 }
 
 export function articlePatterns(infobox) {

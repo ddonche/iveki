@@ -15,4 +15,7 @@
 
   setupPortalColors()
   document.addEventListener('iveki:settings-workspace', event => setupPortalColors(event.detail))
+  document.addEventListener('iveki:trivia-play', event => setupPortalColors(event.detail))
+  document.addEventListener('iveki:portal-activity', event => setupPortalColors(event.detail))
+  document.addEventListener('iveki:home-portals', event => setupPortalColors(event.detail))
 }

@@ -9,6 +9,10 @@ export const portalAccents = {
   teal: 'Teal', cyan: 'Cyan', sky: 'Sky blue', blue: 'Blue', navy: 'Navy',
   indigo: 'Indigo', violet: 'Violet', purple: 'Purple', slate: 'Slate', brown: 'Brown',
 }
+export const joinedPortal = `(portal.owner_id = $1 OR EXISTS (
+  SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = portal.id AND f.account_id = $1
+))`
+
 export const customPortalAccent = /^#[0-9a-f]{6}$/
 export const slugFromName = name => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -40,7 +44,9 @@ function portalDetails(input) {
   return { name, description, welcome, accent, portalType }
 }
 
+export const portalSidebarTabs = { created: 'Mine', joined: 'Joined', new: 'New', official: 'Iveki' }
 const portalDirectoryPageSize = 24
+const portalSidebarPageSize = 8
 const portalMemberCount = `CASE WHEN p.is_official
   THEN (SELECT count(*)::int FROM iveki.portal_follows f WHERE f.portal_id = p.id)
   ELSE 1 + (SELECT count(*)::int FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id <> p.owner_id)
@@ -53,7 +59,10 @@ const portalDirectoryStats = `${portalMemberCount},
   (SELECT count(*)::int FROM iveki.wiki_portal_articles wpa
     JOIN iveki.wiki_articles wa ON wa.content_id = wpa.content_id AND wa.article_status <> 'wanted'
     JOIN iveki.content c ON c.id = wa.content_id AND c.kind = 'article' AND ${publicContent('c')}
-    WHERE wpa.portal_id = p.id AND p.wiki_enabled) AS article_count`
+    WHERE wpa.portal_id = p.id AND p.wiki_enabled) AS article_count,
+  (SELECT count(*)::int FROM iveki.trivia_questions q
+    JOIN iveki.content c ON c.id = q.content_id AND ${publicContent('c')}
+    WHERE q.portal_id = p.id AND p.trivia_enabled) AS trivia_count`
 
 export async function listOfficialPortals(db) {
   const { rows } = await db.query(`SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalDirectoryStats}
@@ -82,9 +91,11 @@ async function activePortals(db) {
   return { items: rows, after: null }
 }
 
-export async function listPortals(db, after, { accountId = null, view = 'all' } = {}) {
+export async function listPortals(db, after, { accountId = null, view = 'all', compact = false } = {}) {
   if (view === 'active') return activePortals(db)
-  if (view === 'official') return { items: await listOfficialPortals(db), after: null }
+  if (view === 'official' && !compact) return { items: await listOfficialPortals(db), after: null }
+  const pageSize = compact ? portalSidebarPageSize : portalDirectoryPageSize
+  const stats = compact ? portalMemberCount : portalDirectoryStats
   const newest = view === 'new'
   const cursor = newest ? readActivityCursor(after) : null
   const afterSlug = typeof after === 'string' && portalSlugPattern.test(after) ? after : ''
@@ -92,16 +103,17 @@ export async function listPortals(db, after, { accountId = null, view = 'all' } 
   const { rows } = await db.query(`WITH selected AS (
     SELECT p.* FROM iveki.portals p
     WHERE ($3 = 'new' AND NOT p.is_official AND ($4::timestamptz IS NULL OR (p.created_at, p.id) < ($4, $5::uuid)))
-      OR (p.slug > $1 AND (($3 = 'all' AND NOT p.is_official) OR ($3 = 'created' AND p.owner_id = $2)
+      OR (p.slug > $1 AND (($3 = 'all' AND NOT p.is_official) OR ($3 = 'official' AND p.is_official)
+        OR ($3 = 'created' AND p.owner_id = $2)
         OR ($3 = 'joined' AND p.owner_id <> $2 AND EXISTS (
           SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $2))))
     ORDER BY ${order} LIMIT $6
-  ) SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${portalDirectoryStats},
+  ) SELECT p.*, p.id AS portal_id, p.owner_id AS creator_id, ${stats},
     to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || p.id AS cursor
-    FROM selected p ORDER BY ${order}`, [afterSlug, accountId, view, cursor?.stamp ?? null, cursor?.id ?? null, portalDirectoryPageSize + 1])
-  const items = rows.slice(0, portalDirectoryPageSize)
+    FROM selected p ORDER BY ${order}`, [afterSlug, accountId, view, cursor?.stamp ?? null, cursor?.id ?? null, pageSize + 1])
+  const items = rows.slice(0, pageSize)
   const last = items.at(-1)
-  return { items, after: rows.length > portalDirectoryPageSize ? (newest ? last.cursor : last.slug) : null }
+  return { items, after: rows.length > pageSize ? (newest ? last.cursor : last.slug) : null }
 }
 
 export async function portalNavigationCounts(db, accountId) {
@@ -110,14 +122,6 @@ export async function portalNavigationCounts(db, accountId) {
     (SELECT count(*)::int FROM iveki.portal_follows f JOIN iveki.portals p ON p.id = f.portal_id
       WHERE f.account_id = $1 AND p.owner_id <> $1) AS joined`, [accountId])
   return counts
-}
-
-export async function recommendPortals(db, accountId) {
-  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.description, p.accent, p.image_id, p.is_official, p.official_category_slug, ${portalMemberCount}
-    FROM iveki.portals p WHERE p.owner_id IS DISTINCT FROM $1 AND NOT EXISTS (
-      SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1
-    ) ORDER BY p.is_official ASC, p.created_at DESC, p.id DESC LIMIT 3`, [accountId ?? null])
-  return rows
 }
 
 export async function memberPortals(db, accountId, limit = 8) {
@@ -137,7 +141,7 @@ export async function findPortal(db, address) {
   if (!portalSlugPattern.test(slug)) return null
   const { rows: [portal] } = await db.query(`
     SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.banner_id, p.portal_type,
-      p.wiki_enabled, p.wiki_seed_yaml, p.is_official, p.official_category_slug,
+      p.wiki_enabled, p.wiki_seed_yaml, p.trivia_enabled, p.is_official, p.official_category_slug,
       owner.display_name AS owner_name, u.username AS owner_username
     FROM iveki.portals p
     JOIN iveki.profiles owner ON owner.account_id = p.owner_id
@@ -174,6 +178,7 @@ export async function portalSectionCounts(db, portal) {
     memberCount: counts?.members ?? 0,
     topicCount: counts?.topic_count ?? 0,
     articleCount: counts?.article_count ?? 0,
+    triviaCount: counts?.trivia_count ?? 0,
   }
 }
 
@@ -258,6 +263,15 @@ export function changePortalWiki(db, actor, portal, enabled) {
   })
 }
 
+export function changePortalTrivia(db, actor, portal, enabled) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+    const updated = await client.query('UPDATE iveki.portals SET trivia_enabled = $3 WHERE id = $1 AND owner_id = $2',
+      [portal.id, portal.owner_id, enabled])
+    if (!updated.rowCount) throw fail(404, 'That portal could not be found.')
+  })
+}
+
 export function deletePortal(db, actor, portal, confirmedId) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
@@ -265,6 +279,8 @@ export function deletePortal(db, actor, portal, confirmedId) {
     const current = await client.query('SELECT id FROM iveki.portals WHERE id = $1 AND owner_id = $2 FOR UPDATE', [portal.id, portal.owner_id])
     if (!current.rowCount) throw fail(404, 'That portal could not be found.')
     if (await portalHasTopics(client, portal.id)) throw fail(409, 'This portal has forum topics. Deleting it would remove those discussions.')
+    const trivia = await client.query('SELECT 1 FROM iveki.trivia_questions WHERE portal_id = $1 LIMIT 1', [portal.id])
+    if (trivia.rowCount) throw fail(409, 'This portal has trivia questions. Deleting it would remove their portal.')
     const { rows: [deleted] } = await client.query(`
       DELETE FROM iveki.portals WHERE id = $1 AND owner_id = $2 RETURNING image_id, banner_id`, [portal.id, portal.owner_id])
     return { imageId: deleted.image_id, bannerId: deleted.banner_id }
