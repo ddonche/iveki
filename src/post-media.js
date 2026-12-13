@@ -46,27 +46,24 @@ export async function savePostMedia(client, accountId, contentId, media, existin
   return true
 }
 
-export async function publicLinkPreview(db, id, siteOrigin, revision = null) {
+export async function publicLinkPreview(db, id, siteOrigin) {
   if (!uuidPattern.test(id)) return null
   const { rows: [item] } = await db.query(`WITH RECURSIVE ${reachableReplies('SELECT $1::uuid')}
-    SELECT COALESCE(p.body, t.body, r.body, w.body) AS body,
-      COALESCE(p.rich_body, t.rich_body, r.rich_body, w.rich_body) AS rich_body, quiz.video_url
+    SELECT COALESCE(p.body, t.body, r.body) AS body,
+      COALESCE(p.rich_body, t.rich_body, r.rich_body) AS rich_body, quiz.video_url
     FROM iveki.content c
     LEFT JOIN iveki.posts p ON p.content_id = c.id
     LEFT JOIN iveki.forum_topics t ON t.content_id = c.id
     LEFT JOIN iveki.trivia_questions quiz ON quiz.content_id = c.id
-    LEFT JOIN iveki.wiki_articles a ON a.content_id = c.id
-    LEFT JOIN iveki.wiki_article_revisions w ON w.content_id = a.content_id AND w.revision = COALESCE($2::int, a.current_revision)
     LEFT JOIN iveki.replies r ON r.content_id = c.id
     LEFT JOIN iveki.content root ON root.id = r.discussion_id
     LEFT JOIN iveki.post_media media ON media.content_id = c.id
     WHERE c.id = $1 AND ${publicContent('c')} AND NOT COALESCE(media.hide_preview, false)
-      AND (c.kind IN ('post', 'topic') OR w.content_id IS NOT NULL OR c.id IN (SELECT reply_id FROM reachable_replies))
-      AND ($2::int IS NULL OR w.content_id IS NOT NULL)
+      AND (c.kind IN ('post', 'topic') OR c.id IN (SELECT reply_id FROM reachable_replies))
       AND NOT EXISTS (
         SELECT 1 FROM iveki.wiki_articles a JOIN iveki.portals portal ON portal.id = a.origin_portal_id
         WHERE a.content_id = COALESCE(c.parent_article_id, root.parent_article_id) AND NOT portal.wiki_enabled
-      )`, [id, revision])
+      )`, [id])
   if (!item) return null
   if (item.video_url) return socialVideo(item.video_url)
   const document = item.rich_body && item.body?.includes('<') ? normalizeFacebookVideoDocument(item.rich_body) : item.rich_body

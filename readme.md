@@ -26,4 +26,6 @@ Fly.io for the app and a dedicated Supabase project for PostgreSQL and object st
 
 For profile images, set `SUPABASE_STORAGE_URL` to the Supabase project URL, `SUPABASE_STORAGE_BUCKET` to a private bucket, and `SUPABASE_STORAGE_KEY` to the server-side service-role JWT. If the bucket restricts upload MIME types, include `image/gif` for animated attachments. Leave the `iveki` database schema outside the Supabase Data API's exposed schemas. Configure secrets through the host, and set `TRUST_PROXY=1` only behind a trusted single proxy. The app exposes `/healthz` for readiness checks.
 
+Production deploys run manually from the Deploy Iveki workflow on the protected main branch. The workflow tests the selected commit and requires approval in the production environment before Fly credentials are released. Keep direct Fly access for owner recovery.
+
 See [Iveki architecture](docs/architecture.md) for the contracts and roadmap.

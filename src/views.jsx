@@ -450,13 +450,13 @@ function visibleDiscussionPreview(item, siteOrigin) {
   return item.postMedia?.hide_preview ? null : discussionLinkPreview(item.body, item.rich_body, siteOrigin)
 }
 
-function DiscussionLinkCard({ item, revision }) {
+function DiscussionLinkCard({ item }) {
   const { siteOrigin } = useContext(InlineActions)
   const preview = visibleDiscussionPreview(item, siteOrigin)
-  return preview && <PostLinkPreview preview={preview} postId={item.id} revision={revision} />
+  return preview && <PostLinkPreview preview={preview} postId={item.id} />
 }
 
-function PublishedMedia({ item, card, revision, preview }) {
+function PublishedMedia({ item, card, preview }) {
   const media = item.postMedia
   const rich = forumMedia(item.rich_body)
   const images = [
@@ -467,17 +467,17 @@ function PublishedMedia({ item, card, revision, preview }) {
     {images.length > 0 && <div className="post-image-grid" data-image-count={images.length}>
       {images.map(({ href, alt }) => <EnlargeableImage key={href} href={href} alt={alt} />)}
     </div>}
-    {preview && <PostLinkPreview preview={preview} postId={item.id} revision={revision} />}
+    {preview && <PostLinkPreview preview={preview} postId={item.id} />}
   </div>
 }
 
-export function PostLinkPreview({ preview, postId, metadata, thumbnail, draftImage, previewSource, revision }) {
+export function PostLinkPreview({ preview, postId, metadata, thumbnail, draftImage, previewSource }) {
   if (preview.video) return <YouTubePreview video={preview.video} href={preview.href} />
-  if (preview.provider) return <VideoPreview {...{ preview, metadata, thumbnail, draftImage, postId, previewSource, revision }} />
+  if (preview.provider) return <VideoPreview {...{ preview, metadata, thumbnail, draftImage, postId, previewSource }} />
   const hostname = new URL(preview.href).hostname
   const title = metadata?.title || hostname
   const source = metadata?.siteName || hostname
-  return <ContentLink className="post-link-preview" data-link-preview={postId} data-preview-revision={revision} href={preview.href}>
+  return <ContentLink className="post-link-preview" data-link-preview={postId} href={preview.href}>
     {(thumbnail || draftImage) && <img className="post-link-image" src={thumbnail} alt="" width={640} height={335}
       decoding="async" loading={draftImage ? 'eager' : 'lazy'} hidden={!thumbnail}
       data-draft-preview-image={draftImage ? '' : undefined} />}
@@ -494,7 +494,7 @@ export function YouTubePreview({ video, href }) {
   return <VideoPreview preview={{ href, provider: 'youtube', video, portrait }} thumbnail={`https://i.ytimg.com/vi/${video}/hqdefault.jpg`} />
 }
 
-function VideoPreview({ preview, metadata, thumbnail, draftImage, postId, previewSource, revision }) {
+function VideoPreview({ preview, metadata, thumbnail, draftImage, postId, previewSource }) {
   const { href, provider, portrait, short, explicitVideo, video, facebook } = preview
   const providerName = videoProviderNames[provider]
   const playsVideo = !short && (provider !== 'x' || explicitVideo || metadata?.video)
@@ -505,7 +505,7 @@ function VideoPreview({ preview, metadata, thumbnail, draftImage, postId, previe
     <span className="video-play"><Icon name={playsVideo || short ? 'play' : 'link'} size={23} />{label}</span>
   </>
   return <div className="video-preview" data-video-provider={provider} data-video-portrait={portrait ? '' : undefined}
-    data-facebook-preview={facebook || undefined} data-link-preview={postId} data-preview-revision={revision}
+    data-facebook-preview={facebook || undefined} data-link-preview={postId}
     data-preview-href={postId ? href : previewSource}>
     <div className="video-stage">
       {short ? <ContentLink className="video-cover" href={href}>{cover}</ContentLink>
@@ -528,9 +528,9 @@ function ExpandablePostText({ children, className, listOnly }) {
   </div>
 }
 
-export function DiscussionBody({ item, card, revision, listOnly, textClass, headings, annotationMarker }) {
+export function DiscussionBody({ item, card, previewLinks = true, listOnly, textClass, headings, annotationMarker }) {
   const { siteOrigin } = useContext(InlineActions)
-  const preview = visibleDiscussionPreview(item, siteOrigin)
+  const preview = previewLinks ? visibleDiscussionPreview(item, siteOrigin) : null
   const linkOnly = preview && !preview.video && !preview.provider && item.body?.trim() === preview.href
   const text = item.rich_body ? <div className="post-body forum-rich-body">
     {item.rich_body.content.map((node, index) =>
@@ -539,7 +539,7 @@ export function DiscussionBody({ item, card, revision, listOnly, textClass, head
   </div> : !item.postMedia?.captionless && <PostBody parts={item.bodyParts} />
   return <>
     {!linkOnly && text && (card || listOnly ? <ExpandablePostText className={textClass} listOnly={listOnly}>{text}</ExpandablePostText> : text)}
-    <PublishedMedia item={item} card={card} revision={revision} preview={preview} />
+    <PublishedMedia item={item} card={card} preview={preview} />
   </>
 }
 
@@ -661,6 +661,38 @@ function ReputationAward({ item, kind }) {
   </>
 }
 
+export function AnnotationBacklinks({ markers, kind }) {
+  if (!markers.length) return null
+  return <span className="wiki-annotation-backlinks">
+    {markers.map((id, index) => <a key={id} href={`#${id}`} role="doc-backlink"
+      aria-label={`Back to ${kind}${markers.length > 1 ? ` use ${index + 1}` : ''}`}>
+      <Icon name="arrowUp" size={12} />{markers.length > 1 && index + 1}
+    </a>)}
+  </span>
+}
+
+function CitationLink({ href, children }) {
+  return <ContentLink href={href} className="ui-citation-link" rel="ugc">{children}</ContentLink>
+}
+
+export function CitationReferences({ references, style, scope = '', className, columns }) {
+  const apa = style === 'apa'
+  const List = apa ? 'ul' : 'ol'
+  const classes = [className, apa && 'wiki-references-apa'].filter(Boolean).join(' ')
+  return <List className={classes || undefined} data-reference-columns={columns || undefined}>
+    {references.map(({ source, parts, href, details, backlinks }) => <li key={source.id} id={`${scope}reference-${source.id}`}>
+      {apa ? <>
+        {parts.map(({ text, italic }, index) => italic ? <i key={index}>{text}</i> : <React.Fragment key={index}>{text}</React.Fragment>)}
+        {href && <> <CitationLink href={href}>{href}</CitationLink></>}
+      </> : <>
+        {href ? <CitationLink href={href}>{citationTitle(source)}</CitationLink> : citationTitle(source)}
+        {details && <span className="wiki-reference-details"> · {details}</span>}
+      </>}
+      <AnnotationBacklinks markers={backlinks} kind="citation" />
+    </li>)}
+  </List>
+}
+
 export function DiscussionSources({ item, citations }) {
   if (!citations || (!citations.references.length && !citations.notes.length)) return null
   const refCount = citations.references.length
@@ -670,7 +702,6 @@ export function DiscussionSources({ item, citations }) {
     : refCount
       ? `Sources (${refCount})`
       : `Notes (${noteCount})`
-  const List = citations.style === 'apa' ? 'ul' : 'ol'
   return <details className="content-sources" data-content-sources={item.id}>
     <summary>
       <Icon name="citation" size={14} />
@@ -682,30 +713,13 @@ export function DiscussionSources({ item, citations }) {
         {refCount > 0 && <h4 className="content-sources-heading">Notes</h4>}
         <ol className="content-sources-list">{citations.notes.map(({ id, marker, text }) => <li key={id} id={id}>
           <span className="wiki-footnote-text">{text}</span>
-          {marker && <span className="wiki-annotation-backlinks">
-            <a href={`#${marker}`} role="doc-backlink" aria-label="Back to footnote marker"><Icon name="arrowUp" size={12} /></a>
-          </span>}
+          {marker && <AnnotationBacklinks markers={[marker]} kind="footnote marker" />}
         </li>)}</ol>
       </div>}
       {refCount > 0 && <div className="content-sources-group">
         {noteCount > 0 && <h4 className="content-sources-heading">Sources</h4>}
-        <List className={citations.style === 'apa' ? 'content-sources-list wiki-references-apa' : 'content-sources-list'}>
-          {citations.references.map(({ source, parts, href, details, backlinks }) => <li key={source.id} id={`${citations.scope}reference-${source.id}`}>
-            {citations.style === 'apa' ? <>
-              {parts.map(({ text, italic }, index) => italic ? <i key={index}>{text}</i> : <React.Fragment key={index}>{text}</React.Fragment>)}
-              {href && <> <ContentLink href={href} rel="ugc">{href}</ContentLink></>}
-            </> : <>
-              {href ? <ContentLink href={href} rel="ugc">{citationTitle(source)}</ContentLink> : citationTitle(source)}
-              {details && <span className="wiki-reference-details"> · {details}</span>}
-            </>}
-            {backlinks.length > 0 && <span className="wiki-annotation-backlinks">
-              {backlinks.map((id, index) => <a key={id} href={`#${id}`} role="doc-backlink"
-                aria-label={`Back to citation${backlinks.length > 1 ? ` use ${index + 1}` : ''}`}>
-                <Icon name="arrowUp" size={12} />{backlinks.length > 1 && index + 1}
-              </a>)}
-            </span>}
-          </li>)}
-        </List>
+        <CitationReferences references={citations.references} style={citations.style}
+          scope={citations.scope} className="content-sources-list" />
       </div>}
     </div>
   </details>
@@ -1357,7 +1371,7 @@ function ForumTool({ command, label, compact }) {
     disabled={command === 'editImage' || undefined}><Icon name={command === 'editImage' ? 'edit' : command} /></button>
 }
 
-export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, children }) {
+export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, previewLinks = true, children }) {
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
   const resolvedCitations = citationControls ?? (limits.citations
@@ -1394,7 +1408,7 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
       <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-forum-image hidden />
       <p data-forum-editor-status className="forum-editor-status" role="status" />
     </div>
-    <div className="link-preview-draft" data-link-preview-draft aria-live="polite" />
+    {previewLinks && <div className="link-preview-draft" data-link-preview-draft aria-live="polite" />}
     {resolvedCitations}
     {replyFooter && <EditorActions inline>
       <div className="media-tools" data-editor-tools data-reply-media-tools role="group" aria-label="Editor tools" hidden>{mediaTools}</div>
@@ -2666,8 +2680,6 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
         <img src={image.href} alt={image.alt ?? ''} loading="lazy" />
       </a>}
     </div>}
-    <DiscussionLinkCard item={{ id: item.id, body: item.article_body, rich_body: item.article_document }}
-      revision={item.shown_revision ?? item.pinned_revision} />
     <footer className="forum-topic-footer">
       <hr />
       <div className="forum-topic-meta forum-topic-author">

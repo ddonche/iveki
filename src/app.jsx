@@ -173,12 +173,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return res.status(201).json({ url: forumImagePath(id) })
   })
   app.get(['/link-preview/:id', '/link-preview/:id/image'], limitLinkPreviews, async (req, res) => {
-    const rawRevision = req.query.revision
-    if (rawRevision !== undefined && (typeof rawRevision !== 'string' || !/^[1-9]\d{0,8}$/.test(rawRevision))) {
-      return res.sendStatus(404)
-    }
-    const revision = rawRevision ? Number(rawRevision) : null
-    const source = await publicLinkPreview(db, req.params.id, origin.origin, revision)
+    if (req.query.revision !== undefined) return res.sendStatus(404)
+    const source = await publicLinkPreview(db, req.params.id, origin.origin)
     if (!source || source.video) return res.sendStatus(404)
     const { preview, metadata } = source.provider
       ? await loadSocialVideoPreview(source) : { preview: source, metadata: await loadLinkPreview(source.href) }
@@ -186,7 +182,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const image = await loadLinkThumbnail(metadata?.image)
       return image ? res.type(image.type).send(image.bytes) : res.sendStatus(404)
     }
-    const thumbnail = metadata?.image ? `/link-preview/${req.params.id}/image${revision ? '?revision=' + revision : ''}` : undefined
+    const thumbnail = metadata?.image ? `/link-preview/${req.params.id}/image` : undefined
     res.vary('Accept')
     if (req.accepts(['json', 'html']) === 'html') {
       return renderContentFragment(res, <PostLinkPreview {...{ preview, metadata, thumbnail }} previewSource={source.href} />)

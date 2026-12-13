@@ -3,9 +3,9 @@ import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPa
 import { forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
-import { AvatarStack, CitationControls, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
+import { AnnotationBacklinks, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
 import { readInfoboxFields } from './wiki.js'
-import { articleCitations, citationDraft, citationTitle, emptyCitations } from './wiki-citations.js'
+import { articleCitations, citationDraft, emptyCitations } from './wiki-citations.js'
 import { articlePatternLimit, infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -759,7 +759,7 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
             <input name="title" maxLength={150} required defaultValue={draft?.title ?? sourceItem?.title ?? missingTitle}
               aria-invalid={error?.field === 'title' || undefined} />
           </label>
-          <ForumEditor id="article-body" label="Article" mode={mode} placeholder="Write your article…"
+          <ForumEditor id="article-body" label="Article" mode={mode} previewLinks={false} placeholder="Write your article…"
             body={draft?.body ?? sourceItem?.body} document={sourceItem?.rich_body} richDraft={draft?.richBody}
             invalid={error?.field === 'body'} citationControls={<CitationControls initial={citations} />} />
         </Panel>
@@ -1023,15 +1023,6 @@ function ArticleContents({ headings, hasNotes, hasReferences }) {
   </Panel>
 }
 
-function AnnotationBacklinks({ markers, kind }) {
-  return <span className="wiki-annotation-backlinks">
-    {markers.map((id, index) => <a key={id} href={`#${id}`} role="doc-backlink"
-      aria-label={`Back to ${kind}${markers.length > 1 ? ` use ${index + 1}` : ''}`}>
-      <Icon name="arrowUp" size={12} />{markers.length > 1 && index + 1}
-    </a>)}
-  </span>
-}
-
 function ArticleFootnotes({ notes }) {
   if (!notes.length) return null
   return <section className="wiki-article-notes" aria-labelledby="footnotes">
@@ -1045,21 +1036,9 @@ function ArticleFootnotes({ notes }) {
 
 function ArticleReferences({ references, style }) {
   if (!references.length) return null
-  const List = style === 'apa' ? 'ul' : 'ol'
   return <section className="wiki-article-notes wiki-references" aria-labelledby="references">
     <h2 id="references">References</h2>
-    <List className={style === 'apa' ? 'wiki-references-apa' : undefined} data-reference-columns={references.length >= 6 || undefined}>
-      {references.map(({ source, parts, href, details, backlinks }) => <li key={source.id} id={`reference-${source.id}`}>
-        {style === 'apa' ? <>
-          {parts.map(({ text, italic }, index) => italic ? <i key={index}>{text}</i> : <React.Fragment key={index}>{text}</React.Fragment>)}
-          {href && <> <ContentLink href={href} rel="ugc">{href}</ContentLink></>}
-        </> : <>
-          {href ? <ContentLink href={href} rel="ugc">{citationTitle(source)}</ContentLink> : citationTitle(source)}
-          {details && <span className="wiki-reference-details"> · {details}</span>}
-        </>}
-        <AnnotationBacklinks markers={backlinks} kind="citation" />
-      </li>)}
-    </List>
+    <CitationReferences references={references} style={style} columns={references.length >= 6} />
   </section>
 }
 
@@ -2214,7 +2193,7 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
         <Panel as="div" className="ui-panel-inset wiki-document">
           <ArticleStatusAdmonition item={item} portal={portal} canEdit={canEdit} archived={archived} />
           {beside.length > 0 && <div className="wiki-vertical-patterns">{beside.map(renderPattern)}</div>}
-          <DiscussionBody item={item} revision={item.revision} headings={headings} annotationMarker={citations.marker} />
+          <DiscussionBody item={item} previewLinks={false} headings={headings} annotationMarker={citations.marker} />
           <ArticleFootnotes notes={citations.notes} />
           <ArticleReferences references={citations.references} style={item.citations?.style} />
           {below.length > 0 && <div className="wiki-horizontal-patterns">{below.map(renderPattern)}</div>}
