@@ -617,7 +617,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(html, /id="footnote-mark-1" href="#footnote-1"[^>]*>1<\/a>/)
     assert.match(html, /id="footnote-1"><span[^>]*>The examples use &lt;sample&gt; data\.<\/span>.*href="#footnote-mark-1"/)
     assert.match(html, /href="#citation-1-1" role="doc-backlink".*href="#citation-1-2" role="doc-backlink"/)
-    assert.match(html, /href="https:\/\/doi\.org\/10\.1234\/db-history" target="_blank" rel="ugc noopener noreferrer">A history of transactions<\/a>/)
+    assert.match(html, /href="https:\/\/doi\.org\/10\.1234\/db-history" class="ui-citation-link" target="_blank" rel="ugc noopener noreferrer">A history of transactions<\/a>/)
     assert.match(await (await request(edit, { cookie: writer.cookie })).text(), /data-editor-command="citation"/)
     assert.equal((await send(edit, { ...draft, revision: '1', richBody: '' })).status, 400)
     const updated = await send(edit, { ...draft, revision: '1', richBody: bodyWithNote('Revised note.'),

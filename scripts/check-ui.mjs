@@ -64,7 +64,7 @@ function checkMarkup(path, input) {
 
 function checkCss(path, input) {
   if (sharedCss.has(path)) return
-  postcss.parse(input, { from: path }).walkRules(rule => {
+  postcss.parse(input.replaceAll('\r\n', '\n'), { from: path }).walkRules(rule => {
     if (rule.parent.type === 'atrule' && /keyframes$/.test(rule.parent.name)) return
     const selector = rule.selector.replace(/\s+/g, ' ')
     const properties = new Set(rule.nodes.filter(node => node.type === 'decl').map(node => node.prop.toLowerCase()))
