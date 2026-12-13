@@ -80,8 +80,31 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
   .ui-content-card { transition: none; }
 }
 
+.button { display: inline-flex; justify-content: center; align-items: center; min-height: 38px; padding: 6px 13px; border: 1px solid transparent; border-radius: var(--ui-button-radius); font-size: .875rem; font-weight: 650; white-space: nowrap; }
+.button.primary, .site-header .button.primary { color: var(--ui-on-accent); background: var(--ui-accent); }
+.button.primary:hover { border-color: color-mix(in srgb, var(--ui-on-accent) 30%, transparent); filter: none; }
+.button.danger { color: #fff; background: #a52828; }
+.button.secondary, .button.more { color: var(--ink); border-color: var(--line); background: var(--ui-surface-inset); }
+.button.small { min-height: 32px; font-size: .825rem; }
+.button.more { margin: .3rem 0; }
+.form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+input, textarea, select { border: 1px solid var(--ui-control-border); border-radius: var(--ui-control-radius); padding: 9px 10px; min-width: 0; background-color: var(--ui-surface-raised); color: var(--ink); }
+.field { display: grid; gap: 5px; color: var(--ink); font-size: .875rem; font-weight: 650; }
+.field input, .field textarea { font-weight: 400; }
+.field-message { color: var(--muted); font-size: .82rem; font-weight: 400; }
+.field-error { color: var(--ui-danger-ink); }
+.field [aria-invalid="true"] { border-color: var(--ui-invalid-border); }
+
 .ui-action { gap: .4rem; border-radius: var(--ui-button-radius); }
 .ui-action:disabled { cursor: default; opacity: .45; }
+
+.wiki-reference-details { color: var(--muted); }
+.wiki-footnote-text { white-space: pre-line; }
+.wiki-annotation-backlinks { margin-inline-start: .35rem; }
+.wiki-annotation-backlinks a { display: inline-flex; align-items: center; gap: .12rem; margin-inline-end: .35rem; font-size: .8em; color: var(--ui-accent); }
+.wiki-references-apa { padding-inline-start: 1.5rem; list-style: none; }
+.wiki-references-apa li { text-indent: -1.5rem; }
+.wiki-references-apa .wiki-annotation-backlinks a { text-indent: 0; }
 .ui-help-button:not([hidden]) {
   display: inline-grid;
   place-items: center;

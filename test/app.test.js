@@ -5405,6 +5405,8 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(topicHtml, new RegExp(`href="#c-${topicId}-reference-${topicSourceId}"[^>]*>\\[1, ch\\. 2\\]`))
     assert.match(topicHtml, new RegExp(`href="#c-${topicId}-footnote-1"[^>]*class="wiki-inline-footnote"`))
     assert.match(topicHtml, new RegExp(`<details class="content-sources" data-content-sources="${topicId}">`))
+    assert.match(topicHtml, /href="https:\/\/example\.org\/study" class="ui-citation-link"/)
+    assert.doesNotMatch(topicHtml, /class="post-link-preview"/)
     assert.match(topicHtml, /Sources &amp; notes \(2\)/)
     assert.match(topicHtml, /Lab Study 2026/)
     assert.match(topicHtml, /Measured under controlled lab conditions\./)
@@ -6251,6 +6253,14 @@ test('local account, authorization, profile and social workflows', async t => {
     const richArticle = { type: 'doc', content: [{ type: 'paragraph', content: [
       { type: 'text', text: 'Read the article', marks: [{ type: 'link', attrs: { href: articleUrl } }] },
     ] }] }
+    const labelOnly = await send(portal + '/forum/new', { category: 'general', title: 'Named source', richBody: JSON.stringify(richArticle) })
+    assert.equal(labelOnly.status, 303)
+    const labelMarkup = await (await request(labelOnly.headers.get('location'))).text()
+    assert.match(labelMarkup, /href="https:\/\/example\.com\/article-about-sambo"[^>]*>Read the article<\/a>/)
+    assert.doesNotMatch(labelMarkup, /class="post-link-preview"/)
+    richArticle.content.push({ type: 'paragraph', content: [
+      { type: 'text', text: articleUrl, marks: [{ type: 'link', attrs: { href: articleUrl } }] },
+    ] })
     const articleTopic = await send(portal + '/forum/new', {
       category: 'general', title: 'External article preview', richBody: JSON.stringify(richArticle),
     })
@@ -6274,7 +6284,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(shareCard, /data-facebook-video|<iframe/)
   })
 
-  await t.test('shares link previews across Wiki revisions and reply activity and accepts social video in Trivia', async () => {
+  await t.test('keeps automatic previews in discussions and off Wiki references', async () => {
     const author = await fixture('sitewide-preview-author', 'Sitewide Preview Author')
     const send = (path, form) => request(path, { cookie: author.cookie, form })
     const first = 'https://example.com/original'
@@ -6291,12 +6301,15 @@ test('local account, authorization, profile and social workflows', async t => {
     const updated = await send('/wiki/' + articleId + '/edit', { title, body: second, revision: '1', categoryId: category.id })
     assert.equal(updated.status, 303)
     const hasCard = (markup, href) => markup.includes('href="' + href + '" class="post-link-preview"')
-    assert.ok(hasCard(await (await request(path)).text(), second))
+    const current = await (await request(path)).text()
     const old = await (await request(path + '/history/1')).text()
-    assert.ok(hasCard(old, first))
-    assert.match(old, /data-preview-revision="1"/)
-    assert.ok(hasCard(await (await request(portal + '?filter=wiki')).text(), second))
-    assert.equal((await request('/link-preview/' + articleId + '?revision=1')).status, 200)
+    assert.match(current, /href="https:\/\/example\.com\/updated"/)
+    assert.match(old, /href="https:\/\/example\.com\/original"/)
+    for (const markup of [current, old, await (await request(portal + '?filter=wiki')).text()]) {
+      assert.doesNotMatch(markup, /class="post-link-preview"/)
+    }
+    assert.equal((await request('/link-preview/' + articleId)).status, 404)
+    assert.equal((await request('/link-preview/' + articleId + '?revision=1')).status, 404)
     assert.equal((await request('/link-preview/' + articleId + '?revision=999999999')).status, 404)
 
     assert.equal((await send(portal + '/settings/forum', { name: 'General' })).status, 303)

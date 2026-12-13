@@ -139,7 +139,8 @@ export function discussionLinkPreview(body, document, siteOrigin) {
     const mark = node.marks?.find(mark => mark.type === 'link')
     if (mark) {
       const url = externalUrl(mark.attrs.href)
-      if (url && url.origin !== siteOrigin) linked.push(url.href)
+      const label = externalUrl(node.text.trim())
+      if (url && url.origin !== siteOrigin && label?.href === url.href) linked.push(url.href)
     } else {
       const parts = splitReferences(facebookEmbedText(node.text), siteOrigin, { external: true })
       for (const part of parts) if (part.external) plain.push(part.href)

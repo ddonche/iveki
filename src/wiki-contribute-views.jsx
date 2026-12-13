@@ -373,6 +373,7 @@ export function WikiContributePage({
                     id="wiki-contrib-value"
                     label={mode === 'section' ? task.fieldLabel : 'Introduction'}
                     mode="post"
+                    previewLinks={false}
                     compact
                     body={draft?.body ?? draft?.value ?? ''}
                     richDraft={draft?.richBody}

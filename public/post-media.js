@@ -445,9 +445,7 @@ const previewObserver = new IntersectionObserver(entries => {
   for (const { target, isIntersecting } of entries) {
     if (!isIntersecting) continue
     previewObserver.unobserve(target)
-    const revision = target.dataset.previewRevision
-    const query = revision ? '?' + new URLSearchParams({ revision }) : ''
-    fetch('/link-preview/' + target.dataset.linkPreview + query, { headers: { Accept: 'text/html' } })
+    fetch('/link-preview/' + target.dataset.linkPreview, { headers: { Accept: 'text/html' } })
       .then(response => response.ok ? response.text() : '')
       .then(html => {
         const card = previewMarkup(html)

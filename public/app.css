@@ -98,14 +98,7 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
   padding: .65rem 0 0; margin-block-start: .85rem; border: 0; border-block-start: 1px solid var(--line);
 }
 .feed-progress-stats .profile-card-stat { overflow-wrap: anywhere; }
-.button { display: inline-flex; justify-content: center; align-items: center; min-height: 38px; padding: 6px 13px; border: 1px solid transparent; border-radius: var(--ui-button-radius); font-size: .875rem; font-weight: 650; white-space: nowrap; }
 .button:hover { text-decoration: none; filter: brightness(.97); }
-.button.primary, .site-header .button.primary { color: var(--ui-on-accent); background: var(--ui-accent); }
-.button.primary:hover { border-color: color-mix(in srgb, var(--ui-on-accent) 30%, transparent); filter: none; }
-.button.danger { color: #fff; background: #a52828; }
-.button.secondary, .button.more { color: var(--ink); border-color: var(--line); background: var(--ui-surface-inset); }
-.button.small { min-height: 32px; font-size: .825rem; }
-.button.more { margin: .3rem 0; }
 
 .composer { margin-bottom: .875rem; display: grid; gap: .6rem; padding: .9rem; }
 .composer-top { display: flex; align-items: flex-start; gap: .7rem; }
@@ -180,8 +173,6 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
   font-style: italic;
   font-weight: 500;
 }
-.form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-input, textarea, select { border: 1px solid var(--ui-control-border); border-radius: var(--ui-control-radius); padding: 9px 10px; min-width: 0; background-color: var(--ui-surface-raised); color: var(--ink); }
 :is(input, textarea)::placeholder { color: var(--ui-placeholder); opacity: 1; }
 textarea { width: 100%; min-height: 4.5rem; field-sizing: content; overflow-y: hidden; resize: none; }
 .mention-field { display: block; position: relative; min-width: 0; }
@@ -1335,18 +1326,13 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .form-card .button { justify-self: start; }
 .form-card .sso { justify-self: stretch; }
 .form-error { color: var(--ui-danger-ink); border: 1px solid var(--ui-danger-border); background: var(--ui-danger-bg); padding: 9px 11px; border-radius: 4px; }
-.field { display: grid; gap: 5px; color: var(--ink); font-size: .875rem; font-weight: 650; }
-.field input, .field textarea { font-weight: 400; }
-.field-message { color: var(--muted); font-size: .82rem; font-weight: 400; }
 .username-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .username-controls input { flex: 1 1 12rem; min-width: 0; }
 .username-controls button[hidden] { display: none; }
 .username-controls button[aria-disabled="true"] { opacity: .65; }
-.field-error { color: var(--ui-danger-ink); }
 .appearance-field[hidden] { display: none; }
 .appearance-field select { font-weight: 400; }
 .account-detail .appearance-field { justify-self: start; }
-.field [aria-invalid="true"] { border-color: var(--ui-invalid-border); }
 .muted { color: var(--muted); font-size: .875rem; }
 .image-setting { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .image-setting + .image-setting { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -1440,13 +1426,6 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .wiki-inline-footnote { padding-inline: .12em; color: var(--ui-accent); text-decoration: none; }
 .wiki-inline-footnote:hover { text-decoration: underline; }
 :is(.wiki-inline-citation, .wiki-inline-footnote):target { background: var(--ui-accent-soft); }
-.wiki-reference-details { color: var(--muted); }
-.wiki-footnote-text { white-space: pre-line; }
-.wiki-annotation-backlinks { margin-inline-start: .35rem; }
-.wiki-annotation-backlinks a { display: inline-flex; align-items: center; gap: .12rem; margin-inline-end: .35rem; font-size: .8em; color: var(--ui-accent); }
-.wiki-references-apa { padding-inline-start: 1.5rem; list-style: none; }
-.wiki-references-apa li { text-indent: -1.5rem; }
-.wiki-references-apa .wiki-annotation-backlinks a { text-indent: 0; }
 
 /* Collapsed-by-default sources tray on Posts, Forum topics, and Replies */
 .content-sources {

@@ -393,14 +393,7 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-article-notes li { margin-block-end: .5rem; padding-inline-start: .15rem; break-inside: avoid; overflow-wrap: anywhere; }
 .wiki-article-notes li:target { background: var(--ui-accent-soft); }
 .wiki-article-notes a { color: var(--ui-accent); }
-.wiki-reference-details { color: var(--muted); }
-.wiki-footnote-text { white-space: pre-line; }
 .wiki-article-notes [data-reference-columns] { columns: 2 20rem; column-gap: 2rem; }
-.wiki-annotation-backlinks { margin-inline-start: .35rem; }
-.wiki-annotation-backlinks a { display: inline-flex; align-items: center; gap: .12rem; margin-inline-end: .35rem; font-size: .8em; }
-.wiki-references-apa { padding-inline-start: 1.5rem; list-style: none; }
-.wiki-references-apa li { text-indent: -1.5rem; }
-.wiki-references-apa .wiki-annotation-backlinks a { text-indent: 0; }
 .wiki-document .post-body { line-height: 1.65; }
 .wiki-history { list-style: none; padding: .75rem 1rem; }
 .wiki-history li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding-block: .5rem; }
