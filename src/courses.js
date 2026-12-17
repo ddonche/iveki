@@ -1,7 +1,8 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { discussionLinkPreview, forumDocumentText } from './forum-document.js'
-import { forumWriting } from './forum-writing.js'
+import { forumTags, forumWriting } from './forum-writing.js'
+import { contentLanguages } from './i18n.js'
 import { externalUrl, uuidPattern } from './links.js'
 import { authorizeWrite, recordReputation } from './policy.js'
 import { customPortalAccent, portalAccents, slugFromName } from './portals.js'
@@ -12,6 +13,24 @@ import { replyActivity } from './replies.js'
 export const officialPrivilegeCourseSlug = 'iveki-privileges'
 export const courseAccents = Object.keys(portalAccents)
 export const courseStepKinds = ['reading', 'video', 'audio', 'quiz']
+export const courseLevels = ['all', 'beginner', 'intermediate', 'advanced']
+
+function normalizeCourseLevel(raw, fallback = 'all') {
+  const value = inputText(raw).toLowerCase()
+  return courseLevels.includes(value) ? value : fallback
+}
+
+function normalizeCourseLanguage(raw, fallback = 'en') {
+  const value = inputText(raw).toLowerCase()
+  return contentLanguages.some(item => item.code === value) ? value : fallback
+}
+
+// One entry per line, trimmed, de-duplicated and capped.
+function courseList(raw, { max, label, field }) {
+  const items = [...new Set(String(raw ?? '').split(/\r?\n/).map(line => inputText(line).slice(0, 140)).filter(Boolean))]
+  if (items.length > max) throw fail(400, `Use up to ${max} ${label}.`, field)
+  return items
+}
 
 export function normalizeStepKind(raw) {
   const val = inputText(raw).toLowerCase()
@@ -923,8 +942,14 @@ const courseSelect = `
   SELECT c.id, c.owner_id, c.portal_id, c.slug, c.title, c.subtitle, c.description,
          c.cover_image_id, c.accent, c.status, c.visibility, c.course_kind, c.is_official,
          c.price_cents, c.created_at, c.updated_at, c.published_at,
-         p.display_name AS owner_name, u.username AS owner_username,
+         c.tags, c.level, c.language, c.learn_items, c.requirements,
+         pt.name AS portal_name, pt.slug AS portal_slug, pt.image_id AS portal_image_id,
+         pt.accent AS portal_accent, pt.official_category_slug AS portal_official_category_slug,
+         p.display_name AS owner_name, u.username AS owner_username, p.bio AS owner_bio,
          p.default_avatar AS owner_default_avatar, m.object_id AS owner_avatar_id,
+         (SELECT count(*)::int FROM iveki.courses oc WHERE oc.owner_id = c.owner_id AND oc.status = 'published') AS owner_course_count,
+         (SELECT count(*)::int FROM iveki.course_enrollments oe JOIN iveki.courses oc ON oc.id = oe.course_id
+           WHERE oc.owner_id = c.owner_id AND oc.status = 'published') AS owner_student_count,
          (SELECT count(*)::int FROM iveki.course_modules cm WHERE cm.course_id = c.id) AS module_count,
          (SELECT count(*)::int FROM iveki.course_lessons cl WHERE cl.course_id = c.id) AS lesson_count,
          (SELECT count(*)::int FROM iveki.course_lessons cl WHERE cl.course_id = c.id AND cl.step_kind = 'reading') AS reading_count,
@@ -943,12 +968,13 @@ const courseSelect = `
            WHERE cl.course_id = c.id AND lp.account_id = $1::uuid
          ) ELSE 0 END AS completed_lessons
   FROM iveki.courses c
+  LEFT JOIN iveki.portals pt ON pt.id = c.portal_id
   LEFT JOIN iveki.profiles p ON p.account_id = c.owner_id
   LEFT JOIN iveki.usernames u ON u.account_id = c.owner_id AND u.is_current
   LEFT JOIN iveki.profile_media m ON m.account_id = c.owner_id AND m.slot = 'avatar'
 `
 
-export async function listCourses(db, actor = null, { view = 'all', q = '', limit = 60 } = {}) {
+export async function listCourses(db, actor = null, { view = 'all', q = '', tag = '', limit = 60 } = {}) {
   await ensureOfficialPrivilegeCourse(db)
   const actorId = actor?.id ?? null
   const params = [actorId]
@@ -971,6 +997,12 @@ export async function listCourses(db, actor = null, { view = 'all', q = '', limi
     params.push(`%${query}%`)
     const idx = params.length
     where.push(`(c.title ILIKE $${idx} OR c.subtitle ILIKE $${idx} OR c.description ILIKE $${idx})`)
+  }
+
+  const tagFilter = inputText(tag).toLowerCase()
+  if (tagFilter) {
+    params.push(tagFilter)
+    where.push(`$${params.length} = ANY(c.tags)`)
   }
 
   params.push(limit)
@@ -1126,8 +1158,10 @@ export async function loadCourseWorkspace(db, actor, slug) {
   const structuredModules = modules.map(mod => {
     const modLessons = (lessonsByModule.get(mod.id) ?? []).map(l => ({ ...l, stepNumber: ++stepCounter }))
     flatLessons.push(...modLessons)
-    return { ...mod, lessons: modLessons }
+    const totalSeconds = modLessons.reduce((sum, l) => sum + (l.mediaAnalysis?.totalSeconds ?? 0), 0)
+    return { ...mod, lessons: modLessons, totalSeconds }
   })
+  const totalSeconds = structuredModules.reduce((sum, mod) => sum + mod.totalSeconds, 0)
 
   const totalLessons = flatLessons.length
   const completedCount = flatLessons.filter(l => l.completed).length
@@ -1168,6 +1202,7 @@ export async function loadCourseWorkspace(db, actor, slug) {
     nextLesson,
     mix,
     reviews,
+    totalSeconds,
   }
 }
 
@@ -1245,17 +1280,24 @@ export function createCourse(db, actor, input = {}) {
     const accent = normalizeAccent(input.accent, input.customAccent)
     const visibility = inputText(input.visibility) === 'unlisted' ? 'unlisted' : 'public'
     const coverImageId = await resolveCoverImageId(client, actor.id, input.coverImageId, null)
+    const tags = forumTags(input)
+    const level = normalizeCourseLevel(input.level)
+    const language = normalizeCourseLanguage(input.language)
+    const learnItems = courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' })
+    const requirements = courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' })
 
     const preferred = normalizeCourseSlug(title)
     let slug = preferred
     let course = null
     for (let copy = 2; ; copy++) {
       const res = await client.query(
-        `INSERT INTO iveki.courses (owner_id, slug, title, subtitle, description, cover_image_id, accent, status, visibility)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8)
+        `INSERT INTO iveki.courses (owner_id, slug, title, subtitle, description, cover_image_id, accent, status, visibility,
+                                    tags, level, language, learn_items, requirements)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, $9, $10, $11, $12, $13)
          ON CONFLICT (slug) DO NOTHING
          RETURNING *`,
-        [actor.id, slug, title, subtitle, description, coverImageId, accent, visibility],
+        [actor.id, slug, title, subtitle, description, coverImageId, accent, visibility,
+          tags, level, language, learnItems, requirements],
       )
       if (res.rowCount) {
         course = res.rows[0]
@@ -1303,6 +1345,13 @@ export function updateCourse(db, actor, courseId, input = {}) {
       : (input.coverImageId !== undefined
         ? await resolveCoverImageId(client, actor.id, input.coverImageId, course.cover_image_id)
         : course.cover_image_id)
+    const tags = input.tags !== undefined ? forumTags(input) : course.tags
+    const level = input.level !== undefined ? normalizeCourseLevel(input.level, course.level) : course.level
+    const language = input.language !== undefined ? normalizeCourseLanguage(input.language, course.language) : course.language
+    const learnItems = input.learnItems !== undefined
+      ? courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' }) : course.learn_items
+    const requirements = input.requirements !== undefined
+      ? courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' }) : course.requirements
 
     let nextStatus = course.status
     if (input.status === 'published' || input.status === 'draft') {
@@ -1322,11 +1371,13 @@ export function updateCourse(db, actor, courseId, input = {}) {
       `UPDATE iveki.courses
        SET title = $2, subtitle = $3, description = $4, cover_image_id = $5,
            accent = $6, visibility = $7, status = $8,
+           tags = $9, level = $10, language = $11, learn_items = $12, requirements = $13,
            published_at = CASE WHEN $8 = 'published' AND published_at IS NULL THEN now() ELSE published_at END,
            updated_at = now()
        WHERE id = $1
        RETURNING *`,
-      [course.id, title, subtitle, description, coverImageId, accent, visibility, nextStatus],
+      [course.id, title, subtitle, description, coverImageId, accent, visibility, nextStatus,
+        tags, level, language, learnItems, requirements],
     )
     if (nextStatus !== course.status) {
       await client.query(

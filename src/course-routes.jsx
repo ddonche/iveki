@@ -142,8 +142,9 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
       return res.redirect(303, `/login?returnTo=${encodeURIComponent(req.originalUrl)}`)
     }
     const q = typeof req.query.q === 'string' ? req.query.q : ''
-    const courses = await listCourses(db, actor, { view, q })
-    return page(res, 'Courses', actor, <CoursesDirectoryPage actor={actor} courses={courses} view={view} q={q} />)
+    const tag = typeof req.query.tag === 'string' ? req.query.tag : ''
+    const courses = await listCourses(db, actor, { view, q, tag })
+    return page(res, 'Courses', actor, <CoursesDirectoryPage actor={actor} courses={courses} view={view} q={q} tag={tag} />)
   })
 
   app.get('/courses/new', member, async (req, res) => {

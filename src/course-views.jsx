@@ -1,15 +1,18 @@
 import React, { useContext } from 'react'
-import { Action, Badge, CardTitleLink, DirectoryToolbar, EntityCard, PageColumns, PageHeading, Panel, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Badge, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
-import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, RepliesPanel, ReplyThread } from './views.jsx'
+import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { forumImagePath } from './forum-document.js'
 import { customPortalAccent, portalAccents } from './portals.js'
-import { profilePath, socialPlayerUrl, youtubeVideo } from './links.js'
-import { courseLessonPath, coursePath, requiredQuizScore } from './courses.js'
+import { portalPath, profilePath, socialPlayerUrl, youtubeVideo } from './links.js'
+import { courseLessonPath, courseLevels, coursePath, requiredQuizScore } from './courses.js'
+import { contentLanguages } from './i18n.js'
 
 const countFmt = new Intl.NumberFormat('en-US')
+const priceFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const courseTagPath = tag => `/courses?tag=${encodeURIComponent(tag)}`
 const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })
 
 function lessonVideoEmbedSrc(url) {
@@ -99,18 +102,16 @@ function RatingStars({ rating }) {
   </span>
 }
 
-function CourseCard({ course, actor, detail = false, workspace = null }) {
+function CourseCard({ course, actor }) {
   const { t } = useI18n()
   const href = coursePath(course.slug)
   const { className: accentClass, dataAccent } = courseAccentAttrs(course.accent)
   const coverSrc = course.cover_image_id ? forumImagePath(course.cover_image_id) : null
   const heroClass = ['portal-profile-hero', accentClass].filter(Boolean).join(' ')
-  const TitleHeading = detail ? 'h1' : 'h2'
-  const isOwner = Boolean(actor && (actor.isSiteAdmin || (course.owner_id && course.owner_id === actor.id)))
   const ownerAddr = course.owner_username ?? course.owner_id
-  const progressPct = workspace ? workspace.progressPercent : course.progressPercent
-  const showProgress = Boolean(actor && (course.enrolled || (workspace && workspace.completedCount > 0) || course.completed_lessons > 0))
-  const mix = workspace ? workspace.mix : course.mix
+  const progressPct = course.progressPercent
+  const showProgress = Boolean(actor && (course.enrolled || course.completed_lessons > 0))
+  const mix = course.mix
   const reviewCount = Number(course.review_count ?? 0)
   const avgRating = course.avg_rating ? Number(course.avg_rating) : null
 
@@ -133,16 +134,14 @@ function CourseCard({ course, actor, detail = false, workspace = null }) {
   )
 
   return <EntityCard
-    as={detail ? 'section' : 'li'}
-    className={`portal-directory-card course-directory-card${detail ? '' : ' member-card'}`}
+    as="li"
+    className="portal-directory-card course-directory-card member-card"
     ariaLabel={course.title}
     bannerSrc={coverSrc}
     heroClass={heroClass}
     dataPortalAccent={dataAccent}
     avatar={avatar}
-    title={<TitleHeading>
-      {detail ? course.title : <CardTitleLink href={href}>{course.title}</CardTitleLink>}
-    </TitleHeading>}
+    title={<h2><CardTitleLink href={href}>{course.title}</CardTitleLink></h2>}
     handle={course.is_official ? (
       <span className="profile-card-handle">{t('courses.officialIveki')}</span>
     ) : course.owner_id ? (
@@ -157,7 +156,7 @@ function CourseCard({ course, actor, detail = false, workspace = null }) {
     ]}
     aboutClass="notebook-card-about"
     description={course.subtitle || course.description}
-    clampDescription={!detail}
+    clampDescription
     meta={<div className="course-card-meta">
       <div className="course-card-badges">
         {course.is_official && <Badge tone="accent">{t('courses.officialBadge')}</Badge>}
@@ -168,7 +167,8 @@ function CourseCard({ course, actor, detail = false, workspace = null }) {
           <Badge tone="neutral">★ {avgRating.toFixed(1)} ({reviewCount})</Badge>
         )}
       </div>
-      {!detail && mix && mix.total > 0 && <CourseMixBar mix={mix} compact />}
+      <TopicTags tags={course.tags} label={t('courses.tagsLabel')} linkFor={tag => ({ href: courseTagPath(tag) })} />
+      {mix && mix.total > 0 && <CourseMixBar mix={mix} compact />}
       {showProgress && (
         <div className="course-card-progress">
           <div className="privilege-meter-row">
@@ -180,31 +180,16 @@ function CourseCard({ course, actor, detail = false, workspace = null }) {
         </div>
       )}
     </div>}
-    actionsClass={`portal-directory-actions${detail ? ' portal-profile-actions notebook-card-actions-detail' : ''}`}
-    actions={<>
-      {!detail && (
-        <Action href={href} size="small" tone={course.enrolled ? 'secondary' : 'primary'}>
-          {course.enrolled ? t('courses.continueCourse') : t('courses.viewCourse')}
-        </Action>
-      )}
-      {detail && workspace?.nextLesson && (
-        <Action href={courseLessonPath(course.slug, workspace.nextLesson.slug)} size="small" tone="primary">
-          {workspace.completedCount > 0 ? t('courses.continueCourse') : t('courses.startCourse')}
-        </Action>
-      )}
-      {detail && actor && !course.enrolled && course.status === 'published' && (
-        <form method="post" action={`${href}/enroll`}>
-          <Action type="submit" size="small">{t('courses.enroll')}</Action>
-        </form>
-      )}
-      {detail && isOwner && (
-        <Action href={`${href}/edit`} size="small" icon="edit">{t('courses.manageCourse')}</Action>
-      )}
-    </>}
+    actionsClass="portal-directory-actions"
+    actions={
+      <Action href={href} size="small" tone={course.enrolled ? 'secondary' : 'primary'}>
+        {course.enrolled ? t('courses.continueCourse') : t('courses.viewCourse')}
+      </Action>
+    }
   />
 }
 
-export function CoursesDirectoryPage({ actor, courses = [], view = 'all', q = '' }) {
+export function CoursesDirectoryPage({ actor, courses = [], view = 'all', q = '', tag = '' }) {
   const { t } = useI18n()
   const tabs = [
     { id: 'all', label: t('courses.tabAll') },
@@ -228,8 +213,12 @@ export function CoursesDirectoryPage({ actor, courses = [], view = 'all', q = ''
       id="courses-search"
       defaultValue={q}
       placeholder={t('courses.searchPlaceholder')}
-      hiddenFields={view !== 'all' ? <input type="hidden" name="view" value={view} /> : null}
+      hiddenFields={<>
+        {view !== 'all' && <input type="hidden" name="view" value={view} />}
+        {tag && <input type="hidden" name="tag" value={tag} />}
+      </>}
     />
+    {tag && <Pill href="/courses" aria-label={t('courses.clearTag')} title={t('courses.clearTag')}>#{tag} ✕</Pill>}
 
     <DirectoryToolbar>
       <Tabs panel scrollable aria-label={t('courses.title')}>
@@ -277,12 +266,136 @@ function CourseProgressPanel({ workspace }) {
 }
 
 export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice = null, error = null }) {
-  const { t } = useI18n()
-  const { course, canManage, modules, totalLessons, mix, reviews } = workspace
+  const { t, locale } = useI18n()
+  const { course, canManage, modules, totalLessons, mix, reviews, totalSeconds } = workspace
   const href = coursePath(course.slug)
+  const portal = course.portal_id ? {
+    id: course.portal_id,
+    name: course.portal_name,
+    image_id: course.portal_image_id,
+    accent: course.portal_accent,
+    official_category_slug: course.portal_official_category_slug,
+  } : null
+  const ownerAddr = course.owner_username ?? course.owner_id
+  const ownerUser = {
+    display_name: course.owner_name,
+    default_avatar: course.owner_default_avatar,
+    avatar_id: course.owner_avatar_id,
+  }
+  const ownerLink = course.owner_id
+    ? <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id}>{course.owner_name}</a>
+    : null
+  const language = contentLanguages.find(item => item.code === course.language)
+  const avgRating = reviews.avgRating
+  const studentCount = Number(course.enrolled_count ?? 0)
+  const quizSteps = Number(course.quiz_step_count ?? 0)
 
-  const rail = <div className="profile-rail">
-    <CourseCard course={course} actor={actor} detail workspace={workspace} />
+  // Portal content leads with the portal; the instructor is credited beside it.
+  const mark = portal
+    ? <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
+    : course.is_official || !course.owner_id
+      ? <span className="course-official-mark" aria-hidden="true"><Icon name="courses" size={26} /></span>
+      : <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
+        <Avatar user={ownerUser} size="large" />
+      </a>
+
+  const byline = portal
+    ? <>
+      <span>{t('courses.publishedInPortal')} <a href={portalPath(course.portal_slug)}>p/{course.portal_slug}</a></span>
+      {ownerLink && <span>{t('courses.taughtBy')} {ownerLink}</span>}
+    </>
+    : course.is_official || !course.owner_id
+      ? <span>{t('courses.officialIveki')}</span>
+      : <span>{t('courses.publishedBy')} {ownerLink}</span>
+
+  const crumbs = [
+    { label: t('courses.title'), href: '/courses' },
+    ...(course.tags ?? []).map(tag => ({ label: `#${tag}`, href: courseTagPath(tag) })),
+    { label: course.title },
+  ]
+
+  const hero = <PageHeading
+    className="course-hero"
+    mark={mark}
+    title={course.title}
+    description={course.subtitle}
+    meta={<>
+      <div className="course-hero-badges">
+        {course.level !== 'all' && <Badge tone="neutral">{t(`courses.level.${course.level}`)}</Badge>}
+        {course.is_official && <Badge tone="accent">{t('courses.officialBadge')}</Badge>}
+        {course.status === 'draft' && <Badge tone="attention">{t('courses.draftBadge')}</Badge>}
+        {course.course_kind === 'privilege_track' && <Badge tone="neutral">{t('courses.privilegeTrackBadge')}</Badge>}
+      </div>
+      <div className="course-hero-stats">
+        {avgRating && <span><RatingStars rating={avgRating} /> <strong>{avgRating.toFixed(1)}</strong> ({t('courses.reviewsCount', { count: reviews.count })})</span>}
+        <span><Icon name="members" size={14} /> {t('courses.enrolledCount', { count: countFmt.format(studentCount) })}</span>
+        {language && <span><Icon name="globe" size={14} /> {language.name}</span>}
+        <span>{t('courses.updatedOn', { date: dateFmt.format(new Date(course.updated_at)) })}</span>
+      </div>
+      <div className="course-hero-byline">{byline}</div>
+    </>}
+  />
+
+  const isFree = Number(course.price_cents ?? 0) === 0
+  const progressPct = workspace.progressPercent
+  const coverSrc = course.cover_image_id ? forumImagePath(course.cover_image_id) : null
+  const { className: accentClass, dataAccent } = courseAccentAttrs(course.accent)
+  const includes = [
+    totalSeconds > 0 && { icon: 'play', text: t('courses.includesDuration', { duration: formatDurationShort(totalSeconds) }) },
+    { icon: 'citation', text: t('courses.stepsCount', { count: totalLessons }) },
+    quizSteps > 0 && { icon: 'question', text: t('courses.includesQuizzes', { count: quizSteps }) },
+    language && { icon: 'globe', text: language.name },
+  ].filter(Boolean)
+
+  const aside = <div className="course-aside">
+    <Panel as="section" className="ui-panel-inset course-enroll-panel" aria-label={course.title}>
+      <div className={`course-enroll-cover ${accentClass}`.trim()} data-portal-accent={dataAccent}>
+        {coverSrc && <img alt="" src={coverSrc} />}
+      </div>
+      <div className="course-enroll-body">
+        <p className="course-enroll-price">
+          {isFree ? t('courses.freeBadge') : priceFmt.format(course.price_cents / 100)}
+        </p>
+        {actor && course.enrolled && totalLessons > 0 && (
+          <div className="course-card-progress">
+            <div className="privilege-meter-row">
+              <span className="muted">{t('courses.progressLabel')}</span>
+              <strong>{progressPct}%</strong>
+            </div>
+            <progress className="ui-progress privilege-meter-bar" value={progressPct} max={100}
+              aria-label={`${course.title} ${progressPct}%`} />
+          </div>
+        )}
+        <div className="course-enroll-actions">
+          {workspace.nextLesson && (
+            <Action href={courseLessonPath(course.slug, workspace.nextLesson.slug)} tone="primary">
+              {workspace.completedCount > 0 ? t('courses.continueCourse') : t('courses.startCourse')}
+            </Action>
+          )}
+          {actor && !course.enrolled && course.status === 'published' && (
+            <form method="post" action={`${href}/enroll`}>
+              <Action type="submit">{t('courses.enroll')}</Action>
+            </form>
+          )}
+          {canManage && <Action href={`${href}/edit`} icon="edit">{t('courses.manageCourse')}</Action>}
+        </div>
+        <h2 className="ui-panel-heading">{t('courses.includesHeading')}</h2>
+        <ul className="course-includes">
+          {includes.map(item => <li key={item.text}><Icon name={item.icon} size={15} /> {item.text}</li>)}
+        </ul>
+        {portal && (
+          <div className="course-enroll-portal">
+            <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
+            <div>
+              <strong>{portal.name}</strong>
+              <a href={portalPath(course.portal_slug)}>p/{course.portal_slug}</a>
+            </div>
+            <Action href={portalPath(course.portal_slug)} size="small" icon="join"
+              aria-label={t('courses.discuss')} title={t('courses.discuss')} />
+          </div>
+        )}
+      </div>
+    </Panel>
     {mix && mix.total > 0 && (
       <Panel as="section" className="ui-panel-inset course-mix-panel" aria-labelledby="course-mix-heading">
         <h2 id="course-mix-heading" className="ui-panel-heading">{t('courses.formatMixHeading')}</h2>
@@ -292,8 +405,10 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
     )}
   </div>
 
-  return <div className="container profile-page">
-    <PageColumns rail={rail}>
+  return <div className="container profile-page course-page">
+    <Breadcrumbs items={crumbs} />
+    {hero}
+    <PageColumns aside={aside}>
       <div className="course-main-column">
         {notice && <Panel className="ui-panel-inset privilege-feedback-pass" role="status"><p>{notice}</p></Panel>}
         {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
@@ -412,6 +527,95 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
             )}
           </div>
         ) : <>
+          {course.learn_items?.length > 0 && (
+            <Panel as="section" className="ui-panel-inset course-learn-panel" aria-labelledby="course-learn-heading">
+              <h2 id="course-learn-heading" className="ui-panel-heading">{t('courses.learnHeading')}</h2>
+              <ul className="course-check-list course-learn-list">
+                {course.learn_items.map(item => <li key={item}><Icon name="check" size={16} /> {item}</li>)}
+              </ul>
+            </Panel>
+          )}
+
+          <Panel as="section" className="ui-panel-inset course-syllabus-panel" aria-labelledby="course-syllabus-heading">
+            <div className="ui-panel-heading-row">
+              <h2 id="course-syllabus-heading" className="ui-panel-heading">{t('courses.syllabus')}</h2>
+              <span className="muted">
+                {t('courses.modulesCount', { count: modules.length })} · {t('courses.stepsCount', { count: totalLessons })}
+                {totalSeconds > 0 && <> · {formatDurationShort(totalSeconds)}</>}
+              </span>
+            </div>
+
+            {modules.length === 0 || totalLessons === 0 ? (
+              <p className="muted">{t('courses.noLessonsYet')}</p>
+            ) : (
+              <ol className="course-module-list">
+                {modules.map((mod, index) => <li key={mod.id}>
+                  <details className="course-module-card" open={index === 0}>
+                    <summary className="course-module-head">
+                      <Icon name="chevronDown" size={16} />
+                      <h3>{mod.title}</h3>
+                      <span className="muted">
+                        {t('courses.stepsCount', { count: mod.lessons.length })}
+                        {mod.totalSeconds > 0 && <> · {formatDurationShort(mod.totalSeconds)}</>}
+                      </span>
+                    </summary>
+                    {mod.description && <p className="muted course-module-description">{mod.description}</p>}
+                    <ol className="course-lesson-list">
+                      {mod.lessons.map(lesson => {
+                        const lessonHref = courseLessonPath(course.slug, lesson.slug)
+                        return <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
+                          <div className="course-lesson-row-main">
+                            <span className="course-step-num-badge">{lesson.stepNumber}</span>
+                            <span className="course-lesson-status-icon" aria-hidden="true">
+                              <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : stepKindIcon(lesson.step_kind)} size={16} />
+                            </span>
+                            <div className="course-lesson-row-copy">
+                              <a href={lessonHref}><strong>{lesson.title}</strong></a>
+                              {lesson.summary && <p className="muted">{lesson.summary}</p>}
+                            </div>
+                          </div>
+                          <div className="course-lesson-row-badges">
+                            <Badge tone="neutral">{stepKindLabel(t, lesson.step_kind)}</Badge>
+                            {lesson.mediaAnalysis?.totalSeconds > 0 && lesson.step_kind !== 'quiz' && (
+                              <Badge tone="neutral">{formatDurationShort(lesson.mediaAnalysis.totalSeconds)}</Badge>
+                            )}
+                            {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0 && (
+                              <Badge tone="neutral">{t('courses.questionsCount', { count: lesson.quiz_count })}</Badge>
+                            )}
+                            {lesson.reply_count > 0 && (
+                              <Badge tone="neutral"><Icon name="replies" size={12} /> {lesson.reply_count}</Badge>
+                            )}
+                            {lesson.unlock_reputation !== null && lesson.unlock_reputation !== undefined && (
+                              <Badge tone={lesson.completed ? 'success' : lesson.repLocked ? 'neutral' : 'accent'}>
+                                {lesson.completed
+                                  ? t('courses.completedBadge')
+                                  : lesson.repLocked
+                                    ? `${lesson.unlock_reputation} rep`
+                                    : t('courses.unlockedToTake')}
+                              </Badge>
+                            )}
+                            {lesson.unlock_reputation === null && lesson.completed && (
+                              <Badge tone="success">{t('courses.completedBadge')}</Badge>
+                            )}
+                          </div>
+                        </li>
+                      })}
+                    </ol>
+                  </details>
+                </li>)}
+              </ol>
+            )}
+          </Panel>
+
+          {course.requirements?.length > 0 && (
+            <Panel as="section" className="ui-panel-inset course-requirements-panel" aria-labelledby="course-requirements-heading">
+              <h2 id="course-requirements-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
+              <ul className="course-check-list">
+                {course.requirements.map(item => <li key={item}><Icon name="chevronRight" size={14} /> {item}</li>)}
+              </ul>
+            </Panel>
+          )}
+
           {course.description && (
             <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
               <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.aboutCourse')}</h2>
@@ -419,60 +623,27 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
             </Panel>
           )}
 
-          <Panel as="section" className="ui-panel-inset course-syllabus-panel" aria-labelledby="course-syllabus-heading">
-            <div className="ui-panel-heading-row">
-              <h2 id="course-syllabus-heading" className="ui-panel-heading">{t('courses.syllabus')}</h2>
-              <span className="muted">{t('courses.stepsCount', { count: totalLessons })}</span>
-            </div>
-
-            {modules.length === 0 || totalLessons === 0 ? (
-              <p className="muted">{t('courses.noLessonsYet')}</p>
-            ) : (
-              <ol className="course-module-list">
-                {modules.map(mod => <li key={mod.id} className="course-module-card">
-                  <div className="course-module-head">
-                    <h3>{mod.title}</h3>
-                    {mod.description && <p className="muted">{mod.description}</p>}
-                  </div>
-                  <ol className="course-lesson-list">
-                    {mod.lessons.map(lesson => {
-                      const lessonHref = courseLessonPath(course.slug, lesson.slug)
-                      return <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
-                        <div className="course-lesson-row-main">
-                          <span className="course-step-num-badge">{lesson.stepNumber}</span>
-                          <span className="course-lesson-status-icon" aria-hidden="true">
-                            <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : stepKindIcon(lesson.step_kind)} size={16} />
-                          </span>
-                          <div className="course-lesson-row-copy">
-                            <a href={lessonHref}><strong>{lesson.title}</strong></a>
-                            {lesson.summary && <p className="muted">{lesson.summary}</p>}
-                          </div>
-                        </div>
-                        <div className="course-lesson-row-badges">
-                          <Badge tone="neutral">{stepKindLabel(t, lesson.step_kind)}</Badge>
-                          {lesson.reply_count > 0 && (
-                            <Badge tone="neutral"><Icon name="replies" size={12} /> {lesson.reply_count}</Badge>
-                          )}
-                          {lesson.unlock_reputation !== null && lesson.unlock_reputation !== undefined && (
-                            <Badge tone={lesson.completed ? 'success' : lesson.repLocked ? 'neutral' : 'accent'}>
-                              {lesson.completed
-                                ? t('courses.completedBadge')
-                                : lesson.repLocked
-                                  ? `${lesson.unlock_reputation} rep`
-                                  : t('courses.unlockedToTake')}
-                            </Badge>
-                          )}
-                          {lesson.unlock_reputation === null && lesson.completed && (
-                            <Badge tone="success">{t('courses.completedBadge')}</Badge>
-                          )}
-                        </div>
-                      </li>
+          {course.owner_id && !course.is_official && (
+            <Panel as="section" className="ui-panel-inset course-instructor-panel" aria-labelledby="course-instructor-heading">
+              <h2 id="course-instructor-heading" className="ui-panel-heading">{t('courses.instructorHeading')}</h2>
+              <div className="course-instructor">
+                <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
+                  <Avatar user={ownerUser} size="large" />
+                </a>
+                <div>
+                  <strong>{ownerLink}</strong>
+                  {course.owner_username && <span className="muted"> @{course.owner_username}</span>}
+                  <p className="muted course-instructor-stats">
+                    {t('courses.instructorStats', {
+                      students: countFmt.format(course.owner_student_count ?? 0),
+                      courses: countFmt.format(course.owner_course_count ?? 0),
                     })}
-                  </ol>
-                </li>)}
-              </ol>
-            )}
-          </Panel>
+                  </p>
+                  {course.owner_bio && <p>{course.owner_bio}</p>}
+                </div>
+              </div>
+            </Panel>
+          )}
         </>}
       </div>
     </PageColumns>
@@ -771,6 +942,27 @@ function CourseCoverPicker({ coverImageId = '', accent = 'indigo' }) {
   </div>
 }
 
+function CourseListingFields({ values = {} }) {
+  const { t } = useI18n()
+  const tags = Array.isArray(values.tags) ? values.tags.join(', ') : (values.tags ?? '')
+  const lines = list => Array.isArray(list) ? list.join('\n') : (list ?? '')
+  return <>
+    <TextInputField label={t('courses.fieldTags')} name="tags" type="text" maxLength={200}
+      defaultValue={tags} placeholder={t('courses.tagsPlaceholder')}
+      help={t('courses.tagsHelp')} />
+    <SelectField label={t('courses.fieldLevel')} name="level" defaultValue={values.level || 'all'}>
+      {courseLevels.map(level => <option key={level} value={level}>{t(`courses.level.${level}`)}</option>)}
+    </SelectField>
+    <SelectField label={t('courses.fieldLanguage')} name="language" defaultValue={values.language || 'en'}>
+      {contentLanguages.map(item => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
+    </SelectField>
+    <TextAreaField label={t('courses.fieldLearn')} name="learnItems" rows={4} maxLength={1700}
+      defaultValue={lines(values.learnItems ?? values.learn_items)} help={t('courses.fieldLearnHelp')} />
+    <TextAreaField label={t('courses.fieldRequirements')} name="requirements" rows={3} maxLength={1100}
+      defaultValue={lines(values.requirements)} help={t('courses.fieldRequirementsHelp')} />
+  </>
+}
+
 export function CourseCreatePage({ error = null, values = {} }) {
   const { t } = useI18n()
   const accentVal = values.accent || 'indigo'
@@ -792,6 +984,8 @@ export function CourseCreatePage({ error = null, values = {} }) {
           defaultValue={values.subtitle || ''} placeholder={t('courses.subtitlePlaceholder')} />
         <TextAreaField label={t('courses.fieldDescription')} name="description" rows={4} maxLength={2000}
           defaultValue={values.description || ''} placeholder={t('courses.descriptionPlaceholder')} />
+
+        <CourseListingFields values={values} />
 
         <PortalColorField values={colorValues} label={t('notebooks.fieldAccent')} />
 
@@ -1190,6 +1384,8 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                 <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140} defaultValue={course.title} />
                 <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240} defaultValue={course.subtitle} />
                 <TextAreaField label={t('courses.fieldDescription')} name="description" rows={4} maxLength={2000} defaultValue={course.description} />
+
+                <CourseListingFields values={course} />
 
                 <PortalColorField values={colorValues} label={t('notebooks.fieldAccent')} />
 
