@@ -399,7 +399,7 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
     const data = await loadCourseLesson(db, actor, req.params.slug, req.params.lessonSlug)
     if (!data) return page(res, 'Not found', actor, <ErrorPage message="That lesson could not be found." />, 404)
     const thread = await loadLessonDiscussion(req, res, data)
-    const notice = req.query.completed === '1' ? 'Step marked complete.' : null
+    const notice = req.query.completed === '1' ? 'Lesson marked complete.' : null
     res.locals.forumStyles = true
     if (actor) res.locals.forumEditor = true
     return page(res, `${data.lesson.title} · ${data.course.title}`, actor,
