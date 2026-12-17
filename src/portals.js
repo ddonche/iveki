@@ -125,7 +125,9 @@ export async function portalNavigationCounts(db, accountId) {
 }
 
 export async function memberPortals(db, accountId, limit = 8) {
-  const { rows } = await db.query(`SELECT p.id, p.slug, p.name, p.accent, p.image_id, p.is_official, p.official_category_slug,
+  const { rows } = await db.query(`SELECT p.id, p.id AS portal_id, p.slug, p.name, p.description,
+      p.owner_id, p.owner_id AS creator_id, p.accent, p.image_id, p.is_official, p.official_category_slug,
+      ${portalMemberCount},
       (p.owner_id = $1) AS is_owner
     FROM iveki.portals p
     WHERE p.owner_id = $1 OR EXISTS (
@@ -141,7 +143,7 @@ export async function findPortal(db, address) {
   if (!portalSlugPattern.test(slug)) return null
   const { rows: [portal] } = await db.query(`
     SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.banner_id, p.portal_type,
-      p.wiki_enabled, p.wiki_seed_yaml, p.trivia_enabled, p.is_official, p.official_category_slug,
+      p.wiki_enabled, p.wiki_seed_yaml, p.wiki_guidelines, p.trivia_enabled, p.is_official, p.official_category_slug,
       owner.display_name AS owner_name, u.username AS owner_username
     FROM iveki.portals p
     JOIN iveki.profiles owner ON owner.account_id = p.owner_id
@@ -259,6 +261,17 @@ export function changePortalWiki(db, actor, portal, enabled) {
     await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
     const updated = await client.query('UPDATE iveki.portals SET wiki_enabled = $3 WHERE id = $1 AND owner_id = $2',
       [portal.id, portal.owner_id, enabled])
+    if (!updated.rowCount) throw fail(404, 'That portal could not be found.')
+  })
+}
+
+export function savePortalWikiGuidelines(db, actor, portal, rawGuidelines) {
+  const guidelines = typeof rawGuidelines === 'string' ? rawGuidelines.replace(/\r\n/g, '\n').trim() : ''
+  if (guidelines.length > 4000) throw fail(400, 'Keep Wiki guidelines under 4,000 characters.', 'wikiGuidelines')
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
+    const updated = await client.query('UPDATE iveki.portals SET wiki_guidelines = $3 WHERE id = $1 AND owner_id = $2',
+      [portal.id, portal.owner_id, guidelines])
     if (!updated.rowCount) throw fail(404, 'That portal could not be found.')
   })
 }

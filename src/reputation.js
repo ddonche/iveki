@@ -2,27 +2,21 @@ import { fail } from './accounts.js'
 import { transaction } from './db.js'
 import { uuidPattern } from './links.js'
 import { authorizeWrite, can, publicContent, recordReputation } from './policy.js'
+import { automatedRepCap, getPrivilegeLadder, privilegeTiers } from './privileges.js'
 import { lockReplyParent } from './replies.js'
 
 export const dailyAwardBudget = 5
+export const maxWeeklyAwardsPerRecipient = 2
 
-export const privilegeDescriptions = [
-  {
-    action: 'contribution.evaluate',
-    name: 'Award reputation',
-    description: 'Use the trophy button to award +1 rep to high-quality questions, posts, replies, and Wiki edits (up to 5 per 24 hours).',
-  },
-  {
-    action: 'answer.mark',
-    name: 'Mark correct answers',
-    description: 'Mark replies to questions as correct answers, awarding +1 rep to the answer author.',
-  },
-  {
-    action: 'question.duplicate',
-    name: 'Mark duplicate questions',
-    description: 'Link a question that may have already been asked elsewhere and review author disputes.',
-  },
-]
+export const privilegeDescriptions = privilegeTiers.map(tier => ({
+  action: tier.actions[0],
+  tier: tier.tier,
+  trainingTier: tier.id,
+  name: tier.name,
+  description: tier.tagline,
+  unlocks: tier.unlocks,
+  minimumReputation: tier.minimumReputation,
+}))
 
 function awardReason(content, targetRevision = 0) {
   if (content.kind === 'article') {
@@ -118,10 +112,10 @@ export async function changeReputationAward(db, actor, contentId, active, target
         LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, c.id)
         LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
         LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
-        WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic') AND ${publicContent('c')}`, [contentId])
+        WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article') AND ${publicContent('c')}`, [contentId])
       if (!discussion) throw fail(404, 'Content unavailable.')
       const root = await client.query(`SELECT c.id FROM iveki.content c
-        WHERE c.id = $1 AND c.kind IN ('post', 'topic') AND ${publicContent('c')} FOR SHARE`,
+        WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article') AND ${publicContent('c')} FOR SHARE`,
       [discussion.discussion_id ?? discussion.id])
       if (!root.rowCount) throw fail(404, 'Content unavailable.')
       if (discussion.kind === 'reply') await lockReplyParent(client, discussion.discussion_id, discussion.id)
@@ -141,6 +135,17 @@ export async function changeReputationAward(db, actor, contentId, active, target
         const remaining = await remainingAwardBudget(client, actor)
         if (remaining !== null && remaining <= 0) {
           throw fail(429, `You have used all ${dailyAwardBudget} reputation awards for the last 24 hours.`)
+        }
+        if (!actor.isSiteAdmin) {
+          const { rows: [pairCount] } = await client.query(
+            `SELECT count(*)::int AS total
+             FROM iveki.reputation_awards
+             WHERE awarder_id = $1 AND recipient_id = $2 AND created_at >= now() - interval '7 days'`,
+            [actor.id, content.author_id],
+          )
+          if ((pairCount?.total ?? 0) >= maxWeeklyAwardsPerRecipient) {
+            throw fail(429, `You can award reputation to the same member at most ${maxWeeklyAwardsPerRecipient} times per week.`)
+          }
         }
         const { rows: [award] } = await client.query(
           `INSERT INTO iveki.reputation_awards (content_id, target_revision, awarder_id, recipient_id, amount)
@@ -203,31 +208,148 @@ export async function listReputationHistory(db, accountId, limit = 50) {
   return rows
 }
 
-export async function accountPrivilegeSummary(db, accountId, reputation) {
-  const actions = privilegeDescriptions.map(item => item.action)
-  const { rows } = await db.query(
-    `SELECT p.action, p.minimum_reputation, p.admits_members, latest.decision
-     FROM iveki.permissions p
-     LEFT JOIN LATERAL (
-       SELECT decision FROM iveki.privilege_events
-       WHERE account_id = $1 AND action = p.action ORDER BY id DESC LIMIT 1
-     ) latest ON true
-     WHERE p.action = ANY($2::text[])`,
-    [accountId, actions],
+export async function accountPrivilegeSummary(db, accountId, reputation, { isSiteAdmin = false } = {}) {
+  const ladder = await getPrivilegeLadder(db, accountId ? { id: accountId, isSiteAdmin } : null, reputation)
+  return ladder.tiers.map(tier => ({
+    action: tier.actions[0],
+    tier: tier.tier,
+    trainingTier: tier.id,
+    name: tier.name,
+    description: tier.tagline,
+    unlocks: tier.unlocks,
+    minimumReputation: tier.minimumReputation,
+    decision: tier.restricted ? 'restrict' : tier.granted ? 'grant' : null,
+    restricted: tier.restricted,
+    trained: tier.trained,
+    trainingRevoked: tier.trainingRevoked,
+    repMet: tier.repMet,
+    readyForTraining: tier.readyForTraining,
+    unlocked: tier.unlocked,
+    remainingRep: tier.remainingRep,
+    progressPercent: tier.progressPercent,
+  }))
+}
+
+function isoWeekKey(now = new Date()) {
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  const day = date.getUTCDay() || 7
+  date.setUTCDate(date.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1))
+  const week = Math.ceil((((date - yearStart) / 86400000) + 1) / 7)
+  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
+export async function recordAutomatedQualityRep(client, { accountId, sourceKey, amount = 1, reason }) {
+  if (!accountId || !sourceKey || amount <= 0) return false
+  const { rows: [used] } = await client.query(
+    `SELECT COALESCE(sum(amount), 0)::int AS total
+     FROM iveki.reputation_events
+     WHERE account_id = $1 AND source_key LIKE 'auto:%'`,
+    [accountId],
   )
-  const byAction = new Map(rows.map(row => [row.action, row]))
-  return privilegeDescriptions.map(item => {
-    const row = byAction.get(item.action)
-    const min = row?.minimum_reputation ?? null
-    const decision = row?.decision ?? null
-    const restricted = decision === 'restrict'
-    const unlocked = !restricted && (decision === 'grant' || Boolean(row?.admits_members) || (min !== null && reputation >= min))
-    return {
-      ...item,
-      minimumReputation: min,
-      decision,
-      restricted,
-      unlocked,
+  const remaining = Math.max(0, automatedRepCap - Number(used?.total ?? 0))
+  if (remaining <= 0) return false
+  return recordReputation(client, {
+    accountId,
+    sourceKey: `auto:${sourceKey}`,
+    amount: Math.min(amount, remaining),
+    reason,
+  })
+}
+
+function countWikiHeadings(body, document) {
+  let headings = 0
+  if (document && Array.isArray(document.content)) {
+    const walk = nodes => {
+      for (const node of nodes) {
+        if (!node || typeof node !== 'object') continue
+        if (node.type === 'heading') headings++
+        if (Array.isArray(node.content)) walk(node.content)
+      }
     }
+    walk(document.content)
+  }
+  if (headings === 0 && typeof body === 'string') {
+    const matches = body.match(/^#{1,4}\s+\S/gm)
+    if (matches) headings = matches.length
+  }
+  return headings
+}
+
+function countInfoboxFacts(infobox) {
+  if (!infobox || typeof infobox !== 'object') return 0
+  const patterns = Array.isArray(infobox.patterns) ? infobox.patterns : [infobox]
+  let facts = 0
+  for (const box of patterns) {
+    if (Array.isArray(box?.facts)) {
+      facts += box.facts.filter(f => f && String(f.value ?? '').trim()).length
+    }
+  }
+  return facts
+}
+
+function countCitations(citations) {
+  if (!citations) return 0
+  if (Array.isArray(citations)) return citations.length
+  if (typeof citations === 'object' && Array.isArray(citations.items)) return citations.items.length
+  if (typeof citations === 'object' && Array.isArray(citations.sources)) return citations.sources.length
+  return 0
+}
+
+export async function evaluateWikiArticleQualityRep(client, actorId, articleId, { body = '', document = null, citations = null, infobox = null, status = 'published', wasWanted = false } = {}) {
+  if (!actorId || !articleId || status === 'wanted') return false
+  const plainLength = String(body || '').replace(/\s+/g, ' ').trim().length
+  const headings = countWikiHeadings(body, document)
+  const citationCount = countCitations(citations)
+  const factCount = countInfoboxFacts(infobox)
+  const substantive = plainLength >= 400 && (headings >= 2 || citationCount >= 1 || factCount >= 2)
+  if (!substantive) return false
+
+  let awarded = await recordAutomatedQualityRep(client, {
+    accountId: actorId,
+    sourceKey: `wiki:substantive:${articleId}`,
+    amount: 1,
+    reason: 'Published a substantive Wiki article',
+  })
+  if (wasWanted) {
+    const bonus = await recordAutomatedQualityRep(client, {
+      accountId: actorId,
+      sourceKey: `wiki:wanted:${articleId}`,
+      amount: 1,
+      reason: 'Filled a Wanted Wiki page with a substantive article',
+    })
+    awarded = awarded || bonus
+  }
+  return awarded
+}
+
+export async function evaluateSourcedContributionRep(client, actorId, { body = '', citations = null } = {}) {
+  if (!actorId) return false
+  const plainLength = String(body || '').replace(/\s+/g, ' ').trim().length
+  if (plainLength < 120 || countCitations(citations) < 1) return false
+  return recordAutomatedQualityRep(client, {
+    accountId: actorId,
+    sourceKey: `sourced:${isoWeekKey()}`,
+    amount: 1,
+    reason: 'Published a cited contribution',
+  })
+}
+
+export async function recordPublicNotebookSaveRep(client, saverId, targetId) {
+  if (!saverId || !targetId || !uuidPattern.test(String(targetId))) return false
+  const { rows: [content] } = await client.query(
+    `SELECT id, author_id, kind
+     FROM iveki.content
+     WHERE id = $1::uuid AND ${publicContent('iveki.content')}
+       AND kind IN ('post', 'topic', 'article', 'reply')
+     LIMIT 1`,
+    [targetId],
+  )
+  if (!content || !content.author_id || content.author_id === saverId) return false
+  return recordReputation(client, {
+    accountId: content.author_id,
+    sourceKey: `notebook-save:${content.id}`,
+    amount: 1,
+    reason: 'Contribution curated in a public Notebook',
   })
 }

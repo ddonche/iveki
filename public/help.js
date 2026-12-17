@@ -32,7 +32,7 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('focusin', event => {
   const button = event.target.closest('[data-help-button]')
   if (button?.matches(':focus-visible')) openHelp(button)
-  else if (event.target !== helpButton) closeHelp()
+  else if (helpButton && !helpButton.parentElement.contains(event.target)) closeHelp()
 })
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && helpButton) {

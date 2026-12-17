@@ -14,6 +14,68 @@ import { articlePatternInputs, canUsePattern, findPattern, infoboxLimits, listFi
 import { wikiMediaCounts } from './wiki-stats.js'
 import { consumeWikiDraft, lockWikiArticle } from './wiki-drafts.js'
 import { insertSubject, resolveArticleSubject, subjectCuratePrivilege } from './wiki-subjects.js'
+import { rewardDirectWikiWork } from './wiki-contribute.js'
+import { syncAccountAchievements } from './achievements.js'
+import { activateInvitationIfEligible } from './invitations.js'
+import { validatePortalSidebarMenuChoice } from './wiki-menus.js'
+import { evaluateWikiArticleQualityRep } from './reputation.js'
+
+const maxArticleAliases = 25
+
+export function parseArticleAliases(raw, ownSlug = '') {
+  const text = typeof raw === 'string' ? raw : ''
+  if (!text.trim()) return []
+  const seen = new Set()
+  const aliases = []
+  for (const part of text.split(/[\r\n,]+/)) {
+    const title = inputText(part).slice(0, 150)
+    if (!title) continue
+    const slug = wikiTitleSlug(title)
+    if (!slug || !wikiArticleSlugPattern.test(slug) || reservedWikiArticleSlugs.has(slug)) continue
+    if (ownSlug && slug === ownSlug) continue
+    if (seen.has(slug)) continue
+    seen.add(slug)
+    aliases.push({ slug, title })
+    if (aliases.length >= maxArticleAliases) break
+  }
+  return aliases
+}
+
+async function saveArticleAliases(client, contentId, addressScope, rawAliases, ownSlug) {
+  const aliases = parseArticleAliases(rawAliases, ownSlug)
+  await client.query('DELETE FROM iveki.wiki_article_aliases WHERE content_id = $1', [contentId])
+  if (!aliases.length) return
+  await client.query(
+    `INSERT INTO iveki.wiki_article_aliases (content_id, address_scope, alias_slug, alias_title)
+     SELECT $1, $2, t.slug, t.title
+     FROM unnest($3::text[], $4::text[]) AS t(slug, title)
+     ON CONFLICT (content_id, alias_slug) DO NOTHING`,
+    [contentId, addressScope ?? '', aliases.map(a => a.slug), aliases.map(a => a.title)],
+  )
+}
+
+export async function articleAliases(db, contentId) {
+  if (!uuidPattern.test(contentId)) return []
+  const { rows } = await db.query(
+    `SELECT alias_slug AS slug, alias_title AS title
+     FROM iveki.wiki_article_aliases
+     WHERE content_id = $1
+     ORDER BY lower(alias_title) ASC, alias_slug ASC`,
+    [contentId],
+  )
+  return rows
+}
+
+export async function findArticlesByAlias(db, scope, slug) {
+  if (!wikiArticleSlugPattern.test(slug) || (scope && !portalSlugPattern.test(scope))) return []
+  const { rows } = await db.query(`SELECT al.alias_title, ${articleCardColumns} ${articleCardFrom}
+    JOIN iveki.wiki_article_aliases al ON al.content_id = a.content_id
+    WHERE al.address_scope = $1 AND al.alias_slug = $2
+      AND c.kind = 'article' AND ${publicContent('c')}
+    ORDER BY (a.article_status <> 'wanted') DESC, lower(r.title) ASC, c.id ASC`,
+  [scope ?? '', slug])
+  return rows
+}
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 
@@ -62,9 +124,17 @@ export function saveWikiCategory(db, actor, category, input, portal) {
       WHERE parent_id IS NOT DISTINCT FROM $1::uuid AND lower(name) = lower($2)
         AND id IS DISTINCT FROM $3::uuid AND scope_id = $4`, [parent, name, category?.id ?? null, scope])
     if (duplicate.rowCount) throw fail(409, 'This group already has a category with that name.', 'name')
+    const menuChoice = portal && input.sidebarMenu !== undefined
+      ? await validatePortalSidebarMenuChoice(client, portal.id, input.sidebarMenu)
+      : null
     if (category) {
-      const updated = await client.query('UPDATE iveki.wiki_categories SET name = $2, description = $3, parent_id = $4 WHERE id = $1 AND scope_id = $5',
-        [category.id, name, description, parent, scope])
+      const updated = menuChoice
+        ? await client.query(
+          'UPDATE iveki.wiki_categories SET name = $2, description = $3, parent_id = $4, sidebar_menu_mode = $6, sidebar_menu_id = $7 WHERE id = $1 AND scope_id = $5',
+          [category.id, name, description, parent, scope, menuChoice.mode, menuChoice.menuId],
+        )
+        : await client.query('UPDATE iveki.wiki_categories SET name = $2, description = $3, parent_id = $4 WHERE id = $1 AND scope_id = $5',
+          [category.id, name, description, parent, scope])
       if (!updated.rowCount) throw fail(404, 'That article category could not be found.')
       return category.slug
     }
@@ -72,8 +142,11 @@ export function saveWikiCategory(db, actor, category, input, portal) {
     const base = slugifyWikiTitle(name) || 'category'
     const occupied = await client.query('SELECT 1 FROM iveki.wiki_categories WHERE scope_id = $1 AND slug = $2', [scope, base])
     const slug = occupied.rowCount ? `${base.slice(0, 45).replace(/-$/, '')}-${id.replaceAll('-', '')}` : base
-    await client.query('INSERT INTO iveki.wiki_categories (id, slug, name, description, parent_id, portal_id) VALUES ($1, $2, $3, $4, $5, $6)',
-      [id, slug, name, description, parent, portal?.id ?? null])
+    await client.query(
+      `INSERT INTO iveki.wiki_categories (id, slug, name, description, parent_id, portal_id, sidebar_menu_mode, sidebar_menu_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, slug, name, description, parent, portal?.id ?? null, menuChoice?.mode ?? 'inherit', menuChoice?.menuId ?? null],
+    )
     return slug
   })
 }
@@ -292,6 +365,9 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     if (portal) await requireEnabledWiki(client, portal)
     const categoryId = await chooseCategory(client, input)
     const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
+    const sidebarMenuChoice = portal && input.sidebarMenu !== undefined
+      ? await validatePortalSidebarMenuChoice(client, portal.id, input.sidebarMenu)
+      : { mode: 'inherit', menuId: null }
     const articleStatus = readArticleStatus(input.articleStatus, 'published')
     const writing = await articleDraft(client, portal?.id, input)
     const forkSourceId = inputText(input.forkSourceId)
@@ -300,7 +376,7 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     if (forkSourceId) {
       const rev = /^[1-9]\d{0,9}$/.test(forkSourceRevRaw) && Number(forkSourceRevRaw) <= 2147483647 ? Number(forkSourceRevRaw) : null
       if (!uuidPattern.test(forkSourceId) || !rev) throw fail(400, 'Choose an available source article revision to fork.')
-      const { rows: [source] } = await client.query(`SELECT a.content_id, a.subject_id, r.title, r.revision
+      const { rows: [source] } = await client.query(`SELECT a.content_id, a.subject_id, a.article_status, r.title, r.revision, r.body, r.rich_body, r.infobox
         FROM iveki.wiki_articles a
         JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
         JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = $2
@@ -338,9 +414,36 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     }
     await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin)
     await setArticleCategory(client, id, categoryId)
-    if (portal) await client.query('INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id) VALUES ($1, $2, $3, $4)',
-      [portal.id, id, actor.id, portalCategoryId])
-    return { id, slug, address_scope }
+    if (portal) await client.query(
+      `INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id, sidebar_menu_mode, sidebar_menu_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [portal.id, id, actor.id, portalCategoryId, sidebarMenuChoice.mode, sidebarMenuChoice.menuId],
+    )
+    if (input.aliases !== undefined) {
+      await saveArticleAliases(client, id, address_scope, input.aliases, slug)
+    }
+    const reward = await rewardDirectWikiWork(client, actor, {
+      articleId: id,
+      revision: 1,
+      portalId: portal?.id ?? null,
+      categoryId: portalCategoryId ?? categoryId ?? null,
+      articleTitle: writing.title,
+      previous: forkSource ? { body: forkSource.body, rich_body: forkSource.rich_body, infobox: forkSource.infobox } : null,
+      prevStatus: forkSource?.article_status ?? null,
+      current: { body: writing.body, rich_body: writing.document, infobox: writing.infobox },
+      nextStatus: articleStatus,
+    })
+    await evaluateWikiArticleQualityRep(client, actor.id, id, {
+      body: writing.body,
+      document: writing.document,
+      citations: writing.citations,
+      infobox: writing.infobox,
+      status: articleStatus,
+      wasWanted: false,
+    })
+    await activateInvitationIfEligible(client, actor.id)
+    await syncAccountAchievements(client, actor.id, { triggers: ['wiki_article', 'wiki_quest'] })
+    return { id, slug, address_scope, reward }
   })
 }
 
@@ -364,8 +467,19 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     if (inputText(input.revision) !== String(article.current_revision)) {
       throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
     }
+    const { rows: [prevRev] } = await client.query(
+      'SELECT body, rich_body, infobox FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
+      [item.id, article.current_revision],
+    )
     const categoryId = await chooseCategory(client, input)
     if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
+    if (portal && portal.id === item.origin_portal_id && input.sidebarMenu !== undefined) {
+      const menuChoice = await validatePortalSidebarMenuChoice(client, portal.id, input.sidebarMenu)
+      await client.query(
+        'UPDATE iveki.wiki_portal_articles SET sidebar_menu_mode = $3, sidebar_menu_id = $4 WHERE portal_id = $1 AND content_id = $2',
+        [portal.id, item.id, menuChoice.mode, menuChoice.menuId],
+      )
+    }
     const writing = await articleDraft(client, item.origin_portal_id, input, item)
     const nextStatus = input.articleStatus !== undefined
       ? readArticleStatus(input.articleStatus, isWanted ? 'stub' : article.article_status)
@@ -382,6 +496,9 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
       await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, article_status = $3 WHERE content_id = $1',
         [item.id, revision, nextStatus])
     }
+    if (input.aliases !== undefined) {
+      await saveArticleAliases(client, item.id, item.address_scope, input.aliases, item.slug)
+    }
     if (isWanted && nextStatus !== 'wanted') {
       if (actor.id !== article.owner_id) {
         await client.query('UPDATE iveki.content SET author_id = $2, owner_id = $2, created_at = now() WHERE id = $1', [item.id, actor.id])
@@ -392,6 +509,32 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     if (article.publication === 'draft') {
       await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [item.id])
     }
+    const { rows: [placementRow] } = await client.query(
+      'SELECT category_id FROM iveki.wiki_portal_articles WHERE content_id = $1 AND portal_id = $2',
+      [item.id, item.origin_portal_id ?? null],
+    )
+    const reward = await rewardDirectWikiWork(client, actor, {
+      articleId: item.id,
+      revision,
+      portalId: item.origin_portal_id ?? null,
+      categoryId: placementRow?.category_id ?? categoryId ?? null,
+      articleTitle: writing.title,
+      previous: prevRev ?? null,
+      prevStatus: article.article_status,
+      current: { body: writing.body, rich_body: writing.document, infobox: writing.infobox },
+      nextStatus,
+    })
+    await evaluateWikiArticleQualityRep(client, actor.id, item.id, {
+      body: writing.body,
+      document: writing.document,
+      citations: writing.citations,
+      infobox: writing.infobox,
+      status: nextStatus,
+      wasWanted: isWanted && nextStatus !== 'wanted',
+    })
+    await activateInvitationIfEligible(client, actor.id)
+    await syncAccountAchievements(client, actor.id, { triggers: ['wiki_article', 'wiki_quest'] })
+    return { reward }
   })
 }
 
@@ -414,8 +557,10 @@ export function assignArticleSubject(db, actor, id, input) {
 }
 
 export async function portalArticlePlacement(db, portal, id) {
-  const { rows: [placement] } = await db.query('SELECT category_id FROM iveki.wiki_portal_articles WHERE portal_id = $1 AND content_id = $2',
-    [portal.id, id])
+  const { rows: [placement] } = await db.query(
+    'SELECT category_id, sidebar_menu_mode, sidebar_menu_id FROM iveki.wiki_portal_articles WHERE portal_id = $1 AND content_id = $2',
+    [portal.id, id],
+  )
   if (!placement) throw fail(404, 'That article is not in this portal’s wiki.')
   return placement
 }
@@ -539,14 +684,16 @@ export async function listArticles(db, { portal, category, local, before, query 
       SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
     )))
     AND ($3::timestamptz IS NULL OR (c.created_at, c.id) < ($3, $4::uuid))
-    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0 OR (NOT $7::boolean AND (
+    AND ($5::text = '' OR strpos(lower(r.title), lower($5)) > 0
+      OR EXISTS (SELECT 1 FROM iveki.wiki_article_aliases al WHERE al.content_id = a.content_id AND strpos(lower(al.alias_title), lower($5)) > 0)
+      OR (NOT $7::boolean AND (
       strpos(lower(r.body), lower($5)) > 0
       OR (subj.id IS NOT NULL AND (
         strpos(lower(subj.name), lower($5)) > 0
         OR EXISTS (SELECT 1 FROM iveki.wiki_subject_aliases sa WHERE sa.subject_id = subj.id AND strpos(lower(sa.alias), lower($5)) > 0)
       ))
     )))
-    ORDER BY ($5::text <> '' AND (strpos(lower(r.title), lower($5)) > 0 OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($5)) > 0))) DESC, c.created_at DESC, c.id DESC LIMIT 21`,
+    ORDER BY ($5::text <> '' AND (strpos(lower(r.title), lower($5)) > 0 OR EXISTS (SELECT 1 FROM iveki.wiki_article_aliases al WHERE al.content_id = a.content_id AND strpos(lower(al.alias_title), lower($5)) > 0) OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($5)) > 0))) DESC, c.created_at DESC, c.id DESC LIMIT 21`,
   [portal?.id ?? null, category?.id ?? null, cursor?.stamp ?? null, cursor?.id ?? null, query, local, titleOnly, status])
   return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].cursor : null }
 }
@@ -800,10 +947,247 @@ export async function searchWikiArticles(db, query) {
   const { rows } = await db.query(`SELECT ${articleCardColumns} ${articleCardFrom}
     WHERE c.kind = 'article' AND ${publicContent('c')}
       AND (strpos(lower(r.title), lower($1)) > 0 OR strpos(lower(r.body), lower($1)) > 0
+        OR EXISTS (SELECT 1 FROM iveki.wiki_article_aliases al WHERE al.content_id = a.content_id AND strpos(lower(al.alias_title), lower($1)) > 0)
         OR (subj.id IS NOT NULL AND (
           strpos(lower(subj.name), lower($1)) > 0
           OR EXISTS (SELECT 1 FROM iveki.wiki_subject_aliases sa WHERE sa.subject_id = subj.id AND strpos(lower(sa.alias), lower($1)) > 0)
         )))
-    ORDER BY (strpos(lower(r.title), lower($1)) > 0 OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($1)) > 0)) DESC, c.created_at DESC, c.id DESC LIMIT 20`, [query])
+    ORDER BY (strpos(lower(r.title), lower($1)) > 0 OR EXISTS (SELECT 1 FROM iveki.wiki_article_aliases al WHERE al.content_id = a.content_id AND strpos(lower(al.alias_title), lower($1)) > 0) OR (subj.id IS NOT NULL AND strpos(lower(subj.name), lower($1)) > 0)) DESC, c.created_at DESC, c.id DESC LIMIT 20`, [query])
   return rows
+}
+
+export async function listCategoryArticlesIndex(db, { portal = null, category, local = false, limit = 2000 }) {
+  if (!category?.id) return []
+  const { rows } = await db.query(`WITH RECURSIVE branch AS (
+      SELECT id FROM iveki.wiki_categories WHERE id = $2
+      UNION ALL
+      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+    )
+    SELECT a.content_id AS id, a.slug, a.address_scope, a.article_status,
+      placement.pinned_revision, ($1::uuid IS NOT NULL AND a.origin_portal_id IS DISTINCT FROM $1::uuid) AS is_shared,
+      r.title,
+      origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled,
+      local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
+      cat.name AS category_name, cat.slug AS category_slug
+    FROM iveki.wiki_articles a
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = a.content_id
+      AND ($1::uuid IS NOT NULL OR origin.wiki_enabled)
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(placement.pinned_revision, a.current_revision)
+    LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = a.content_id AND ac.is_primary
+    LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+    LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
+    WHERE a.article_status <> 'wanted'
+      AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+      AND (($3::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $3 AND EXISTS (
+        SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = a.content_id
+      )))
+    ORDER BY lower(r.title) ASC, a.content_id ASC
+    LIMIT $4`, [portal?.id ?? null, category.id, local, limit])
+  return rows
+}
+
+export async function randomWikiArticle(db, portal = null) {
+  const { rows: [row] } = await db.query(`SELECT a.content_id AS id, a.slug, a.address_scope
+    FROM iveki.wiki_articles a
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    LEFT JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.content_id = a.content_id
+    WHERE a.article_status <> 'wanted'
+      AND ($1::uuid IS NULL OR wpa.content_id IS NOT NULL)
+    ORDER BY (a.article_status = 'published') DESC, random()
+    LIMIT 1`, [portal?.id ?? null])
+  return row ?? null
+}
+
+export async function portalWikiShowcase(db, portal) {
+  if (!portal?.id) return null
+  const [
+    { rows: [statusRow] },
+    { rows: questRows },
+    { rows: candidates },
+    { rows: recentlyUpdated },
+    { rows: azArticles },
+    { rows: wantedSpotlight },
+    { rows: topBuilders },
+    { rows: [triviaRow] },
+  ] = await Promise.all([
+    db.query(`SELECT
+        count(*) FILTER (WHERE a.article_status = 'published')::int AS complete,
+        count(*) FILTER (WHERE a.article_status = 'stub')::int AS stubs,
+        count(*) FILTER (WHERE a.article_status = 'wanted')::int AS wanted
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      WHERE wpa.portal_id = $1`, [portal.id]),
+    db.query(`SELECT qs.mode, count(*)::int AS total
+      FROM iveki.wiki_quest_slots qs
+      JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.content_id = qs.content_id
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM iveki.wiki_contribution_field_states fs
+        WHERE fs.content_id = qs.content_id AND fs.mode = qs.mode AND fs.target_key = qs.target_key
+      )
+      GROUP BY qs.mode`, [portal.id]),
+    db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, a.article_status, a.current_revision,
+        wpa.pinned_revision, (a.origin_portal_id IS DISTINCT FROM $1::uuid) AS is_shared,
+        origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled,
+        r.title, left(r.body, 700) AS excerpt, r.rich_body AS article_document, r.infobox, r.image_count,
+        r.created_at AS revised_at, c.created_at,
+        local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
+        cat.name AS category_name, cat.slug AS category_slug,
+        rev_p.display_name AS revision_author_name, rev_u.username AS revision_author_username
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(wpa.pinned_revision, a.current_revision)
+      JOIN iveki.profiles rev_p ON rev_p.account_id = r.author_id
+      LEFT JOIN iveki.usernames rev_u ON rev_u.account_id = r.author_id AND rev_u.is_current
+      LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+      LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = wpa.category_id
+      LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = a.content_id AND ac.is_primary
+      LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+      WHERE wpa.portal_id = $1 AND a.article_status <> 'wanted'
+      ORDER BY ((a.article_status = 'published')::int * 5 + (COALESCE(r.image_count, 0) > 0)::int * 3 + (char_length(r.body) >= 400)::int * 2) DESC,
+        char_length(r.body) DESC, r.created_at DESC
+      LIMIT 24`, [portal.id]),
+    db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, a.article_status, a.current_revision,
+        wpa.pinned_revision, (a.origin_portal_id IS DISTINCT FROM $1::uuid) AS is_shared,
+        origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled,
+        r.title, left(r.body, 400) AS excerpt, r.rich_body AS article_document, r.infobox,
+        r.revision, r.created_at AS revised_at,
+        local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
+        cat.name AS category_name, cat.slug AS category_slug,
+        rev_p.display_name AS revision_author_name, rev_u.username AS revision_author_username
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(wpa.pinned_revision, a.current_revision)
+      JOIN iveki.profiles rev_p ON rev_p.account_id = r.author_id
+      LEFT JOIN iveki.usernames rev_u ON rev_u.account_id = r.author_id AND rev_u.is_current
+      LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+      LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = wpa.category_id
+      LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = a.content_id AND ac.is_primary
+      LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+      WHERE wpa.portal_id = $1 AND a.article_status <> 'wanted'
+      ORDER BY r.created_at DESC, a.content_id DESC
+      LIMIT 12`, [portal.id]),
+    db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, a.article_status, r.title,
+        local_cat.name AS local_category_name, local_cat.slug AS local_category_slug
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(wpa.pinned_revision, a.current_revision)
+      LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = wpa.category_id
+      WHERE wpa.portal_id = $1 AND a.article_status <> 'wanted'
+      ORDER BY lower(r.title) ASC, a.content_id ASC
+      LIMIT 250`, [portal.id]),
+    db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, r.title,
+        local_cat.name AS local_category_name, local_cat.slug AS local_category_slug
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = wpa.category_id
+      WHERE wpa.portal_id = $1 AND a.article_status = 'wanted'
+      ORDER BY (r.infobox IS NOT NULL) DESC, lower(r.title) ASC
+      LIMIT 12`, [portal.id]),
+    db.query(`SELECT r.author_id AS account_id, p.display_name, p.default_avatar, u.username,
+        m.object_id AS avatar_id,
+        count(*)::int AS edits,
+        count(DISTINCT r.content_id)::int AS articles
+      FROM iveki.wiki_portal_articles wpa
+      JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.article_status <> 'wanted'
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id
+      JOIN iveki.profiles p ON p.account_id = r.author_id
+      LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
+      LEFT JOIN iveki.profile_media m ON m.account_id = r.author_id AND m.slot = 'avatar'
+      WHERE wpa.portal_id = $1
+      GROUP BY r.author_id, p.display_name, p.default_avatar, u.username, m.object_id
+      ORDER BY edits DESC, articles DESC, lower(p.display_name) ASC
+      LIMIT 5`, [portal.id]),
+    portal.trivia_enabled
+      ? db.query(`SELECT count(*)::int AS total FROM iveki.trivia_questions q
+          JOIN iveki.content c ON c.id = q.content_id AND ${publicContent('c')}
+          WHERE q.portal_id = $1`, [portal.id])
+      : Promise.resolve({ rows: [{ total: 0 }] }),
+  ])
+
+  const questCounts = { infobox: 0, intro: 0, section: 0 }
+  for (const row of questRows) {
+    if (Object.hasOwn(questCounts, row.mode)) questCounts[row.mode] = row.total
+  }
+
+  // Pick a Spotlight article from top-ranked pool, rotating gently by UTC day
+  const publishedPool = candidates.filter(item => item.article_status === 'published')
+  const spotlightPool = (publishedPool.length ? publishedPool : candidates).slice(0, 6)
+  const daySeed = Math.floor(Date.now() / 86_400_000)
+  const spotlight = spotlightPool.length ? spotlightPool[daySeed % spotlightPool.length] : null
+
+  // Extract up to 4 quick facts across distinct articles, preferring varied field labels
+  const quickFacts = []
+  const usedLabels = new Set()
+  const usedArticles = new Set()
+  const allCandidateFacts = candidates.map(item => ({
+    item,
+    facts: articlePatterns(item.infobox)
+      .flatMap(box => box.facts ?? [])
+      .filter(f => f.label && f.value && f.label.trim().toLowerCase() !== 'name'),
+  }))
+  // Pass 1: pick facts with distinct labels across distinct articles
+  for (const { item, facts } of allCandidateFacts) {
+    if (quickFacts.length >= 4) break
+    const pick = facts.find(f => !usedLabels.has(f.label.trim().toLowerCase()))
+    if (pick) {
+      usedLabels.add(pick.label.trim().toLowerCase())
+      usedArticles.add(item.id)
+      quickFacts.push({
+        articleId: item.id,
+        slug: item.slug,
+        address_scope: item.address_scope,
+        title: item.title,
+        label: pick.label,
+        value: pick.value,
+      })
+    }
+  }
+  // Pass 2: top up to 4 if fewer than 4 distinct labels exist
+  if (quickFacts.length < 4) {
+    for (const { item, facts } of allCandidateFacts) {
+      if (quickFacts.length >= 4) break
+      if (usedArticles.has(item.id) || !facts.length) continue
+      const pick = facts[0]
+      usedArticles.add(item.id)
+      quickFacts.push({
+        articleId: item.id,
+        slug: item.slug,
+        address_scope: item.address_scope,
+        title: item.title,
+        label: pick.label,
+        value: pick.value,
+      })
+    }
+  }
+
+  const highlights = candidates.filter(item => !spotlight || item.id !== spotlight.id).slice(0, 8)
+  const stubs = candidates.filter(item => item.article_status === 'stub')
+
+  return {
+    counts: {
+      complete: statusRow?.complete ?? 0,
+      stubs: statusRow?.stubs ?? 0,
+      wanted: statusRow?.wanted ?? 0,
+    },
+    questCounts,
+    spotlight,
+    highlights,
+    recentlyUpdated,
+    azArticles,
+    stubs,
+    quickFacts,
+    wantedSpotlight,
+    topBuilders,
+    triviaCount: triviaRow?.total ?? 0,
+  }
 }

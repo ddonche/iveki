@@ -4,10 +4,12 @@ import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowUp from 'lucide-react/icons/arrow-up'
 import Bell from 'lucide-react/icons/bell'
 import Bold from 'lucide-react/icons/bold'
+import BookMarked from 'lucide-react/icons/book-marked'
 import BookOpenText from 'lucide-react/icons/book-open-text'
 import Bookmark from 'lucide-react/icons/bookmark'
 import Check from 'lucide-react/icons/check'
 import ChevronDown from 'lucide-react/icons/chevron-down'
+import ChevronLeft from 'lucide-react/icons/chevron-left'
 import ChevronRight from 'lucide-react/icons/chevron-right'
 import ChevronUp from 'lucide-react/icons/chevron-up'
 import CircleCheck from 'lucide-react/icons/circle-check'
@@ -19,33 +21,46 @@ import CornerDownRight from 'lucide-react/icons/corner-down-right'
 import Crop from 'lucide-react/icons/crop'
 import Ellipsis from 'lucide-react/icons/ellipsis'
 import FileText from 'lucide-react/icons/file-text'
+import Flag from 'lucide-react/icons/flag'
+import Folder from 'lucide-react/icons/folder'
 import GitFork from 'lucide-react/icons/git-fork'
+import Globe from 'lucide-react/icons/globe'
+import GraduationCap from 'lucide-react/icons/graduation-cap'
 import Heading from 'lucide-react/icons/heading'
 import Heart from 'lucide-react/icons/heart'
 import History from 'lucide-react/icons/history'
 import House from 'lucide-react/icons/house'
 import ImagePlus from 'lucide-react/icons/image-plus'
 import Italic from 'lucide-react/icons/italic'
+import LayoutGrid from 'lucide-react/icons/layout-grid'
 import Link2 from 'lucide-react/icons/link-2'
 import List from 'lucide-react/icons/list'
 import ListOrdered from 'lucide-react/icons/list-ordered'
+import Lock from 'lucide-react/icons/lock'
 import MessageSquare from 'lucide-react/icons/message-square'
+import Mic from 'lucide-react/icons/mic'
+import Square from 'lucide-react/icons/square'
+import SwitchCamera from 'lucide-react/icons/switch-camera'
 import Minus from 'lucide-react/icons/minus'
 import Palette from 'lucide-react/icons/palette'
 import Pencil from 'lucide-react/icons/pencil'
 import Pin from 'lucide-react/icons/pin'
 import Plus from 'lucide-react/icons/plus'
 import Play from 'lucide-react/icons/play'
+import Pause from 'lucide-react/icons/pause'
 import Quote from 'lucide-react/icons/quote'
 import Repeat2 from 'lucide-react/icons/repeat-2'
 import Reply from 'lucide-react/icons/reply'
+import Scale from 'lucide-react/icons/scale'
 import Search from 'lucide-react/icons/search'
 import Settings from 'lucide-react/icons/settings'
 import Share2 from 'lucide-react/icons/share-2'
 import Smile from 'lucide-react/icons/smile'
 import Star from 'lucide-react/icons/star'
+import Trash2 from 'lucide-react/icons/trash-2'
 import Trophy from 'lucide-react/icons/trophy'
 import Underline from 'lucide-react/icons/underline'
+import Video from 'lucide-react/icons/video'
 import UserCheck from 'lucide-react/icons/user-check'
 import UserPlus from 'lucide-react/icons/user-plus'
 import Users from 'lucide-react/icons/users'
@@ -76,11 +91,12 @@ const icons = {
   joined: (props) => <PortalGrid {...props} marker={Check} />,
   history: History, edit: Pencil, settings: Settings, emoji: Smile, info: Info, question: QuestionCircle,
   arrowUp: ArrowUp, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
-  chevronUp: ChevronUp, chevronDown: ChevronDown, chevronRight: ChevronRight, replies: MessageSquare,
+  chevronUp: ChevronUp, chevronDown: ChevronDown, chevronLeft: ChevronLeft, chevronRight: ChevronRight, replies: MessageSquare,
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
-  image: ImagePlus, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, palette: Palette, star: Star, members: Users,
-  fork: GitFork, share: Share2, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
+  image: ImagePlus, microphone: Mic, camera: Video, switchCamera: SwitchCamera, stop: Square, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, pause: Pause, palette: Palette, star: Star, members: Users,
+  fork: GitFork, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
+  notebook: BookMarked, folder: Folder, lock: Lock, trash: Trash2, flag: Flag, scale: Scale, courses: GraduationCap,
 }
 
 export function Icon({ name, size = 16, className }) {

@@ -47,8 +47,12 @@ export async function can(db, actor, action, resource = {}) {
   if (!actor?.id) return false
   if (ownerActions.has(action) && !hasOwnershipAccess(actor, resource.accountId)) return false
   const { rows: [permission] } = await db.query(`
-    SELECT p.admits_members, p.minimum_reputation, latest.decision,
-      COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = $1), 0) AS reputation
+    SELECT p.admits_members, p.minimum_reputation, p.training_tier, latest.decision,
+      COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = $1), 0) AS reputation,
+      (p.training_tier IS NULL OR EXISTS (
+        SELECT 1 FROM iveki.privilege_certifications c
+        WHERE c.account_id = $1 AND c.training_tier = p.training_tier AND c.revoked_at IS NULL
+      )) AS trained
     FROM iveki.permissions p
     LEFT JOIN LATERAL (
       SELECT decision FROM iveki.privilege_events
@@ -60,7 +64,8 @@ export async function can(db, actor, action, resource = {}) {
   if (permission.decision === 'restrict') return false
   if (permission.decision === 'grant' || permission.admits_members) return true
   return permission.minimum_reputation !== null &&
-    BigInt(permission.reputation) >= BigInt(permission.minimum_reputation)
+    BigInt(permission.reputation) >= BigInt(permission.minimum_reputation) &&
+    Boolean(permission.trained)
 }
 
 export async function authorizeWrite(client, actor, action, resource) {
