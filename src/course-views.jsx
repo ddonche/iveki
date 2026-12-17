@@ -1,5 +1,5 @@
 import React, { useContext } from 'react'
-import { Action, Badge, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Badge, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, Notice, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
@@ -445,8 +445,8 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
     <PageColumns aside={aside}>
       <div className="course-main-column">
         {hero}
-        {notice && <Panel className="ui-panel-inset privilege-feedback-pass" role="status"><p>{notice}</p></Panel>}
-        {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
+        {notice && <Notice>{notice}</Notice>}
+        {error && <Notice tone="error">{error}</Notice>}
 
         {course.status === 'draft' && canManage && (
           <Panel className="ui-panel-inset course-draft-banner">
@@ -741,8 +741,8 @@ export function CourseLessonPage({ actor, data, discussion = null, lessonItem = 
 
         {lessonItem && <ContentFlagStrip item={lessonItem} actor={actor} flagStates={flagStates} />}
 
-        {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
-        {notice && <Panel className="ui-panel-inset privilege-feedback-pass" role="status"><p>{notice}</p></Panel>}
+        {error && <Notice tone="error">{error}</Notice>}
+        {notice && <Notice>{notice}</Notice>}
 
         {lesson.repLocked ? (
           <Panel className="ui-panel-inset privilege-locked-notice">
@@ -967,7 +967,7 @@ export function CourseCreatePage({ error = null, values = {} }) {
   return <div className="container profile-page course-editor-page course-create-page">
     <p className="privilege-back-link"><a href="/courses">← {t('courses.title')}</a></p>
     <PageHeading title={t('courses.createCourse')} description={t('courses.createSubtitle')} />
-    {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
+    {error && <Notice tone="error">{error}</Notice>}
     <CourseDetailsForm course={course} action="/courses/new" submitLabel={t('courses.createDraftButton')} />
     <script src="/assets/portal-colors.js" defer />
   </div>
@@ -1198,8 +1198,8 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
       </div>}
     />
 
-    {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
-    {notice && <Panel className="ui-panel-inset privilege-feedback-pass" role="status"><p>{notice}</p></Panel>}
+    {error && <Notice tone="error">{error}</Notice>}
+    {notice && <Notice>{notice}</Notice>}
 
     <PageColumns rail={rail}>
       <div className="course-editor-main">

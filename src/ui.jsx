@@ -35,6 +35,11 @@ export function Panel({ as: Element = 'section', className, ...props }) {
   return <Element className={className ? `card ui-panel ${className}` : 'card ui-panel'} {...props} />
 }
 
+// Result of an action: an error (assertive) or a confirmation (polite). Use this instead of page-specific banners.
+export function Notice({ tone = 'success', className, children, ...props }) {
+  return <div className={`ui-notice is-${tone}${className ? ` ${className}` : ''}`} role={tone === 'error' ? 'alert' : 'status'} {...props}>{children}</div>
+}
+
 export function StatGrid({ stats }) {
   return <dl className="ui-stat-grid">
     {stats.map(({ label, value, accent }) => <div className="ui-stat-tile" data-accent={accent || undefined} key={label}>

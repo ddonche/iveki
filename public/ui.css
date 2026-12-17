@@ -3883,3 +3883,18 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
 .course-editor-page .course-outline-module.is-collapsed .course-quick-add-row { display: none; }
 .course-editor-page .course-outline-mix { border-top: 0; border-bottom: 1px solid var(--ui-border-light); padding: .75rem 1.25rem; }
 .course-editor-page .course-add-module-inline { border-top: 0; border-bottom: 1px solid var(--ui-border-light); }
+
+/* Notice: shared result banner for errors and confirmations */
+.ui-notice {
+  margin: 0 0 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--ui-border-light);
+  border-radius: var(--ui-control-radius);
+  font-size: .92rem;
+  line-height: 1.45;
+}
+.ui-notice.is-error { color: var(--ui-danger-ink); background: var(--ui-danger-bg); border-color: var(--ui-danger-border); }
+.ui-notice.is-success { color: var(--ui-success-ink); background: var(--ui-success-bg); border-color: var(--ui-success-border); }
+
+/* Course editor and create pages: breathing room under the header */
+.container.course-editor-page { padding-block: 1.375rem 4rem; }
