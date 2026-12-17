@@ -3,18 +3,27 @@ import express from 'express'
 import helmet from 'helmet'
 import { fileURLToPath } from 'node:url'
 import { accountSettings, authenticate, changePassword, changeProfile, closeSession, directoryProfiles, fail,
-  findAccountProfile, findProfile, hasPasswordAccounts, inputText, openSession, register, sessionAccount, suggestStarterUsername } from './accounts.js'
+  findAccountProfile, findProfile, hasPasswordAccounts, inputText, openSession, register, sessionAccount, suggestStarterUsername,
+  unsubscribeEmailByToken, updateAccountLocale, updateEmailPreferences } from './accounts.js'
 import { answerMarkStates, changeAnswerMark } from './answers.js'
 import { clearQuestionDuplicate, confirmQuestionDuplicate, disputeQuestionDuplicate, loadQuestionDuplicates, markQuestionDuplicate } from './duplicates.js'
 import { loadIssueResolutions, setIssueResolution } from './issues.js'
 import { accountPrivilegeSummary, changeReputationAward, listReputationHistory, reputationAwardStates } from './reputation.js'
+import { getPrivilegeLadder, privilegeTiersById, submitPrivilegeTraining } from './privileges.js'
+import { PrivilegesGuidePage, PrivilegeTrainingPage } from './privilege-views.jsx'
+import { allowedFlagOptions, concedeContentFlag, countModerationQueue, disputeContentFlag, fileContentFlag, flagSummariesForContent, listModerationQueue, loadFlagDiscussion, postFlagDiscussionMessage, reviewContentFlag, settleOverdueFlags, submitFlagFix } from './flags.js'
+import { FlagDiscussionPage, FlagDiscussionPanel, ModerationQueuePage } from './flag-views.jsx'
+import { findPrivilegeLessonHref } from './courses.js'
+import { registerCourseRoutes } from './course-routes.jsx'
 import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
-import { discardImage, getForumImage, getImage, maxImage, removePortalBanner, removePortalImage, removeProfileImage, saveForumImage, savePortalBanner, savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
+import { discardImage, getRecording, getForumImage, getImage, maxImage, maxRecordingBytes, recordingPath,
+  removePortalBanner, removePortalImage, removeProfileImage, saveRecording, saveRecordingPoster, saveForumImage, savePortalBanner,
+  savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
 import { forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail, loadSocialVideoPreview } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { choosePreview, externalUrl, discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
-import { can, hasOwnershipAccess } from './policy.js'
+import { can, hasOwnershipAccess, publicContent } from './policy.js'
 import { changePortalFollow, changePortalTrivia, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, portalSectionCounts, portalSidebarTabs, updatePortal } from './portals.js'
 import { listPortalActivity, portalActivityFilters } from './portal-activity.js'
 import { categoryHasTopics, createForumCategory, createForumSection, deleteForumCategory, deleteForumSection, findForumCategory,
@@ -26,15 +35,22 @@ import { changeInteraction, interactionPermissions, interactionStates, listBookm
 import { changeRepost, preparePostSharing } from './sharing.js'
 import { clearReadNotifications, countUnreadNotifications, dismissNotification, listNotifications, markNotificationsRead, openNotification, recentNotifications } from './notifications.js'
 import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, markRepliesRead, publishReply, replyActivity, replyOrder, replyWindow } from './replies.js'
-import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getPostsById, getProfileActivity, isFollowing, listMembers, listPeople, publishPost, searchPeople, searchPosts, suggestMentions } from './social.js'
-import { ContentActionPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
+import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getPostsById, getProfileActivity, isFollowing, listMembers, listPeople, memberSortOptions, publishPost, searchPeople, searchPosts, suggestMentions } from './social.js'
+import { ContentActionPage, EmailUnsubscribedPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
+import { configureMailer } from './email.js'
+import { defaultLocale, localeCookieName, normalizeLocale, resolveLocale } from './i18n.js'
 import { registerWikiRoutes } from './wiki-routes.jsx'
 import { memberMarksBalance } from './economy.js'
 import { registerEconomyRoutes } from './economy-routes.jsx'
+import { accountBadgeSummary, getTrackedAchievement, listAccountAchievements } from './achievements.js'
+import { findInvitationByCode, getGrowthPolicy, normalizeInviteCode } from './invitations.js'
+import { registerGrowthRoutes } from './growth-routes.jsx'
+import { ensureDefaultBookmarksNotebook, listNotebooks, notebookCountsForTargets, notebookPath } from './notebooks.js'
+import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
-import { contributorStats } from './wiki-contribute.js'
-import { searchWikiArticles } from './wiki.js'
+import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
+import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
 
 const authAge = 7 * 24 * 60 * 60 * 1000
 
@@ -78,6 +94,7 @@ function rateLimit(limit, interval, keyFor = req => req.ip) {
 }
 
 export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch }) {
+  configureMailer({ db, env, origin })
   const app = express()
   const oidc = createOidc(db, env, origin, oidcFetch)
   const superAdminId = env.IVEKI_SUPER_ADMIN_ID?.trim().toLowerCase()
@@ -100,7 +117,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     contentSecurityPolicy: { directives: {
       imgSrc: ["'self'", 'blob:', 'https://i.ytimg.com'], frameSrc: ['https://www.youtube.com', 'https://www.facebook.com',
         'https://www.instagram.com', 'https://www.tiktok.com', 'https://platform.twitter.com'],
-      scriptSrc: ["'self'"], styleSrc: ["'self'"],
+      scriptSrc: ["'self'"], styleSrc: ["'self'"], mediaSrc: ["'self'", 'blob:'],
       formAction: ["'self'"], upgradeInsecureRequests: secure ? [] : null,
     } },
   }))
@@ -116,10 +133,27 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return res.sendStatus(503)
     }
   })
+  if (secure) {
+    const canonicalHost = origin.hostname.toLowerCase()
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+      const host = req.hostname?.toLowerCase()
+      if (!host || host === canonicalHost || !host.includes('.') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return next()
+      return res.redirect(301, `${origin.origin}${req.originalUrl}`)
+    })
+  }
   app.get('/media/:id', async (req, res) => {
     const image = await getImage(db, store, req.params.id)
     if (!image) return res.sendStatus(404)
     res.set('Cache-Control', 'no-cache').type(image.mime).send(image.body)
+  })
+  app.post('/email/unsubscribe/:token', async (req, res) => {
+    const ok = await unsubscribeEmailByToken(db, req.params.token)
+    return res.status(ok ? 200 : 404).type('text').send(ok ? 'Unsubscribed' : 'Invalid link')
+  })
+  app.get('/email/unsubscribe/:token', async (req, res) => {
+    const ok = await unsubscribeEmailByToken(db, req.params.token)
+    return page(res, 'Email notifications', null, <EmailUnsubscribedPage ok={ok} />, ok ? 200 : 404)
   })
   app.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -133,20 +167,27 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   app.use('/p/:slug/forum', express.urlencoded({ extended: false, limit: '224kb' }))
   app.use(['/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/trivia/seed', express.urlencoded({ extended: false, limit: '4mb' }))
+  app.use('/courses', express.urlencoded({ extended: false, limit: '600kb' }))
   app.use(express.urlencoded({ extended: false, limit: '48kb' }))
   app.use(async (req, res, next) => {
     req.sessionToken = cookie(req, sessionName)
     const actor = await sessionAccount(db, req.sessionToken)
     if (actor && actor.id === superAdminId) actor.isSiteAdmin = true
     res.locals.actor = actor
+    res.locals.locale = resolveLocale({
+      accountLocale: actor?.locale,
+      cookieLocale: cookie(req, localeCookieName),
+    })
     res.locals.siteOrigin = origin.origin
-    if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !req.path.startsWith('/forum-images/') && !req.path.startsWith('/link-preview/') &&
+    if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !(req.path.endsWith('/flags') && req.query.partial === '1') && !/^\/(forum-images|audio-recordings|video-recordings)\//.test(req.path) && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions' && req.path !== '/notifications/recent' && req.path !== '/portals/sidebar') {
-      const [unread, post, portal, trivia] = await Promise.all([
-        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'), can(db, actor, 'trivia.create'),
+      const [unread, post, portal, trivia, flagOptions, modQueueCount] = await Promise.all([
+        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'), can(db, actor, 'trivia.create'), allowedFlagOptions(db, actor), countModerationQueue(db, actor),
       ])
       res.locals.unreadNotifications = unread
       res.locals.headerCreation = { post, portal, trivia }
+      res.locals.flagDialogOptions = flagOptions
+      res.locals.moderationQueueCount = modQueueCount
     }
     next()
   })
@@ -172,13 +213,42 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const id = await saveForumImage(db, store, res.locals.actor, req.params.mode, req.body, mime)
     return res.status(201).json({ url: forumImagePath(id) })
   })
-  app.get(['/link-preview/:id', '/link-preview/:id/image'], limitLinkPreviews, async (req, res) => {
-    const rawRevision = req.query.revision
-    if (rawRevision !== undefined && (typeof rawRevision !== 'string' || !/^[1-9]\d{0,8}$/.test(rawRevision))) {
-      return res.sendStatus(404)
+  for (const kind of ['audio', 'video']) {
+    const path = '/' + kind + '-recordings'
+    const raw = express.raw({ type: kind + '/*', limit: maxRecordingBytes[kind], inflate: false })
+    const read = async (req, res) => {
+      const poster = req.path.endsWith('/poster')
+      const media = await getRecording(db, store, req.params.id, res.locals.actor?.id, kind, { poster })
+      if (!media) return res.sendStatus(404)
+      res.type(media.mime)
+      if (poster) return res.send(media.body)
+
+      const range = req.range(media.body.length)
+      res.set('Accept-Ranges', 'bytes')
+      if (range === -1) return res.status(416).set('Content-Range', 'bytes */' + media.body.length).end()
+      if (range && range.type === 'bytes' && range.length === 1) {
+        const [{ start, end }] = range
+        return res.status(206).set('Content-Range', `bytes ${start}-${end}/${media.body.length}`).send(media.body.subarray(start, end + 1))
+      }
+      return res.send(media.body)
     }
-    const revision = rawRevision ? Number(rawRevision) : null
-    const source = await publicLinkPreview(db, req.params.id, origin.origin, revision)
+    app.get(path + '/:id', read)
+    app.post(path + '/:mode', member, limitMedia, raw, async (req, res) => {
+      const mime = req.get('content-type')?.split(';')[0]
+      const id = await saveRecording(db, store, res.locals.actor, kind, req.params.mode, req.body, mime, req.get('X-Iveki-Audio-Envelope'), req.get('X-Iveki-Media-Duration'))
+      return res.status(201).json({ id, url: recordingPath(id, kind) })
+    })
+    if (kind === 'video') {
+      app.get(path + '/:id/poster', read)
+      app.post(path + '/:id/poster', member, limitMedia, imageBody, async (req, res) => {
+        await saveRecordingPoster(db, store, res.locals.actor, req.params.id, req.body)
+        res.sendStatus(204)
+      })
+    }
+  }
+  app.get(['/link-preview/:id', '/link-preview/:id/image'], limitLinkPreviews, async (req, res) => {
+    if (req.query.revision !== undefined) return res.sendStatus(404)
+    const source = await publicLinkPreview(db, req.params.id, origin.origin, res.locals.actor?.id ?? null)
     if (!source || source.video) return res.sendStatus(404)
     const { preview, metadata } = source.provider
       ? await loadSocialVideoPreview(source) : { preview: source, metadata: await loadLinkPreview(source.href) }
@@ -186,7 +256,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const image = await loadLinkThumbnail(metadata?.image)
       return image ? res.type(image.type).send(image.bytes) : res.sendStatus(404)
     }
-    const thumbnail = metadata?.image ? `/link-preview/${req.params.id}/image${revision ? '?revision=' + revision : ''}` : undefined
+    const thumbnail = metadata?.image ? `/link-preview/${req.params.id}/image` : undefined
     res.vary('Accept')
     if (req.accepts(['json', 'html']) === 'html') {
       return renderContentFragment(res, <PostLinkPreview {...{ preview, metadata, thumbnail }} previewSource={source.href} />)
@@ -236,15 +306,20 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (!items.length) return
     const actor = res.locals.actor
     const activeIds = items.filter(item => !item.deleted_at).map(item => item.id)
-    const [states, permissions, reputationAwards] = await Promise.all([
+    const [states, permissions, reputationAwards, notebookCounts, flagStates] = await Promise.all([
       interactionStates(db, actor?.id, activeIds),
       interactionPermissions(db, actor),
       reputationAwardStates(db, actor, activeIds),
+      notebookCountsForTargets(db, activeIds, actor?.id ?? null),
+      flagSummariesForContent(db, activeIds, actor),
       loadIssueResolutions(db, items),
       loadQuestionDuplicates(db, items),
     ])
     res.locals.interactions = { states, permissions }
     res.locals.reputationAwards = reputationAwards
+    res.locals.notebookCounts = notebookCounts
+    res.locals.flagStates = flagStates
+    if (flagStates?.options) res.locals.flagDialogOptions = flagStates.options
   }
 
   async function prepareTrivia(res, items) {
@@ -271,29 +346,34 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     ])
   }
 
-  async function preparePostList(res, posts, { topics = [], replyEvents = [] } = {}) {
+  async function preparePostList(res, posts, { topics = [], replyEvents = [], articles = [] } = {}) {
     const discussions = [...posts, ...topics]
+    const replyTargets = [...discussions, ...articles]
     const [activity, canReply, sharing] = await Promise.all([
-      replyActivity(db, discussions.map(item => item.id)), can(db, res.locals.actor, 'discussion.reply'),
+      replyActivity(db, replyTargets.map(item => item.id)), can(db, res.locals.actor, 'discussion.reply'),
       preparePostSharing(db, res.locals.actor, posts.filter(item => !item.parent_article_id), origin.origin),
-      prepareInlineActions(res, { posts, topics }), prepareContentBodies(db, discussions, origin.origin),
-      prepareInteractions(res, [...discussions, ...replyEvents]), prepareTrivia(res, discussions),
+      prepareInlineActions(res, { posts, topics, replies: replyEvents }),
+      prepareContentBodies(db, [...discussions, ...replyEvents], origin.origin),
+      prepareInteractions(res, [...discussions, ...replyEvents, ...articles]),
+      prepareTrivia(res, discussions),
     ])
     res.locals.replyActions = { activity, canReply }
     res.locals.sharing = sharing
-    res.locals.forumEditor = discussions.length > 0
+    res.locals.forumEditor = replyTargets.length > 0
   }
 
   async function homeProgress(actor) {
-    const [settings, balance] = await Promise.all([
-      accountSettings(db, actor), memberMarksBalance(db, actor.id),
+    const [settings, balance, trackedAchievement] = await Promise.all([
+      accountSettings(db, actor), memberMarksBalance(db, actor.id), getTrackedAchievement(db, actor.id),
     ])
     const reputation = BigInt(settings.reputation)
-    const privileges = actor.isSiteAdmin ? [] : await accountPrivilegeSummary(db, actor.id, reputation)
-    const [nextPrivilege] = privileges
-      .filter(item => !item.unlocked && !item.restricted && item.minimumReputation !== null && item.minimumReputation > reputation)
+    const privileges = await accountPrivilegeSummary(db, actor.id, Number(reputation))
+    const readyPrivilege = privileges.find(item => item.readyForTraining)
+    const [upcomingPrivilege] = privileges
+      .filter(item => !item.unlocked && !item.restricted && item.minimumReputation !== null && item.minimumReputation > Number(reputation))
       .sort((a, b) => a.minimumReputation - b.minimumReputation)
-    return { reputation, points: BigInt(settings.points), balance, nextPrivilege }
+    const nextPrivilege = readyPrivilege ?? upcomingPrivilege
+    return { reputation, points: BigInt(settings.points), balance, nextPrivilege, trackedAchievement }
   }
 
   async function showFeed(req, res, mode) {
@@ -310,8 +390,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (canPost && res.locals.headerCreation?.trivia) res.locals.triviaStyles = true
     const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article')
     const topics = feed.items.filter(item => item.topic_id)
+    const articles = feed.items.filter(item => item.kind === 'article')
     await Promise.all([
-      posts.length || topics.length ? preparePostList(res, posts, { topics }) : null,
+      posts.length || topics.length || articles.length ? preparePostList(res, posts, { topics, articles }) : null,
       preparePortalActions(res, [...feed.items, ...sidebarPortals.items]),
     ])
     const title = ({ following: 'Following', portals: 'Portals' })[mode]
@@ -443,9 +524,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.vary('X-Iveki-Portal-Activity')
     if (req.params.slug !== portal.slug) return res.redirect(302, portalActivityPath(portal.slug, { before, filter }))
     const fragment = req.get('X-Iveki-Portal-Activity') === 'results'
-    const [activity, members] = await Promise.all([
+    const actor = res.locals.actor
+    const [activity, members, canCreateTopic, forumCategories, forumSections, questSuggestions, wikiMaintenance] = await Promise.all([
       listPortalActivity(db, portal.id, { before, filter }),
       fragment ? null : listPortalMembers(db, portal, { limit: 8 }),
+      fragment || !actor ? false : can(db, actor, 'topic.create'),
+      fragment || !actor ? [] : listForumCategories(db, portal.id),
+      fragment || !actor ? [] : listForumSections(db, portal.id),
+      fragment || !portal.wiki_enabled ? [] : quickPlaySuggestions(db, { portal, accountId: actor?.id ?? null }),
+      fragment || !portal.wiki_enabled ? null : wikiMaintenanceCounts(db, portal),
     ])
     const topics = activity.items.filter(item => item.kind === 'topic')
     const triviaPosts = await getPostsById(db, activity.items.filter(item => item.kind === 'trivia').map(item => item.id))
@@ -458,13 +545,19 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     await preparePostList(res, [...topics.filter(item => item.parent_article_id), ...triviaPosts], {
       topics: topics.filter(item => !item.parent_article_id),
       replyEvents: activity.items.filter(item => item.kind === 'reply'),
+      articles: activity.items.filter(item => item.kind === 'article'),
     })
     if (fragment) return renderContentFragment(res, <PortalActivityResults {...{ portal, activity, filter }} />)
+    const showComposer = Boolean(canCreateTopic && forumCategories.length > 0)
+    if (showComposer) res.locals.forumStyles = true
     res.locals.forumEditor = true
     res.locals.triviaStyles = portal.trivia_enabled
     res.locals.canonicalUrl = new URL(portalPath(portal.slug), origin).href
-    return page(res, portalReference(portal.slug), res.locals.actor, <PortalPage {...{ portal, activity, filter, filters, members }}
-      memberCount={res.locals.portalHeader.memberCount} />)
+    return page(res, portalReference(portal.slug), actor, <PortalPage {...{
+      portal, activity, filter, filters, members, actor,
+      portalQuests: portal.wiki_enabled ? { suggestions: questSuggestions, maintenance: wikiMaintenance } : null,
+      composer: showComposer ? { categories: forumCategories, sections: forumSections } : null,
+    }} memberCount={res.locals.portalHeader.memberCount} />)
   })
 
   app.get('/p/:slug/members', async (req, res) => {
@@ -667,6 +760,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const selected = inputText(draft.category)
     try {
       const topic = await publishForumTopic(db, actor, portal, selected, draft, origin.origin)
+      const returnTo = inputText(draft.returnTo)
+      if (returnTo === portalPath(portal.slug)) return res.redirect(303, returnTo)
       return res.redirect(303, discussionPath({ portal_slug: portal.slug, ...topic }))
     } catch (error) {
       if (error.field) return showTopicForm(res, portal, selected, { draft, error })
@@ -733,7 +828,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       searchWikiArticles(db, query), searchPosts(db, query), searchPeople(db, query),
     ])
     await Promise.all([
-      posts.length ? preparePostList(res, posts) : null,
+      posts.length || articles.length ? preparePostList(res, posts, { articles }) : null,
       preparePortalActions(res, articles),
     ])
     res.locals.searchQuery = query
@@ -743,19 +838,21 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const actor = res.locals.actor
     const view = ['following', 'new'].includes(req.query.view) ? req.query.view : 'all'
     if (view === 'following' && !actor) return res.redirect(303, '/login')
+    const rawSort = typeof req.query.sort === 'string' ? req.query.sort : ''
+    const sort = memberSortOptions.includes(rawSort) ? rawSort : (view === 'new' ? 'joined_desc' : 'name')
     const query = inputText(req.query.q).slice(0, 81)
     const [members, follow, unfollow] = await Promise.all([
-      listMembers(db, { query, view, after: req.query.after, accountId: actor?.id }),
+      listMembers(db, { query, view, sort, after: req.query.after, accountId: actor?.id }),
       can(db, actor, 'follow.create'), can(db, actor, 'follow.remove'),
     ])
     const ids = members.items.map(({ account_id }) => account_id)
     const profiles = await directoryProfiles(db, ids)
-    const cards = members.items.flatMap(({ account_id, following }) => {
+    const cards = members.items.flatMap(({ account_id, following, metric_value }) => {
       const profile = profiles.get(account_id)
-      return profile ? [{ profile, follows: following }] : []
+      return profile ? [{ profile, follows: following, metricValue: metric_value }] : []
     })
     return page(res, 'Members', actor,
-      <MembersDirectory {...{ actor, cards, query, view, follow, unfollow }}
+      <MembersDirectory {...{ actor, cards, query, view, sort, follow, unfollow }}
         after={members.after} returnTo={req.originalUrl} />)
   })
   app.get('/mentions/suggestions', member, async (req, res) => res.json(await suggestMentions(db, req.query.q)))
@@ -786,9 +883,25 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   })
   const postRoute = '/post/:id'
   const topicRoute = `${forum}/:category/topic/:id`
+  const articleRoute = '/article/:id'
 
   async function discussionAt(req) {
     const { id, slug, category } = req.params
+    if (req.path.startsWith('/article/')) {
+      if (!uuidPattern.test(id)) throw fail(404, 'That article could not be found.')
+      const { rows: [article] } = await db.query(`SELECT c.id, c.author_id AS account_id, c.owner_id, c.created_at,
+          a.slug, a.address_scope, r.title, r.body,
+          p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id
+        FROM iveki.wiki_articles a
+        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+        JOIN iveki.profiles p ON p.account_id = c.author_id
+        LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
+        LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
+        WHERE a.content_id = $1`, [id.toLowerCase()])
+      if (!article) throw fail(404, 'That article could not be found.')
+      return { item: article, kind: 'article', path: `/article/${article.id}` }
+    }
     const kind = category ? 'topic' : 'post'
     const item = category ? await getForumTopic(db, id, slug) : await getPost(db, id)
     if (!item) throw fail(404, `That ${kind} could not be found.`)
@@ -853,14 +966,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
     const question = item.designation === 'question'
-    const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
+    const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || kind === 'article' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
       question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
       question && can(db, actor, 'answer.mark'),
       !fragment && item.designation === 'issue' && hasOwnershipAccess(actor, item.account_id) && can(db, actor, 'issue.resolve'),
       !fragment && question && can(db, actor, 'question.duplicate'),
-      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : { posts: [item], replies }),
-      prepareContentBodies(db, [item, ...replies], origin.origin),
-      prepareInteractions(res, [item, ...replies]), !fragment && prepareTrivia(res, [item])])
+      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : { posts: [item], replies }),
+      prepareContentBodies(db, kind === 'article' ? replies : [item, ...replies], origin.origin),
+      prepareInteractions(res, [item, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }
     const duplicateLocked = item.duplicate?.status === 'locked'
@@ -954,9 +1067,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return showDiscussion(req, res, { root, duplicateError: { kind: 'dispute', message: error.message, values: req.body } })
     }
   })
-  app.get([`${postRoute}/replies`, `${topicRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
+  app.get([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
   app.get(`${postRoute}/reply/:replyId`, (req, res) => showDiscussion(req, res))
-  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`], member, async (req, res) => {
+  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`, `${articleRoute}/replies/read`], member, async (req, res) => {
     const { item } = await discussionAt(req)
     await markRepliesRead(db, item.id, res.locals.actor.id, req.body?.reply)
     return res.sendStatus(204)
@@ -993,7 +1106,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (req.body.source === 'profile') return res.redirect(303, profilePath(res.locals.actor.username ?? res.locals.actor.id))
     return res.redirect(303, postPath(req.params.id.toLowerCase()))
   })
-  app.post([`${postRoute}/replies`, `${topicRoute}/replies`], member, async (req, res) => {
+  app.post([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`], member, async (req, res) => {
     const root = await discussionAt(req)
     const input = req.body ?? {}
     const order = replyOrder(input.order)
@@ -1001,6 +1114,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     try {
       const id = await publishReply(db, res.locals.actor, { id: root.item.id, kind: root.kind }, input, origin.origin)
       if (json) return res.status(201).json({ id })
+      if (root.kind === 'article') return res.redirect(303, `${wikiArticlePath(root.item)}#reply-${id}`)
       const query = order === 'oldest' ? '' : `?order=${order}`
       return res.redirect(303, `${root.path}${query}#reply-${id}`)
     } catch (error) {
@@ -1011,7 +1125,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         body: typeof input.body === 'string' ? input.body : '',
         richBody: input.richBody,
         citations: input.citations,
-        images: input.images, hidePreview: input.hidePreview,
+        images: input.images, recordingId: input.recordingId ?? input.audioRecording, recordingKind: input.recordingKind, hidePreview: input.hidePreview,
         message: error.message,
       } })
     }
@@ -1043,7 +1157,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const trivia = await db.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [item.id])
       if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
     }
-    if (root.kind === 'post' && operation === 'edit') await loadPostMedia(db, [item])
+    if (kind !== 'topic' && operation === 'edit') await loadPostMedia(db, [item])
     await prepareDiscussionPortal(res, root.item)
     const forum = root.kind === 'topic' || Boolean(item.parent_article_id)
     res.locals.forumEditor = (forum || kind === 'reply') && operation === 'edit'
@@ -1054,12 +1168,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   }
 
   for (const operation of ['edit', 'delete']) {
-    const paths = [postRoute, topicRoute].flatMap(route => [`${route}/${operation}`, `${route}/reply/:replyId/${operation}`])
+    const paths = [
+      ...[postRoute, topicRoute].flatMap(route => [`${route}/${operation}`, `${route}/reply/:replyId/${operation}`]),
+      `${articleRoute}/reply/:replyId/${operation}`,
+    ]
     app.get(paths, member, (req, res) => showContentAction(req, res, operation))
     app.post(paths, member, async (req, res) => {
       const { id, replyId } = req.params
-      const root = req.params.category ? await discussionAt(req) : null
-      const path = root?.path ?? postPath(id)
+      const root = (req.params.category || req.path.startsWith('/article/')) ? await discussionAt(req) : null
+      const path = root?.kind === 'article' ? wikiArticlePath(root.item) : (root?.path ?? postPath(id))
       const json = req.get('accept') === 'application/json'
       const article = !json && !root && !replyId && operation === 'delete' && (await getPost(db, id))?.wiki_article
       try {
@@ -1128,24 +1245,57 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
   })
 
-  app.get('/saved', member, async (req, res) => {
-    const saved = await listBookmarks(db, res.locals.actor.id, req.query.before)
-    await Promise.all([prepareContentBodies(db, saved.items, origin.origin), prepareInteractions(res, saved.items)])
-    return page(res, 'Saved', res.locals.actor, <Saved {...saved} />)
+  app.get('/saved', member, async (_req, res) => {
+    const actor = res.locals.actor
+    const nb = await ensureDefaultBookmarksNotebook(db, actor.id)
+    if (nb) return res.redirect(302, notebookPath(actor.username ?? actor.id, nb.slug))
+    return res.redirect(302, '/notebooks?view=mine')
   })
 
-  function showSignIn(req, res, registration, error) {
+  async function showSignIn(req, res, registration, error) {
     if (res.locals.actor) return res.redirect(303, '/')
+    const inviteCode = registration ? normalizeInviteCode(req.body?.inviteCode ?? req.query.invite ?? '') : ''
+    const [growthPolicy, invitation] = registration
+      ? await Promise.all([
+        getGrowthPolicy(db),
+        inviteCode ? findInvitationByCode(db, inviteCode) : null,
+      ])
+      : [null, null]
+    const validInvitation = invitation && !invitation.accepted_by && !invitation.revoked_at ? invitation : null
     const values = {
       username: inputText(req.body?.username).slice(0, 30),
       displayName: inputText(req.body?.displayName).slice(0, 80),
+      inviteCode,
     }
+    const requestSubmitted = registration && req.query.requested === '1'
+    const requestError = registration ? inputText(req.query.requestError).slice(0, 200) : ''
     return page(res, registration ? 'Join Iveki' : 'Sign in', null,
-      <SignIn registration={registration} values={values} error={error?.message} />,
+      <SignIn registration={registration} values={values} error={error?.message}
+        growthPolicy={growthPolicy} invitation={validInvitation}
+        requestSubmitted={requestSubmitted} requestError={requestError} />,
       error?.status ?? 200)
   }
 
-  app.get('/register', (req, res) => oidc ? res.redirect(303, '/auth/oidc') : showSignIn(req, res, true))
+  app.get('/register', async (req, res) => {
+    if (!oidc) return showSignIn(req, res, true)
+    if (res.locals.actor) return res.redirect(303, '/')
+    const inviteCode = normalizeInviteCode(req.query.invite ?? '')
+    if (!inviteCode) return res.redirect(303, '/auth/oidc')
+    const [growthPolicy, invitation, legacy] = await Promise.all([
+      getGrowthPolicy(db),
+      findInvitationByCode(db, inviteCode),
+      hasPasswordAccounts(db),
+    ])
+    const validInvitation = invitation && !invitation.accepted_by && !invitation.revoked_at ? invitation : null
+    const inviteError = !invitation || invitation.revoked_at
+      ? 'That invitation code is invalid or has been revoked.'
+      : invitation.accepted_by
+        ? 'That invitation code has already been used.'
+        : null
+    return page(res, 'Join Iveki', null,
+      <SsoSignIn label={oidc.label} legacy={legacy} registration
+        growthPolicy={growthPolicy} invitation={validInvitation} inviteError={inviteError} />)
+  })
   app.get('/login', async (req, res) => {
     if (!oidc) return showSignIn(req, res, false)
     if (res.locals.actor) return res.redirect(303, '/')
@@ -1184,9 +1334,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   })
 
   if (oidc) {
-    app.get('/auth/oidc', limitAuth, async (_req, res) => {
+    app.get('/auth/oidc', limitAuth, async (req, res) => {
       if (res.locals.actor) return res.redirect(303, '/')
-      const { state, url } = await oidc.begin()
+      const inviteCode = normalizeInviteCode(req.query.invite ?? '')
+      const { state, url } = await oidc.begin({ inviteCode })
       res.cookie(stateName, state, { ...cookieOptions, maxAge: 10 * 60 * 1000 })
       res.redirect(303, url)
     })
@@ -1209,19 +1360,36 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const actor = res.locals.actor
     const isReputation = direction === 'reputation'
     const isContributions = direction === 'contributions'
-    const [items, follows, canEdit, postCount, settings, canPost, portals, repHistory, contribStats, playerTrivia] = await Promise.all([
-      (isReputation || isContributions) ? [] : direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
+    const isAchievements = direction === 'achievements'
+    const [items, follows, canEdit, postCount, settings, canPost, portals, notebooks, repHistory, contribStats, playerTrivia, badgeOrAch] = await Promise.all([
+      (isReputation || isContributions || isAchievements) ? [] : direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
       isFollowing(db, actor, profile), can(db, actor, 'profile.update', { accountId: profile.id }),
       countProfilePosts(db, profile.id), accountSettings(db, profile),
       !direction && actor?.id === profile.id && can(db, actor, 'post.create'),
       memberPortals(db, profile.id),
+      listNotebooks(db, actor?.id ?? null, { ownerId: profile.id, limit: 3 }),
       isReputation ? listReputationHistory(db, profile.id) : null,
       isContributions ? contributorStats(db, profile.id) : null,
       triviaStats(db, profile.id),
+      isAchievements ? listAccountAchievements(db, profile.id) : accountBadgeSummary(db, profile.id),
     ])
-    const privileges = isReputation ? await accountPrivilegeSummary(db, profile.id, settings.reputation) : null
+    const achievementsData = isAchievements ? badgeOrAch : null
+    const badgeSummary = isAchievements
+      ? {
+          featured: badgeOrAch.badges.find(b => b.slug === badgeOrAch.featuredSlug) ?? null,
+          featuredSlug: badgeOrAch.featuredSlug,
+          counts: badgeOrAch.counts,
+          badges: badgeOrAch.badges,
+        }
+      : badgeOrAch
+    const ownProfile = actor?.id === profile.id
+    const ladder = isReputation
+      ? await getPrivilegeLadder(db, { id: profile.id, isSiteAdmin: Boolean(ownProfile && actor?.isSiteAdmin) }, settings.reputation)
+      : null
+    const privileges = isReputation ? await accountPrivilegeSummary(db, profile.id, settings.reputation, { isSiteAdmin: Boolean(ownProfile && actor?.isSiteAdmin) }) : null
     const canFollow = actor?.id !== profile.id &&
       await can(db, actor, follows ? 'follow.remove' : 'follow.create')
+    const sidebarPortalRefs = portals.map(p => ({ portal_id: p.id, creator_id: p.owner_id }))
     if (!direction) {
       res.locals.canonicalUrl = new URL(profilePath(profile.username ?? profile.id), origin).href
       res.locals.ownTimeline = actor?.id === profile.id
@@ -1229,21 +1397,189 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const posts = items.items.filter(item =>
         (item.kind === 'topic' && item.parent_article_id) || (!item.kind && !item.portal_id))
       const replyEvents = items.items.filter(item => item.kind === 'reply')
+      const articles = items.items.filter(item => item.kind === 'article')
       res.locals.forumStyles = topics.length > 0 || replyEvents.length > 0 || posts.some(item => item.parent_article_id)
-      await Promise.all([preparePostList(res, posts, { topics, replyEvents }), preparePortalActions(res, items.items)])
+      await Promise.all([
+        preparePostList(res, posts, { topics, replyEvents, articles }),
+        preparePortalActions(res, [...items.items, ...sidebarPortalRefs]),
+      ])
+    } else if (sidebarPortalRefs.length) {
+      await preparePortalActions(res, sidebarPortalRefs)
     }
+    const achievementsNotice = isAchievements
+      ? (req.query.featured ? 'Updated the featured badge displayed on your profile.'
+        : req.query.tracked ? 'Pinned to your Home progress card.' : null)
+      : null
     res.locals.triviaStyles = true
+    res.locals.triviaPortalColors = true
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
       canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}
-      repHistory={repHistory} privileges={privileges} contribStats={contribStats} playerTrivia={playerTrivia} />)
+      notebooks={notebooks}
+      repHistory={repHistory} privileges={privileges} ladder={ladder} contribStats={contribStats} playerTrivia={playerTrivia}
+      badgeSummary={badgeSummary} achievementsData={achievementsData} achievementsNotice={achievementsNotice} />)
   }
 
   app.get('/u/:address', (req, res) => showProfile(req, res))
   app.get('/u/:address/followers', (req, res) => showProfile(req, res, 'followers'))
   app.get('/u/:address/following', (req, res) => showProfile(req, res, 'following'))
   app.get('/u/:address/reputation', (req, res) => showProfile(req, res, 'reputation'))
+
+  app.get('/privileges', async (req, res) => {
+    const actor = res.locals.actor
+    const ladder = await getPrivilegeLadder(db, actor)
+    return page(res, 'Privileges & Civic Ladder', actor,
+      <div className="container"><PrivilegesGuidePage actor={actor} ladder={ladder} /></div>)
+  })
+
+  app.post('/content/:id/flags', member, async (req, res) => {
+    const actor = res.locals.actor
+    const json = req.accepts(['html', 'json']) === 'json'
+    try {
+      const result = await fileContentFlag(db, actor, req.params.id, req.body ?? {})
+      if (json) return res.status(result.duplicate ? 200 : 201).json({ ok: true, ...result })
+      return res.redirect(303, `/content/${req.params.id}/flags`)
+    } catch (error) {
+      if (json) return res.status(error.status ?? 400).json({ ok: false, error: error.message })
+      throw error
+    }
+  })
+
+  app.get('/content/:id/flags', member, async (req, res) => {
+    const actor = res.locals.actor
+    const data = await loadFlagDiscussion(db, actor, req.params.id)
+    if (req.query.partial === '1') {
+      return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline />)
+    }
+    if (data.reviewItem) {
+      await prepareContentBodies(db, [data.reviewItem], origin.origin)
+    }
+    res.locals.forumStyles = true
+    return page(res, 'Moderator discussion', actor, <FlagDiscussionPage data={data} actor={actor} />)
+  })
+
+  app.post('/content/:id/flags/messages', member, async (req, res) => {
+    const actor = res.locals.actor
+    try {
+      await postFlagDiscussionMessage(db, actor, req.params.id, req.body?.body)
+      const data = await loadFlagDiscussion(db, actor, req.params.id)
+      if (req.headers['x-flag-partial'] === '1') {
+        return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline />)
+      }
+      return res.redirect(303, `/content/${req.params.id}/flags`)
+    } catch (error) {
+      const data = await loadFlagDiscussion(db, actor, req.params.id)
+      if (req.headers['x-flag-partial'] === '1') {
+        return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline error={error.message} />)
+      }
+      if (data.reviewItem) {
+        await prepareContentBodies(db, [data.reviewItem], origin.origin)
+      }
+      res.locals.forumStyles = true
+      return page(res, 'Moderator discussion', actor,
+        <FlagDiscussionPage data={data} actor={actor} error={error.message} />, error.status ?? 400)
+    }
+  })
+
+  app.post('/flags/:flagId/fix', member, async (req, res) => {
+    const actor = res.locals.actor
+    const { contentId } = await submitFlagFix(db, actor, req.params.flagId, req.body?.note)
+    if (req.headers['x-flag-partial'] === '1') {
+      const data = await loadFlagDiscussion(db, actor, contentId)
+      return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline />)
+    }
+    return res.redirect(303, `/content/${contentId}/flags`)
+  })
+
+  app.post('/flags/:flagId/dispute', member, async (req, res) => {
+    const actor = res.locals.actor
+    try {
+      const { contentId } = await disputeContentFlag(db, actor, req.params.flagId, req.body?.reason)
+      if (req.headers['x-flag-partial'] === '1') {
+        const data = await loadFlagDiscussion(db, actor, contentId)
+        return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline />)
+      }
+      return res.redirect(303, `/content/${contentId}/flags`)
+    } catch (error) {
+      if (req.headers['x-flag-partial'] === '1') {
+        return res.status(error.status ?? 400).type('text/plain').send(error.message)
+      }
+      throw error
+    }
+  })
+
+  app.post('/flags/:flagId/concede', member, async (req, res) => {
+    const actor = res.locals.actor
+    try {
+      const { contentId } = await concedeContentFlag(db, actor, req.params.flagId, req.body?.publicNote)
+      if (req.headers['x-flag-partial'] === '1') {
+        const data = await loadFlagDiscussion(db, actor, contentId)
+        return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline />)
+      }
+      return res.redirect(303, `/content/${contentId}/flags`)
+    } catch (error) {
+      if (req.headers['x-flag-partial'] === '1') {
+        return res.status(error.status ?? 400).type('text/plain').send(error.message)
+      }
+      throw error
+    }
+  })
+
+  app.post('/flags/:flagId/review', member, async (req, res) => {
+    const actor = res.locals.actor
+    const { contentId } = await reviewContentFlag(db, actor, req.params.flagId, req.body?.decision, req.body?.note, req.body?.publicNote)
+    if (req.headers['x-flag-partial'] === '1') {
+      const data = await loadFlagDiscussion(db, actor, contentId)
+      return renderContentFragment(res, <FlagDiscussionPanel data={data} actor={actor} inline />)
+    }
+    return res.redirect(303, `/content/${contentId}/flags`)
+  })
+
+  app.get('/moderation/flags', member, async (req, res) => {
+    const actor = res.locals.actor
+    const filter = ['harm', 'fixes', 'disputed', 'open'].includes(req.query.filter) ? req.query.filter : 'all'
+    const items = await listModerationQueue(db, actor, filter)
+    return page(res, 'Flag Review Queue', actor, <ModerationQueuePage items={items} filter={filter} />)
+  })
+
+  app.get('/privileges/training/:tierId', async (req, res) => {
+    const tier = privilegeTiersById.get(req.params.tierId)
+    if (!tier) return page(res, 'Not found', res.locals.actor, <ErrorPage message="That privilege training module could not be found." />, 404)
+    const lessonHref = await findPrivilegeLessonHref(db, tier.id)
+    return res.redirect(302, lessonHref)
+  })
+
+  registerCourseRoutes(app, { db, member, origin, prepareInlineActions, prepareContentBodies, prepareInteractions })
+
+  app.post('/privileges/training/:tierId', member, async (req, res) => {
+    const actor = res.locals.actor
+    const tier = privilegeTiersById.get(req.params.tierId)
+    if (!tier) return page(res, 'Not found', actor, <ErrorPage message="That privilege training module could not be found." />, 404)
+    const submittedAnswers = {}
+    for (const q of tier.questions) {
+      if (req.body?.[`q_${q.id}`] !== undefined) submittedAnswers[q.id] = req.body[`q_${q.id}`]
+    }
+    try {
+      const result = await submitPrivilegeTraining(db, actor, tier.id, submittedAnswers)
+      const ladder = await getPrivilegeLadder(db, actor)
+      const ladderTier = ladder.tiers.find(item => item.id === tier.id)
+      return page(res, `${tier.name} Training`, actor,
+        <div className="container">
+          <PrivilegeTrainingPage actor={actor} tier={tier} ladderTier={ladderTier} reputation={ladder.reputation}
+            result={result} submittedAnswers={submittedAnswers} />
+        </div>)
+    } catch (error) {
+      const ladder = await getPrivilegeLadder(db, actor)
+      const ladderTier = ladder.tiers.find(item => item.id === tier.id)
+      return page(res, `${tier.name} Training`, actor,
+        <div className="container">
+          <PrivilegeTrainingPage actor={actor} tier={tier} ladderTier={ladderTier} reputation={ladder.reputation}
+            submittedAnswers={submittedAnswers} error={error.message} />
+        </div>, error.status ?? 400)
+    }
+  })
   app.get('/u/:address/contributions', (req, res) => showProfile(req, res, 'contributions'))
+  app.get('/u/:address/achievements', (req, res) => showProfile(req, res, 'achievements'))
 
   app.get('/profiles/preview/:address', async (req, res) => {
     const profile = await findProfile(db, req.params.address)
@@ -1303,7 +1639,13 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   app.post('/notifications/:id/open', member, async (req, res) => {
     const item = await openNotification(db, res.locals.actor.id, req.params.id)
     if (!item) return res.redirect(303, '/notifications')
+    if (item.flag_content_id) return res.redirect(303, `/content/${item.flag_content_id}/flags`)
+    if (item.invitation_event === 'activated') return res.redirect(303, '/invitations')
     const target = item.mention_id ?? item.reply_id
+    if (item.course_slug && item.lesson_slug) {
+      const lessonBase = `/courses/${encodeURIComponent(item.course_slug)}/lessons/${encodeURIComponent(item.lesson_slug)}`
+      return res.redirect(303, target ? `${lessonBase}?reply=${target}#reply-${target}` : lessonBase)
+    }
     const path = target ? discussionPath({ ...item, id: target }) : profilePath(item.actor_id)
     const destination = item.discussion_id ? discussionReplyPath(path, target) : path
     return res.redirect(303, destination)
@@ -1313,7 +1655,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return res.redirect(303, '/notifications')
   })
 
-  async function showSettings(res, { draft, error } = {}) {
+  async function showSettings(res, { draft, error, emailDraft, emailError, savedNotice } = {}) {
     const actor = res.locals.actor
     const resource = { accountId: actor.id }
     const [profile, settings, canEdit, canChangePassword] = await Promise.all([
@@ -1322,11 +1664,48 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     ])
     const accountUrl = settings.identity_issuers.includes(sheriffIssuer) ? sheriffAccountUrl : undefined
     return page(res, 'Settings', actor, <Settings profile={profile} settings={settings}
-      canEdit={canEdit} canChangePassword={canChangePassword} accountUrl={accountUrl} draft={draft} error={error} />,
-      error?.status ?? 200)
+      canEdit={canEdit} canChangePassword={canChangePassword} accountUrl={accountUrl}
+      draft={draft} error={error} emailDraft={emailDraft} emailError={emailError} savedNotice={savedNotice} />,
+      (error ?? emailError)?.status ?? 200)
   }
 
-  app.get('/settings', member, (_req, res) => showSettings(res))
+  app.post('/locale', async (req, res) => {
+    const nextLocale = normalizeLocale(req.body?.locale) ?? defaultLocale
+    res.cookie(localeCookieName, nextLocale, {
+      httpOnly: false,
+      secure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 365 * 24 * 60 * 60 * 1000,
+    })
+    if (res.locals.actor) {
+      await updateAccountLocale(db, res.locals.actor.id, nextLocale)
+    }
+    const returnTo = inputText(req.body?.returnTo)
+    const target = returnTo.startsWith('/') && !returnTo.startsWith('//') && URL.parse(returnTo, origin)
+    if (target?.origin === origin.origin) {
+      return res.redirect(303, target.pathname + target.search + target.hash)
+    }
+    return res.redirect(303, '/')
+  })
+
+  app.get('/settings', member, (req, res) => showSettings(res, {
+    savedNotice: req.query.saved === 'email'
+      ? 'email'
+      : req.query.saved === 'language'
+        ? 'language'
+        : null,
+  }))
+  app.post('/settings/email', member, async (req, res) => {
+    const emailDraft = req.body ?? {}
+    try {
+      await updateEmailPreferences(db, res.locals.actor, emailDraft)
+      return res.redirect(303, '/settings?saved=email#email-notifications')
+    } catch (emailError) {
+      if (emailError.field) return showSettings(res, { emailDraft, emailError })
+      throw emailError
+    }
+  })
   app.get('/settings/profile', member, (_req, res) => res.redirect(302, '/settings'))
   app.get('/settings/profile/username-suggestion', member, async (req, res) => {
     const actor = res.locals.actor
@@ -1368,6 +1747,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
 
   registerWikiRoutes(app, { db, member, origin, portalAt, preparePortalHeader, preparePostList })
   registerEconomyRoutes(app, { db, member, siteAdmin })
+  registerGrowthRoutes(app, { db, member, siteAdmin, origin })
+  registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })
   registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {

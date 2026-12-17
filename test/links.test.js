@@ -40,6 +40,7 @@ test('normalizes Facebook video URLs and recognizes an official player snippet',
   const embed = new URL(facebookEmbedUrl(href, 267))
   assert.equal(embed.origin + embed.pathname, 'https://www.facebook.com/plugins/video.php')
   assert.equal(embed.searchParams.get('href'), href)
+  assert.equal(embed.searchParams.get('autoplay'), 'true')
   assert.equal(embed.searchParams.get('width'), '267')
   assert.equal(embed.searchParams.get('height'), '475')
   for (const url of ['https://facebook.com.example/reel/123', 'https://facebook.com:8443/reel/123', 'https://facebook.com/some-page']) {

@@ -334,7 +334,9 @@ function mountEditor(wrapper) {
     const savingDraft = event.submitter?.name === 'wikiAction' && event.submitter.value === 'save-draft'
     let message = ''
     if (handlingImage) message = 'Wait for the image to finish processing.'
-    else if (editor.isEmpty && !savingDraft) message = 'Write a message or add an image.'
+    else if (editor.isEmpty && !savingDraft && !form.elements.namedItem('recordingId')?.value && !form.elements.namedItem('videoUrl')?.value?.trim()) {
+      message = wrapper.querySelector('[data-media-recorder]') ? 'Write a message or attach media.' : 'Write a message or add an image.'
+    }
     else if (!rich) message = `Use up to ${limits.images} images and the formatting in the toolbar.`
     else if (forumDocumentText(rich.document).trim().length > limits.text) message = `Use up to ${limits.text.toLocaleString('en-US')} characters.`
     if (!message) return

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
+import { syncAccountAchievements } from './achievements.js'
+import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
 import { documentLimits, forumLink, parseForumDocument } from './forum-document.js'
 import { articlePatterns, uuidPattern, wikiArticlePath } from './links.js'
@@ -57,6 +59,17 @@ export const contributionModes = {
     midWordThreshold: 100,
     longBasePoints: 20,
     longWordThreshold: 200,
+    sourceBonus: 0,
+    enabled: true,
+  },
+  trivia: {
+    id: 'trivia',
+    questTitle: 'Trivia Writer',
+    label: 'Write trivia',
+    shortLabel: 'Trivia question',
+    icon: 'question',
+    description: 'Create a trivia question to challenge fellow learners.',
+    basePoints: 1,
     sourceBonus: 0,
     enabled: true,
   },
@@ -220,6 +233,7 @@ export async function contributorStats(db, accountId) {
       infoboxFields: 0,
       introductions: 0,
       sections: 0,
+      triviaQuestions: 0,
       references: 0,
       verifications: 0,
       images: 0,
@@ -232,7 +246,7 @@ export async function contributorStats(db, accountId) {
       byCategory: [],
     }
   }
-  const [{ rows: [totals] }, { rows: byCategory }, { rows: dayRows }, marksBalanceMilli] = await Promise.all([
+  const [{ rows: [totals] }, { rows: [triviaTotals] }, { rows: byCategory }, { rows: dayRows }, marksBalanceMilli] = await Promise.all([
     db.query(`SELECT
         COALESCE(sum(points), 0)::int AS points,
         count(*) FILTER (WHERE action = 'submit')::int AS total,
@@ -248,6 +262,14 @@ export async function contributorStats(db, accountId) {
         count(*) FILTER (WHERE action = 'submit' AND (created_at AT TIME ZONE 'UTC')::date = (now() AT TIME ZONE 'UTC')::date)::int AS today_utc_count
       FROM iveki.wiki_contributions
       WHERE account_id = $1`, [accountId]),
+    db.query(`SELECT
+        count(*)::int AS total,
+        COALESCE(sum(q.points), 0)::int AS points,
+        count(*) FILTER (WHERE c.created_at >= now() - interval '24 hours')::int AS today_count,
+        count(*) FILTER (WHERE (c.created_at AT TIME ZONE 'UTC')::date = (now() AT TIME ZONE 'UTC')::date)::int AS today_utc_count
+      FROM iveki.trivia_questions q
+      JOIN iveki.content c ON c.id = q.content_id
+      WHERE c.author_id = $1 AND q.points > 0`, [accountId]),
     db.query(`SELECT cat.id, cat.slug, cat.name,
         count(*)::int AS total,
         COALESCE(sum(wc.points), 0)::int AS points
@@ -257,193 +279,145 @@ export async function contributorStats(db, accountId) {
       GROUP BY cat.id, cat.slug, cat.name
       ORDER BY total DESC, lower(cat.name) ASC
       LIMIT 6`, [accountId]),
-    db.query(`SELECT DISTINCT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
-      FROM iveki.wiki_contributions
-      WHERE account_id = $1 AND action = 'submit' AND created_at >= now() - interval '365 days'
+    db.query(`SELECT DISTINCT day FROM (
+        SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+        FROM iveki.wiki_contributions
+        WHERE account_id = $1 AND action = 'submit' AND created_at >= now() - interval '365 days'
+        UNION ALL
+        SELECT to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+        FROM iveki.trivia_questions q
+        JOIN iveki.content c ON c.id = q.content_id
+        WHERE c.author_id = $1 AND q.points > 0 AND c.created_at >= now() - interval '365 days'
+      ) days
       ORDER BY day DESC`, [accountId]),
     memberMarksBalance(db, accountId),
   ])
+  const triviaQuestions = triviaTotals?.total ?? 0
   return {
-    points: totals?.points ?? 0,
+    points: (totals?.points ?? 0) + (triviaTotals?.points ?? 0),
     marksBalanceMilli,
-    total: totals?.total ?? 0,
+    total: (totals?.total ?? 0) + triviaQuestions,
     infoboxFields: totals?.infobox_fields ?? 0,
     introductions: totals?.introductions ?? 0,
     sections: totals?.sections ?? 0,
+    triviaQuestions,
     references: totals?.references ?? 0,
     verifications: totals?.verifications ?? 0,
     images: totals?.images ?? 0,
     curations: totals?.curations ?? 0,
     articlesImproved: totals?.articles_improved ?? 0,
-    todayCount: totals?.today_count ?? 0,
-    todayUtcCount: totals?.today_utc_count ?? 0,
+    todayCount: (totals?.today_count ?? 0) + (triviaTotals?.today_count ?? 0),
+    todayUtcCount: (totals?.today_utc_count ?? 0) + (triviaTotals?.today_utc_count ?? 0),
     dailyGoal: DAILY_QUEST_GOAL,
     streakDays: computeStreakDays(dayRows.map(row => row.day)),
     byCategory,
   }
 }
 
-function emptySectionNextSql(blocksExpr, ordExpr) {
-  return `(
-    (${blocksExpr}->(${ordExpr}::int)) IS NULL
-    OR (${blocksExpr}->(${ordExpr}::int)->>'type') = 'heading'
-    OR (
-      (${blocksExpr}->(${ordExpr}::int)->>'type') = 'paragraph'
-      AND jsonb_array_length(COALESCE(${blocksExpr}->(${ordExpr}::int)->'content', '[]'::jsonb)) = 0
-      AND (
-        (${blocksExpr}->(${ordExpr}::int + 1)) IS NULL
-        OR (${blocksExpr}->(${ordExpr}::int + 1)->>'type') = 'heading'
-      )
-    )
-  )`
-}
-
-export async function listEmptySections(db, { portal = null, category = null, local = false, accountId = null }) {
+async function listQuestSlotFields(db, mode, { portal = null, category = null, local = false, accountId = null }) {
   const { rows } = await db.query(`WITH RECURSIVE branch AS (
       SELECT id FROM iveki.wiki_categories WHERE id = $2
       UNION ALL
       SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
-    ), scoped AS (
-      SELECT a.content_id, r.rich_body->'content' AS blocks
-      FROM iveki.wiki_articles a
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
-      WHERE r.rich_body IS NOT NULL
-        AND jsonb_typeof(r.rich_body->'content') = 'array'
-        AND ${categoryScopeSql(1, 2, 3)}
-    ), expanded AS (
-      SELECT s.content_id,
-        btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), '')) AS heading_label
-      FROM scoped s
-      CROSS JOIN LATERAL jsonb_array_elements(s.blocks) WITH ORDINALITY AS blk(node, ord)
-      WHERE blk.node->>'type' = 'heading'
-        AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
-        AND ${emptySectionNextSql('s.blocks', 'blk.ord')}
     )
-    SELECT min(heading_label) AS label, count(*)::int AS total
-    FROM expanded
-    WHERE heading_label <> ''
-      AND NOT (lower(heading_label) = ANY($5::text[]))
+    SELECT min(qs.field_label) AS label, count(*)::int AS total
+    FROM iveki.wiki_quest_slots qs
+    JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+    WHERE qs.mode = $5
+      AND ${categoryScopeSql(1, 2, 3)}
       AND NOT EXISTS (
         SELECT 1 FROM iveki.wiki_contribution_field_states fs
-        WHERE fs.content_id = expanded.content_id AND fs.mode = 'section' AND fs.target_key = lower(expanded.heading_label)
+        WHERE fs.content_id = qs.content_id AND fs.mode = qs.mode AND fs.target_key = qs.target_key
       )
       AND ($4::uuid IS NULL OR NOT EXISTS (
         SELECT 1 FROM iveki.wiki_contribution_skips sk
-        WHERE sk.account_id = $4 AND sk.content_id = expanded.content_id AND sk.mode = 'section' AND sk.target_key = lower(expanded.heading_label)
+        WHERE sk.account_id = $4 AND sk.content_id = qs.content_id AND sk.mode = qs.mode AND sk.target_key = qs.target_key
       ))
-    GROUP BY lower(heading_label)
-    ORDER BY total DESC, lower(min(heading_label)) ASC
-    LIMIT 60`, [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, ignoredSectionHeadings])
+    GROUP BY qs.target_key
+    ORDER BY total DESC, lower(min(qs.field_label)) ASC
+    LIMIT 60`, [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, mode])
   return rows
 }
 
-export async function listMissingInfoboxFields(db, { portal = null, category = null, local = false, accountId = null }) {
-  const { rows } = await db.query(`WITH RECURSIVE branch AS (
-      SELECT id FROM iveki.wiki_categories WHERE id = $2
-      UNION ALL
-      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
-    ), scoped AS (
-      SELECT a.content_id, r.infobox
-      FROM iveki.wiki_articles a
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
-      WHERE r.infobox IS NOT NULL
-        AND ${categoryScopeSql(1, 2, 3)}
-    ), expanded AS (
-      SELECT s.content_id,
-        box,
-        f.field_label,
-        (f.field_ord - 1)::int AS field_index
-      FROM scoped s
-      CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN s.infobox ? 'patterns' THEN s.infobox->'patterns' ELSE jsonb_build_array(s.infobox) END
-      ) AS box
-      JOIN iveki.wiki_pattern_revisions pr
-        ON pr.pattern_id = (box->'pattern'->>'id')::uuid
-       AND pr.revision = (box->'pattern'->>'revision')::int
-      CROSS JOIN LATERAL jsonb_array_elements_text(pr.fields) WITH ORDINALITY AS f(field_label, field_ord)
-      WHERE box ? 'pattern'
-        AND lower(btrim(f.field_label)) <> 'name'
-        AND NOT EXISTS (
-          SELECT 1 FROM jsonb_array_elements(COALESCE(box->'facts', '[]'::jsonb)) AS fact
-          WHERE (fact->>'index')::int = (f.field_ord - 1)
-            AND btrim(COALESCE(fact->>'value', '')) <> ''
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM iveki.wiki_contribution_field_states fs
-          WHERE fs.content_id = s.content_id AND fs.mode = 'infobox'
-            AND fs.target_key = lower(f.field_label)
-        )
-        AND ($4::uuid IS NULL OR NOT EXISTS (
-          SELECT 1 FROM iveki.wiki_contribution_skips sk
-          WHERE sk.account_id = $4 AND sk.content_id = s.content_id
-            AND sk.mode = 'infobox' AND sk.target_key = lower(f.field_label)
-        ))
-    )
-    SELECT min(field_label) AS label, count(*)::int AS total
-    FROM expanded
-    GROUP BY lower(field_label)
-    ORDER BY total DESC, lower(min(field_label)) ASC
-    LIMIT 60`, [portal?.id ?? null, category?.id ?? null, local, accountId ?? null])
-  return rows
+export function listEmptySections(db, options) {
+  return listQuestSlotFields(db, 'section', options)
+}
+
+export function listMissingInfoboxFields(db, options) {
+  return listQuestSlotFields(db, 'infobox', options)
 }
 
 export async function nextContributionTask(db, { portal = null, mode = 'infobox', category = null, local = false, field = '', accountId = null }) {
-  const cleanField = inputText(field)
-  const [{ rows: [skipRow] }] = await Promise.all([
+  if (!['infobox', 'intro', 'section'].includes(mode)) {
+    return { task: null, remaining: 0, skippedCount: 0 }
+  }
+  const cleanField = (mode === 'infobox' || mode === 'section') ? inputText(field).toLowerCase() : ''
+  const slotParams = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, cleanField || null, mode]
+  const slotWhere = `FROM iveki.wiki_quest_slots qs
+    JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+    WHERE qs.mode = $6
+      AND ($5::text IS NULL OR qs.target_key = $5)
+      AND ${categoryScopeSql(1, 2, 3)}
+      AND NOT EXISTS (
+        SELECT 1 FROM iveki.wiki_contribution_field_states fs
+        WHERE fs.content_id = qs.content_id AND fs.mode = qs.mode AND fs.target_key = qs.target_key
+      )
+      AND ($4::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM iveki.wiki_contribution_skips sk
+        WHERE sk.account_id = $4 AND sk.content_id = qs.content_id AND sk.mode = qs.mode AND sk.target_key = qs.target_key
+      ))`
+  const branchCte = `WITH RECURSIVE branch AS (
+      SELECT id FROM iveki.wiki_categories WHERE id = $2
+      UNION ALL
+      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
+    )`
+
+  const [{ rows: [skipRow] }, { rows: [slot] }, { rows: [countRow] }] = await Promise.all([
     accountId
       ? db.query('SELECT count(*)::int AS total FROM iveki.wiki_contribution_skips WHERE account_id = $1 AND mode = $2', [accountId, mode])
       : Promise.resolve({ rows: [{ total: 0 }] }),
+    db.query(`${branchCte}
+      SELECT qs.content_id, qs.target_key, qs.field_label, qs.slot_order, qs.pattern_id, qs.pattern_revision
+      ${slotWhere}
+      ORDER BY qs.priority DESC, qs.sort_title ASC, qs.content_id ASC, qs.slot_order ASC
+      LIMIT 1`, slotParams),
+    db.query(`${branchCte}
+      SELECT count(*)::int AS total
+      ${slotWhere}`, slotParams),
   ])
   const skippedCount = skipRow?.total ?? 0
+  const remaining = countRow?.total ?? 0
+  if (!slot) return { task: null, remaining: 0, skippedCount }
+
+  const { rows: [row] } = await db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
+      r.title, r.body, r.rich_body, r.infobox, r.citations,
+      cat.name AS category_name, cat.slug AS category_slug,
+      local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
+      origin.slug AS portal_slug, origin.name AS portal_name,
+      pr.name AS pattern_name,
+      COALESCE(pr.field_help->>$5::int, '') AS field_help
+    FROM iveki.wiki_articles a
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+    LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = a.content_id AND ac.is_primary
+    LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($2::uuid, a.origin_portal_id) AND placement.content_id = a.content_id
+    LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
+    LEFT JOIN iveki.wiki_pattern_revisions pr ON pr.pattern_id = $3::uuid AND pr.revision = $4::int
+    WHERE a.content_id = $1`,
+  [slot.content_id, portal?.id ?? null, slot.pattern_id ?? null, slot.pattern_revision ?? null, slot.slot_order ?? 0])
+  if (!row) return { task: null, remaining: 0, skippedCount }
 
   if (mode === 'intro') {
-    const params = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, `${placeholderPrefix}%`]
-    const { rows } = await db.query(`WITH RECURSIVE branch AS (
-        SELECT id FROM iveki.wiki_categories WHERE id = $2
-        UNION ALL
-        SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
-      ), eligible AS (
-        SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
-          r.title, r.body, r.rich_body, r.infobox, r.citations,
-          cat.name AS category_name, cat.slug AS category_slug,
-          local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
-          origin.slug AS portal_slug, origin.name AS portal_name
-        FROM iveki.wiki_articles a
-        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-        LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
-        LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
-        LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
-        LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
-        LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
-        WHERE (a.article_status = 'wanted' OR r.body LIKE $5 OR btrim(r.body) = '')
-          AND ${categoryScopeSql(1, 2, 3)}
-          AND NOT EXISTS (
-            SELECT 1 FROM iveki.wiki_contribution_field_states fs
-            WHERE fs.content_id = a.content_id AND fs.mode = 'intro' AND fs.target_key = 'intro'
-          )
-          AND ($4::uuid IS NULL OR NOT EXISTS (
-            SELECT 1 FROM iveki.wiki_contribution_skips sk
-            WHERE sk.account_id = $4 AND sk.content_id = a.content_id AND sk.mode = 'intro' AND sk.target_key = 'intro'
-          ))
-      )
-      SELECT *, (SELECT count(*)::int FROM eligible) AS remaining
-      FROM eligible
-      ORDER BY (infobox IS NOT NULL) DESC, lower(title) ASC, id ASC
-      LIMIT 1`, params)
-    const row = rows[0]
-    if (!row) return { task: null, remaining: 0, skippedCount }
     const existingFacts = articlePatterns(row.infobox)
       .flatMap(box => box.facts ?? [])
       .filter(fact => fact.label && fact.value)
       .slice(0, 6)
     const headings = extractHeadings(row.rich_body).slice(0, 8)
     return {
-      remaining: row.remaining,
+      remaining,
       skippedCount,
       task: {
         mode: 'intro',
@@ -470,57 +444,6 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
   }
 
   if (mode === 'section') {
-    const params = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, cleanField ? cleanField.toLowerCase() : null, ignoredSectionHeadings]
-    const { rows } = await db.query(`WITH RECURSIVE branch AS (
-        SELECT id FROM iveki.wiki_categories WHERE id = $2
-        UNION ALL
-        SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
-      ), scoped AS (
-        SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
-          r.title, r.body, r.rich_body, r.infobox, r.citations,
-          cat.name AS category_name, cat.slug AS category_slug,
-          local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
-          origin.slug AS portal_slug, origin.name AS portal_name
-        FROM iveki.wiki_articles a
-        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-        LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
-        LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
-        LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
-        LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
-        LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
-        WHERE r.rich_body IS NOT NULL
-          AND jsonb_typeof(r.rich_body->'content') = 'array'
-          AND ${categoryScopeSql(1, 2, 3)}
-      ), expanded AS (
-        SELECT s.*,
-          (blk.ord - 1)::int AS block_index,
-          btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), '')) AS heading_label
-        FROM scoped s
-        CROSS JOIN LATERAL jsonb_array_elements(s.rich_body->'content') WITH ORDINALITY AS blk(node, ord)
-        WHERE blk.node->>'type' = 'heading'
-          AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
-          AND ${emptySectionNextSql("s.rich_body->'content'", 'blk.ord')}
-      ), filtered AS (
-        SELECT * FROM expanded
-        WHERE heading_label <> ''
-          AND NOT (lower(heading_label) = ANY($6::text[]))
-          AND ($5::text IS NULL OR lower(heading_label) = $5)
-          AND NOT EXISTS (
-            SELECT 1 FROM iveki.wiki_contribution_field_states fs
-            WHERE fs.content_id = expanded.id AND fs.mode = 'section' AND fs.target_key = lower(expanded.heading_label)
-          )
-          AND ($4::uuid IS NULL OR NOT EXISTS (
-            SELECT 1 FROM iveki.wiki_contribution_skips sk
-            WHERE sk.account_id = $4 AND sk.content_id = expanded.id AND sk.mode = 'section' AND sk.target_key = lower(expanded.heading_label)
-          ))
-      )
-      SELECT *, (SELECT count(*)::int FROM filtered) AS remaining
-      FROM filtered
-      ORDER BY (article_status <> 'wanted') DESC, lower(title) ASC, id ASC, block_index ASC
-      LIMIT 1`, params)
-    const row = rows[0]
-    if (!row) return { task: null, remaining: 0, skippedCount }
     const existingFacts = articlePatterns(row.infobox)
       .flatMap(box => box.facts ?? [])
       .filter(fact => fact.label && fact.value)
@@ -534,7 +457,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       ? (firstPara.length > 260 ? `${firstPara.slice(0, 258)}…` : firstPara)
       : null
     return {
-      remaining: row.remaining,
+      remaining,
       skippedCount,
       task: {
         mode: 'section',
@@ -544,16 +467,16 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         href: wikiArticlePath(row),
         categoryName: row.local_category_name || row.category_name || null,
         portalSlug: row.portal_slug || null,
-        fieldLabel: row.heading_label,
-        targetKey: row.heading_label.toLowerCase(),
-        prompt: `Write the “${row.heading_label}” section`,
-        help: `Add 1 or more clear, encyclopedic paragraphs under the “${row.heading_label}” heading on ${row.title}.`,
+        fieldLabel: slot.field_label,
+        targetKey: slot.target_key,
+        prompt: `Write the “${slot.field_label}” section`,
+        help: `Add 1 or more clear, encyclopedic paragraphs under the “${slot.field_label}” heading on ${row.title}.`,
         introExcerpt,
         contextFacts: existingFacts,
         existingSources: taskExistingSources(row.citations),
         citations: row.citations ?? emptyCitations,
         headings,
-        researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${row.heading_label}`)}`,
+        researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${slot.field_label}`)}`,
         points: contributionModes.section.basePoints,
         midPoints: contributionModes.section.midBasePoints,
         midWordThreshold: contributionModes.section.midWordThreshold,
@@ -564,75 +487,15 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
     }
   }
 
-  // Default: infobox mode
-  const params = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, cleanField ? cleanField.toLowerCase() : null]
-  const { rows } = await db.query(`WITH RECURSIVE branch AS (
-      SELECT id FROM iveki.wiki_categories WHERE id = $2
-      UNION ALL
-      SELECT c.id FROM iveki.wiki_categories c JOIN branch b ON c.parent_id = b.id
-    ), scoped AS (
-      SELECT a.content_id AS id, a.slug, a.address_scope, a.current_revision, a.article_status,
-        r.title, r.infobox, r.citations,
-        cat.name AS category_name, cat.slug AS category_slug,
-        local_cat.name AS local_category_name, local_cat.slug AS local_category_slug,
-        origin.slug AS portal_slug, origin.name AS portal_name
-      FROM iveki.wiki_articles a
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-      LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
-      LEFT JOIN iveki.wiki_article_categories ac ON ac.content_id = c.id AND ac.is_primary
-      LEFT JOIN iveki.wiki_categories cat ON cat.id = ac.category_id
-      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = c.id
-      LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = placement.category_id
-      WHERE r.infobox IS NOT NULL
-        AND ${categoryScopeSql(1, 2, 3)}
-    ), expanded AS (
-      SELECT s.*,
-        (box->'pattern'->>'id')::uuid AS pattern_id,
-        (box->'pattern'->>'revision')::int AS pattern_revision,
-        pr.name AS pattern_name,
-        f.field_label,
-        (f.field_ord - 1)::int AS field_index,
-        COALESCE(pr.field_help->>(f.field_ord - 1)::int, '') AS field_help,
-        box->'facts' AS existing_facts
-      FROM scoped s
-      CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN s.infobox ? 'patterns' THEN s.infobox->'patterns' ELSE jsonb_build_array(s.infobox) END
-      ) AS box
-      JOIN iveki.wiki_pattern_revisions pr
-        ON pr.pattern_id = (box->'pattern'->>'id')::uuid
-       AND pr.revision = (box->'pattern'->>'revision')::int
-      CROSS JOIN LATERAL jsonb_array_elements_text(pr.fields) WITH ORDINALITY AS f(field_label, field_ord)
-      WHERE box ? 'pattern'
-        AND lower(btrim(f.field_label)) <> 'name'
-        AND ($5::text IS NULL OR lower(f.field_label) = $5)
-        AND NOT EXISTS (
-          SELECT 1 FROM jsonb_array_elements(COALESCE(box->'facts', '[]'::jsonb)) AS fact
-          WHERE (fact->>'index')::int = (f.field_ord - 1)
-            AND btrim(COALESCE(fact->>'value', '')) <> ''
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM iveki.wiki_contribution_field_states fs
-          WHERE fs.content_id = s.id AND fs.mode = 'infobox'
-            AND fs.target_key = lower(f.field_label)
-        )
-        AND ($4::uuid IS NULL OR NOT EXISTS (
-          SELECT 1 FROM iveki.wiki_contribution_skips sk
-          WHERE sk.account_id = $4 AND sk.content_id = s.id
-            AND sk.mode = 'infobox' AND sk.target_key = lower(f.field_label)
-        ))
-    )
-    SELECT *, (SELECT count(*)::int FROM expanded) AS remaining
-    FROM expanded
-    ORDER BY lower(title) ASC, id ASC, field_index ASC
-    LIMIT 1`, params)
-  const row = rows[0]
-  if (!row) return { task: null, remaining: 0, skippedCount }
-  const contextFacts = (Array.isArray(row.existing_facts) ? row.existing_facts : [])
+  // Infobox mode
+  const matchedBox = articlePatterns(row.infobox).find(
+    box => box.pattern?.id === slot.pattern_id && box.pattern?.revision === slot.pattern_revision,
+  )
+  const contextFacts = (Array.isArray(matchedBox?.facts) ? matchedBox.facts : [])
     .filter(fact => fact.label && fact.value)
     .slice(0, 5)
   return {
-    remaining: row.remaining,
+    remaining,
     skippedCount,
     task: {
       mode: 'infobox',
@@ -642,17 +505,17 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       href: wikiArticlePath(row),
       categoryName: row.local_category_name || row.category_name || null,
       portalSlug: row.portal_slug || null,
-      patternId: row.pattern_id,
-      patternRevision: row.pattern_revision,
+      patternId: slot.pattern_id,
+      patternRevision: slot.pattern_revision,
       patternName: row.pattern_name,
-      fieldIndex: row.field_index,
-      fieldLabel: row.field_label,
-      targetKey: row.field_label.toLowerCase(),
-      prompt: row.field_label,
-      help: row.field_help || `Enter the ${row.field_label} for ${row.title}.`,
+      fieldIndex: slot.slot_order,
+      fieldLabel: slot.field_label,
+      targetKey: slot.target_key,
+      prompt: slot.field_label,
+      help: row.field_help || `Enter the ${slot.field_label} for ${row.title}.`,
       contextFacts,
       existingSources: taskExistingSources(row.citations),
-      researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${row.field_label}`)}`,
+      researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${slot.field_label}`)}`,
       points: contributionModes.infobox.basePoints,
       sourceBonus: contributionModes.infobox.sourceBonus,
     },
@@ -660,95 +523,35 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
 }
 
 export async function contributeCategoryOptions(db, { portal = null, mode = 'infobox', accountId = null }) {
+  if (!['infobox', 'intro', 'section'].includes(mode)) return []
   const scope = portal?.id ?? siteCategoryScope
-  if (mode === 'intro') {
-    const { rows } = await db.query(`WITH RECURSIVE tree AS (
-        SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
-        UNION ALL
-        SELECT t.ancestor_id, c.id FROM tree t JOIN iveki.wiki_categories c ON c.parent_id = t.descendant_id AND c.scope_id = $1
-      ), counts AS (
-        SELECT t.ancestor_id AS id, count(DISTINCT a.content_id)::int AS total
-        FROM tree t
-        ${portal
-          ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.category_id = t.descendant_id
-             JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id`
-          : `JOIN iveki.wiki_article_categories ac ON ac.category_id = t.descendant_id
-             JOIN iveki.wiki_articles a ON a.content_id = ac.content_id`}
-        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-        WHERE (a.article_status = 'wanted' OR r.body LIKE $3 OR btrim(r.body) = '')
-          AND NOT EXISTS (
-            SELECT 1 FROM iveki.wiki_contribution_field_states fs
-            WHERE fs.content_id = a.content_id AND fs.mode = 'intro' AND fs.target_key = 'intro'
-          )
-          AND ($2::uuid IS NULL OR NOT EXISTS (
-            SELECT 1 FROM iveki.wiki_contribution_skips sk
-            WHERE sk.account_id = $2 AND sk.content_id = a.content_id AND sk.mode = 'intro' AND sk.target_key = 'intro'
-          ))
-        GROUP BY t.ancestor_id
-      )
-      SELECT cat.id, cat.slug, cat.name, cat.parent_id, counts.total
-      FROM counts
-      JOIN iveki.wiki_categories cat ON cat.id = counts.id
-      ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope, accountId ?? null, `${placeholderPrefix}%`])
-    return rows
-  }
-  if (mode === 'section') {
-    const { rows } = await db.query(`WITH RECURSIVE tree AS (
-        SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
-        UNION ALL
-        SELECT t.ancestor_id, c.id FROM tree t JOIN iveki.wiki_categories c ON c.parent_id = t.descendant_id AND c.scope_id = $1
-      ), candidates AS (
-        SELECT a.content_id, r.rich_body->'content' AS blocks
-        FROM iveki.wiki_articles a
-        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-        WHERE r.rich_body IS NOT NULL AND jsonb_typeof(r.rich_body->'content') = 'array'
-      ), with_empty AS (
-        SELECT DISTINCT cand.content_id
-        FROM candidates cand
-        CROSS JOIN LATERAL jsonb_array_elements(cand.blocks) WITH ORDINALITY AS blk(node, ord)
-        WHERE blk.node->>'type' = 'heading'
-          AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
-          AND ${emptySectionNextSql('cand.blocks', 'blk.ord')}
-          AND NOT (lower(btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), ''))) = ANY($2::text[]))
-      ), counts AS (
-        SELECT t.ancestor_id AS id, count(DISTINCT we.content_id)::int AS total
-        FROM tree t
-        ${portal
-          ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.category_id = t.descendant_id
-             JOIN with_empty we ON we.content_id = wpa.content_id`
-          : `JOIN iveki.wiki_article_categories ac ON ac.category_id = t.descendant_id
-             JOIN with_empty we ON we.content_id = ac.content_id`}
-        GROUP BY t.ancestor_id
-      )
-      SELECT cat.id, cat.slug, cat.name, cat.parent_id, counts.total
-      FROM counts
-      JOIN iveki.wiki_categories cat ON cat.id = counts.id
-      ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope, ignoredSectionHeadings])
-    return rows
-  }
   const { rows } = await db.query(`WITH RECURSIVE tree AS (
       SELECT id AS ancestor_id, id AS descendant_id FROM iveki.wiki_categories WHERE scope_id = $1
       UNION ALL
       SELECT t.ancestor_id, c.id FROM tree t JOIN iveki.wiki_categories c ON c.parent_id = t.descendant_id AND c.scope_id = $1
     ), counts AS (
-      SELECT t.ancestor_id AS id, count(DISTINCT a.content_id)::int AS total
+      SELECT t.ancestor_id AS id, count(DISTINCT qs.content_id)::int AS total
       FROM tree t
       ${portal
         ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.category_id = t.descendant_id
-           JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id`
+           JOIN iveki.wiki_quest_slots qs ON qs.content_id = wpa.content_id AND qs.mode = $2`
         : `JOIN iveki.wiki_article_categories ac ON ac.category_id = t.descendant_id
-           JOIN iveki.wiki_articles a ON a.content_id = ac.content_id`}
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-      WHERE r.infobox IS NOT NULL
+           JOIN iveki.wiki_quest_slots qs ON qs.content_id = ac.content_id AND qs.mode = $2`}
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      WHERE NOT EXISTS (
+          SELECT 1 FROM iveki.wiki_contribution_field_states fs
+          WHERE fs.content_id = qs.content_id AND fs.mode = qs.mode AND fs.target_key = qs.target_key
+        )
+        AND ($3::uuid IS NULL OR NOT EXISTS (
+          SELECT 1 FROM iveki.wiki_contribution_skips sk
+          WHERE sk.account_id = $3 AND sk.content_id = qs.content_id AND sk.mode = qs.mode AND sk.target_key = qs.target_key
+        ))
       GROUP BY t.ancestor_id
     )
     SELECT cat.id, cat.slug, cat.name, cat.parent_id, counts.total
     FROM counts
     JOIN iveki.wiki_categories cat ON cat.id = counts.id
-    ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope])
+    ORDER BY lower(cat.name) ASC, cat.slug ASC`, [scope, mode, accountId ?? null])
   return rows
 }
 
@@ -882,53 +685,46 @@ export async function quickPlaySuggestions(db, { portal = null, accountId = null
   const scope = portal?.id ?? siteCategoryScope
   const suggestions = []
   const [{ rows: [topField] }, { rows: [introReady] }, { rows: [sectionReady] }] = await Promise.all([
-    db.query(`SELECT cat.slug AS cat_slug, cat.name AS cat_name, count(DISTINCT a.content_id)::int AS total
-      FROM iveki.wiki_articles a
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    db.query(`SELECT cat.slug AS cat_slug, cat.name AS cat_name, count(DISTINCT qs.content_id)::int AS total
+      FROM iveki.wiki_quest_slots qs
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
       ${portal
-        ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.content_id = a.content_id
+        ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.content_id = qs.content_id
            JOIN iveki.wiki_categories cat ON cat.id = wpa.category_id`
-        : `JOIN iveki.wiki_article_categories ac ON ac.content_id = a.content_id AND ac.is_primary
+        : `JOIN iveki.wiki_article_categories ac ON ac.content_id = qs.content_id AND ac.is_primary
            JOIN iveki.wiki_categories cat ON cat.id = ac.category_id AND cat.scope_id = $1`}
-      WHERE r.infobox IS NOT NULL
+      WHERE qs.mode = 'infobox'
       GROUP BY cat.id, cat.slug, cat.name
       ORDER BY total DESC, lower(cat.name) ASC
       LIMIT 1`, [scope]),
     db.query(`SELECT count(*)::int AS total
-      FROM iveki.wiki_articles a
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-      JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+      FROM iveki.wiki_quest_slots qs
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
       LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
-      WHERE ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
-        AND r.infobox IS NOT NULL
-        AND (a.article_status = 'wanted' OR r.body LIKE $3 OR btrim(r.body) = '')
+      WHERE qs.mode = 'intro'
+        AND qs.priority = 1
+        AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+        AND NOT EXISTS (
+          SELECT 1 FROM iveki.wiki_contribution_field_states fs
+          WHERE fs.content_id = qs.content_id AND fs.mode = 'intro' AND fs.target_key = 'intro'
+        )
         AND ($2::uuid IS NULL OR NOT EXISTS (
           SELECT 1 FROM iveki.wiki_contribution_skips sk
-          WHERE sk.account_id = $2 AND sk.content_id = a.content_id AND sk.mode = 'intro' AND sk.target_key = 'intro'
-        ))`, [portal?.id ?? null, accountId ?? null, `${placeholderPrefix}%`]),
-    db.query(`WITH scoped AS (
-        SELECT r.rich_body->'content' AS blocks
-        FROM iveki.wiki_articles a
-        JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
-        JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
-        LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
-        WHERE ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
-          AND r.rich_body IS NOT NULL AND jsonb_typeof(r.rich_body->'content') = 'array'
-      ), empty_sec AS (
-        SELECT btrim(COALESCE((SELECT string_agg(COALESCE(ch->>'text', ''), '') FROM jsonb_array_elements(COALESCE(blk.node->'content', '[]'::jsonb)) ch), '')) AS heading_label
-        FROM scoped s
-        CROSS JOIN LATERAL jsonb_array_elements(s.blocks) WITH ORDINALITY AS blk(node, ord)
-        WHERE blk.node->>'type' = 'heading'
-          AND COALESCE((blk.node->'attrs'->>'level')::int, 2) = 2
-          AND ${emptySectionNextSql('s.blocks', 'blk.ord')}
-      )
-      SELECT min(heading_label) AS heading_label, count(*)::int AS total
-      FROM empty_sec
-      WHERE heading_label <> '' AND NOT (lower(heading_label) = ANY($2::text[]))
-      GROUP BY lower(heading_label)
-      ORDER BY total DESC, lower(min(heading_label)) ASC
-      LIMIT 1`, [portal?.id ?? null, ignoredSectionHeadings]),
+          WHERE sk.account_id = $2 AND sk.content_id = qs.content_id AND sk.mode = 'intro' AND sk.target_key = 'intro'
+        ))`, [portal?.id ?? null, accountId ?? null]),
+    db.query(`SELECT min(qs.field_label) AS heading_label, count(*)::int AS total
+      FROM iveki.wiki_quest_slots qs
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
+      WHERE qs.mode = 'section'
+        AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+        AND NOT EXISTS (
+          SELECT 1 FROM iveki.wiki_contribution_field_states fs
+          WHERE fs.content_id = qs.content_id AND fs.mode = 'section' AND fs.target_key = qs.target_key
+        )
+      GROUP BY qs.target_key
+      ORDER BY total DESC, lower(min(qs.field_label)) ASC
+      LIMIT 1`, [portal?.id ?? null]),
   ])
   if (topField?.cat_slug) {
     suggestions.push({
@@ -1220,6 +1016,9 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       },
     })
 
+    await activateInvitationIfEligible(client, actor.id)
+    await syncAccountAchievements(client, actor.id, { triggers: ['wiki_quest'] })
+
     return {
       action: 'submit',
       points,
@@ -1232,4 +1031,161 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
       diffHref: `${wikiArticlePath(articleRef)}/history/${nextRevision}`,
     }
   })
+}
+
+function extractInfoboxFactsMap(infobox) {
+  const map = new Map()
+  for (const box of articlePatterns(infobox)) {
+    for (const fact of box.facts ?? []) {
+      const label = inputText(fact?.label)
+      const value = inputText(fact?.value)
+      if (!label || !value) continue
+      const key = label.toLowerCase()
+      if (key === 'name' || map.has(key)) continue
+      map.set(key, { label, hasSource: Boolean(fact.sourceId) })
+    }
+  }
+  return map
+}
+
+function extractIntroSlice(body, richBody) {
+  if (Array.isArray(richBody?.content)) {
+    const leading = []
+    for (const node of richBody.content) {
+      if (node?.type === 'heading') break
+      leading.push(node)
+    }
+    const text = plainTextFromDoc({ type: 'doc', content: leading })
+    if (!text || text.startsWith(placeholderPrefix)) return { text: '', hasCitation: false }
+    return { text, hasCitation: docContainsCitation(leading) }
+  }
+  const text = inputText(body)
+  if (!text || text.startsWith(placeholderPrefix)) return { text: '', hasCitation: false }
+  return { text, hasCitation: false }
+}
+
+function extractH2SectionsMap(richBody) {
+  const map = new Map()
+  const blocks = Array.isArray(richBody?.content) ? richBody.content : []
+  for (let i = 0; i < blocks.length; i++) {
+    const node = blocks[i]
+    if (node?.type !== 'heading' || (node.attrs?.level ?? 2) !== 2) continue
+    const label = (node.content ?? []).map(ch => ch.text ?? '').join('').trim()
+    const key = label.toLowerCase()
+    if (!key || ignoredSectionHeadings.includes(key) || map.has(key)) continue
+    const sectionBlocks = []
+    for (let j = i + 1; j < blocks.length; j++) {
+      const next = blocks[j]
+      if (next?.type === 'heading' && (next.attrs?.level ?? 2) <= 2) break
+      sectionBlocks.push(next)
+    }
+    const text = plainTextFromDoc({ type: 'doc', content: sectionBlocks })
+    map.set(key, { label, text, hasCitation: docContainsCitation(sectionBlocks) })
+  }
+  return map
+}
+
+export async function rewardDirectWikiWork(client, actor, {
+  articleId,
+  revision,
+  portalId = null,
+  categoryId = null,
+  articleTitle,
+  previous = null,
+  prevStatus = null,
+  current,
+  nextStatus = 'published',
+}) {
+  const empty = { totalPoints: 0, totalPaidMilli: 0n, counts: { infobox: 0, intro: 0, section: 0 } }
+  if (!actor?.id || nextStatus === 'wanted') return empty
+
+  const { rows: alreadyPaid } = await client.query(
+    `SELECT mode, target_key FROM iveki.wiki_contributions WHERE content_id = $1 AND action = 'submit'`,
+    [articleId],
+  )
+  const paidSet = new Set(alreadyPaid.map(row => `${row.mode}:${row.target_key}`))
+
+  const awards = []
+
+  // 1. Newly filled infobox facts (never paid twice)
+  const prevFacts = extractInfoboxFactsMap(previous?.infobox)
+  const currFacts = extractInfoboxFactsMap(current.infobox)
+  for (const [key, fact] of currFacts.entries()) {
+    if (prevFacts.has(key) || paidSet.has(`infobox:${key}`)) continue
+    awards.push({
+      mode: 'infobox',
+      targetKey: key.slice(0, 120),
+      fieldLabel: fact.label,
+      points: contributionModes.infobox.basePoints,
+      hasSource: fact.hasSource,
+      memo: `Wiki infobox (${fact.label}): ${articleTitle}`,
+    })
+  }
+
+  // 2. Newly written introduction (brand-new article or graduating from wanted/placeholder)
+  const prevIntro = previous ? extractIntroSlice(previous.body, previous.rich_body) : { text: '', hasCitation: false }
+  const prevHadIntro = Boolean(previous) && prevStatus !== 'wanted' && prevIntro.text.length >= introLimits.min
+  const currIntro = extractIntroSlice(current.body, current.rich_body)
+  if (!prevHadIntro && currIntro.text.length >= introLimits.min && !paidSet.has('intro:intro')) {
+    awards.push({
+      mode: 'intro',
+      targetKey: 'intro',
+      fieldLabel: 'Introduction',
+      points: introductionPoints(currIntro.text),
+      hasSource: currIntro.hasCitation,
+      memo: `Wiki introduction: ${articleTitle}`,
+    })
+  }
+
+  // 3. Newly filled H2 sections (never paid twice)
+  const prevSections = extractH2SectionsMap(previous?.rich_body)
+  const currSections = extractH2SectionsMap(current.rich_body)
+  for (const [key, sec] of currSections.entries()) {
+    const prevSec = prevSections.get(key)
+    const prevHadSec = Boolean(prevSec && prevSec.text.length >= sectionLimits.min)
+    if (prevHadSec || sec.text.length < sectionLimits.min || paidSet.has(`section:${key}`)) continue
+    awards.push({
+      mode: 'section',
+      targetKey: key.slice(0, 120),
+      fieldLabel: sec.label,
+      points: sectionPoints(sec.text),
+      hasSource: sec.hasCitation,
+      memo: `Wiki section (${sec.label}): ${articleTitle}`,
+    })
+  }
+
+  if (!awards.length) return empty
+
+  let totalPoints = 0
+  let totalPaidMilli = 0n
+  const counts = { infobox: 0, intro: 0, section: 0 }
+
+  for (const award of awards) {
+    const { rows: [recorded] } = await client.query(`INSERT INTO iveki.wiki_contributions
+        (account_id, content_id, revision, portal_id, category_id, mode, action, target_key, points, has_source)
+      VALUES ($1, $2, $3, $4, $5, $6, 'submit', $7, $8, $9)
+      RETURNING id`,
+    [actor.id, articleId, revision, portalId, categoryId, award.mode, award.targetKey, award.points, award.hasSource])
+
+    const payout = await payCivicWork(client, {
+      accountId: actor.id,
+      contributionId: recorded.id,
+      mode: award.mode,
+      points: award.points,
+      memo: award.memo,
+      metadata: {
+        articleId,
+        articleTitle,
+        fieldLabel: award.fieldLabel,
+        targetKey: award.targetKey,
+        source: 'wiki_editor',
+      },
+    })
+
+    totalPoints += award.points
+    totalPaidMilli += payout.paidMilli
+    counts[award.mode] += 1
+  }
+
+  return { totalPoints, totalPaidMilli, counts }
 }

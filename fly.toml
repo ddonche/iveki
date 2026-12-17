@@ -6,7 +6,8 @@ primary_region = "dfw"
 
 [env]
   PORT = "3000"
-  APP_ORIGIN = "https://iveki.fly.dev"
+  APP_ORIGIN = "https://iveki.com"
+  EMAIL_FROM = "Iveki <noreply@iveki.com>"
   IVEKI_SUPER_ADMIN_ID = "d9a0205b-dc86-4b58-b1fc-e260ab2fc00c"
   TRUST_PROXY = "1"
   SUPABASE_STORAGE_BUCKET = "iveki-media"

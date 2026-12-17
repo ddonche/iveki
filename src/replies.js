@@ -1,4 +1,6 @@
 import { fail, inputText } from './accounts.js'
+import { syncAccountAchievements } from './achievements.js'
+import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
 import { facebookEmbedText, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent, readableReply } from './policy.js'
@@ -25,8 +27,8 @@ export function replyOrder(value) {
 
 export function replyBody(input, media) {
   const body = facebookEmbedText(inputText(input.body))
-  if ((!body && !media?.images.length) || body.length > 5000) throw fail(400, 'Enter a reply of up to 5,000 characters or attach an image.')
-  return body || 'Image attachment'
+  if ((!body && !media?.images.length && !media?.recording_id) || body.length > 5000) throw fail(400, 'Enter a reply of up to 5,000 characters or attach media.')
+  return body || (media?.recording_id ? 'Media recording' : 'Image attachment')
 }
 
 export const visibleReplyTree = discussions => `visible_replies AS (
@@ -53,7 +55,8 @@ export function withoutExternalReply(discussion, author) {
 
 export async function replyActivity(db, discussionIds) {
   if (!discussionIds.length) return new Map()
-  const { rows } = await db.query(`${visibleReplies}, counts AS (
+  const [{ rows }, { rows: latestRows }] = await Promise.all([
+    db.query(`${visibleReplies}, counts AS (
       SELECT v.discussion_id, count(*)::int AS total
       FROM visible_replies v
       WHERE v.deleted_at IS NULL GROUP BY v.discussion_id
@@ -77,11 +80,28 @@ export async function replyActivity(db, discussionIds) {
     LEFT JOIN counts ON counts.discussion_id = r.discussion_id
     LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
     LEFT JOIN iveki.profile_media m ON m.account_id = p.account_id AND m.slot = 'avatar'
-    WHERE r.rank <= $2 ORDER BY r.discussion_id, r.rank`, [discussionIds, cardParticipantLimit])
+    WHERE r.rank <= $2 ORDER BY r.discussion_id, r.rank`, [discussionIds, cardParticipantLimit]),
+    db.query(`${visibleReplies}
+    SELECT DISTINCT ON (v.discussion_id)
+      v.discussion_id, v.content_id AS id, c.created_at, left(r.body, 280) AS body,
+      p.account_id, p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id
+    FROM visible_replies v
+    JOIN iveki.content c ON c.id = v.content_id
+    JOIN iveki.replies r ON r.content_id = v.content_id
+    JOIN iveki.profiles p ON p.account_id = v.author_id
+    LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
+    LEFT JOIN iveki.profile_media m ON m.account_id = p.account_id AND m.slot = 'avatar'
+    WHERE v.deleted_at IS NULL
+    ORDER BY v.discussion_id, c.created_at DESC, v.content_id DESC`, [discussionIds]),
+  ])
   const result = new Map()
   for (const { discussion_id, total, participant_total, ...person } of rows) {
-    if (!result.has(discussion_id)) result.set(discussion_id, { total, participants: { total: participant_total, people: [] } })
+    if (!result.has(discussion_id)) result.set(discussion_id, { total, participants: { total: participant_total, people: [] }, latestReply: null })
     result.get(discussion_id).participants.people.push(person)
+  }
+  for (const { discussion_id, ...latest } of latestRows) {
+    const entry = result.get(discussion_id)
+    if (entry) entry.latestReply = latest
   }
   return result
 }
@@ -267,8 +287,8 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
     const recipientId = parentId ? await lockReplyParent(client, discussion.id, parentId) : root.rows[0].author_id
 
     const hasRich = input.richBody !== undefined && input.richBody !== ''
-    const media = discussion.kind === 'post' ? readPostMedia(input) : null
-    const writing = discussion.kind === 'topic' || hasRich ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
+    const media = readPostMedia(input, undefined, { recordingOnly: discussion.kind === 'topic' })
+    const writing = discussion.kind === 'topic' || hasRich ? forumWriting(input, 'reply', { allowEmpty: Boolean(media.recording_id) }) : { body: replyBody(input, media) }
     const citations = writing.document
       ? readRichCitations(writing.document, input.citations)
       : readPlainCitations(input.citations)
@@ -278,14 +298,16 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
     await client.query(`
       INSERT INTO iveki.replies (content_id, discussion_id, parent_id, body, rich_body, citations)
       VALUES ($1, $2, $3, $4, $5, $6)`,
-    [content.id, discussion.id, parentId, writing.body, writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
-    if (media) await savePostMedia(client, actor.id, content.id, media)
+    [content.id, discussion.id, parentId, writing.body || 'Media recording', writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
+    await savePostMedia(client, actor.id, content.id, media)
     if (writing.imageIds?.length) {
       await attachForumImages(client, actor.id, content.id,
         [...new Set([...writing.imageIds, ...(media?.images.map(image => image.id) ?? [])])])
     }
     await notify(client, { recipientId, actorId: actor.id, replyId: content.id })
     await captureProfileLinks(client, content.id, writing.linkText ?? writing.body, siteOrigin, { actorId: actor.id })
+    await activateInvitationIfEligible(client, actor.id)
+    await syncAccountAchievements(client, actor.id, { triggers: ['reply'] })
     return content.id
   })
 }

@@ -1,6 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { I18nProvider } from './i18n-context.jsx'
 import { fail, inputText } from './accounts.js'
 import { forumTag } from './forum-document.js'
 import { uuidPattern } from './links.js'
@@ -25,7 +26,7 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     if (params.has('addTag')) return res.redirect(303, triviaPlayPath(filters))
     if (req.get('x-iveki-trivia') === 'tags') {
       const availableTags = await triviaPlayTags(db, actorId, filters)
-      return res.type('html').send(renderToStaticMarkup(<TriviaTagResults {...{ availableTags, filters }} />))
+      return res.type('html').send(renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><TriviaTagResults {...{ availableTags, filters }} /></I18nProvider>))
     }
     filters.round ??= randomUUID()
     const roundOnly = req.get('x-iveki-trivia') === 'round'
@@ -152,10 +153,10 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     const question = (await triviaCards(db, actor.id, [id])).get(id)
     if (!question) throw fail(404, 'That trivia question is unavailable.')
     if (req.get('x-iveki-trivia') === 'answers') {
-      return res.type('html').send(renderToStaticMarkup(<>
+      return res.type('html').send(renderToStaticMarkup(<I18nProvider locale={res.locals.locale}>
         <TriviaChoices {...{ question, actor }} canPlay />
         <TriviaSources question={question} />
-      </>))
+      </I18nProvider>))
     }
     return res.redirect(303, triviaPath(id, question.portal_slug))
   })

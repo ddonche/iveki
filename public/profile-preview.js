@@ -1,4 +1,4 @@
-const links = 'a[data-profile-preview], a[data-portal-preview], .post-body a[href^="/u/"], .post-body a[href^="/p/"]'
+const links = 'a[data-profile-preview], a[data-portal-preview], a[data-wiki-preview], .post-body a[href^="/u/"], .post-body a[href^="/p/"]'
 const hoverDelay = 280
 const leaveDelay = 180
 let anchor, card, showTimer, hideTimer, request
@@ -6,6 +6,8 @@ let restoringFocus = false
 
 function previewTarget(link) {
   const path = new URL(link.href).pathname
+  const wikiId = link.dataset.wikiPreview
+  if (wikiId) return { id: 'wiki-preview', url: `/wiki/preview/${encodeURIComponent(wikiId)}` }
   const portal = link.dataset.portalPreview || path.match(/^\/p\/([^/]+)$/)?.[1]
   if (portal) return { id: 'portal-preview', url: `/portals/preview/${encodeURIComponent(portal)}` }
   const profile = link.dataset.profilePreview || path.match(/^\/u\/([^/]+)$/)?.[1]

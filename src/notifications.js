@@ -1,17 +1,42 @@
+import { queueNotificationEmail } from './email.js'
 import { publicContent, reachableReplies } from './policy.js'
 
 export async function notify(client, { recipientId, actorId, replyId = null }) {
   if (!recipientId || recipientId === actorId) return
-  await client.query(`INSERT INTO iveki.notifications (recipient_id, actor_id, reply_id)
+  const { rowCount } = await client.query(`INSERT INTO iveki.notifications (recipient_id, actor_id, reply_id)
     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [recipientId, actorId, replyId])
+  if (rowCount > 0) queueNotificationEmail({ recipientId, actorId, replyId })
+}
+
+export async function notifyInvitation(client, { recipientId, actorId, invitationId, event }) {
+  if (!recipientId || !actorId || !invitationId || recipientId === actorId) return
+  const { rowCount } = await client.query(
+    `INSERT INTO iveki.notifications (recipient_id, actor_id, invitation_id, invitation_event)
+     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+    [recipientId, actorId, invitationId, event],
+  )
+  if (rowCount > 0) queueNotificationEmail({ recipientId, actorId, invitationId, invitationEvent: event })
+}
+
+export async function notifyFlag(client, { recipientId, actorId, flagId = null, contentId, event }) {
+  if (!recipientId || !actorId || !contentId || !event || recipientId === actorId) return
+  await client.query(
+    `INSERT INTO iveki.notifications (recipient_id, actor_id, flag_id, flag_content_id, flag_event)
+     VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+    [recipientId, actorId, flagId, contentId, event],
+  )
 }
 
 export async function notifyMentions(client, contentId, actorId) {
-  await client.query(`INSERT INTO iveki.notifications (recipient_id, actor_id, mention_id)
+  const { rows } = await client.query(`INSERT INTO iveki.notifications (recipient_id, actor_id, mention_id)
     SELECT DISTINCT links.account_id, $2::uuid, $1::uuid FROM iveki.content_profile_links links
     WHERE links.content_id = $1 AND links.mentioned AND links.account_id <> $2
       AND NOT EXISTS (SELECT 1 FROM iveki.notifications n WHERE n.reply_id = $1 AND n.recipient_id = links.account_id)
-    ON CONFLICT DO NOTHING`, [contentId, actorId])
+    ON CONFLICT DO NOTHING
+    RETURNING recipient_id`, [contentId, actorId])
+  for (const row of rows) {
+    queueNotificationEmail({ recipientId: row.recipient_id, actorId, mentionId: contentId })
+  }
 }
 
 const inbox = (filter = '') => `WITH RECURSIVE candidates AS (
@@ -39,11 +64,13 @@ export async function countUnreadNotifications(db, actorId) {
 
 async function notificationRows(db, actorId, cursor, limit) {
   const { rows } = await db.query(`${inbox('AND ($3::bigint IS NULL OR id < $3::bigint)')}
-    SELECT n.*, r.discussion_id, r.parent_id, root.kind AS root_kind, p.display_name, p.default_avatar, m.object_id AS avatar_id
+    SELECT n.*, r.discussion_id, r.parent_id, root.kind AS root_kind, p.display_name, p.default_avatar, m.object_id AS avatar_id,
+      fl.flag_code
     FROM visible n JOIN iveki.profiles p ON p.account_id = n.actor_id
     LEFT JOIN iveki.replies r ON r.content_id = COALESCE(n.reply_id, n.mention_id)
     LEFT JOIN iveki.content root ON root.id = COALESCE(r.discussion_id, n.mention_id)
     LEFT JOIN iveki.profile_media m ON m.account_id = n.actor_id AND m.slot = 'avatar'
+    LEFT JOIN iveki.content_flags fl ON fl.id = n.flag_id
     ORDER BY n.id DESC LIMIT $4`, [actorId, false, cursor, limit])
   return rows
 }
@@ -71,12 +98,16 @@ export async function openNotification(db, actorId, value) {
   const { rows } = await db.query(`${inbox('AND id = $3')}, opened AS (
     UPDATE iveki.notifications n SET read_at = COALESCE(n.read_at, now())
     FROM visible v WHERE n.id = v.id AND n.recipient_id = $1 AND n.dismissed_at IS NULL
-    RETURNING n.actor_id, n.reply_id, n.mention_id
-  ) SELECT n.*, r.discussion_id, portal.slug AS portal_slug, cat.slug AS category_slug FROM opened n
+    RETURNING n.actor_id, n.reply_id, n.mention_id, n.invitation_id, n.invitation_event, n.flag_id, n.flag_content_id, n.flag_event
+  ) SELECT n.*, r.discussion_id, portal.slug AS portal_slug, cat.slug AS category_slug,
+           cr.slug AS course_slug, cl.slug AS lesson_slug
+    FROM opened n
     LEFT JOIN iveki.replies r ON r.content_id = COALESCE(n.reply_id, n.mention_id)
     LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, n.mention_id)
     LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
-    LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id`, [actorId, false, id])
+    LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
+    LEFT JOIN iveki.course_lessons cl ON cl.content_id = COALESCE(r.discussion_id, n.mention_id)
+    LEFT JOIN iveki.courses cr ON cr.id = cl.course_id`, [actorId, false, id])
   return rows[0] ?? null
 }
 

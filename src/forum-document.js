@@ -31,11 +31,14 @@ const childrenOf = {
 const plainMarks = new Set(['bold', 'italic', 'underline', 'code'])
 
 const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6, citations: true }
+const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citations: false }
 const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true }
 const articleInline = [...inline, 'citation', 'footnote']
 
 export function documentLimits(mode) {
-  return mode === 'article' || mode === 'edit-article' ? articleLimits : discussionLimits
+  if (mode === 'article' || mode === 'edit-article') return articleLimits
+  if (mode === 'course') return courseLimits
+  return discussionLimits
 }
 
 export function parseForumDocument(value, limits = discussionLimits) {
@@ -139,7 +142,8 @@ export function discussionLinkPreview(body, document, siteOrigin) {
     const mark = node.marks?.find(mark => mark.type === 'link')
     if (mark) {
       const url = externalUrl(mark.attrs.href)
-      if (url && url.origin !== siteOrigin) linked.push(url.href)
+      const label = externalUrl(node.text.trim())
+      if (url && url.origin !== siteOrigin && label?.href === url.href) linked.push(url.href)
     } else {
       const parts = splitReferences(facebookEmbedText(node.text), siteOrigin, { external: true })
       for (const part of parts) if (part.external) plain.push(part.href)

@@ -33,7 +33,7 @@ export function createOidc(db, env, origin, fetchProvider) {
   }
   return {
     label: env.OIDC_LABEL || (usesSheriff ? 'Continue with Google via Sheriff' : 'Continue with single sign-on'),
-    async begin() {
+    async begin({ inviteCode = '' } = {}) {
       const config = await configuration()
       const state = opaqueToken()
       const nonce = oidc.randomNonce()
@@ -41,12 +41,12 @@ export function createOidc(db, env, origin, fetchProvider) {
       const challenge = await oidc.calculatePKCECodeChallenge(verifier)
       await db.query('DELETE FROM iveki.authorization_requests WHERE expires_at <= now()')
       await db.query(`
-        INSERT INTO iveki.authorization_requests (state_hash, code_verifier, nonce, expires_at)
-        VALUES ($1, $2, $3, now() + interval '10 minutes')`, [tokenHash(state), verifier, nonce])
+        INSERT INTO iveki.authorization_requests (state_hash, code_verifier, nonce, invite_code, expires_at)
+        VALUES ($1, $2, $3, $4, now() + interval '10 minutes')`, [tokenHash(state), verifier, nonce, inviteCode || null])
       return {
         state,
         url: oidc.buildAuthorizationUrl(config, {
-          redirect_uri: callback, scope: 'openid', state, nonce,
+          redirect_uri: callback, scope: 'openid email', state, nonce,
           code_challenge: challenge, code_challenge_method: 'S256',
         }).href,
       }
@@ -56,7 +56,7 @@ export function createOidc(db, env, origin, fetchProvider) {
       if (!state || url.searchParams.get('state') !== state) throw fail(400, 'This sign-in session is invalid or expired.')
       const { rows: [request] } = await db.query(`
         DELETE FROM iveki.authorization_requests WHERE state_hash = $1 AND expires_at > now()
-        RETURNING code_verifier, nonce`, [tokenHash(state)])
+        RETURNING code_verifier, nonce, invite_code`, [tokenHash(state)])
       if (!request) throw fail(400, 'This sign-in session is invalid or expired.')
       if (url.searchParams.get('error') === 'access_denied') throw fail(400, 'Sign-in was canceled.')
       const canonicalUrl = new URL(callback)
@@ -72,7 +72,11 @@ export function createOidc(db, env, origin, fetchProvider) {
         throw error
       })
       const identity = result.claims()
-      return accountForIdentity(db, identity.iss, identity.sub)
+      return accountForIdentity(db, identity.iss, identity.sub, {
+        email: typeof identity.email === 'string' ? identity.email : '',
+        inviteCode: request.invite_code ?? '',
+        ignoreInvalidInviteWhenOpen: true,
+      })
     },
   }
 }

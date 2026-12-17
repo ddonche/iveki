@@ -617,7 +617,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(html, /id="footnote-mark-1" href="#footnote-1"[^>]*>1<\/a>/)
     assert.match(html, /id="footnote-1"><span[^>]*>The examples use &lt;sample&gt; data\.<\/span>.*href="#footnote-mark-1"/)
     assert.match(html, /href="#citation-1-1" role="doc-backlink".*href="#citation-1-2" role="doc-backlink"/)
-    assert.match(html, /href="https:\/\/doi\.org\/10\.1234\/db-history" target="_blank" rel="ugc noopener noreferrer">A history of transactions<\/a>/)
+    assert.match(html, /href="https:\/\/doi\.org\/10\.1234\/db-history" class="ui-citation-link" target="_blank" rel="ugc noopener noreferrer">A history of transactions<\/a>/)
     assert.match(await (await request(edit, { cookie: writer.cookie })).text(), /data-editor-command="citation"/)
     assert.equal((await send(edit, { ...draft, revision: '1', richBody: '' })).status, 400)
     const updated = await send(edit, { ...draft, revision: '1', richBody: bodyWithNote('Revised note.'),
@@ -1089,7 +1089,8 @@ test('local account, authorization, profile and social workflows', async t => {
     const link = `${url}/reply/${deep}`
     const feed = await (await request('/', actor)).text()
     const countLink = `href="${url}#replies" data-open-replies="" aria-controls="replies-${url.split('/').at(-1)}"`
-    assert.ok(feed.includes(`${countLink}>5 replies</a>`))
+    const countControl = html => html.slice(html.indexOf(countLink)).split('</a>', 1)[0]
+    assert.match(countControl(feed), /title="5 replies"><svg.*data-reply-count="true">5<.*data-reply-count-label="true">5 replies</)
     assert.ok(feed.includes(`href="${url}?compose=1#replies" data-compose-reply=""`))
     assert.match(feed, /aria-pressed="false" aria-label="Follow Alicia Example"/)
     const inline = await request(`${url}/replies?order=replies`, actor)
@@ -1137,7 +1138,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.ok(thread.includes(`id="continue-${deep}" data-reply-continuation="reply-${deep}" hidden=""`))
     assert.ok(thread.includes(`id="reply-${parent}" data-tier="0" data-reply-node="true" data-descendants="3"`))
     assert.ok(thread.includes(`href="#reply-${deeper}"><strong>In reply to u/alex</strong>`))
-    assert.ok(thread.includes(`class="reply-action reply-parent-link" href="#reply-${deeper}" aria-label="Parent reply by Alex Reader">Parent</a>`))
+    assert.ok(thread.includes(`class="reply-parent-link" href="#reply-${deeper}" aria-label="Parent reply by Alex Reader">Parent</a>`))
     assert.ok(thread.includes(`class="reply-parent-reminder" href="#reply-${deeper}">`))
     assert.match(thread, /You are here<\/strong><span>Level 4/)
     assert.ok(thread.includes(`href="#reply-${parent}" aria-label="Parent reply by Alex Reader"`))
@@ -1164,7 +1165,7 @@ test('local account, authorization, profile and social workflows', async t => {
     await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [parent])
     const hidden = await (await request(url, actor)).text()
     assert.match(hidden, /Replies \(1\)/)
-    assert.ok((await (await request('/', actor)).text()).includes(`${countLink}>1 reply</a>`))
+    assert.match(countControl(await (await request('/', actor)).text()), /title="1 reply"><svg.*data-reply-count="true">1<.*data-reply-count-label="true">1 reply</)
     assert.doesNotMatch(hidden, /Second branch|Nested reply|Returned to the margin/)
     assert.ok(!hidden.includes(`id="continue-${deep}"`))
     assert.equal((await request(link)).status, 404)
@@ -1273,7 +1274,7 @@ test('local account, authorization, profile and social workflows', async t => {
       assert.equal([...section.matchAll(/aria-label="Earlier replies omitted"/g)].length, 1)
       assert.ok(section.includes(`data-reply-section="${chain[level - 2]}">Previous section`))
       const parent = chain[level - 2]
-      assert.ok(section.includes(`class="reply-action reply-parent-link" href="${path}?reply=${parent}#reply-${parent}" data-reply-section="${parent}" aria-label="Parent reply by Deep Thread Reader">Parent</a>`))
+      assert.ok(section.includes(`class="reply-parent-link" href="${path}?reply=${parent}#reply-${parent}" data-reply-section="${parent}" aria-label="Parent reply by Deep Thread Reader">Parent</a>`))
       assert.ok(section.includes(`class="reply-parent-reminder" href="${path}?reply=${parent}#reply-${parent}" data-reply-section="${parent}">`))
       assert.ok(section.includes(`action="${path}/replies"`))
       if (level < 1000) {
@@ -2723,6 +2724,112 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(await (await request(topic)).text(), /Edited topic/)
   })
 
+  await t.test('keeps staged audio private and publishes recordings through posts and replies', async () => {
+    const author = await fixture('audio-post-author', 'Audio Post Author')
+    const reader = await fixture('audio-post-reader', 'Audio Post Reader')
+    const send = (path, user, form, accept) => request(path, { cookie: user.cookie, form, accept })
+    const upload = (mode, user, bytes) =>
+      request('/audio-recordings/' + mode, { cookie: user?.cookie, upload: bytes, uploadType: 'audio/webm' })
+    // Route tests exercise access and attachment handling with a minimal WebM signature and audio track marker.
+    const bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('webm A_OPUS'), Buffer.alloc(50)])
+    assert.equal((await upload('post', null, bytes)).status, 401)
+    assert.equal((await upload('post', author, Buffer.alloc(64))).status, 400)
+    const peaks = '80'.repeat(48)
+    const staged = await fetch(new URL('/audio-recordings/post', origin), {
+      method: 'POST', headers: { origin: origin.origin, cookie: author.cookie, 'Content-Type': 'audio/webm',
+        'X-Iveki-Audio-Envelope': '1000:' + peaks }, body: bytes,
+    })
+    assert.equal(staged.status, 201)
+    const { id, url } = await staged.json()
+    assert.equal((await request(url)).status, 404)
+    assert.equal((await request(url, { cookie: author.cookie })).status, 200)
+    assert.equal((await send('/posts', reader, { audioRecording: id })).status, 400)
+
+    const response = await send('/posts', author, { audioRecording: id })
+    assert.equal(response.status, 303)
+    const post = response.headers.get('location')
+    for (const page of [post, '/?view=latest', '/u/audio-post-author']) {
+      const html = await (await request(page)).text()
+      assert.ok(html.includes('<audio') && html.includes(url), 'Expected published audio on ' + page)
+      assert.ok(html.includes('data-audio-peaks="' + peaks + '"'))
+      assert.match(html, /data-audio-duration="1000"/)
+    }
+    assert.equal((await send('/posts', author, { audioRecording: id })).status, 400)
+    const publicAudio = await request(url)
+    assert.equal(publicAudio.headers.get('content-type'), 'audio/webm')
+    assert.deepEqual(Buffer.from(await publicAudio.arrayBuffer()), bytes)
+    const partial = await fetch(new URL(url, origin), { headers: { Range: 'bytes=1-5' } })
+    assert.equal(partial.status, 206)
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()), bytes.subarray(1, 6))
+
+    const attachment = await (await upload('reply', reader, bytes)).json()
+    const emptyDocument = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })
+    const reply = await send(post + '/replies', reader, { richBody: emptyDocument, audioRecording: attachment.id }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: replyId } = await reply.json()
+    assert.ok((await (await request(post + '/replies')).text()).includes(attachment.url))
+    const edit = post + '/reply/' + replyId + '/edit'
+    assert.equal((await send(edit, reader, { body: 'An updated caption' }, 'application/json')).status, 204)
+    assert.equal((await request(attachment.url)).status, 200)
+    assert.equal((await send(edit, reader, { body: 'An updated caption', audioRecording: '' }, 'application/json')).status, 204)
+    assert.equal((await request(attachment.url)).status, 404)
+
+    const postId = post.split('/').at(-1)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [postId])
+    assert.equal((await request(url, { cookie: author.cookie })).status, 404)
+  })
+
+  await t.test('publishes recorded video and its thumbnail with matching access rules', async () => {
+    const author = await fixture('video-post-author', 'Video Post Author')
+    const reader = await fixture('video-post-reader', 'Video Post Reader')
+    const send = (path, user, form, accept) => request(path, { cookie: user.cookie, form, accept })
+    const video = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('webm V_VP8'), Buffer.alloc(50)])
+    const jpeg = Buffer.concat([Buffer.from('ffd8ff', 'hex'), Buffer.alloc(32), Buffer.from('ffd9', 'hex')])
+    const putPoster = (url, actor) => request(url + '/poster', { cookie: actor.cookie, upload: jpeg, uploadType: 'image/jpeg' })
+    const upload = await request('/video-recordings/post', { cookie: author.cookie, upload: video, uploadType: 'video/webm' })
+    assert.equal(upload.status, 201)
+    const { id, url } = await upload.json()
+    assert.equal((await request(url)).status, 404)
+    assert.equal((await putPoster(url, reader)).status, 404)
+    assert.equal((await putPoster(url, author)).status, 204)
+    assert.equal((await request(url + '/poster', { cookie: author.cookie })).status, 200)
+    assert.equal((await request(url + '/poster')).status, 404)
+    assert.equal((await send('/posts', reader, { recordingId: id })).status, 400)
+
+    const published = await send('/posts', author, { recordingId: id })
+    assert.equal(published.status, 303)
+    const post = published.headers.get('location')
+    for (const page of [post, '/?view=latest', '/u/video-post-author']) {
+      const html = await (await request(page)).text()
+      assert.ok(html.includes('data-play-recording') && html.includes(url + '/poster'), 'Expected a playable cover on ' + page)
+    }
+    const uploadedVideo = await request(url)
+    assert.equal(uploadedVideo.headers.get('content-type'), 'video/webm')
+    assert.deepEqual(Buffer.from(await uploadedVideo.arrayBuffer()), video)
+    const poster = await request(url + '/poster')
+    assert.equal(poster.headers.get('content-type'), 'image/jpeg')
+    assert.deepEqual(Buffer.from(await poster.arrayBuffer()), jpeg)
+    assert.equal((await putPoster(url, author)).status, 404)
+
+    const replyUpload = await request('/video-recordings/reply', { cookie: reader.cookie, upload: video, uploadType: 'video/webm' })
+    const attachment = await replyUpload.json()
+    const reply = await send(post + '/replies', reader, { body: 'Video reply', recordingId: attachment.id }, 'application/json')
+    assert.equal(reply.status, 201)
+    const { id: replyId } = await reply.json()
+    const html = await (await request(post + '/replies', { cookie: reader.cookie })).text()
+    const row = html.slice(html.indexOf('id="reply-' + replyId + '"'))
+    assert.ok(row.includes(attachment.url))
+    assert.match(row, /data-direct-reply-count="0 replies"/)
+    const [, header, footer] = row.match(/<header class="reply-author">(.*?)<\/header>.*?<div class="reply-action-row">(.*?)<button class="reply-action reply-reveal"/)
+    assert.match(header, /class="content-options content-options-header".*Edit reply.*Delete reply/)
+    assert.match(footer, /class="content-options discussion-options".*<summary[^>]+aria-label="More reply actions".*Parent.*Focus.*Copy link.*Share.*Copy reference/)
+    assert.doesNotMatch(footer.split('<details class="content-options discussion-options"')[0], />Parent<|>Focus<|data-copy-reference/)
+    assert.doesNotMatch(footer, /Edit reply|Delete reply/)
+    await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [post.split('/').at(-1)])
+    assert.equal((await request(url + '/poster')).status, 404)
+    assert.equal((await request(attachment.url, { cookie: reader.cookie })).status, 404)
+  })
+
   await t.test('assigns an avatar at registration and lets members choose a built-in avatar or upload a photo', async () => {
     const user = await fixture('avatar-member', 'Avatar Member')
     const profile = '/u/avatar-member'
@@ -3847,7 +3954,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const portal = created.headers.get('location')
     assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' }, owner)).status, 303)
     const portalWikiHtml = await (await request(portal + '/wiki', { cookie: owner.cookie })).text()
-    assert.match(portalWikiHtml, new RegExp(`href="${portal}/settings/wiki">Wiki settings`))
+    assert.match(portalWikiHtml, new RegExp(`href="${portal}/settings/wiki"[^>]*aria-label="Wiki settings"`))
     assert.doesNotMatch(portalWikiHtml, /\[object Object\]/)
     const portalEditorHtml = await (await request(portal + '/wiki/new', { cookie: owner.cookie })).text()
     assert.match(portalEditorHtml, /data-open-inline-category=""/)
@@ -4972,14 +5079,14 @@ test('local account, authorization, profile and social workflows', async t => {
     // Inoran Digital Economy: helper earned 0.010 (infobox) + 0.050 (short intro) + 0.100 (long intro) = 0.160 IM from National Treasury
     const bankHtml = await htmlAs(helper, '/bank')
     assert.match(bankHtml, /Bank of Inora/)
-    assert.match(bankHtml, /0\.160 IM/)
+    assert.match(bankHtml, /ᵻᴍ[\s\u00A0]0\.160/)
     assert.match(bankHtml, /1 infobox field · 2 introductions/)
     assert.match(bankHtml, /\/assets\/inora\/one-mark-front\.jpg/)
 
     // Public National Treasury shows 1,000,000,000.000 IM supply, balanced double-entry ledger, and banknote specimens
     const treasuryHtml = await htmlAs(null, '/treasury')
     assert.match(treasuryHtml, /National Treasury of Inora/)
-    assert.match(treasuryHtml, /1,000,000,000\.000 IM/)
+    assert.match(treasuryHtml, /ᵻᴍ[\s\u00A0]1,000,000,000\.000/)
     assert.match(treasuryHtml, /Double-entry ledger balanced/)
     assert.match(treasuryHtml, /\/assets\/inora\/five-marks-back\.jpg/)
 
@@ -4993,10 +5100,10 @@ test('local account, authorization, profile and social workflows', async t => {
     const transfer = await sendAs(helper, '/bank/transfer', { recipient: '@contrib-owner', amount: '0.050', memo: 'Thanks for seeding!' })
     assert.equal(transfer.status, 303)
     const afterTransferBank = await htmlAs(helper, transfer.headers.get('location'))
-    assert.match(afterTransferBank, /Transferred 0\.050 IM to @contrib-owner/)
-    assert.match(afterTransferBank, /0\.110 IM/)
+    assert.match(afterTransferBank, /Transferred ᵻᴍ[\s\u00A0]0\.050 to @contrib-owner/)
+    assert.match(afterTransferBank, /ᵻᴍ[\s\u00A0]0\.110/)
     const ownerBank = await htmlAs(owner, '/bank')
-    assert.match(ownerBank, /0\.050 IM/)
+    assert.match(ownerBank, /ᵻᴍ[\s\u00A0]0\.050/)
     assert.match(ownerBank, /Thanks for seeding!/)
 
     // Non-admin cannot access /bank/admin; site admin can update rates/thresholds, trigger velocity flag, and clawback to Treasury
@@ -5405,6 +5512,8 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(topicHtml, new RegExp(`href="#c-${topicId}-reference-${topicSourceId}"[^>]*>\\[1, ch\\. 2\\]`))
     assert.match(topicHtml, new RegExp(`href="#c-${topicId}-footnote-1"[^>]*class="wiki-inline-footnote"`))
     assert.match(topicHtml, new RegExp(`<details class="content-sources" data-content-sources="${topicId}">`))
+    assert.match(topicHtml, /href="https:\/\/example\.org\/study" class="ui-citation-link"/)
+    assert.doesNotMatch(topicHtml, /class="post-link-preview"/)
     assert.match(topicHtml, /Sources &amp; notes \(2\)/)
     assert.match(topicHtml, /Lab Study 2026/)
     assert.match(topicHtml, /Measured under controlled lab conditions\./)
@@ -6110,7 +6219,7 @@ test('local account, authorization, profile and social workflows', async t => {
       const card = await progressCard(author)
       assert.match(card, /href="\/u\/participation-author\/reputation"><strong>6<\/strong><span>Reputation<\/span>/)
       assert.match(card, /href="\/u\/participation-author\/contributions"><strong>3<\/strong><span>Points<\/span>/)
-      assert.match(card, /href="\/bank"><strong>123\.450<\/strong><span>IM balance<\/span>/)
+      assert.match(card, /href="\/bank"><strong>ᵻᴍ[\s\u00A0]123\.450<\/strong><span>IM balance<\/span>/)
       assert.match(card, /value="6" max="10" aria-label="Progress toward Mark correct answers"/)
       assert.doesNotMatch(await progressCard(reader), /123\.450/)
       assert.equal(await progressCard(), '')
@@ -6251,6 +6360,19 @@ test('local account, authorization, profile and social workflows', async t => {
     const richArticle = { type: 'doc', content: [{ type: 'paragraph', content: [
       { type: 'text', text: 'Read the article', marks: [{ type: 'link', attrs: { href: articleUrl } }] },
     ] }] }
+    const labeledTopic = await send(portal + '/forum/new', {
+      category: 'general', title: 'External source link', richBody: JSON.stringify(richArticle),
+    })
+    assert.equal(labeledTopic.status, 303)
+    const labeledPath = labeledTopic.headers.get('location')
+    const labeledMarkup = await (await request(labeledPath)).text()
+    assert.match(labeledMarkup, /href="https:\/\/example\.com\/article-about-sambo"[^>]*>Read the article<\/a>/)
+    assert.doesNotMatch(labeledMarkup, /class="post-link-preview"/)
+    assert.equal((await request('/link-preview/' + labeledPath.split('/').at(-1))).status, 404)
+
+    richArticle.content.push({ type: 'paragraph', content: [
+      { type: 'text', text: articleUrl, marks: [{ type: 'link', attrs: { href: articleUrl } }] },
+    ] })
     const articleTopic = await send(portal + '/forum/new', {
       category: 'general', title: 'External article preview', richBody: JSON.stringify(richArticle),
     })
@@ -6274,7 +6396,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(shareCard, /data-facebook-video|<iframe/)
   })
 
-  await t.test('shares link previews across Wiki revisions and reply activity and accepts social video in Trivia', async () => {
+  await t.test('keeps previews off Wiki links and shows them for shared reply links and Trivia video', async () => {
     const author = await fixture('sitewide-preview-author', 'Sitewide Preview Author')
     const send = (path, form) => request(path, { cookie: author.cookie, form })
     const first = 'https://example.com/original'
@@ -6284,20 +6406,28 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await send('/portals/new', { name: 'Sitewide Previews' })).status, 303)
     assert.equal((await send(portal + '/settings/wiki', { wiki: 'enable' })).status, 303)
     const title = 'Preview Example Article'
-    const created = await send(portal + '/wiki/new', { title, body: first, categoryId: category.id })
+    const richReferences = { type: 'doc', content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'References' }] },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'Original reference title', marks: [{ type: 'link', attrs: { href: first } }] },
+      ] }] }] },
+    ] }
+    const created = await send(portal + '/wiki/new', { title, richBody: JSON.stringify(richReferences), categoryId: category.id })
     assert.equal(created.status, 303)
     const path = created.headers.get('location')
     const articleId = await wikiId(path)
     const updated = await send('/wiki/' + articleId + '/edit', { title, body: second, revision: '1', categoryId: category.id })
     assert.equal(updated.status, 303)
     const hasCard = (markup, href) => markup.includes('href="' + href + '" class="post-link-preview"')
-    assert.ok(hasCard(await (await request(path)).text(), second))
+    const current = await (await request(path)).text()
+    assert.match(current, /href="https:\/\/example\.com\/updated"/)
     const old = await (await request(path + '/history/1')).text()
-    assert.ok(hasCard(old, first))
-    assert.match(old, /data-preview-revision="1"/)
-    assert.ok(hasCard(await (await request(portal + '?filter=wiki')).text(), second))
-    assert.equal((await request('/link-preview/' + articleId + '?revision=1')).status, 200)
-    assert.equal((await request('/link-preview/' + articleId + '?revision=999999999')).status, 404)
+    assert.match(old, /href="https:\/\/example\.com\/original"[^>]*>Original reference title<\/a>/)
+    const wikiActivity = await (await request(portal + '?filter=wiki')).text()
+    assert.ok(wikiActivity.includes(title))
+    for (const markup of [current, old, wikiActivity]) assert.doesNotMatch(markup, /class="post-link-preview"/)
+    assert.doesNotMatch(await (await request('/wiki/' + articleId + '/edit', { cookie: author.cookie })).text(), /data-link-preview-draft/)
+    for (const query of ['', '?revision=1']) assert.equal((await request('/link-preview/' + articleId + query)).status, 404)
 
     assert.equal((await send(portal + '/settings/forum', { name: 'General' })).status, 303)
     const topic = await send(portal + '/forum/new', { category: 'general', title: 'Preview in reply', body: 'A topic for replies.' })

@@ -2,129 +2,290 @@ const types = ['image/png', 'image/jpeg', 'image/webp']
 const maxUploadSize = 4 * 1024 * 1024
 let choosing = false
 
-function selectCrop(dialog, image, { signal, nextLabel, aspect, selection }) {
+function selectCrop(dialog, image, source, { signal, nextLabel, aspect, selection }) {
   const form = dialog.querySelector('form')
   const apply = form.querySelector('[data-apply-crop]')
-  const size = form.elements.cropSize
-  const canvas = form.querySelector('canvas')
-  const context = canvas.getContext('2d')
+  const stage = form.querySelector('[data-crop-stage]')
+  const frame = form.querySelector('[data-crop-frame]')
+  const preview = form.querySelector('[data-crop-image]')
+  const cutout = form.querySelector('[data-crop-cutout]')
+  const box = form.querySelector('[data-crop-box]')
+  const dimensions = form.querySelector('[data-crop-dimensions]')
+  const help = form.querySelector('[data-crop-help]')
+
   const original = { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight }
   const locked = Boolean(aspect)
-  const maxWidth = locked ? Math.max(1, Math.floor(Math.min(original.width, original.height * aspect))) : original.width
-  const initial = locked ? fixedCrop(original.width / 2, original.height / 2, maxWidth) : original
-  const scale = Math.min(1, 900 / Math.max(original.width, original.height))
-  canvas.width = Math.max(1, Math.round(original.width * scale))
-  canvas.height = Math.max(1, Math.round(original.height * scale))
-  dialog.toggleAttribute('data-square-crop', locked)
-  form.querySelector('[data-square-size]').hidden = !locked
-  form.querySelector('[data-crop-help]').textContent = locked
-    ? (aspect === 1
-      ? 'Drag the square to reposition it, or slide to zoom in and out.'
-      : 'Drag the frame to reposition your banner, or slide to zoom in and out.')
-    : 'Drag to select what to keep, or enter the crop in pixels.'
-  size.min = String(Math.min(24, maxWidth))
-  size.max = String(maxWidth)
-  let crop = original
-  let drag
+  const maxLockedWidth = locked
+    ? Math.max(1, Math.floor(Math.min(original.width, original.height * aspect)))
+    : original.width
+  const minEdge = Math.max(16, Math.min(48, Math.floor(Math.min(original.width, original.height) * 0.15)))
+  const minLockedWidth = locked
+    ? Math.min(maxLockedWidth, Math.max(minEdge, Math.round(minEdge * aspect)))
+    : minEdge
 
   function fixedCrop(centerX, centerY, targetWidth) {
-    const width = clamp(targetWidth, Math.min(24, maxWidth), maxWidth)
+    const width = clamp(targetWidth, minLockedWidth, maxLockedWidth)
     const height = clamp(Math.round(width / aspect), 1, original.height)
     const fittedWidth = Math.min(original.width, Math.max(1, Math.round(height * aspect)))
     return {
       x: clamp(centerX - fittedWidth / 2, 0, original.width - fittedWidth),
       y: clamp(centerY - height / 2, 0, original.height - height),
-      width: fittedWidth, height,
+      width: fittedWidth,
+      height,
     }
   }
 
-  function render(selection) {
-    crop = selection
-    for (const [name, value] of Object.entries(crop)) form.elements[name].value = value
-    if (locked) size.value = crop.width
-    context.clearRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    const xScale = canvas.width / original.width
-    const yScale = canvas.height / original.height
-    const rect = [crop.x * xScale, crop.y * yScale, crop.width * xScale, crop.height * yScale]
-    const cropped = crop.width !== original.width || crop.height !== original.height
-    apply.textContent = nextLabel ?? (cropped ? 'Apply crop' : 'Use original')
-    if (!cropped) return
-    context.fillStyle = 'rgba(0, 0, 0, .55)'
-    context.beginPath()
-    context.rect(0, 0, canvas.width, canvas.height)
-    context.rect(...rect)
-    context.fill('evenodd')
-    context.strokeStyle = 'white'
-    context.strokeRect(...rect)
-  }
-
-  function point(event) {
-    const bounds = canvas.getBoundingClientRect()
-    return {
-      x: clamp((event.clientX - bounds.left) * original.width / bounds.width, 0, original.width),
-      y: clamp((event.clientY - bounds.top) * original.height / bounds.height, 0, original.height),
-    }
-  }
-
-  function dragTo(event) {
-    if (drag?.id !== event.pointerId) return
-    const end = point(event)
+  function sanitize(rect) {
+    if (!rect) return null
     if (locked) {
-      const { x, y, width, height } = drag.previous
-      render(fixedCrop(x + width / 2 + end.x - drag.start.x, y + height / 2 + end.y - drag.start.y, width))
+      return fixedCrop(rect.x + rect.width / 2, rect.y + rect.height / 2, rect.width)
+    }
+    const width = clamp(rect.width, Math.min(minEdge, original.width), original.width)
+    const height = clamp(rect.height, Math.min(minEdge, original.height), original.height)
+    const x = clamp(rect.x, 0, original.width - width)
+    const y = clamp(rect.y, 0, original.height - height)
+    return { x, y, width, height }
+  }
+
+  const initial = locked
+    ? fixedCrop(original.width / 2, original.height / 2, maxLockedWidth)
+    : original
+
+  preview.src = source
+  dialog.toggleAttribute('data-locked-aspect', locked)
+  dialog.toggleAttribute('data-square-crop', locked)
+  if (help) {
+    help.textContent = locked
+      ? (dialog.dataset.helpLocked || 'Drag the corners or frame to adjust.')
+      : (dialog.dataset.helpFree || 'Drag the corners, edges, or frame to crop.')
+  }
+
+  const applyLabel = dialog.dataset.labelApply || 'Apply crop'
+  const originalLabel = dialog.dataset.labelOriginal || 'Use original'
+
+  let crop = sanitize(selection) ?? initial
+  let drag = null
+  let pinch = null
+  const pointers = new Map()
+
+  function render(next) {
+    crop = next
+    const leftPct = (crop.x / original.width) * 100
+    const topPct = (crop.y / original.height) * 100
+    const widthPct = (crop.width / original.width) * 100
+    const heightPct = (crop.height / original.height) * 100
+    for (const el of [cutout, box]) {
+      el.style.left = `${leftPct}%`
+      el.style.top = `${topPct}%`
+      el.style.width = `${widthPct}%`
+      el.style.height = `${heightPct}%`
+    }
+    const cropped = crop.x !== 0 || crop.y !== 0 || crop.width !== original.width || crop.height !== original.height
+    const resolvedNext = nextLabel === 'Apply crop' ? applyLabel : nextLabel
+    apply.textContent = resolvedNext ?? (cropped ? applyLabel : originalLabel)
+    if (dimensions) dimensions.textContent = `${crop.width} × ${crop.height} px`
+  }
+
+  function clientToImage(clientX, clientY) {
+    const bounds = frame.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return { x: 0, y: 0 }
+    return {
+      x: ((clientX - bounds.left) * original.width) / bounds.width,
+      y: ((clientY - bounds.top) * original.height) / bounds.height,
+    }
+  }
+
+  function resizeFree(handle, startCrop, dx, dy) {
+    let left = startCrop.x
+    let top = startCrop.y
+    let right = startCrop.x + startCrop.width
+    let bottom = startCrop.y + startCrop.height
+    const minW = Math.min(minEdge, original.width)
+    const minH = Math.min(minEdge, original.height)
+
+    if (handle.includes('w')) left = clamp(left + dx, 0, right - minW)
+    if (handle.includes('e')) right = clamp(right + dx, left + minW, original.width)
+    if (handle.includes('n')) top = clamp(top + dy, 0, bottom - minH)
+    if (handle.includes('s')) bottom = clamp(bottom + dy, top + minH, original.height)
+
+    return { x: left, y: top, width: right - left, height: bottom - top }
+  }
+
+  function resizeLockedCorner(handle, startCrop, pointer) {
+    const anchorX = handle.includes('w') ? startCrop.x + startCrop.width : startCrop.x
+    const anchorY = handle.includes('n') ? startCrop.y + startCrop.height : startCrop.y
+    const dirX = handle.includes('w') ? -1 : 1
+    const dirY = handle.includes('n') ? -1 : 1
+
+    const availW = dirX > 0 ? original.width - anchorX : anchorX
+    const availH = dirY > 0 ? original.height - anchorY : anchorY
+    const maxW = Math.max(1, Math.floor(Math.min(availW, availH * aspect)))
+    const minW = Math.min(minLockedWidth, maxW)
+
+    const rawW = Math.max(0, (pointer.x - anchorX) * dirX)
+    const rawH = Math.max(0, (pointer.y - anchorY) * dirY)
+    const projectedW = Math.max(rawW, rawH * aspect)
+    const width = clamp(projectedW, minW, maxW)
+    const height = clamp(Math.round(width / aspect), 1, availH)
+    const fittedW = Math.min(availW, Math.max(1, Math.round(height * aspect)))
+
+    return {
+      x: clamp(dirX > 0 ? anchorX : anchorX - fittedW, 0, original.width - fittedW),
+      y: clamp(dirY > 0 ? anchorY : anchorY - height, 0, original.height - height),
+      width: fittedW,
+      height,
+    }
+  }
+
+  function startPinch() {
+    const active = [...pointers.values()]
+    if (active.length < 2) return
+    const [a, b] = active
+    const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+    if (dist < 8) return
+    drag = null
+    pinch = {
+      startDist: dist,
+      startMid: clientToImage((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2),
+      startCrop: { ...crop },
+    }
+    dialog.setAttribute('data-dragging', '')
+  }
+
+  function updatePinch() {
+    const active = [...pointers.values()]
+    if (!pinch || active.length < 2) return
+    const [a, b] = active
+    const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+    if (dist < 4) return
+    const ratio = dist / pinch.startDist
+    const mid = clientToImage((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
+    const cx = pinch.startCrop.x + pinch.startCrop.width / 2 + (mid.x - pinch.startMid.x)
+    const cy = pinch.startCrop.y + pinch.startCrop.height / 2 + (mid.y - pinch.startMid.y)
+    if (locked) {
+      render(fixedCrop(cx, cy, pinch.startCrop.width * ratio))
       return
     }
-    const width = Math.abs(drag.start.x - end.x)
-    const height = Math.abs(drag.start.y - end.y)
-    if (width && height) render({ x: Math.min(drag.start.x, end.x), y: Math.min(drag.start.y, end.y), width, height })
+    const width = clamp(pinch.startCrop.width * ratio, Math.min(minEdge, original.width), original.width)
+    const height = clamp(pinch.startCrop.height * ratio, Math.min(minEdge, original.height), original.height)
+    render({
+      x: clamp(cx - width / 2, 0, original.width - width),
+      y: clamp(cy - height / 2, 0, original.height - height),
+      width,
+      height,
+    })
   }
 
-  render(selection ?? initial)
+  function clearInteraction() {
+    drag = null
+    pinch = null
+    dialog.removeAttribute('data-dragging')
+  }
+
+  render(crop)
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
-  canvas.addEventListener('pointerdown', event => {
-    if (drag || !event.isPrimary || event.button !== 0) return
-    drag = { id: event.pointerId, start: point(event), previous: crop }
-    canvas.setPointerCapture(event.pointerId)
-  }, options)
-  canvas.addEventListener('pointermove', dragTo, options)
-  canvas.addEventListener('pointerup', event => {
-    if (drag?.id !== event.pointerId) return
-    dragTo(event)
-    drag = undefined
-  }, options)
-  canvas.addEventListener('lostpointercapture', event => {
-    if (drag?.id !== event.pointerId) return
-    render(drag.previous)
-    drag = undefined
-  }, options)
-  function readFields() {
-    const number = name => form.elements[name].valueAsNumber || 0
-    if (locked) {
-      const width = crop.width
-      const height = crop.height
-      render(fixedCrop(number('x') + width / 2, number('y') + height / 2, width))
+
+  stage.addEventListener('pointerdown', event => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    event.preventDefault()
+    stage.setPointerCapture(event.pointerId)
+    pointers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY })
+
+    if (pointers.size >= 2) {
+      startPinch()
       return
     }
-    const x = clamp(number('x'), 0, original.width - 1)
-    const y = clamp(number('y'), 0, original.height - 1)
-    render({ x, y, width: clamp(number('width'), 1, original.width - x), height: clamp(number('height'), 1, original.height - y) })
-  }
-  size.addEventListener('input', () => {
-    render(fixedCrop(crop.x + crop.width / 2, crop.y + crop.height / 2, size.valueAsNumber))
+
+    const handleEl = event.target.closest?.('[data-crop-handle]')
+    const handle = handleEl?.dataset.cropHandle
+    const mode = handle || (event.target.closest?.('[data-crop-box]') ? 'move' : null)
+    if (!mode) return
+
+    drag = {
+      id: event.pointerId,
+      mode,
+      startPoint: clientToImage(event.clientX, event.clientY),
+      startCrop: { ...crop },
+    }
+    dialog.setAttribute('data-dragging', '')
   }, options)
-  form.addEventListener('change', readFields, options)
+
+  stage.addEventListener('pointermove', event => {
+    if (!pointers.has(event.pointerId)) return
+    pointers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY })
+
+    if (pinch && pointers.size >= 2) {
+      updatePinch()
+      return
+    }
+
+    if (!drag || drag.id !== event.pointerId) return
+    const current = clientToImage(event.clientX, event.clientY)
+    const dx = current.x - drag.startPoint.x
+    const dy = current.y - drag.startPoint.y
+
+    if (drag.mode === 'move') {
+      const { x, y, width, height } = drag.startCrop
+      render({
+        x: clamp(x + dx, 0, original.width - width),
+        y: clamp(y + dy, 0, original.height - height),
+        width,
+        height,
+      })
+      return
+    }
+
+    if (locked) {
+      render(resizeLockedCorner(drag.mode, drag.startCrop, current))
+      return
+    }
+
+    render(resizeFree(drag.mode, drag.startCrop, dx, dy))
+  }, options)
+
+  function finishPointer(event) {
+    pointers.delete(event.pointerId)
+    if (pointers.size < 2) pinch = null
+    if (drag?.id === event.pointerId) drag = null
+    if (!drag && !pinch) dialog.removeAttribute('data-dragging')
+  }
+
+  stage.addEventListener('pointerup', finishPointer, options)
+  stage.addEventListener('pointercancel', finishPointer, options)
+  stage.addEventListener('lostpointercapture', finishPointer, options)
+
+  box.addEventListener('keydown', event => {
+    const step = event.shiftKey ? 40 : 10
+    let dx = 0
+    let dy = 0
+    if (event.key === 'ArrowLeft') dx = -step
+    else if (event.key === 'ArrowRight') dx = step
+    else if (event.key === 'ArrowUp') dy = -step
+    else if (event.key === 'ArrowDown') dy = step
+    else return
+    event.preventDefault()
+    render({
+      x: clamp(crop.x + dx, 0, original.width - crop.width),
+      y: clamp(crop.y + dy, 0, original.height - crop.height),
+      width: crop.width,
+      height: crop.height,
+    })
+  }, options)
+
   form.querySelector('[data-reset-crop]').addEventListener('click', () => render(initial), options)
   form.querySelector('[data-cancel-crop]').addEventListener('click', () => dialog.close(''), options)
   form.addEventListener('submit', event => {
     event.preventDefault()
-    readFields()
     dialog.close('apply')
   }, options)
+
   return new Promise(resolve => {
     dialog.returnValue = ''
     dialog.addEventListener('close', () => {
+      clearInteraction()
+      pointers.clear()
+      preview.removeAttribute('src')
       listeners.abort()
       resolve(dialog.returnValue === 'apply' ? crop : null)
     }, { once: true })
@@ -148,7 +309,7 @@ async function withImageCrop(file, { signal, nextLabel, aspect, selection }, app
     await image.decode().catch(() => { throw new Error('This image could not be opened.') })
     signal?.throwIfAborted()
     const dialog = document.querySelector('[data-image-crop]')
-    const crop = await selectCrop(dialog, image, { signal, nextLabel, aspect, selection })
+    const crop = await selectCrop(dialog, image, source, { signal, nextLabel, aspect, selection })
     if (!crop) return null
     signal?.throwIfAborted()
     return await apply(image, crop)

@@ -6,6 +6,7 @@ import { authorizeWrite } from './policy.js'
 export const CURRENCY_NAME = 'Inoran Marks'
 export const CURRENCY_SINGULAR = 'Inoran Mark'
 export const CURRENCY_CODE = 'IM'
+export const CURRENCY_SYMBOL = 'ᵻᴍ' // U+1D7B U+1D0D
 export const MILLI_PER_MARK = 1000n
 export const FOUNDING_SUPPLY_MILLI = 1000000000000n
 
@@ -18,15 +19,32 @@ export function toBigInt(value) {
   return 0n
 }
 
-export function formatMarks(milliInput, { withCode = true, signed = false } = {}) {
+export function formatMarks(milliInput, { withCode = true, style = 'symbol', signed = false } = {}) {
   const value = toBigInt(milliInput)
   const negative = value < 0n
   const abs = negative ? -value : value
   const whole = abs / MILLI_PER_MARK
   const frac = (abs % MILLI_PER_MARK).toString().padStart(3, '0')
   const sign = negative ? '−' : (signed && value > 0n ? '+' : '')
-  const body = `${sign}${integerFormatter.format(whole)}.${frac}`
-  return withCode ? `${body} ${CURRENCY_CODE}` : body
+  const number = `${integerFormatter.format(whole)}.${frac}`
+  if (!withCode || style === 'plain') return `${sign}${number}`
+  if (style === 'code') return `${sign}${number} ${CURRENCY_CODE}`
+  return `${sign}${CURRENCY_SYMBOL}\u00A0${number}`
+}
+
+export function formatMarksCode(milliInput, opts = {}) {
+  return formatMarks(milliInput, { ...opts, style: 'code' })
+}
+
+export function formatMarksRange(loMilli, hiMilli, { signed = false, style = 'symbol' } = {}) {
+  const lo = toBigInt(loMilli)
+  const hi = toBigInt(hiMilli)
+  if (hi <= lo) return formatMarks(lo, { signed, style })
+  const loPlain = formatMarks(lo, { withCode: false })
+  const hiPlain = formatMarks(hi, { withCode: false })
+  const prefix = signed && lo > 0n ? '+' : ''
+  if (style === 'code') return `${prefix}${loPlain}–${hiPlain} ${CURRENCY_CODE}`
+  return `${prefix}${CURRENCY_SYMBOL}\u00A0${loPlain}–${hiPlain}`
 }
 
 export function formatMarksInput(milliInput) {
@@ -38,7 +56,11 @@ export function formatMarksInput(milliInput) {
 }
 
 export function parseMarksInput(raw, { allowZero = false, maxMilli = FOUNDING_SUPPLY_MILLI, field = 'amount' } = {}) {
-  const cleaned = inputText(raw).replace(/,/g, '').replace(/\s+(?:im|marks?)$/i, '').trim()
+  const cleaned = inputText(raw)
+    .replace(/,/g, '')
+    .replace(/^(?:ᵻᴍ|im)\s*/i, '')
+    .replace(/\s+(?:ᵻᴍ|im|marks?)$/i, '')
+    .trim()
   if (!cleaned || !/^\d+(?:\.\d{1,3})?$/.test(cleaned)) {
     throw fail(400, 'Enter an amount in Inoran Marks with up to 3 decimal places (e.g. 1.250).', field)
   }
@@ -48,7 +70,7 @@ export function parseMarksInput(raw, { allowZero = false, maxMilli = FOUNDING_SU
     throw fail(400, 'Enter an amount greater than 0.000 IM.', field)
   }
   if (milli > maxMilli) {
-    throw fail(400, `Amount exceeds the maximum allowed (${formatMarks(maxMilli)}).`, field)
+    throw fail(400, `Amount exceeds the maximum allowed (${formatMarksCode(maxMilli)}).`, field)
   }
   return milli
 }
@@ -144,7 +166,7 @@ export async function postDoubleEntry(client, {
 }
 
 export async function payCivicWork(client, { accountId, contributionId, mode, points, memo = '', metadata = {} }) {
-  const workType = mode === 'infobox' || mode === 'trivia'
+  const workType = mode === 'infobox' || mode === 'trivia' || mode === 'invite_signup' || mode === 'invite_activation' || mode === 'flag_review'
     ? mode
     : mode === 'intro'
       ? (Number(points) >= 10 ? 'intro_long' : 'intro')
@@ -171,7 +193,7 @@ export async function payCivicWork(client, { accountId, contributionId, mode, po
     kind: 'civic_work',
     memo: memo || rate.label,
     actorId: accountId,
-    referenceType: mode === 'trivia' ? 'trivia_question' : 'wiki_contribution',
+    referenceType: mode === 'trivia' ? 'trivia_question' : (mode === 'invite_activation' || mode === 'invite_signup') ? 'invitation' : mode === 'flag_review' ? 'flag_review' : 'wiki_contribution',
     referenceId: contributionId,
     metadata: { ...metadata, workType, mode },
     legs: [
@@ -198,10 +220,10 @@ export async function payCivicWork(client, { accountId, contributionId, mode, po
       let reason = ''
       let windowAmount = 0n
       if (hourlyLimit > 0n && hourlyEarned >= hourlyLimit) {
-        reason = `Earned ${formatMarks(hourlyEarned)} from civic work in the past hour (threshold: ${formatMarks(hourlyLimit)}).`
+        reason = `Earned ${formatMarksCode(hourlyEarned)} from civic work in the past hour (threshold: ${formatMarksCode(hourlyLimit)}).`
         windowAmount = hourlyEarned
       } else if (dailyLimit > 0n && dailyEarned >= dailyLimit) {
-        reason = `Earned ${formatMarks(dailyEarned)} from civic work in the past 24 hours (threshold: ${formatMarks(dailyLimit)}).`
+        reason = `Earned ${formatMarksCode(dailyEarned)} from civic work in the past 24 hours (threshold: ${formatMarksCode(dailyLimit)}).`
         windowAmount = dailyEarned
       }
       if (reason) {
@@ -378,6 +400,7 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
           introCount: 0,
           sectionCount: 0,
           triviaCount: 0,
+          inviteCount: 0,
           items: [],
         }
         civicDays.set(dayKey, bucket)
@@ -389,6 +412,7 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
       if (mode === 'intro') bucket.introCount += 1
       else if (mode === 'section') bucket.sectionCount += 1
       else if (mode === 'trivia') bucket.triviaCount += 1
+      else if (mode === 'invite_signup' || mode === 'invite_activation') bucket.inviteCount += 1
       else bucket.infoboxCount += 1
       if (bucket.items.length < 30) {
         bucket.items.push({
@@ -592,7 +616,7 @@ export function resolveEconomyReviewFlag(db, actor, flagId, input) {
       await client.query('UPDATE iveki.bank_accounts SET civic_payouts_paused = true WHERE id = $1', [memberBank.id])
       await client.query(`UPDATE iveki.economy_review_flags
         SET status = 'actioned', resolution_note = $2, resolved_by = $3, resolved_at = now()
-        WHERE id = $1`, [flag.id, note || `Clawed back ${formatMarks(amountMilli)} and paused civic payouts.`, actor.id])
+        WHERE id = $1`, [flag.id, note || `Clawed back ${formatMarksCode(amountMilli)} and paused civic payouts.`, actor.id])
       return { action: 'clawback', amountMilli }
     }
 

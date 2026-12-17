@@ -28,7 +28,13 @@ async function markMissingWikiLinks(db, links) {
     SELECT a.address_scope, a.slug
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_articles a USING (address_scope, slug)
-    JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}`,
+    JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+    UNION
+    SELECT al.address_scope, al.alias_slug AS slug
+    FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
+    JOIN iveki.wiki_article_aliases al
+      ON al.address_scope = target.address_scope AND al.alias_slug = target.slug
+    JOIN iveki.content c ON c.id = al.content_id AND ${publicContent('c')}`,
   [addresses.map(a => a.address_scope), addresses.map(a => a.slug)])
   for (const row of rows) links.delete(wikiArticlePath(row))
   for (const { parts } of links.values()) {
@@ -98,7 +104,7 @@ export async function prepareContentBodies(db, items, siteOrigin) {
   const withTypedLinks = new Set()
   const wikiLinks = new Map()
   const articleIdLinks = new Map()
-  await loadPostMedia(db, items.filter(item => !item.deleted_at && (!item.rich_body || item.parent_article_id)))
+  await loadPostMedia(db, items.filter(item => !item.deleted_at))
   for (const item of items) {
     const split = text => splitReferences(text, siteOrigin, { external: true, wikiScope: item.address_scope ?? undefined })
     item.bodyParts = split(facebookEmbedText(item.body ?? ''))

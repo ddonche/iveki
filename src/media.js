@@ -96,7 +96,8 @@ async function saveImage(db, store, body, requestedMime, currentImage, attachIma
     if (uploaded) {
       try {
         const forumImage = await db.query('SELECT 1 FROM iveki.forum_images WHERE id = $1', [id])
-        if (!forumImage.rowCount && !(await imageRecord(db, id))) await discardImage(store, id)
+        const poster = await db.query('SELECT 1 FROM iveki.media_recordings WHERE poster_id = $1', [id])
+        if (!forumImage.rowCount && !poster.rowCount && !(await imageRecord(db, id))) await discardImage(store, id)
       } catch (cleanupError) { console.error('Media cleanup failed', cleanupError.message) }
     }
     throw error
@@ -209,7 +210,7 @@ export async function getImage(db, store, id) {
 
 const editorActions = { post: 'post.create', 'edit-post': 'post.edit', topic: 'topic.create', 'edit-topic': 'topic.edit',
   article: 'article.create', 'edit-article': 'article.edit', trivia: 'trivia.create',
-  reply: 'discussion.reply', 'edit-reply': 'reply.edit' }
+  reply: 'discussion.reply', 'edit-reply': 'reply.edit', notebook: 'post.create', course: 'post.create' }
 
 export async function saveForumImage(db, store, actor, mode, body, requestedMime) {
   if (!Object.hasOwn(editorActions, mode)) throw fail(404, 'That editor could not be found.')
@@ -220,10 +221,129 @@ export async function saveForumImage(db, store, actor, mode, body, requestedMime
   const { rows } = await db.query(`DELETE FROM iveki.forum_images image
     WHERE uploader_id = $1 AND content_id IS NULL AND created_at < now() - interval '1 day'
       AND NOT EXISTS (SELECT 1 FROM iveki.wiki_draft_images held WHERE held.image_id = image.id)
+      AND NOT EXISTS (SELECT 1 FROM iveki.notebooks nb WHERE nb.cover_image_id = image.id)
+      AND NOT EXISTS (SELECT 1 FROM iveki.courses c WHERE c.cover_image_id = image.id)
+      AND NOT EXISTS (SELECT 1 FROM iveki.course_lessons cl WHERE cl.rich_body IS NOT NULL AND cl.rich_body::text LIKE '%' || image.id::text || '%')
+      AND NOT EXISTS (
+        SELECT 1 FROM iveki.notebook_items ni, jsonb_array_elements(ni.images) elem
+        WHERE elem->>'id' = image.id::text
+      )
     RETURNING id`, [actor.id])
     .catch(error => { console.error('Draft image cleanup failed', error.code ?? error.name); return { rows: [] } })
   await Promise.all(rows.map(row => discardImage(store, row.id)))
   return id
+}
+
+export const maxRecordingBytes = { audio: 25 * 1024 * 1024, video: 100 * 1024 * 1024 }
+export const recordingPath = (id, kind) => '/' + kind + '-recordings/' + id
+
+const audioMimeAliases = {
+  'audio/webm': 'audio/webm',
+  'audio/mp4': 'audio/mp4',
+  'audio/x-m4a': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/aac': 'audio/mp4',
+  'audio/mpeg': 'audio/mpeg',
+  'audio/mp3': 'audio/mpeg',
+  'audio/ogg': 'audio/ogg',
+  'audio/wav': 'audio/wav',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+}
+const videoMimeAliases = {
+  'video/webm': 'video/webm',
+  'video/mp4': 'video/mp4',
+  'video/quicktime': 'video/quicktime',
+}
+
+function validMediaBytes(kind, mime, body) {
+  if (!Buffer.isBuffer(body) || body.length < 32 || body.length > maxRecordingBytes[kind]) return false
+  if (mime === kind + '/webm') {
+    return body.readUInt32BE(0) === 0x1a45dfa3
+  }
+  if (mime === 'audio/mp4' || mime === 'video/mp4' || mime === 'video/quicktime') {
+    return body.toString('latin1', 4, 8) === 'ftyp'
+  }
+  if (mime === 'audio/mpeg') {
+    return body.toString('latin1', 0, 3) === 'ID3' || (body[0] === 0xff && (body[1] & 0xe0) === 0xe0)
+  }
+  if (mime === 'audio/ogg') {
+    return body.toString('latin1', 0, 4) === 'OggS'
+  }
+  if (mime === 'audio/wav') {
+    return body.toString('latin1', 0, 4) === 'RIFF' && body.toString('latin1', 8, 12) === 'WAVE'
+  }
+  return false
+}
+
+export async function saveRecording(db, store, actor, kind, mode, body, requestedMime, envelope, durationHeader) {
+  if (!['post', 'edit-post', 'reply', 'edit-reply', 'course'].includes(mode)) throw fail(404, 'That editor could not be found.')
+  await authorizeWrite(db, actor, editorActions[mode], { accountId: actor.id })
+  const rawMime = String(requestedMime ?? '').toLowerCase().trim()
+  const mime = kind === 'audio' ? audioMimeAliases[rawMime] : videoMimeAliases[rawMime]
+  if (!mime || !validMediaBytes(kind, mime, body)) {
+    throw fail(400, `Choose a supported ${kind} file up to ${maxRecordingBytes[kind] / (1024 * 1024)} MB.`)
+  }
+  const waveform = kind === 'audio' && /^(\d{1,8}):([a-f0-9]{96})$/.exec(envelope ?? '')
+  const envDuration = waveform ? Number(waveform[1]) : 0
+  const hdrDuration = /^\d{1,8}$/.test(String(durationHeader ?? '')) ? Number(durationHeader) : 0
+  const rawDuration = envDuration > 0 ? envDuration : hdrDuration
+  const durationMs = rawDuration >= 1 && rawDuration <= 14400000 ? rawDuration : null
+  const peaks = waveform && envDuration >= 1 && envDuration <= 14400000 ? waveform[2] : null
+  const id = randomUUID()
+  await store.put(id, mime, body)
+  try {
+    await db.query('INSERT INTO iveki.media_recordings (id, uploader_id, mime, audio_peaks, audio_duration_ms) VALUES ($1, $2, $3, $4, $5)',
+      [id, actor.id, mime, peaks, durationMs])
+  } catch (error) {
+    try {
+      const { rowCount } = await db.query('SELECT 1 FROM iveki.media_recordings WHERE id = $1', [id])
+      if (!rowCount) await discardImage(store, id)
+    } catch (cleanupError) { console.error('Recording cleanup failed', cleanupError.code ?? cleanupError.name) }
+    throw error
+  }
+  const { rows } = await db.query(`DELETE FROM iveki.media_recordings recording
+    WHERE uploader_id = $1 AND created_at < now() - interval '1 day'
+      AND NOT EXISTS (SELECT 1 FROM iveki.post_media m WHERE m.recording_id = recording.id)
+    RETURNING id, poster_id`, [actor.id])
+    .catch(error => { console.error('Draft recording cleanup failed', error.code ?? error.name); return { rows: [] } })
+  await Promise.all(rows.flatMap(row => [discardImage(store, row.id), discardImage(store, row.poster_id)]))
+  return id
+}
+
+export async function saveRecordingPoster(db, store, actor, id, body) {
+  if (!uuid.test(id)) throw fail(404, 'That video recording could not be found.')
+  if (!Buffer.isBuffer(body) || mimeOf(body) !== 'image/jpeg') throw fail(400, 'Choose a JPEG video thumbnail.')
+  return saveImage(db, store, body, 'image/jpeg', async client => {
+    const { rows: [record] } = await client.query(`SELECT poster_id FROM iveki.media_recordings recording
+      WHERE id = $1 AND uploader_id = $2 AND mime LIKE 'video/%'
+        AND NOT EXISTS (SELECT 1 FROM iveki.post_media WHERE recording_id = recording.id) FOR UPDATE`, [id, actor.id])
+    if (!record) throw fail(404, 'That video recording could not be found.')
+    return record.poster_id
+  }, (client, poster) => client.query('UPDATE iveki.media_recordings SET poster_id = $2 WHERE id = $1', [id, poster]))
+}
+
+export async function getRecording(db, store, id, actorId, kind, { poster = false } = {}) {
+  if (!uuid.test(id)) return null
+  const { rows: [record] } = await db.query(`WITH RECURSIVE selected AS (
+    SELECT r.mime, r.poster_id, r.uploader_id, m.content_id FROM iveki.media_recordings r
+    LEFT JOIN iveki.post_media m ON m.recording_id = r.id WHERE r.id = $1 AND r.mime LIKE $3
+  ), ${reachableReplies('SELECT content_id FROM selected')}
+    SELECT s.mime, s.poster_id FROM selected s
+    LEFT JOIN iveki.content c ON c.id = s.content_id
+    LEFT JOIN iveki.replies r ON r.content_id = c.id
+    LEFT JOIN iveki.content root ON root.id = r.discussion_id
+    WHERE (s.content_id IS NULL AND s.uploader_id = $2)
+      OR (c.kind = 'course_lesson' AND c.owner_id = $2)
+      OR ((c.kind IN ('post', 'course_lesson') AND ${publicContent('c')} OR c.id IN (SELECT reply_id FROM reachable_replies))
+        AND NOT EXISTS (
+          SELECT 1 FROM iveki.wiki_articles a JOIN iveki.portals portal ON portal.id = a.origin_portal_id
+          WHERE a.content_id = COALESCE(c.parent_article_id, root.parent_article_id) AND NOT portal.wiki_enabled
+        ))`, [id, actorId ?? null, kind + '/%'])
+  const object = poster ? record?.poster_id : record && id
+  if (!object) return null
+  const body = await store.get(object)
+  return body ? { mime: poster ? 'image/jpeg' : record.mime, body } : null
 }
 
 export async function claimForumImages(client, actorId, contentId, ids, field = 'body', { allowPublicArticleImages = false } = {}) {
@@ -259,7 +379,17 @@ export async function getForumImage(db, store, id, actorId) {
       OR (${wikiDraftContent('c')} AND EXISTS (
         SELECT 1 FROM iveki.wiki_drafts d WHERE d.article_id = i.content_id AND d.owner_id = $2
       ))
-      OR i.content_id IN (SELECT reply_id FROM reachable_replies)`, [id, actorId ?? null])
+      OR i.content_id IN (SELECT reply_id FROM reachable_replies)
+      OR EXISTS (
+        SELECT 1 FROM iveki.notebooks nb
+        WHERE nb.cover_image_id = i.id AND (nb.visibility = 'public' OR nb.owner_id = $2)
+      )
+      OR EXISTS (
+        SELECT 1 FROM iveki.notebook_items ni
+        JOIN iveki.notebooks nb ON nb.id = ni.notebook_id,
+        jsonb_array_elements(ni.images) elem
+        WHERE elem->>'id' = i.id::text AND (nb.visibility = 'public' OR nb.owner_id = $2)
+      )`, [id, actorId ?? null])
   if (!record) return null
   const body = await store.get(id)
   return body ? { mime: record.mime, body } : null

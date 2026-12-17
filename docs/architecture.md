@@ -183,3 +183,27 @@ When members qualify for a new earned privilege, teach them what it does and how
 - [ ] **Help & Onboarding documentation:** Write clear user-facing documentation explaining how **Wanted** pages graduate to **Stubs** (writing an introduction vs. filling infobox facts), how **Wiki Contribution Points** work alongside privilege-unlocking **Reputation**, and how portal wikis, patterns, and citations fit together.
 - [x] **The Inoran Digital Economy (`docs/inoran-economy.md`, `/bank`, `/treasury`, `/bank/admin`):** Implemented Phase 1 double-entry digital currency (**Inoran Marks**, `1,000,000,000.000 IM` capped founding supply stored in integer milli-Marks, zero-sum ledger entries with ordered row locks): **National Treasury** public transparency dashboard with official 1 Mark & 5 Marks banknote specimens, **Bank of Inora** deposit interface with daily rolled-up Civic Work statements (click-to-expand detail) and atomic member-to-member transfers, configurable Civic Work payouts wired directly into **Wiki Contributions** (plus migration `048` back-pay for prior contributions), and automated velocity review flags with admin payout-pause and Treasury clawback controls.
 
+## Inoran Constitution, Judicial Separation of Powers & Civic Governance
+
+Iveki is designed as both a knowledge platform and a living **civil-service and constitutional governance experiment** rooted in the **Inoran Constitution**. Over time, citizens will deliberate and enact site policy (including offenses and sanctions such as bans) through constitutional governance procedures, while baseline constitutional rights remain protected from arbitrary override.
+
+### Fundamental Judicial Separation of Powers (Idempotent Justice)
+
+No judge, juror, moderator, portal founder, or administrator possesses unilateral punitive authority or discretionary sentencing power:
+
+| Role | Responsibility |
+| --- | --- |
+| **Judge** | Strictly procedural: determines whether applicable rules and procedures were followed. Does **not** select remedies, apply sentences, or revoke privileges. |
+| **Jury** | Evaluates evidence and determines whether the accused committed the alleged violation. |
+| **System** | Automatically and deterministically applies the prescribed sanction (if any — including requalification or temporary debarment) based on the verdict and codified rules. |
+| **Legislature** | Establishes offenses, sanctions, and governing procedures in advance through constitutional deliberation and voting. |
+
+- **Idempotent justice:** Materially identical circumstances, findings, and applicable rules must produce identical sanctions regardless of who participates in the proceedings.
+- **Curriculum note:** Revisit the Tier 6–10 judicial and governance lessons in the official **Iveki Privileges & Civic Duty** course (including renaming *Proportional Remedies & Precedent* → *Procedural Integrity & Consistent Application of Law*) once the judicial infrastructure and Inoran Code are finalized.
+
+### Personal vs. Community Portal Stewardship
+
+- **Personal Portals:** Belong to their creator (within baseline site-wide Harm & Abuse rules).
+- **Community Portals:** Shared public commons where founders act as stewards, not kings. Site-wide **Tier 3 Curators** act as a transparent, logged safeguard against taxonomy capture, and future portal governance will include formal recall/hijack arbitration and narrow, codified banning rules requiring documented offenses and due process (never arbitrary "I don't like you" kicks).
+
+

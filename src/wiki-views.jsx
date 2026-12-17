@@ -1,11 +1,17 @@
 import React from 'react'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
-import { forumDocumentText, forumImagePath, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
-import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, Tabs } from './ui.jsx'
-import { AvatarStack, CitationControls, ContentLink, DiscussionBody, EnlargeableImage, Field, ForumEditor, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, WikiPublicationCard } from './views.jsx'
+import { I18nProvider, useI18n } from './i18n-context.jsx'
+import { createTranslator } from './i18n.js'
+import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs } from './ui.jsx'
+import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, InlineActions, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
+import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
-import { articleCitations, citationDraft, citationTitle, emptyCitations } from './wiki-citations.js'
+import { formatMarks } from './economy.js'
+import { articleCitations, citationDraft, emptyCitations } from './wiki-citations.js'
+import { defaultSidebarMenuExample, formatSidebarMenuChoice, sidebarMenuLimits, sidebarMenuPlacements } from './wiki-menus.js'
 import { articlePatternLimit, infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -82,45 +88,470 @@ function CategoryBrowser({ base, categories, local, label, open, counts, icons =
   </Panel>
 }
 
-function PortalWikiNavigation({ portal, base, canEditCategories, editCategory, categoryBrowser, active, local, query, maintenanceCounts, wantedInCategory = [] }) {
+function articleThumb(item) {
+  const patternImage = articlePatterns(item.infobox).find(box => box.imageId)
+  if (patternImage) return { href: forumImagePath(patternImage.imageId), alt: patternImage.alt || item.title }
+  return forumMedia(item.article_document).images[0] ?? null
+}
+
+function sortPortalCategories(list, counts, catSort = 'popular') {
+  return [...list].sort((a, b) => {
+    if (catSort !== 'alpha') {
+      const diff = (counts?.get(b.id) ?? 0) - (counts?.get(a.id) ?? 0)
+      if (diff !== 0) return diff
+    }
+    return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
+  })
+}
+
+function portalWikiHref(path, { catSort, view, query } = {}) {
+  const params = new URLSearchParams()
+  if (query) params.set('q', query)
+  if (view && view !== 'highlights') params.set('view', view)
+  if (catSort === 'alpha') params.set('catSort', 'alpha')
+  return params.size ? `${path}?${params}` : path
+}
+
+function PortalWikiNavigation({
+  portal, base, path, canEditCategories, editCategory, active, local, query,
+  maintenanceCounts, wantedInCategory = [], portalCategories = [], portalCategoryCounts = null,
+  catSort = 'popular', portalView = 'highlights', topBuilders = [],
+}) {
+  const { t } = useI18n()
   const wantedCount = maintenanceCounts?.wanted ?? 0
   const stubCount = maintenanceCounts?.stubs ?? 0
   const categoryWantedHref = active && local ? `${wikiWantedPath(portal.slug)}?category=${encodeURIComponent(active.slug)}` : null
   const contributeHref = active && local ? `${wikiContributePath(portal.slug)}?category=${encodeURIComponent(active.slug)}` : wikiContributePath(portal.slug)
+  const rootCats = sortPortalCategories(portalCategories.filter(cat => !cat.parent_id), portalCategoryCounts, catSort)
+  const childrenOf = parentId => sortPortalCategories(portalCategories.filter(cat => cat.parent_id === parentId), portalCategoryCounts, catSort)
+  const activeTrail = new Set()
+  if (active && local) {
+    let cur = active
+    while (cur) {
+      activeTrail.add(cur.id)
+      cur = cur.parent_id ? portalCategories.find(c => c.id === cur.parent_id) : null
+    }
+  }
+  const sortBase = path || base
   return <>
     <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-nav-title">
-      <h2 id="wiki-portal-nav-title" className="ui-panel-heading">Wiki navigation</h2>
-      <NavLink href={base} current={!active && !query}>All articles</NavLink>
-      <NavLink href={contributeHref}>Contribute</NavLink>
+      <div className="wiki-portal-nav-header">
+        <h2 id="wiki-portal-nav-title" className="ui-panel-heading">{t('wiki.navigation')}</h2>
+        {canEditCategories && (
+          <a className="wiki-nav-settings-gear" href={portalWikiSettingsPath(portal.slug)} aria-label={t('portals.wikiSettings')} title={t('portals.wikiSettings')}>
+            <Icon name="settings" size={14} />
+          </a>
+        )}
+      </div>
+      <NavLink href={portalWikiHref(base, { catSort })} current={!active && !query}>{t('wiki.allArticles')}</NavLink>
+      <NavLink href={contributeHref}>{t('wiki.portalQuests')}</NavLink>
       {categoryWantedHref && wantedInCategory.length > 0 && (
-        <NavLink href={categoryWantedHref}>Wanted in {active.name} ({count.format(wantedInCategory.length)})</NavLink>
+        <NavLink href={categoryWantedHref}>{t('wiki.wanted')}: {active.name} ({count.format(wantedInCategory.length)})</NavLink>
       )}
-      <NavLink href={wikiWantedPath(portal.slug)}>Wanted pages{wantedCount > 0 ? ` (${count.format(wantedCount)})` : ''}</NavLink>
-      <NavLink href={wikiStubsPath(portal.slug)}>Stub pages{stubCount > 0 ? ` (${count.format(stubCount)})` : ''}</NavLink>
-      <NavLink href={wikiPatternsPath(portal.slug)}>Patterns</NavLink>
-      <NavLink href={wikiPath()}>Site-wide Wiki</NavLink>
+      <NavLink href={wikiWantedPath(portal.slug)}>{t('wiki.wantedPages')}{wantedCount > 0 ? ` (${count.format(wantedCount)})` : ''}</NavLink>
+      <NavLink href={wikiStubsPath(portal.slug)}>{t('wiki.stubPages')}{stubCount > 0 ? ` (${count.format(stubCount)})` : ''}</NavLink>
     </Panel>
-    {categoryBrowser}
-    {canEditCategories && <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-settings-title">
-      <h2 id="wiki-portal-settings-title" className="ui-panel-heading">Manage Wiki</h2>
-      {editCategory && <>
-        <NavLink href={categorySettingsPath(portal, editCategory)}>Edit category</NavLink>
-        <NavLink href={`${portalCategorySettingsPath(portal.slug)}/${editCategory.slug}/patterns`}>Attach pattern</NavLink>
-      </>}
-      <NavLink href={portalSeedSettingsPath(portal.slug)}>Seed wiki</NavLink>
-      <NavLink href={portalWikiSettingsPath(portal.slug)}>Wiki settings</NavLink>
+
+    {rootCats.length > 0 && <Panel as="nav" className="site-rail wiki-portal-nav wiki-portal-categories-rail" aria-labelledby="wiki-portal-cats-title">
+      <h2 id="wiki-portal-cats-title" className="ui-panel-heading">{t('wiki.categories')}</h2>
+      <Tabs aria-label="Sort categories">
+        <a href={portalWikiHref(sortBase, { view: portalView, query })}
+          aria-current={catSort !== 'alpha' ? 'page' : undefined}
+          title="Sort by most articles">{t('wiki.sortMost')}</a>
+        <a href={portalWikiHref(sortBase, { catSort: 'alpha', view: portalView, query })}
+          aria-current={catSort === 'alpha' ? 'page' : undefined}
+          title="Sort alphabetically">{t('wiki.sortAlpha')}</a>
+      </Tabs>
+      <ul className="wiki-rail-cat-list" aria-label="Portal categories">
+        {rootCats.map(cat => {
+          const total = portalCategoryCounts?.get(cat.id) ?? 0
+          const kids = childrenOf(cat.id)
+          const showKids = kids.length > 0 && (activeTrail.has(cat.id) || rootCats.length <= 5)
+          return <li key={cat.id}>
+            <a className="wiki-rail-cat-link"
+              href={portalWikiHref(categoryPath(base, cat, true), { catSort })}
+              aria-current={active?.id === cat.id && local ? 'page' : undefined}>
+              <span className="wiki-rail-cat-name">{cat.name}</span>
+              <span className="wiki-rail-cat-count">{count.format(total)}</span>
+            </a>
+            {showKids && <ul className="wiki-rail-subcat-list">
+              {kids.map(sub => {
+                const subTotal = portalCategoryCounts?.get(sub.id) ?? 0
+                return <li key={sub.id}>
+                  <a className="wiki-rail-cat-link"
+                    href={portalWikiHref(categoryPath(base, sub, true), { catSort })}
+                    aria-current={active?.id === sub.id && local ? 'page' : undefined}>
+                    <span className="wiki-rail-cat-name">{sub.name}</span>
+                    <span className="wiki-rail-cat-count">{count.format(subTotal)}</span>
+                  </a>
+                </li>
+              })}
+            </ul>}
+          </li>
+        })}
+      </ul>
+    </Panel>}
+
+    {canEditCategories && editCategory && <Panel as="nav" className="site-rail wiki-portal-nav" aria-labelledby="wiki-portal-cat-manage-title">
+      <h2 id="wiki-portal-cat-manage-title" className="ui-panel-heading">{t('wiki.categoryTools')}</h2>
+      <NavLink href={categorySettingsPath(portal, editCategory)}>{t('wiki.editCategory')}</NavLink>
+      <NavLink href={`${portalCategorySettingsPath(portal.slug)}/${editCategory.slug}/patterns`}>{t('wiki.attachPattern')}</NavLink>
+    </Panel>}
+
+    {topBuilders.length > 0 && <Panel as="section" className="site-rail wiki-portal-nav wiki-builders-rail" aria-labelledby="wiki-portal-builders-title">
+      <h2 id="wiki-portal-builders-title" className="ui-panel-heading">{t('wiki.topBuilders')}</h2>
+      <ul className="wiki-builders-list">
+        {topBuilders.map(person => (
+          <li key={person.account_id}>
+            <a className="wiki-builder-row" href={profilePath(person.username ?? person.account_id)} data-profile-preview={person.account_id}>
+              <Avatar user={person} size="small" />
+              <span className="wiki-builder-info">
+                <strong>{person.display_name}</strong>
+                <span className="muted">{count.format(person.edits)} {person.edits === 1 ? 'edit' : 'edits'} · {count.format(person.articles)} {person.articles === 1 ? 'page' : 'pages'}</span>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </Panel>}
   </>
 }
 
-function WikiTotals({ stats, className = 'wiki-totals' }) {
-  const entries = [
-    ['Pages', stats.pages],
-    ['Images', stats.images],
-    ['Videos', stats.videos],
-    ['Edits', stats.edits],
+function portalArticleHref(item, portal) {
+  const canonical = pathFor(item)
+  if (item.is_shared && portal?.slug) {
+    return item.pinned_revision
+      ? `${canonical}/history/${item.pinned_revision}?sharedBy=${encodeURIComponent(portal.slug)}`
+      : `${canonical}?sharedBy=${encodeURIComponent(portal.slug)}`
+  }
+  return canonical
+}
+
+function sharedOriginLabel(item) {
+  return item.portal_slug && item.portal_wiki_enabled ? portalReference(item.portal_slug) : 'Site-wide Wiki'
+}
+
+function proseExcerpt(item, limit = 145) {
+  const blocks = item.article_document?.content
+  if (Array.isArray(blocks)) {
+    const paragraphs = blocks
+      .filter(node => node?.type === 'paragraph' || node?.type === 'blockquote')
+      .map(node => forumDocumentText({ type: 'doc', content: [node] }))
+      .map(text => plainWikiExcerpt(text, limit * 2))
+      .filter(Boolean)
+    if (paragraphs.length) return plainWikiExcerpt(paragraphs.join(' '), limit)
+    return ''
+  }
+  return plainWikiExcerpt(item.excerpt, limit)
+}
+
+export function renderWikiArticlePreview(res, item) {
+  const href = pathFor(item)
+  const thumb = articleThumb({ ...item, article_document: item.rich_body })
+  const isWanted = item.article_status === 'wanted'
+  const t = createTranslator(res.locals.locale)
+  const excerpt = isWanted
+    ? t('wiki.plannedArticle')
+    : proseExcerpt({ ...item, article_document: item.rich_body, excerpt: item.body }, 185) || t('wiki.starterArticle')
+  const facts = articlePatterns(item.infobox)
+    .flatMap(box => box.facts ?? [])
+    .filter(f => f.label && f.value && f.label.trim().toLowerCase() !== 'name')
+    .slice(0, 2)
+  const subtitle = [
+    item.portal_slug && item.portal_wiki_enabled ? `${portalReference(item.portal_slug)} Wiki` : t('wiki.siteWide'),
+    item.category_name,
+  ].filter(Boolean).join(' · ')
+  const statusBadge = item.article_status === 'wanted'
+    ? <Badge tone="neutral">{t('badge.wanted')}</Badge>
+    : item.article_status === 'stub'
+      ? <Badge tone="neutral">{t('badge.stub')}</Badge>
+      : null
+  const markup = renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><PreviewCard id="wiki-preview" className="wiki-preview"
+    aria-label={item.title}
+    name={item.title} href={href} subtitle={subtitle} action={statusBadge}>
+    {thumb && <a className="wiki-preview-thumb" href={href} tabIndex={-1} aria-hidden="true">
+      <img src={thumb.href} alt={thumb.alt} />
+    </a>}
+    <p className="profile-preview-bio">{excerpt}</p>
+    {facts.length > 0 && <dl className="wiki-preview-facts">
+      {facts.map((fact, idx) => (
+        <div key={idx}>
+          <dt>{fact.label}</dt>
+          <dd>{fact.value}</dd>
+        </div>
+      ))}
+    </dl>}
+    <p className="profile-preview-counts muted">
+      <span>Rev {item.revision ?? item.current_revision}</span>
+      {item.revised_at && <span>{date.format(new Date(item.revised_at))}</span>}
+    </p>
+  </PreviewCard></I18nProvider>)
+  return res.type('html').send(markup)
+}
+
+function PortalWikiMosaicCard({ item, portal, showEditMeta = false, showExpandAction = false }) {
+  const { t } = useI18n()
+  const href = portalArticleHref(item, portal)
+  const thumb = articleThumb(item)
+  const excerpt = proseExcerpt(item, 145)
+  const catName = item.local_category_name || item.category_name
+  const catHref = item.local_category_slug ? categoryPath(wikiPath(portal.slug), { slug: item.local_category_slug }, true) : null
+  return <article className="wiki-mosaic-card">
+    {thumb && <a className="wiki-mosaic-thumb" href={href} tabIndex={-1} aria-hidden="true">
+      <img src={thumb.href} alt={thumb.alt} loading="lazy" />
+    </a>}
+    <div className="wiki-mosaic-body">
+      <div className="wiki-mosaic-meta">
+        {catName && (catHref ? <a className="wiki-mosaic-cat" href={catHref}>{catName}</a> : <span className="wiki-mosaic-cat">{catName}</span>)}
+        {item.article_status === 'stub' && <Badge tone="neutral">{t('badge.stub')}</Badge>}
+        {item.pinned_revision && <Badge tone="info">Rev {item.pinned_revision}</Badge>}
+        {item.is_shared && <Badge tone="neutral">{t('wiki.embeddedFrom')} {sharedOriginLabel(item)}</Badge>}
+      </div>
+      <h3><a href={href}>{item.title}</a></h3>
+      {excerpt ? <p className="wiki-mosaic-excerpt muted">{excerpt}</p> : <p className="wiki-mosaic-excerpt muted">{t('wiki.starterArticle')}</p>}
+      <div className="wiki-mosaic-footer">
+        {showEditMeta && item.revised_at ? (
+          <span className="muted">
+            Rev {item.revision ?? item.current_revision} · {item.revision_author_name} · <time dateTime={new Date(item.revised_at).toISOString()}>{date.format(new Date(item.revised_at))}</time>
+          </span>
+        ) : showExpandAction ? (
+          <a className="wiki-mosaic-action" href={articleActionPath(item, 'edit')}>{t('wiki.expandArticle')} →</a>
+        ) : (
+          <a className="wiki-mosaic-action" href={href}>{t('wiki.readShort')}</a>
+        )}
+      </div>
+    </div>
+  </article>
+}
+
+function PortalWikiFrontPage({ portal, base, showcase, portalView = 'highlights', catSort = 'popular', canCreate }) {
+  const { t } = useI18n()
+  const { counts, questCounts, spotlight, highlights, recentlyUpdated, azArticles, stubs, quickFacts, wantedSpotlight, triviaCount } = showcase
+  const totalPages = counts.complete + counts.stubs + counts.wanted
+  const writtenPages = counts.complete + counts.stubs
+  const questBase = wikiContributePath(portal.slug)
+  const spotlightHref = spotlight ? portalArticleHref(spotlight, portal) : null
+  const spotlightThumb = spotlight ? articleThumb(spotlight) : null
+  const spotlightExcerpt = spotlight ? proseExcerpt(spotlight, 280) : ''
+  const spotlightFacts = spotlight
+    ? articlePatterns(spotlight.infobox)
+      .flatMap(box => box.facts ?? [])
+      .filter(f => f.label && f.value && f.label.trim().toLowerCase() !== 'name')
+      .slice(0, 3)
+    : []
+  const shelfTabs = [
+    { id: 'highlights', label: t('wiki.tabHighlights'), total: highlights.length + (spotlight ? 1 : 0) },
+    { id: 'recent', label: t('wiki.tabRecent'), total: recentlyUpdated.length },
+    { id: 'az', label: t('wiki.tabAZ'), total: azArticles.length },
+    ...(stubs.length > 0 ? [{ id: 'stubs', label: t('wiki.tabStubs'), total: stubs.length }] : []),
   ]
-  return <dl className={className} aria-label="Wiki totals">
+  const activeView = shelfTabs.some(tab => tab.id === portalView) ? portalView : 'highlights'
+
+  return <div className="wiki-frontpage">
+    {spotlight ? <Panel as="section" className={`wiki-spotlight-card${spotlightThumb ? ' has-thumb' : ''}`} aria-labelledby="wiki-spotlight-title">
+      <div className="wiki-spotlight-content">
+        <div className="wiki-spotlight-kicker">
+          <Badge tone="info">{t('wiki.spotlightArticle')}</Badge>
+          {(spotlight.local_category_name || spotlight.category_name) && (
+            <Pill>{spotlight.local_category_name || spotlight.category_name}</Pill>
+          )}
+          {spotlight.article_status === 'stub' && <Badge tone="neutral">{t('badge.stub')}</Badge>}
+          {spotlight.pinned_revision && <Badge tone="info">Rev {spotlight.pinned_revision}</Badge>}
+          {spotlight.is_shared && <Badge tone="neutral">{t('wiki.embeddedFrom')} {sharedOriginLabel(spotlight)}</Badge>}
+        </div>
+        <h2 id="wiki-spotlight-title"><a href={spotlightHref}>{spotlight.title}</a></h2>
+        {spotlightExcerpt && <p className="wiki-spotlight-excerpt">{spotlightExcerpt}</p>}
+        {spotlightFacts.length > 0 && <dl className="wiki-spotlight-facts">
+          {spotlightFacts.map((fact, idx) => (
+            <div key={idx}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>}
+        <div className="wiki-spotlight-actions">
+          <Action href={spotlightHref} tone="primary" size="small">{t('wiki.readArticle')}</Action>
+        </div>
+      </div>
+      {spotlightThumb && <a className="wiki-spotlight-media" href={spotlightHref} tabIndex={-1} aria-hidden="true">
+        <img src={spotlightThumb.href} alt={spotlightThumb.alt} />
+      </a>}
+    </Panel> : <Panel className="ui-panel-inset wiki-spotlight-card wiki-frontpage-empty">
+      <div className="wiki-spotlight-content">
+        <h2>{t('wiki.startBuilding', { portal: portal.name })}</h2>
+        <p className="muted">{t('wiki.startBuildingBody')}</p>
+        <div className="wiki-actions wiki-spotlight-actions">
+          {canCreate && <Action href={`${base}/new`} tone="primary" icon="plus">{t('wiki.writeFirstArticle')}</Action>}
+          <Action href={questBase}>{t('wiki.openPortalQuests')}</Action>
+        </div>
+      </div>
+    </Panel>}
+
+    <div className="wiki-discovery-grid">
+      {(() => {
+        const ringR = 16
+        const ringC = 2 * Math.PI * ringR
+        const pctStarted = totalPages > 0 ? Math.round((writtenPages / totalPages) * 100) : 0
+        const completeShare = totalPages > 0 ? (counts.complete / totalPages) * ringC : 0
+        const stubShare = totalPages > 0 ? (counts.stubs / totalPages) * ringC : 0
+        const minVisibleComplete = counts.complete > 0 ? Math.max(completeShare, 3) : 0
+        const minVisibleStub = counts.stubs > 0 ? Math.max(stubShare, 3) : 0
+        return <Panel as="section" className="wiki-discovery-card" aria-labelledby="wiki-progress-heading">
+          <div className="wiki-discovery-top">
+            <div className="wiki-discovery-head">
+              <h2 id="wiki-progress-heading" className="ui-panel-heading">{t('wiki.encyclopediaProgress')}</h2>
+              <a href={questBase}>{t('wiki.portalQuests')} →</a>
+            </div>
+            <div className="ui-panel ui-panel-inset wiki-progress-visual">
+              <div className="wiki-progress-ring-wrap" aria-hidden="true">
+                <svg className="wiki-progress-ring" viewBox="0 0 42 42" width="76" height="76">
+                  <circle className="wiki-ring-track" cx="21" cy="21" r={ringR} fill="none" strokeWidth="5" />
+                  {minVisibleStub > 0 && (
+                    <circle className="wiki-ring-stubs" cx="21" cy="21" r={ringR} fill="none" strokeWidth="5"
+                      strokeDasharray={`${minVisibleStub} ${ringC}`}
+                      strokeDashoffset={-minVisibleComplete}
+                      transform="rotate(-90 21 21)" />
+                  )}
+                  {minVisibleComplete > 0 && (
+                    <circle className="wiki-ring-complete" cx="21" cy="21" r={ringR} fill="none" strokeWidth="5"
+                      strokeDasharray={`${minVisibleComplete} ${ringC}`}
+                      transform="rotate(-90 21 21)" />
+                  )}
+                </svg>
+                <span className="wiki-progress-ring-pct">
+                  <strong>{pctStarted}%</strong>
+                  <span>{t('wiki.started')}</span>
+                </span>
+              </div>
+              <dl className="wiki-progress-legend">
+                <div>
+                  <dt><span className="wiki-legend-dot is-complete" aria-hidden="true" />{t('wiki.complete')}</dt>
+                  <dd>{count.format(counts.complete)}</dd>
+                </div>
+                <div>
+                  <dt><span className="wiki-legend-dot is-stub" aria-hidden="true" />{t('wiki.stubs')}</dt>
+                  <dd>{count.format(counts.stubs)}</dd>
+                </div>
+                <div>
+                  <dt><span className="wiki-legend-dot is-wanted" aria-hidden="true" />{t('wiki.wanted')}</dt>
+                  <dd>{count.format(counts.wanted)}</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+          <nav className="wiki-quest-rows" aria-label="Portal quest shortcuts">
+            <NavLink className="wiki-quest-row" href={questBase}>
+              <Icon name="bulletList" size={14} />
+              <strong>{t('quests.mode.infobox.title')}</strong>
+              <span className="muted">{questCounts.infobox > 0 ? `${count.format(questCounts.infobox)}` : '+1 pt'} →</span>
+            </NavLink>
+            <NavLink className="wiki-quest-row" href={`${questBase}?mode=intro`}>
+              <Icon name="edit" size={14} />
+              <strong>{t('quests.mode.intro.title')}</strong>
+              <span className="muted">{questCounts.intro > 0 ? `${count.format(questCounts.intro)}` : '+5–10 pts'} →</span>
+            </NavLink>
+            <NavLink className="wiki-quest-row" href={`${questBase}?mode=section`}>
+              <Icon name="heading" size={14} />
+              <strong>{t('quests.mode.section.title')}</strong>
+              <span className="muted">{questCounts.section > 0 ? `${count.format(questCounts.section)}` : '+5–20 pts'} →</span>
+            </NavLink>
+          </nav>
+        </Panel>
+      })()}
+
+      <Panel as="section" className="wiki-discovery-card" aria-labelledby="wiki-facts-heading">
+        <div className="wiki-discovery-top">
+          <div className="wiki-discovery-head">
+            <h2 id="wiki-facts-heading" className="ui-panel-heading">{t('wiki.fromThisWiki')}</h2>
+            {portal.trivia_enabled && (
+              <a href={portalTriviaPath(portal.slug)}>
+                {t('nav.trivia')}{triviaCount > 0 ? ` (${count.format(triviaCount)})` : ''} →
+              </a>
+            )}
+          </div>
+          {quickFacts.length > 0 ? <ul className="wiki-quickfacts-list">
+            {quickFacts.map((fact, idx) => (
+              <li key={idx}>
+                <a href={pathFor(fact)}><strong>{fact.title}</strong></a>
+                <span className="muted"> · {fact.label}:</span>{' '}
+                <span>{fact.value}</span>
+              </li>
+            ))}
+          </ul> : <p className="muted wiki-quickfacts-empty">
+            Fill infobox facts on articles or in <a href={questBase}>{t('wiki.portalQuests')}</a> to surface quick facts here automatically.
+          </p>}
+        </div>
+        {portal.trivia_enabled && <div className="wiki-discovery-footer">
+          <a href={`${questBase}?mode=trivia`}>{t('wiki.writeTriviaShortcut')}</a>
+        </div>}
+      </Panel>
+    </div>
+
+    {writtenPages > 0 && <section className="wiki-shelf-section" aria-label={t('wiki.title')}>
+      <div className="wiki-shelf-header">
+        <Tabs aria-label={t('wiki.title')}>
+          {shelfTabs.map(tab => (
+            <a key={tab.id}
+              href={portalWikiHref(base, { view: tab.id, catSort })}
+              aria-current={activeView === tab.id ? 'page' : undefined}>
+              {tab.label} <span className="wiki-tab-count">({count.format(tab.total)})</span>
+            </a>
+          ))}
+        </Tabs>
+      </div>
+
+      {activeView === 'highlights' && (
+        highlights.length > 0 ? <div className="wiki-mosaic-grid">
+          {highlights.map(item => <PortalWikiMosaicCard key={item.id} item={item} portal={portal} />)}
+        </div> : <Panel as="p" className="empty">{t('wiki.moreArticlesGrow')}</Panel>
+      )}
+
+      {activeView === 'recent' && (
+        <div className="wiki-mosaic-grid">
+          {recentlyUpdated.map(item => <PortalWikiMosaicCard key={item.id} item={item} portal={portal} showEditMeta />)}
+        </div>
+      )}
+
+      {activeView === 'az' && (
+        <WikiAlphaIndex items={azArticles} portal={portal} showCategory />
+      )}
+
+      {activeView === 'stubs' && (
+        <div className="wiki-mosaic-grid">
+          {stubs.map(item => <PortalWikiMosaicCard key={item.id} item={item} portal={portal} showExpandAction />)}
+        </div>
+      )}
+    </section>}
+
+    {wantedSpotlight.length > 0 && <Panel as="section" className="wiki-wanted-spotlight" aria-labelledby="wiki-wanted-spot-title">
+      <div className="wiki-discovery-head">
+        <div>
+          <h2 id="wiki-wanted-spot-title" className="ui-panel-heading">{t('wiki.wantedWaiting')}</h2>
+          <p className="muted">{t('wiki.pickPlannedHint')}</p>
+        </div>
+        <a href={wikiWantedPath(portal.slug)}>{t('wiki.allWanted', { count: count.format(counts.wanted) })}</a>
+      </div>
+      <div className="wiki-wanted-chips">
+        {wantedSpotlight.map(item => (
+          <a key={item.id} className="wiki-wanted-chip" href={pathFor(item)} data-wiki-preview={item.id}>
+            <span>{item.title}</span>
+            {item.local_category_name && <small className="muted">{item.local_category_name}</small>}
+          </a>
+        ))}
+      </div>
+    </Panel>}
+  </div>
+}
+
+function WikiTotals({ stats, className = 'wiki-totals' }) {
+  const { t } = useI18n()
+  const entries = [
+    [t('wiki.pages'), stats.pages],
+    [t('wiki.images'), stats.images],
+    [t('wiki.videos'), stats.videos],
+    [t('wiki.edits'), stats.edits],
+  ]
+  return <dl className={className} aria-label={t('wiki.title')}>
     {entries.map(([label, value]) => <div key={label}>
       <dt>{label}</dt>
       <dd>{count.format(value)}</dd>
@@ -147,15 +578,16 @@ function PortalWikiRailList({ title, id, portals }) {
 }
 
 function RecentWikiEditsRail({ edits }) {
+  const { t } = useI18n()
   if (!edits?.length) return null
   return <Panel className="wiki-rail-card" aria-labelledby="wiki-recent-edits-title">
-    <h2 id="wiki-recent-edits-title" className="ui-panel-heading">Recent updates</h2>
+    <h2 id="wiki-recent-edits-title" className="ui-panel-heading">{t('wiki.recentUpdates')}</h2>
     <ul className="wiki-rail-list">
       {edits.map(edit => <li key={`${edit.id}-${edit.revision}`}>
         <a className="wiki-rail-edit" href={wikiArticlePath(edit)}>
           <strong>{edit.title}</strong>
           <small>
-            {edit.revision > 1 ? `Rev ${edit.revision}` : 'New'} · {edit.display_name} · {date.format(new Date(edit.created_at))}
+            {edit.revision > 1 ? `Rev ${edit.revision}` : t('wiki.newLabel')} · {edit.display_name} · {date.format(new Date(edit.created_at))}
           </small>
         </a>
       </li>)}
@@ -163,46 +595,152 @@ function RecentWikiEditsRail({ edits }) {
   </Panel>
 }
 
+export function defaultPortalWikiGuidelines(portal) {
+  const name = portal?.name || 'this portal'
+  return [
+    `Welcome to the ${name} Wiki! Here is how to jump in and help build it:`,
+    `• Wanted pages & Portal Quests: Check Wanted pages or open Portal Quests to add a missing infobox fact, write a short introduction, or fill in an empty outline section. New facts, intros, and sections earn Participation Points and Inoran Marks.`,
+    `• Categories: Pick the most specific portal category that fits your article so readers can browse topics cleanly.`,
+    `• Aliases & redirects: Use the most common title for the article, and list alternate names, abbreviations, or spellings in the "Aliases & redirects" field below the title so [[Alias]] links resolve automatically.`,
+    `• Sources & tone: Keep articles clear, neutral, and well-sourced whenever adding factual claims.`,
+  ].join('\n\n')
+}
+
+function PortalWikiGuidelines({ portal, canEdit = false }) {
+  const { t } = useI18n()
+  if (!portal?.wiki_enabled) return null
+  const text = portal.wiki_guidelines?.trim() || defaultPortalWikiGuidelines(portal)
+  const paragraphs = text.split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
+  return <details className="wiki-guidelines-box">
+    <summary>
+      <Icon name="info" size={16} />
+      <strong>{t('wiki.guidelines')}</strong>
+      <span className="muted">{t('wiki.guidelinesSubtitle')}</span>
+    </summary>
+    <div className="wiki-guidelines-body">
+      {paragraphs.map((para, idx) => <p key={idx}>{para}</p>)}
+      {canEdit && <p className="wiki-guidelines-edit-row">
+        <a href={`${portalWikiSettingsPath(portal.slug)}#wiki-guidelines`}>{t('wiki.editGuidelines')}</a>
+      </p>}
+    </div>
+  </details>
+}
+
+function WikiSidebarMenuPanel({ sidebarMenu, canEdit = false }) {
+  if (!sidebarMenu?.sections?.length) return null
+  const { menu, sections, anyActive, editHref } = sidebarMenu
+  return <Panel as="nav" className="site-rail wiki-portal-nav wiki-sidebar-menu-panel" aria-label={menu.name} data-wiki-sidebar-menu={menu.slug}>
+    <div className="wiki-portal-nav-header">
+      <h2 className="ui-panel-heading">{menu.name}</h2>
+      {canEdit && <a className="wiki-nav-settings-gear" href={editHref} title={`Edit ${menu.name}`} aria-label={`Edit ${menu.name}`}>
+        <Icon name="settings" size={14} />
+      </a>}
+    </div>
+    <div className="wiki-sidebar-menu-sections">
+      {sections.map((section, idx) => {
+        const list = <ul className="wiki-sidebar-menu-list">
+          {section.items.map((entry, itemIdx) => {
+            const isMissing = !entry.exists || entry.status === 'wanted'
+            return <li key={`${idx}-${itemIdx}`}>
+              <NavLink href={entry.href} current={entry.active}
+                className={isMissing ? 'wiki-missing-link' : undefined}
+                title={entry.status === 'wanted' ? 'Wanted page (not yet written)' : undefined}
+                data-wiki-preview={entry.articleId || undefined}>
+                <span>{entry.label}</span>
+              </NavLink>
+            </li>
+          })}
+        </ul>
+        if (!section.title) return <div key={`top-${idx}`} className="wiki-sidebar-menu-top">{list}</div>
+        const openByDefault = !menu.sections_collapsed || section.hasActive || (!anyActive && idx === 0)
+        return <details key={`sec-${idx}`} className="wiki-sidebar-menu-section" open={openByDefault || undefined}>
+          <summary>
+            <span>{section.title}</span>
+            <Icon name="chevronDown" size={14} />
+          </summary>
+          {list}
+        </details>
+      })}
+    </div>
+  </Panel>
+}
+
+function WikiSidebarMenuPager({ sidebarMenu }) {
+  const { t } = useI18n()
+  if (!sidebarMenu?.menu?.show_prev_next) return null
+  const { prev, next, menu } = sidebarMenu
+  if (!prev && !next) return null
+  return <nav className="wiki-menu-pager" aria-label={`${menu.name} pagination`}>
+    <div className="wiki-menu-pager-slot">
+      {prev && <a className="wiki-menu-pager-link" href={prev.href} data-wiki-preview={prev.articleId || undefined}>
+        <small>{t('common.previous')}</small>
+        <strong>{prev.label}</strong>
+      </a>}
+    </div>
+    <div className="wiki-menu-pager-slot wiki-menu-pager-next">
+      {next && <a className="wiki-menu-pager-link" href={next.href} data-wiki-preview={next.articleId || undefined}>
+        <small>{t('common.next')}</small>
+        <strong>{next.label}</strong>
+      </a>}
+    </div>
+  </nav>
+}
+
+function SidebarMenuSelectField({ menus = [], value = 'inherit', inheritLabel = 'Inherit (portal default)', help, error }) {
+  const { t } = useI18n()
+  if (!menus.length) return null
+  return <SelectField label={t('wiki.sidebarMenu')} name="sidebarMenu" defaultValue={value} help={help}
+    aria-invalid={error?.field === 'sidebarMenu' || undefined}>
+    <option value="inherit">{inheritLabel}</option>
+    <option value="none">{t('wiki.sidebarMenuNone')}</option>
+    {menus.map(menu => <option key={menu.id} value={`menu:${menu.id}`}>
+      {menu.name} ({sidebarMenuPlacements[menu.placement] ?? 'Left sidebar'}{menu.is_default ? ` · ${t('common.default')}` : ''})
+    </option>)}
+  </SelectField>
+}
+
 export function ArticleDirectory({
-  portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
+  portal, categories, portalCategories, active, local, articles, categoryArticles = null, canCreate, canEditCategories,
   query, stats, showDrafts, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount = 0, matchingSubjects = [],
-  maintenanceCounts, wantedInCategory = [],
+  maintenanceCounts, wantedInCategory = [], showcase = null, catSort = 'popular', portalView = 'highlights',
+  sidebarMenu = null,
 }) {
+  const { t } = useI18n()
   const base = wikiPath(portal?.slug)
   const path = active ? categoryPath(base, active, local) : base
   const activeCategories = local ? portalCategories : categories
   const children = active ? activeCategories.filter(category => category.parent_id === active.id) : []
   const localBrowse = active ? (local ? children : []) : portalCategories.filter(category => !category.parent_id)
-  const heading = active?.name ?? 'Wiki'
+  const heading = active?.name ?? t('wiki.title')
   const headingStats = stats ? { className: 'wiki-home-heading', titleAside: <WikiTotals stats={stats} /> } : {}
   const older = articles.before && new URLSearchParams({ ...(query && { q: query }), before: articles.before })
   const newSelection = active ? `?${local ? 'portalCategory' : 'category'}=${active.slug}` : ''
   const editCategory = active && (local || !portal) ? active : undefined
   const crumbs = active ? [...wikiBreadcrumbs(portal), ...categoryBreadcrumbs(base, active, activeCategories, local)]
-    : portal && [{ label: portalReference(portal.slug), href: portalPath(portal.slug) }, { label: 'Wiki' }]
+    : portal && [{ label: portalReference(portal.slug), href: portalPath(portal.slug) }, { label: t('wiki.title') }]
 
-  const writeArticle = canCreate && <Action href={`${base}/new${newSelection}`} tone="primary" icon="plus">Write article</Action>
-  const draftsLink = showDrafts && <Action href={wikiDraftsPath}>My drafts{draftCount > 0 ? ` (${draftCount})` : ''}</Action>
-  const search = <form className="wiki-search" action={path} role="search" aria-label="Wiki search">
-      <label className="visually-hidden" htmlFor="wiki-search">Search Wiki articles</label>
+  const writeArticle = canCreate && <Action href={`${base}/new${newSelection}`} tone="primary" icon="plus">{t('wiki.writeArticleShort')}</Action>
+  const draftsLink = showDrafts && <Action href={wikiDraftsPath}>{t('wiki.myDrafts')}{draftCount > 0 ? ` (${draftCount})` : ''}</Action>
+  const search = <form className="wiki-search" action={path} role="search" aria-label={t('header.searchButton')}>
+      <label className="visually-hidden" htmlFor="wiki-search">{t('wiki.searchPlaceholder')}</label>
       <div className="wiki-search-field"><Icon name="search" size={18} />
         <input id="wiki-search" name="q" type="search"
-          placeholder={active ? `Search ${active.name}` : portal ? 'Search this wiki' : 'Search articles, topics, or keywords…'}
+          placeholder={active ? `${t('header.searchButton')} ${active.name}` : portal ? t('wiki.searchThisWiki') : t('wiki.searchPlaceholder')}
           maxLength={150} defaultValue={query} />
       </div>
-      <Action tone={!portal && !active ? 'primary' : 'secondary'}>Search</Action>
+      <Action tone={!portal && !active ? 'primary' : 'secondary'}>{t('header.searchButton')}</Action>
     </form>
   const rootCategories = categories.filter(category => !category.parent_id)
   const categoryBrowser = !query && <div className="wiki-browse">
-      {!local && children.length > 0 && <CategoryTiles base={base} categories={children} label="Subcategories" counts={categoryCounts} />}
+      {!local && children.length > 0 && <CategoryTiles base={base} categories={children} label={t('wiki.subcategories')} counts={categoryCounts} />}
       <CategoryBrowser base={base} categories={rootCategories}
-        label={portal ? 'Browse site-wide categories' : 'Browse by subject'}
+        label={t('wiki.browseBySubject')}
         counts={categoryCounts} icons={!portal} open={!portal && !active} />
     </div>
   const subjectResults = query && matchingSubjects.length > 0 && <section className="wiki-subject-results" aria-labelledby="wiki-subject-results-title">
       <div className="wiki-results-heading">
-        <h2 id="wiki-subject-results-title">Subjects</h2>
-        <span className="muted">{count.format(matchingSubjects.length)} {matchingSubjects.length === 1 ? 'subject' : 'subjects'}</span>
+        <h2 id="wiki-subject-results-title">{t('wiki.subjects')}</h2>
+        <span className="muted">{count.format(matchingSubjects.length)}</span>
       </div>
       <div className="wiki-subject-cards">
         {matchingSubjects.map(subject => <a key={subject.id} className="wiki-subject-card" href={wikiSubjectPath(subject.slug)}>
@@ -216,7 +754,7 @@ export function ArticleDirectory({
             {subject.description && <p>{subject.description}</p>}
           </div>
           <span className="wiki-subject-card-count">
-            {count.format(subject.version_count)} {subject.version_count === 1 ? 'version' : 'versions'}
+            {count.format(subject.version_count)}
           </span>
         </a>)}
       </div>
@@ -225,73 +763,102 @@ export function ArticleDirectory({
       {subjectResults}
       <section className="wiki-results" aria-labelledby="wiki-results-title">
       <div className="wiki-results-heading">
-        <h2 id="wiki-results-title">{query ? 'Search results' : active ? 'Articles in this category' : 'Recent articles'}</h2>
-        {query && <span className="muted">{articleCountLabel(articles.items.length)}</span>}
+        <h2 id="wiki-results-title">{query ? t('wiki.searchResults') : active ? t('wiki.articlesInCategory') : t('wiki.recentArticles')}</h2>
+        {query
+          ? <span className="muted">{articleCountLabel(articles.items.length)}</span>
+          : categoryArticles && <span className="muted">{articleCountLabel(categoryArticles.length)}</span>}
       </div>
-      <div className="wiki-articles">
+      {categoryArticles ? (
+        categoryArticles.length > 0
+          ? <WikiAlphaIndex items={categoryArticles} portal={portal} activeCategory={active} />
+          : <Panel as="p" className="empty">{t('wiki.noPublishedInCategory')}</Panel>
+      ) : <div className="wiki-articles">
         {articles.items.map(item => <WikiPublicationCard key={item.id} item={item} showPortal={!portal} portalContext={portal?.slug} heading="h3"
           extra={portal && canEditCategories && (item.is_shared
-            ? <Action href={articleActionPath(item, 'share')} size="small">Manage share</Action>
-            : portalCategories.length > 0 && <Action href={portalClassificationPath(portal, item)} size="small">Change portal category</Action>
+            ? <Action href={articleActionPath(item, 'share')} size="small">{t('wiki.manageShare')}</Action>
+            : portalCategories.length > 0 && <Action href={portalClassificationPath(portal, item)} size="small">{t('wiki.changePortalCategory')}</Action>
           )} />)}
-        {!articles.items.length && <Panel as="p" className="empty">{query ? 'No articles match this search.' : 'No articles here yet.'}</Panel>}
-        {older && <Action tone="more" href={`${path}?${older}`}>Older articles</Action>}
-      </div>
+        {!articles.items.length && <Panel as="p" className="empty">{query ? t('wiki.noArticlesSearch') : t('wiki.noArticlesYet')}</Panel>}
+        {older && <Action tone="more" href={`${path}?${older}`}>{t('home.olderArticles')}</Action>}
+      </div>}
     </section>
       {wantedInCategory.length > 0 && <section className="wiki-wanted-in-category" aria-labelledby="wiki-wanted-category-title">
         <div className="wiki-results-heading">
-          <h2 id="wiki-wanted-category-title">Wanted pages in {active?.name} ({count.format(wantedInCategory.length)})</h2>
+          <h2 id="wiki-wanted-category-title">{t('wiki.wantedInCategory', { category: active?.name ?? '', count: count.format(wantedInCategory.length) })}</h2>
           <a href={active && (local || !portal) ? `${wikiWantedPath(portal?.slug)}?category=${encodeURIComponent(active.slug)}` : wikiWantedPath(portal?.slug)}>
-            {active && (local || !portal) ? `View wanted in ${active.name}` : 'View all wanted'}
+            {t('wiki.viewAllWanted')}
           </a>
         </div>
         <WikiAlphaIndex items={wantedInCategory} isWanted portal={portal} showCategory={false} />
       </section>}
     </>
 
-  if (portal) return <div className="container wiki-layout wiki-portal-directory portal-page">
-    <PageColumns
-      rail={<div className="profile-rail"><PortalCard portal={portal} section="wiki" /></div>}
-      aside={<MobileDisclosure label="Wiki navigation">
-        <PortalWikiNavigation {...{ portal, base, canEditCategories, editCategory, categoryBrowser, active, local, query, maintenanceCounts, wantedInCategory }} />
-      </MobileDisclosure>}>
-      {active && <Breadcrumbs items={crumbs} />}
-      <PageHeading title={heading} description={active?.description} {...headingStats}
-        actions={(draftsLink || writeArticle) && <div className="wiki-actions">{draftsLink}{writeArticle}</div>} />
-      {search}
-      {!query && <CategoryBrowser base={base} categories={localBrowse} local label={active ? 'Subcategories' : 'Portal categories'}
-        counts={portalCategoryCounts} open={localBrowse.length <= 4} />}
-      {results}
-    </PageColumns>
-  </div>
+  if (portal) {
+    const leftMenu = sidebarMenu?.menu?.placement === 'left' ? sidebarMenu : null
+    const rightMenu = sidebarMenu?.menu?.placement === 'right' ? sidebarMenu : null
+    return <div className="container wiki-layout wiki-portal-directory portal-page">
+      <PageColumns
+        rail={<div className="profile-rail">
+          <PortalCard portal={portal} section="wiki" />
+          {leftMenu && <MobileDisclosure label={leftMenu.menu.name}>
+            <WikiSidebarMenuPanel sidebarMenu={leftMenu} canEdit={canEditCategories} />
+          </MobileDisclosure>}
+        </div>}
+        aside={<MobileDisclosure label={t('wiki.navigation')}>
+          {rightMenu && <WikiSidebarMenuPanel sidebarMenu={rightMenu} canEdit={canEditCategories} />}
+          <PortalWikiNavigation {...{
+            portal, base, path, canEditCategories, editCategory, active, local, query,
+            maintenanceCounts, wantedInCategory, portalCategories, portalCategoryCounts,
+            catSort, portalView, topBuilders: showcase?.topBuilders ?? [],
+          }} />
+        </MobileDisclosure>}>
+        {active && <Breadcrumbs items={crumbs} />}
+        <PageHeading title={heading} description={active?.description} {...headingStats}
+          actions={(draftsLink || writeArticle) && <div className="wiki-actions">
+            {!active && !query && (stats?.pages ?? 0) > 0 && <Action href={`${base}?random=1`}>{t('wiki.random')}</Action>}
+            {draftsLink}
+            {writeArticle}
+          </div>} />
+        <PortalWikiGuidelines portal={portal} canEdit={canEditCategories} />
+        {search}
+        {showcase ? (
+          <PortalWikiFrontPage {...{ portal, base, showcase, portalView, catSort, canCreate }} />
+        ) : <>
+          {!query && active && localBrowse.length > 0 && <CategoryBrowser base={base} categories={localBrowse} local label={t('wiki.subcategories')}
+            counts={portalCategoryCounts} open={localBrowse.length <= 4} />}
+          {results}
+        </>}
+      </PageColumns>
+    </div>
+  }
 
   if (!active) {
     const mineIds = new Set(portalWikis?.mine?.map(item => item.id) ?? [])
     const otherPortals = portalWikis?.active?.filter(item => !mineIds.has(item.id)) ?? []
     const rail = <div className="wiki-home-rail">
       <Panel className="wiki-rail-card wiki-contribute-card" aria-labelledby="wiki-contribute-title">
-        <h2 id="wiki-contribute-title" className="ui-panel-heading">Write</h2>
+        <h2 id="wiki-contribute-title" className="ui-panel-heading">{t('wiki.writeHeading')}</h2>
         <div className="wiki-contribute-actions">
           {writeArticle}
           {draftsLink}
         </div>
         <div className="wiki-contribute-links">
           <NavLink href={wikiContributePath()}>
-            <Icon name="compass" size={15} />Quests (quick tasks)
+            <Icon name="compass" size={15} />{t('wiki.questsQuickTasks')}
           </NavLink>
           <NavLink href={wikiWantedPath()}>
-            <Icon name="info" size={15} />Wanted pages{(maintenanceCounts?.wanted ?? 0) > 0 ? ` (${count.format(maintenanceCounts.wanted)})` : ''}
+            <Icon name="info" size={15} />{t('wiki.wantedPages')}{(maintenanceCounts?.wanted ?? 0) > 0 ? ` (${count.format(maintenanceCounts.wanted)})` : ''}
           </NavLink>
           <NavLink href={wikiStubsPath()}>
-            <Icon name="edit" size={15} />Stub pages{(maintenanceCounts?.stubs ?? 0) > 0 ? ` (${count.format(maintenanceCounts.stubs)})` : ''}
+            <Icon name="edit" size={15} />{t('wiki.stubPages')}{(maintenanceCounts?.stubs ?? 0) > 0 ? ` (${count.format(maintenanceCounts.stubs)})` : ''}
           </NavLink>
-          <NavLink href={wikiPatternsPath()}><Icon name="copy" size={15} />Patterns</NavLink>
-          {canEditCategories && <NavLink href={`${wikiPath()}/seed`}><Icon name="plus" size={15} />Seed wiki</NavLink>}
-          {canEditCategories && <NavLink href={categorySettingsPath(null, editCategory)}><Icon name="plus" size={15} />Add category</NavLink>}
+          <NavLink href={wikiPatternsPath()}><Icon name="copy" size={15} />{t('wiki.patterns')}</NavLink>
+          {canEditCategories && <NavLink href={`${wikiPath()}/seed`}><Icon name="plus" size={15} />{t('wiki.seedWiki')}</NavLink>}
+          {canEditCategories && <NavLink href={categorySettingsPath(null, editCategory)}><Icon name="plus" size={15} />{t('forum.addCategory')}</NavLink>}
         </div>
       </Panel>
-      <PortalWikiRailList title="Your portal wikis" id="wiki-your-portals-title" portals={portalWikis?.mine} />
-      <PortalWikiRailList title={portalWikis?.mine?.length ? 'More portal wikis' : 'Active portal wikis'}
+      <PortalWikiRailList title={t('wiki.yourPortalWikis')} id="wiki-your-portals-title" portals={portalWikis?.mine} />
+      <PortalWikiRailList title={portalWikis?.mine?.length ? t('wiki.morePortalWikis') : t('wiki.activePortalWikis')}
         id="wiki-active-portals-title" portals={portalWikis?.mine?.length ? otherPortals : portalWikis?.active} />
       <RecentWikiEditsRail edits={recentEdits} />
     </div>
@@ -304,18 +871,18 @@ export function ArticleDirectory({
             <img className="wiki-masthead-mark wiki-masthead-mark-red" src="/assets/iveki-rocket-red.png" alt="" width={44} height={44} decoding="async" />
             <h1 id="wiki-masthead-title">Iveki Wiki</h1>
           </div>
-          <p className="wiki-masthead-tagline">Not one encyclopedia. Many in one.</p>
+          <p className="wiki-masthead-tagline">{t('wiki.mastheadTagline')}</p>
           <div className="wiki-masthead-search">{search}</div>
           {stats && <div className="wiki-masthead-stats">
             <WikiTotals stats={stats} className="wiki-totals wiki-masthead-totals" />
             {stats.portals !== undefined && <span className="wiki-masthead-portals">
-              <strong>{count.format(stats.portals)}</strong> {stats.portals === 1 ? 'portal wiki' : 'portal wikis'}
+              <strong>{count.format(stats.portals)}</strong> {t('portals.title').toLowerCase()}
             </span>}
           </div>}
         </div>
       </section>
       <div className="container wiki-layout wiki-home-body">
-        {!query && <CategoryBrowser base={base} categories={rootCategories} label="Browse by subject"
+        {!query && <CategoryBrowser base={base} categories={rootCategories} label={t('wiki.browseBySubject')}
           counts={categoryCounts} icons open />}
         <PageColumns aside={rail}>
           {results}
@@ -331,8 +898,8 @@ export function ArticleDirectory({
     <PageHeading title={heading} description={active.description}
       mark={rootCategory && <SubjectIcon slug={rootCategory.slug} size={42} />}
       actions={<div className="wiki-actions">
-        <Action href={wikiPatternsPath()}>Patterns</Action>
-        {canEditCategories && <Action href={categorySettingsPath(null, editCategory)}>Edit category</Action>}
+        <Action href={wikiPatternsPath()}>{t('wiki.patterns')}</Action>
+        {canEditCategories && <Action href={categorySettingsPath(null, editCategory)}>{t('wiki.editCategory')}</Action>}
         {draftsLink}
         {writeArticle}
       </div>} />
@@ -344,54 +911,57 @@ export function ArticleDirectory({
 }
 
 export function WikiDraftList({ drafts }) {
+  const { t } = useI18n()
   return <div className="container narrow wiki-layout">
-    <Breadcrumbs items={[...wikiBreadcrumbs(), { label: 'My drafts' }]} />
-    <PageHeading title="My Wiki drafts" />
+    <Breadcrumbs items={[...wikiBreadcrumbs(), { label: t('wiki.myDrafts') }]} />
+    <PageHeading title={t('wiki.myWikiDrafts')} />
     {drafts.items.length ? <div className="wiki-articles">
       {drafts.items.map(draft => {
-        const label = draft.title || 'Untitled draft'
+        const label = draft.title || t('wiki.untitledDraft')
         return <ContentCard key={draft.id} className="ui-panel-inset wiki-article-card">
           <div className="wiki-draft-card-header">
             <h2><CardTitleLink href={wikiDraftPath(draft.id)}>{label}</CardTitleLink></h2>
             <form method="post" action={wikiDraftPath(draft.id) + '/delete'}>
-              <Action type="submit" size="small" tone="danger" aria-label={`Delete draft ${label}`}>Delete draft</Action>
+              <Action type="submit" size="small" tone="danger" aria-label={`${t('wiki.deleteDraft')} ${label}`}>{t('wiki.deleteDraft')}</Action>
             </form>
           </div>
           <p className="wiki-byline">
-            {draft.article_id ? 'Unpublished edit' : draft.portal_slug ? portalReference(draft.portal_slug) + ' Wiki' : 'Site-wide Wiki'}
-            <time dateTime={new Date(draft.updated_at).toISOString()}>Saved {date.format(new Date(draft.updated_at))}</time>
+            {draft.article_id ? t('wiki.unpublishedEdit') : draft.portal_slug ? portalReference(draft.portal_slug) + ' Wiki' : t('wiki.siteWide')}
+            <time dateTime={new Date(draft.updated_at).toISOString()}>{date.format(new Date(draft.updated_at))}</time>
           </p>
         </ContentCard>
       })}
-      {drafts.before && <Action tone="more" href={wikiDraftsPath + '?' + new URLSearchParams({ before: drafts.before })}>Older drafts</Action>}
-    </div> : <Panel as="p" className="empty">You have no saved Wiki drafts.</Panel>}
+      {drafts.before && <Action tone="more" href={wikiDraftsPath + '?' + new URLSearchParams({ before: drafts.before })}>{t('wiki.olderDrafts')}</Action>}
+    </div> : <Panel as="p" className="empty">{t('wiki.noDrafts')}</Panel>}
   </div>
 }
 
 function PortalCategoryField({ categories, selected, error }) {
-  return <label className="field">Portal category (optional)
+  const { t } = useI18n()
+  return <label className="field">{t('wiki.portalCategoryOptional')}
     <select name="portalCategoryId" defaultValue={selected ?? ''} aria-invalid={error?.field === 'portalCategoryId' || undefined}>
-      <option value="">No portal category</option>
+      <option value="">{t('wiki.noPortalCategory')}</option>
       {categories.map(category => <option key={category.id} value={category.id}>{category.trail.join(' / ')}</option>)}
     </select>
   </label>
 }
 
 function CategoryFields({ categories, selection, error, portal }) {
+  const { t } = useI18n()
   const roots = categories.filter(category => !category.parent_id)
   const selected = categories.find(category => category.id === selection.category_id)
   const rootId = selection.categoryId ?? selected?.root_id ?? ''
   const subId = selection.subcategoryId ?? (selected?.parent_id ? selected.id : '')
   return <div className="wiki-category-fields" data-wiki-category-fields>
-    <label className="field">{portal ? 'Main site-wide category' : 'Main category'}
+    <label className="field">{t('wiki.mainCategory')}
       <select name="categoryId" required defaultValue={rootId} aria-invalid={error?.field === 'categoryId' || undefined}>
-        <option value="" disabled>Choose a main category</option>
+        <option value="" disabled>{t('wiki.chooseMainCategory')}</option>
         {roots.map(root => <option key={root.id} value={root.id}>{root.name}</option>)}
       </select>
     </label>
-    <label className="field">Subcategory (optional)
+    <label className="field">{t('wiki.subcategoryOptional')}
       <select name="subcategoryId" defaultValue={subId} aria-invalid={error?.field === 'subcategoryId' || undefined}>
-        <option value="">No subcategory</option>
+        <option value="">{t('wiki.noSubcategory')}</option>
         {roots.map(root => {
           const children = categories.filter(category => category.parent_id && category.root_id === root.id)
           return children.length > 0 && <optgroup key={root.id} label={root.name} data-root-id={root.id}>
@@ -430,6 +1000,7 @@ function PatternValueField({ prefix = '', index = 0, label, value, help }) {
 }
 
 function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, draft }) {
+  const { t } = useI18n()
   const prefix = 'pattern.' + slot + '.'
   const fields = draft ? readInfoboxFields(draft) : box
   const image = fields?.imageId
@@ -443,7 +1014,7 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
     data-max-facts={infoboxLimits.facts} data-pattern-portal={patternPortalSlug ?? ''}
     open={Boolean(error?.field?.startsWith('infobox')) || Boolean(pattern && !image && !facts.length)}>
     <summary>
-      <span data-pattern-row-name="">{pattern?.name ?? (useLegacy ? 'Custom infobox' : 'Choose a pattern')}</span>
+      <span data-pattern-row-name="">{pattern?.name ?? (useLegacy ? t('wiki.customInfobox') : t('wiki.choosePattern'))}</span>
       <span className="field-message" data-pattern-row-placement="">{address ? patternPlacement(pattern?.orientation) : ''}</span>
     </summary>
     <input type="hidden" name="articlePatternSlot" defaultValue={slot} />
@@ -456,8 +1027,8 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
           </label>
           <label className="field">Pattern
             <select name={prefix + 'infoboxPattern'} defaultValue={address} data-pattern-image={pattern?.has_image ? 'yes' : 'no'}>
-              <option value="" disabled>Choose a pattern</option>
-              {useLegacy && <option value="legacy">Custom infobox</option>}
+              <option value="" disabled>{t('wiki.choosePattern')}</option>
+              {useLegacy && <option value="legacy">{t('wiki.customInfobox')}</option>}
               {pattern && <option value={address}>{pattern.name} · {pattern.portal_slug ? portalReference(pattern.portal_slug) : pattern.portal_name} (v{pattern.revision})</option>}
             </select>
           </label>
@@ -477,7 +1048,7 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
           <Action type="button" size="small" icon="image" data-infobox-pick-image="">
             <span data-infobox-pick-label="">{image ? 'Replace image' : 'Add image'}</span>
           </Action>
-          <Action type="button" size="small" data-infobox-remove-image="" hidden={!image}>Remove image</Action>
+          <Action type="button" size="small" data-infobox-remove-image="" hidden={!image}>{t('trivia.removeImage')}</Action>
         </div>
         <p className="field-message wiki-infobox-status" role="status" data-infobox-status="" />
       </fieldset>
@@ -486,45 +1057,62 @@ function InfoboxFields({ slot, box, mode, error, pattern, patternPortalSlug, dra
           value={values[index]} help={pattern.field_help[index]} />)}
       </div>
       <fieldset className="wiki-infobox-facts" data-infobox-legacy="" hidden={address !== 'legacy'} disabled={address !== 'legacy'}>
-        <legend>Facts</legend>
+        <legend>{t('wiki.facts')}</legend>
         <div className="wiki-infobox-fact-list" data-infobox-facts="">
           {(useLegacy ? facts : []).map((fact, index) => <InfoboxFactFields key={index} fact={fact} prefix={prefix} />)}
         </div>
         <template data-infobox-fact-template=""><InfoboxFactFields prefix={prefix} /></template>
-        <Action type="button" size="small" icon="plus" data-infobox-add-fact="">Add fact</Action>
+        <Action type="button" size="small" icon="plus" data-infobox-add-fact="">{t('wiki.addFact')}</Action>
       </fieldset>
       <div className="wiki-pattern-row-actions">
         <Action type="button" size="small" icon="arrowUp" title="Move pattern up" aria-label="Move pattern up" data-move-pattern="up" />
         <Action type="button" size="small" icon="arrowDown" title="Move pattern down" aria-label="Move pattern down" data-move-pattern="down" />
-        <Action type="button" size="small" data-remove-pattern="">Remove</Action>
+        <Action type="button" size="small" data-remove-pattern="">{t('common.remove')}</Action>
       </div>
     </div>
   </Panel>
 }
 
 export function MissingArticle({ title, portal, createPath }) {
+  const { t } = useI18n()
   return <div className="container narrow wiki-layout">
     <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: title }]} />
     <Panel className="form-card">
       <PageHeading title={title} />
-      <p>This article hasn’t been written yet.</p>
-      {createPath && <Action href={createPath} tone="primary">Create article</Action>}
+      <p>{t('wiki.missingArticleBody')}</p>
+      {createPath && <Action href={createPath} tone="primary">{t('wiki.createArticle')}</Action>}
     </Panel>
   </div>
 }
 
+export function AliasDisambiguationPage({ aliasTitle, portal, matches = [], createPath }) {
+  const { t } = useI18n()
+  return <div className="container narrow wiki-layout wiki-disambiguation-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: aliasTitle }]} />
+    <PageHeading title={aliasTitle}
+      description={t('wiki.disambigDesc')}
+      actions={createPath && <Action href={createPath} size="small" icon="plus">{t('wiki.writeDedicated')}</Action>} />
+    <div className="wiki-articles">
+      {matches.map(item => (
+        <WikiPublicationCard key={item.id} item={item} showPortal={!portal} portalContext={portal?.slug} heading="h2" />
+      ))}
+    </div>
+  </div>
+}
+
 function ArticlePatternEditor({ patterns, mode, error, patternPortalSlug }) {
+  const { t } = useI18n()
   const props = { mode, error, patternPortalSlug }
   return <Panel className="wiki-editor-patterns" aria-labelledby="wiki-editor-patterns-title" data-article-patterns="" data-limit={articlePatternLimit}>
     <div className="wiki-editor-patterns-heading">
-      <h2 className="ui-panel-heading" id="wiki-editor-patterns-title">Patterns</h2>
-      <Action type="button" size="small" icon="plus" data-add-pattern="">Add pattern</Action>
+      <h2 className="ui-panel-heading" id="wiki-editor-patterns-title">{t('wiki.patterns')}</h2>
+      <Action type="button" size="small" icon="plus" data-add-pattern="">{t('wiki.addPattern')}</Action>
     </div>
     <input type="hidden" name="articlePatterns" value="yes" />
     <div className="wiki-editor-pattern-list" data-pattern-list="">
       {patterns.map(entry => <InfoboxFields key={entry.slot} {...props} {...entry} />)}
     </div>
-    <a href={wikiPatternsPath(patternPortalSlug)} target="_blank" rel="noopener">Browse patterns</a>
+    <a href={wikiPatternsPath(patternPortalSlug)} target="_blank" rel="noopener">{t('wiki.browsePatterns')}</a>
     <template data-article-pattern-template=""><InfoboxFields {...props} slot="slot" error={null} /></template>
     <template data-pattern-value-template=""><PatternValueField /></template>
   </Panel>
@@ -549,14 +1137,15 @@ function SheriffImportDialog() {
 }
 
 function WikiImageDialog() {
+  const { t } = useI18n()
   return <dialog id="wiki-image-dialog" className="content-dialog" data-wiki-image-dialog aria-labelledby="wiki-image-heading">
     <Panel className="form-card">
-      <h2 id="wiki-image-heading">Image settings</h2>
+      <h2 id="wiki-image-heading">{t('wiki.imageSettings')}</h2>
       <form>
         <div className="wiki-category-fields">
           <label className="field">Size
             <select name="size">
-              <option value="">Original size</option>
+              <option value="">{t('wiki.originalSize')}</option>
               {Object.entries(wikiImageSizes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
@@ -570,16 +1159,16 @@ function WikiImageDialog() {
         <label className="field">Caption
           <textarea name="caption" rows={2} maxLength={imageCaptionLimit} />
         </label>
-        <label className="field">Alt text
+        <label className="field">{t('trivia.imageAltLabel')}
           <input name="alt" type="text" maxLength={imageAltLimit} />
         </label>
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Choose a replacement image" hidden />
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label={t('wiki.replaceImage')} hidden />
         <p className="field-message" role="status" />
         <div className="form-actions">
-          <Action type="button" icon="image" data-wiki-replace-image>Replace image</Action>
+          <Action type="button" icon="image" data-wiki-replace-image>{t('wiki.replaceImage')}</Action>
           <div className="image-save-actions">
-            <Action type="button" data-wiki-image-cancel>Cancel</Action>
-            <Action type="submit" tone="primary">Apply changes</Action>
+            <Action type="button" data-wiki-image-cancel>{t('common.cancel')}</Action>
+            <Action type="submit" tone="primary">{t('common.applyChanges')}</Action>
           </div>
         </div>
       </form>
@@ -588,6 +1177,7 @@ function WikiImageDialog() {
 }
 
 function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
+  const { t } = useI18n()
   const hasSelected = Boolean(subject)
   const subjectName = draft?.subjectName ?? ''
   const subjectDescription = draft?.subjectDescription ?? ''
@@ -599,12 +1189,12 @@ function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
         <strong data-subject-selected-name="">{subject?.name ?? ''}</strong>
         <small data-subject-selected-desc="" hidden={!subject?.description}>{subject?.description ?? ''}</small>
       </div>
-      <Action type="button" size="small" icon="close" data-subject-clear="" aria-label="Change subject" title="Change subject" />
+      <Action type="button" size="small" icon="close" data-subject-clear="" aria-label={t('home.change')} title={t('home.change')} />
     </div>
     <div className="wiki-subject-search-wrap" data-subject-search-wrap="" hidden={hasSelected}>
       <div className="wiki-subject-label-row">
-        <label htmlFor="wiki-subject-input">Subject (optional)</label>
-        {allowUseTitle && <button type="button" className="wiki-subject-use-title" data-subject-use-title="">Use title</button>}
+        <label htmlFor="wiki-subject-input">{t('wiki.subjectOptional')}</label>
+        {allowUseTitle && <button type="button" className="wiki-subject-use-title" data-subject-use-title="">{t('wiki.useTitle')}</button>}
       </div>
       <input id="wiki-subject-input" name="subjectName" maxLength={120} autoComplete="off"
         placeholder="e.g. Bruce Lee, Mercury…" defaultValue={hasSelected ? '' : subjectName}
@@ -613,9 +1203,8 @@ function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
       <ul className="wiki-subject-suggestions" data-subject-suggestions="" hidden />
       <p className="field-message wiki-subject-status" role="status" data-subject-status="" />
       <label className="field wiki-subject-desc-field" data-subject-description-wrap="" hidden={!showDescription}>
-        Short description (optional)
+        {t('common.description')} ({t('common.optional')})
         <input name="subjectDescription" maxLength={300} defaultValue={hasSelected ? '' : subjectDescription}
-          placeholder="Disambiguating note, e.g. planet in the Solar System"
           aria-invalid={error?.field === 'subjectDescription' || undefined}
           data-subject-description="" />
       </label>
@@ -625,52 +1214,54 @@ function SubjectPicker({ subject, draft, error, allowUseTitle = false }) {
 }
 
 function InlinePortalCategoryDialog({ portal, categories }) {
+  const { t } = useI18n()
   const action = `${portalCategorySettingsPath(portal.slug)}/new`
   return <dialog className="wiki-inline-category-dialog" data-inline-category-dialog="" aria-labelledby="wiki-inline-category-title">
     <form method="post" action={action} data-inline-category-form="">
       <div className="wiki-inline-category-head">
-        <h2 id="wiki-inline-category-title">New portal category</h2>
-        <p className="muted">Create a category in {portalReference(portal.slug)} Wiki without leaving your article draft.</p>
+        <h2 id="wiki-inline-category-title">{t('wiki.newPortalCategory')}</h2>
+        <p className="muted">{portalReference(portal.slug)} Wiki</p>
       </div>
       <p className="form-error" role="alert" data-inline-category-error="" hidden />
-      <label className="field">Name
-        <input name="name" maxLength={80} required placeholder="e.g. Constitutional Law" />
+      <label className="field">{t('common.name')}
+        <input name="name" maxLength={80} required />
       </label>
-      <label className="field">Parent category (optional)
+      <label className="field">{t('forum.categoryLabel')} ({t('common.optional')})
         <select name="parentId" defaultValue="" data-inline-category-parent="">
-          <option value="">Top-level portal category</option>
+          <option value="">{t('wiki.topLevelCategory')}</option>
           {categories.map(cat => <option key={cat.id} value={cat.id}>{cat.trail.join(' / ')}</option>)}
         </select>
       </label>
-      <label className="field">Description (optional)
-        <input name="description" maxLength={400} placeholder="Short summary of what belongs here…" />
+      <label className="field">{t('common.description')} ({t('common.optional')})
+        <input name="description" maxLength={400} />
       </label>
       <div className="wiki-actions">
-        <Action type="button" data-close-inline-category="">Cancel</Action>
-        <Action type="submit" tone="primary">Create &amp; select</Action>
+        <Action type="button" data-close-inline-category="">{t('common.cancel')}</Action>
+        <Action type="submit" tone="primary">{t('wiki.createAndSelect')}</Action>
       </div>
     </form>
   </dialog>
 }
 
-export function ArticleForm({ categories, portal, portalCategories, item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
-  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject }) {
+export function ArticleForm({ categories, portal, portalCategories, portalMenus = [], sidebarMenuChoice = 'inherit', item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
+  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases = [] }) {
+  const { t } = useI18n()
   const base = wikiPath(portal?.slug)
   const action = savedDraft ? wikiDraftPath(savedDraft.id)
     : item ? articleActionPath(item, classification ? 'category' : 'edit') : `${base}/new`
-  const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : forkSource ? 'Fork article' : 'Write article'
+  const title = classification ? t('wiki.changeArticleCategory') : savedDraft ? t('wiki.editDraft') : item ? t('wiki.editArticle') : forkSource ? t('wiki.forkArticle') : t('wiki.writeArticleShort')
   const breadcrumbs = <Breadcrumbs items={[...wikiBreadcrumbs(portal),
     ...(item ? [{ href: pathFor(item), label: item.title }] : []), { label: title }]} />
   const errorMessage = error && <p className="form-error" role="alert">{error.message}</p>
   const categoryFields = <CategoryFields categories={categories} selection={draft ?? selection ?? {}} error={error} portal={portal} />
   const actions = <EditorActions>
     <div className="wiki-actions">
-      <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : forkSource ? pathFor(forkSource) : base}>{savedDraft ? 'Back to drafts' : 'Cancel'}</Action>
-      {savedDraft && !classification && <Action type="submit" tone="danger" formAction={wikiDraftPath(savedDraft.id) + '/delete'} formNoValidate>Delete draft</Action>}
+      <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : forkSource ? pathFor(forkSource) : base}>{savedDraft ? t('wiki.backToDrafts') : t('common.cancel')}</Action>
+      {savedDraft && !classification && <Action type="submit" tone="danger" formAction={wikiDraftPath(savedDraft.id) + '/delete'} formNoValidate>{t('wiki.deleteDraft')}</Action>}
     </div>
-    {classification ? <Action type="submit" tone="primary">Save changes</Action> : <div className="wiki-actions">
-      <Action type="submit" name="wikiAction" value="save-draft" formNoValidate>Save draft</Action>
-      <Action type="submit" tone="primary">{item ? savedDraft ? 'Publish changes' : 'Save changes' : forkSource ? 'Publish fork' : 'Publish article'}</Action>
+    {classification ? <Action type="submit" tone="primary">{t('common.saveChanges')}</Action> : <div className="wiki-actions">
+      <Action type="submit" name="wikiAction" value="save-draft" formNoValidate>{t('wiki.saveDraft')}</Action>
+      <Action type="submit" tone="primary">{item ? savedDraft ? t('wiki.publishChanges') : t('common.saveChanges') : forkSource ? t('wiki.publishFork') : t('wiki.publishArticle')}</Action>
     </div>}
   </EditorActions>
 
@@ -691,33 +1282,33 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
   const citations = draft?.citations === undefined ? sourceItem?.citations ?? emptyCitations : citationDraft(draft.citations)
   const sidebar = <>
     <Panel className="wiki-editor-categories" id="wiki-article-settings" tabIndex={-1} aria-labelledby="wiki-editor-categories-title">
-      <h2 className="ui-panel-heading" id="wiki-editor-categories-title">Categories</h2>
+      <h2 className="ui-panel-heading" id="wiki-editor-categories-title">{t('wiki.categories')}</h2>
       {showPortalCategory && (portalCategories.length > 0 || canManagePortalCategories) && <>
         <PortalCategoryField categories={portalCategories} selected={draft?.portalCategoryId ?? portalCategoryId} error={error} />
         {item && <input type="hidden" name="originalPortalCategoryId" value={draft?.originalPortalCategoryId ?? portalCategoryId} />}
       </>}
       {canManagePortalCategories && <div className="wiki-editor-category-actions">
-        <Action type="button" size="small" icon="plus" data-open-inline-category="">New portal category</Action>
+        <Action type="button" size="small" icon="plus" data-open-inline-category="">{t('wiki.newPortalCategory')}</Action>
         <a className="wiki-editor-category-manage" href={portalCategorySettingsPath(portal.slug)} target="_blank" rel="noopener noreferrer">
-          Manage ↗
+          {t('settings.title')} ↗
         </a>
       </div>}
       {canManagePortalCategories && <p className="field-message" role="status" data-inline-category-status="" hidden />}
       {categoryFields}
     </Panel>
     <Panel className="wiki-editor-subject" aria-labelledby="wiki-editor-subject-title">
-      <h2 className="ui-panel-heading" id="wiki-editor-subject-title">Subject</h2>
+      <h2 className="ui-panel-heading" id="wiki-editor-subject-title">{t('wiki.subjectHeading')}</h2>
       <SubjectPicker subject={initialSubject} draft={draft} error={error} allowUseTitle />
     </Panel>
     <Panel className="wiki-editor-status" aria-labelledby="wiki-editor-status-title">
-      <h2 className="ui-panel-heading" id="wiki-editor-status-title">Article status</h2>
-      <label className="field">Status
+      <h2 className="ui-panel-heading" id="wiki-editor-status-title">{t('wiki.articleStatus')}</h2>
+      <label className="field">{t('wiki.statusLabel')}
         <select name="articleStatus"
           defaultValue={draft?.articleStatus ?? (item?.article_status === 'wanted' ? 'stub' : item?.article_status ?? 'published')}
           aria-invalid={error?.field === 'articleStatus' || undefined}>
-          <option value="published">Complete</option>
-          <option value="stub">Stub (needs expansion)</option>
-          <option value="wanted">Wanted page (planned outline)</option>
+          <option value="published">{t('wiki.complete')}</option>
+          <option value="stub">{t('wiki.statusStubOption')}</option>
+          <option value="wanted">{t('wiki.statusWantedOption')}</option>
         </select>
       </label>
       <p className="field-message">
@@ -726,21 +1317,28 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
           : 'Stub and Wanted pages display a help notice and appear in this wiki’s maintenance lists.'}
       </p>
     </Panel>
+    {portal && portalMenus.length > 0 && <Panel className="wiki-editor-menu" aria-labelledby="wiki-editor-menu-title">
+      <h2 className="ui-panel-heading" id="wiki-editor-menu-title">{t('wiki.navigationMenu')}</h2>
+      <SidebarMenuSelectField menus={portalMenus}
+        value={draft?.sidebarMenu ?? sidebarMenuChoice}
+        inheritLabel="Inherit (category or portal default)"
+        help="Override or hide this portal’s custom Wiki sidebar menu on this article."
+        error={error} />
+    </Panel>}
     <ArticlePatternEditor {...{ patterns, mode, error, patternPortalSlug }} />
   </>
   return <div className="container wiki-layout wiki-editor">
     {breadcrumbs}
     <PageHeading title={title} actions={<div className="wiki-actions">
-      <Action href="#wiki-article-settings" className="wiki-editor-settings-link">Article settings</Action>
+      <Action href="#wiki-article-settings" className="wiki-editor-settings-link">{t('wiki.articleSettings')}</Action>
       <Action type="button" data-open-sheriff-import hidden
         aria-haspopup="dialog" aria-controls="sheriff-import-dialog">Import from Sheriff</Action>
     </div>} />
     {forkSource && <Panel className="wiki-fork-banner">
       <Icon name="fork" size={16} />
       <span>
-        Forking <a href={`${pathFor(forkSource)}/history/${forkSource.revision}`}><strong>{forkSource.title}</strong></a>
-        {' '}({forkSource.portal_slug && forkSource.portal_wiki_enabled ? `${portalReference(forkSource.portal_slug)} Wiki` : 'Site-wide Wiki'} · Rev {forkSource.revision}).
-        {!forkSource.subject_id && ' Publishing without a custom subject will automatically group both articles under a shared subject.'}
+        {t('wiki.forkedFrom')} <a href={`${pathFor(forkSource)}/history/${forkSource.revision}`}><strong>{forkSource.title}</strong></a>
+        {' '}({forkSource.portal_slug && forkSource.portal_wiki_enabled ? `${portalReference(forkSource.portal_slug)} Wiki` : t('wiki.siteWide')} · Rev {forkSource.revision}).
       </span>
     </Panel>}
     <form className="ui-form-stack wiki-editor-form" method="post" action={action}>
@@ -755,11 +1353,21 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
       {errorMessage}
       <PageColumns aside={sidebar}>
         <Panel className="form-card wiki-editor-writing">
-          <label className="field">Title
+          <label className="field">{t('common.title')}
             <input name="title" maxLength={150} required defaultValue={draft?.title ?? sourceItem?.title ?? missingTitle}
               aria-invalid={error?.field === 'title' || undefined} />
           </label>
-          <ForumEditor id="article-body" label="Article" mode={mode} placeholder="Write your article…"
+          <div className="wiki-editor-aliases-field">
+            <label className="field">
+              <span className="wiki-editor-aliases-label">
+                {t('wiki.aliasesLabel')} <span className="muted">{t('wiki.aliasesHint')}</span>
+              </span>
+              <input name="aliases" maxLength={1500}
+                placeholder={t('wiki.aliasesPlaceholder')}
+                defaultValue={draft?.aliases ?? existingAliases.map(a => a.title).join(', ')} />
+            </label>
+          </div>
+          <ForumEditor id="article-body" label={t('forum.article')} mode={mode} previewLinks={false} placeholder={t('wiki.writeArticlePlaceholder')}
             body={draft?.body ?? sourceItem?.body} document={sourceItem?.rich_body} richDraft={draft?.richBody}
             invalid={error?.field === 'body'} citationControls={<CitationControls initial={citations} />} />
         </Panel>
@@ -772,42 +1380,150 @@ export function ArticleForm({ categories, portal, portalCategories, item, forkSo
   </div>
 }
 
-export function PortalWikiSettings({ portal }) {
+export function PortalWikiSettings({ portal, saved = false, draft, error = null }) {
+  const { t } = useI18n()
   const settings = portalWikiSettingsPath(portal.slug)
   return <PortalSettingsShell portal={portal} section="wiki">
     <Panel className="form-card">
-      <PageHeading title="Wiki settings" actions={portal.wiki_enabled && <Action href={wikiPath(portal.slug)}>View wiki</Action>} />
-      <p className="muted">{portal.wiki_enabled
-        ? 'Turning off this wiki keeps its published articles in the site-wide Wiki.'
-        : 'Enable a wiki to collect articles and organize them with your own categories.'}</p>
+      <PageHeading title={t('portals.wikiSettings')} actions={portal.wiki_enabled && <Action href={wikiPath(portal.slug)}>{t('wiki.viewWiki')}</Action>} />
+      <p className="muted">{portal.wiki_enabled ? t('wiki.disableWikiHelp') : t('wiki.enableWikiHelp')}</p>
       <form method="post" action={settings}>
         <div className="form-actions">
           <Action name="wiki" value={portal.wiki_enabled ? 'disable' : 'enable'}>
-            {portal.wiki_enabled ? 'Disable wiki' : 'Enable wiki'}
+            {portal.wiki_enabled ? t('wiki.disableWiki') : t('wiki.enableWiki')}
           </Action>
         </div>
+      </form>
+    </Panel>
+    {portal.wiki_enabled && <Panel className="form-card" id="wiki-guidelines">
+      <PageHeading title={t('wiki.guidelines')} />
+      <p className="muted">{t('wiki.guidelinesSubtitle')}</p>
+      {saved && <p className="wiki-seed-summary-banner" role="status">{t('wiki.guidelinesSaved')}</p>}
+      {error && <p className="form-error" role="alert">{error.message}</p>}
+      <form method="post" action={`${settings}/guidelines`} className="ui-form-stack">
+        <label className="field">{t('wiki.contributorGuidelines')}
+          <textarea name="wikiGuidelines" rows={10} maxLength={4000}
+            defaultValue={draft !== undefined ? draft : (portal.wiki_guidelines?.trim() || defaultPortalWikiGuidelines(portal))} />
+        </label>
+        <div className="form-actions">
+          <Action type="submit" tone="primary">{t('wiki.saveGuidelines')}</Action>
+        </div>
+      </form>
+    </Panel>}
+  </PortalSettingsShell>
+}
+
+export function PortalWikiDisabled({ portal, wikiPanel, title }) {
+  const { t } = useI18n()
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel={wikiPanel}>
+    <Panel className="form-card">
+      <PageHeading title={title} />
+      <p className="muted">{t('wiki.enableWikiHelp')}</p>
+      <Action href={portalWikiSettingsPath(portal.slug)}>{t('portals.wikiSettings')}</Action>
+    </Panel>
+  </PortalSettingsShell>
+}
+
+export function PortalWikiMenus({ portal, menus = [], saved = '' }) {
+  const { t } = useI18n()
+  const base = portalMenuSettingsPath(portal.slug)
+  const banner = saved === 'created' ? 'Sidebar menu created.'
+    : saved === 'updated' ? 'Sidebar menu saved.'
+      : saved === 'deleted' ? 'Sidebar menu deleted.' : ''
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="menus">
+    <Panel className="form-card">
+      <PageHeading title={t('wiki.sidebarMenus')}
+        description="Build custom collapsible navigation menus for documentation, guides, or handbooks. Set one as the portal default, or assign specific menus per category or article."
+        actions={<Action href={`${base}/new`} tone="primary" icon="plus">{t('wiki.createMenu')}</Action>} />
+      {banner && <p className="wiki-seed-summary-banner" role="status">{banner}</p>}
+      {menus.length ? <ul className="wiki-category-settings-list">
+        {menus.map(menu => <li key={menu.id}>
+          <div className="wiki-menu-settings-info">
+            <div className="wiki-menu-settings-title">
+              <strong>{menu.name}</strong>
+              {menu.is_default && <Badge tone="info">{t('common.default')}</Badge>}
+              <Badge>{sidebarMenuPlacements[menu.placement] ?? 'Left sidebar'}</Badge>
+            </div>
+            <small className="muted">
+              {menu.section_count > 0 ? `${count.format(menu.section_count)} ${menu.section_count === 1 ? 'section' : 'sections'} · ` : ''}
+              {count.format(menu.item_count)} {menu.item_count === 1 ? 'link' : 'links'}
+              {menu.sections_collapsed ? ' · Collapsed by default' : ''}
+              {menu.show_prev_next ? ' · Prev/Next' : ''}
+            </small>
+          </div>
+          <div className="wiki-actions">
+            <Action href={`${base}/${menu.slug}/edit`} size="small" icon="edit">{t('common.edit')}</Action>
+            <form method="post" action={`${base}/${menu.slug}/delete`}>
+              <Action type="submit" size="small" tone="danger">{t('common.delete')}</Action>
+            </form>
+          </div>
+        </li>)}
+      </ul> : <p className="muted">{t('wiki.noMenusYet')}</p>}
+    </Panel>
+  </PortalSettingsShell>
+}
+
+export function PortalWikiMenuForm({ portal, menu = null, draft, error }) {
+  const { t } = useI18n()
+  const base = portalMenuSettingsPath(portal.slug)
+  const title = menu ? `${t('common.edit')} · ${menu.name}` : t('wiki.createMenu')
+  const action = menu ? `${base}/${menu.slug}/edit` : `${base}/new`
+  const nameValue = draft ? draft.name : (menu?.name ?? '')
+  const placementValue = draft ? draft.placement : (menu?.placement ?? 'left')
+  const isDefaultValue = draft ? Boolean(draft.isDefault) : (menu ? menu.is_default : true)
+  const collapsedValue = draft ? Boolean(draft.sectionsCollapsed) : (menu?.sections_collapsed ?? false)
+  const prevNextValue = draft ? Boolean(draft.showPrevNext) : (menu ? menu.show_prev_next : true)
+  const definitionValue = draft ? draft.definition : (menu?.definition ?? defaultSidebarMenuExample())
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="menus" current={menu ? menu.name : t('wiki.createMenu')}>
+    <Panel className="form-card">
+      <PageHeading title={title}
+        description="Write section headings ending with a colon and list articles underneath. Every section is collapsible in the sidebar." />
+      {error && <p className="form-error" role="alert">{error.message}</p>}
+      <form className="ui-form-stack" method="post" action={action}>
+        <Field label={t('wiki.menuName')} name="name" required maxLength={sidebarMenuLimits.name}
+          defaultValue={nameValue} placeholder="e.g. Iveki Documentation"
+          aria-invalid={error?.field === 'name' || undefined} />
+        <SelectField label={t('wiki.sidebarPlacement')} name="placement" defaultValue={placementValue}
+          help="Left sidebar puts the menu in a dedicated docs rail on articles (with On This Page on the right). Right sidebar stacks it above On This Page.">
+          <option value="left">{t('wiki.leftSidebar')}</option>
+          <option value="right">{t('wiki.rightSidebar')}</option>
+        </SelectField>
+        <div className="wiki-menu-form-checks">
+          <label className="wiki-pattern-check">
+            <input type="checkbox" name="isDefault" value="yes" defaultChecked={isDefaultValue} />
+            Set as portal default menu (applies to the Wiki home and all articles unless overridden per category or article)
+          </label>
+          <label className="wiki-pattern-check">
+            <input type="checkbox" name="sectionsCollapsed" value="yes" defaultChecked={collapsedValue} />
+            Start sections collapsed by default (the active article’s section stays open automatically)
+          </label>
+          <label className="wiki-pattern-check">
+            <input type="checkbox" name="showPrevNext" value="yes" defaultChecked={prevNextValue} />
+            Show Previous / Next navigation links at the bottom of articles in this menu
+          </label>
+        </div>
+        <Field label={t('wiki.menuOutline')} name="definition" multiline rows={12} required maxLength={sidebarMenuLimits.definition}
+          defaultValue={definitionValue}
+          aria-invalid={error?.field === 'definition' || undefined}
+          help="End a line with a colon for a collapsible section (e.g. Getting Started:). List article titles underneath, one per line — optionally add | Short Label for a shorter link name." />
+        <EditorActions>
+          <Action href={base}>{t('common.cancel')}</Action>
+          <Action type="submit" tone="primary">{menu ? t('wiki.saveMenu') : t('wiki.createMenu')}</Action>
+        </EditorActions>
       </form>
     </Panel>
   </PortalSettingsShell>
 }
 
-export function PortalWikiDisabled({ portal, wikiPanel, title }) {
-  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel={wikiPanel}>
-    <Panel className="form-card">
-      <PageHeading title={title} />
-      <p className="muted">Enable this portal’s wiki to manage {title.toLowerCase()}.</p>
-      <Action href={portalWikiSettingsPath(portal.slug)}>Wiki general settings</Action>
-    </Panel>
-  </PortalSettingsShell>
-}
-
-export function PortalWikiCategories({ portal, categories, counts, backfilled = null }) {
+export function PortalWikiCategories({ portal, categories, counts, menus = [], backfilled = null }) {
+  const { t } = useI18n()
   const wiki = wikiPath(portal.slug)
   const settingsBase = portalCategorySettingsPath(portal.slug)
+  const menuById = new Map(menus.map(menu => [menu.id, menu]))
   return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories">
     <Panel className="form-card">
-      <PageHeading title="Categories"
-        actions={<Action href={categorySettingsPath(portal)} tone="primary" icon="plus">Add category</Action>} />
+      <PageHeading title={t('wiki.categories')}
+        actions={<Action href={categorySettingsPath(portal)} tone="primary" icon="plus">{t('forum.addCategory')}</Action>} />
       {backfilled && <Panel className="wiki-seed-summary-banner" role="status">
         <strong>Pattern backfill complete{backfilled.category ? ` for ${backfilled.category}` : ''}:</strong>{' '}
         attached to {count.format(backfilled.updated)} {backfilled.updated === 1 ? 'article' : 'articles'}
@@ -816,29 +1532,33 @@ export function PortalWikiCategories({ portal, categories, counts, backfilled = 
       {categories.length ? <ul className="wiki-category-settings-list">
         {categories.map(category => {
           const total = counts?.get(category.id) ?? 0
+          const assignedMenu = category.sidebar_menu_mode === 'menu' ? menuById.get(category.sidebar_menu_id) : null
           return <li key={category.id}>
             <span>
               <a href={categoryPath(wiki, category, true)}>{category.trail.join(' › ')}</a>
               {' '}<small className="muted">({articleCountLabel(total)})</small>
+              {category.sidebar_menu_mode === 'none' && <>{' '}<Badge>{t('wiki.menuOff')}</Badge></>}
+              {assignedMenu && <>{' '}<Badge tone="info">{assignedMenu.name}</Badge></>}
             </span>
             <div className="wiki-actions">
               <Action href={`${categorySettingsPath(portal)}?parent=${encodeURIComponent(category.slug)}`} size="small"
-                icon="plus" aria-label={`Add subcategory to ${category.name}`} title="Add subcategory" />
+                icon="plus" aria-label={t('forum.addCategory')} title={t('forum.addCategory')} />
               <Action href={categorySettingsPath(portal, category)} size="small"
-                icon="edit" aria-label={`Edit ${category.name}`} title="Edit category" />
+                icon="edit" aria-label={t('wiki.editCategory')} title={t('wiki.editCategory')} />
               <Action href={`${settingsBase}/${category.slug}/patterns`} size="small"
-                aria-label={`Attach pattern to ${category.name}`} title="Attach infobox pattern to articles in this category">Attach pattern</Action>
+                aria-label={t('wiki.attachPattern')} title={t('wiki.attachPattern')}>{t('wiki.attachPattern')}</Action>
               <Action href={`${settingsBase}/${category.slug}/delete`} size="small"
-                aria-label={`Merge or delete ${category.name}`} title="Merge or delete category">Merge / delete</Action>
+                aria-label={t('wiki.mergeOrDelete')} title={t('wiki.mergeOrDelete')}>{t('wiki.mergeOrDelete')}</Action>
             </div>
           </li>
         })}
-      </ul> : <p className="muted">Add a category to organize articles in this wiki.</p>}
+      </ul> : <p className="muted">{t('forum.addCategoryPrompt')}</p>}
     </Panel>
   </PortalSettingsShell>
 }
 
 export function PortalCategoryPatternsPage({ portal, category, summary, patterns = [], draft, error }) {
+  const { t } = useI18n()
   const base = portalCategorySettingsPath(portal.slug)
   const selectedScope = draft?.scope ?? 'wanted'
   const includeSubs = draft ? draft.includeSubcategories === 'yes' : false
@@ -891,8 +1611,8 @@ export function PortalCategoryPatternsPage({ portal, category, summary, patterns
           Also include {count.format(summary.subcategoryCount)} {summary.subcategoryCount === 1 ? 'subcategory' : 'subcategories'} ({count.format(summary.branch.total)} total articles)
         </label>}
         <EditorActions>
-          <Action href={base}>Cancel</Action>
-          <Action type="submit" tone="primary">Attach pattern</Action>
+          <Action href={base}>{t('common.cancel')}</Action>
+          <Action type="submit" tone="primary">{t('wiki.attachPattern')}</Action>
         </EditorActions>
       </form>
       <SeedPatternDialog portal={portal} />
@@ -902,6 +1622,7 @@ export function PortalCategoryPatternsPage({ portal, category, summary, patterns
 }
 
 export function PortalCategoryRemovePage({ portal, categories, category, usage, draft, error }) {
+  const { t } = useI18n()
   const base = portalCategorySettingsPath(portal.slug)
   const excluded = new Set([category.id])
   const destinations = categories.filter(entry => {
@@ -932,7 +1653,7 @@ export function PortalCategoryRemovePage({ portal, categories, category, usage, 
           </select>
         </label>}
         <EditorActions>
-          <Action href={base}>Cancel</Action>
+          <Action href={base}>{t('common.cancel')}</Action>
           <Action type="submit" tone="danger">
             {destinations.length > 0 && (usage.articles > 0 || usage.subcategories > 0) ? 'Merge / delete category' : 'Delete category'}
           </Action>
@@ -942,8 +1663,9 @@ export function PortalCategoryRemovePage({ portal, categories, category, usage, 
   </PortalSettingsShell>
 }
 
-export function CategoryForm({ portal, categories, category, parent, draft, error }) {
-  const title = category ? 'Edit category' : 'Add category'
+export function CategoryForm({ portal, categories, category, parent, sidebarMenus = [], draft, error }) {
+  const { t } = useI18n()
+  const title = category ? t('wiki.editCategory') : t('forum.addCategory')
   const fields = draft ?? category ?? {}
   const root = wikiPath(portal?.slug)
   const current = portal ? portalCategorySettingsPath(portal.slug) : category ? categoryPath(root, category) : root
@@ -952,23 +1674,28 @@ export function CategoryForm({ portal, categories, category, parent, draft, erro
     if (excluded.has(entry.parent_id)) excluded.add(entry.id)
     return !excluded.has(entry.id)
   })
+  const menuChoice = draft?.sidebarMenu ?? formatSidebarMenuChoice(category?.sidebar_menu_mode, category?.sidebar_menu_id)
   const content = <Panel className="form-card">
       <PageHeading title={title} />
       {error && <p className="form-error" role="alert">{error.message}</p>}
       <form method="post" action={categorySettingsPath(portal, category)}>
-        <label className="field">Name<input name="name" defaultValue={fields.name} required maxLength={80} /></label>
-        <label className="field">Parent category
+        <label className="field">{t('common.name')}<input name="name" defaultValue={fields.name} required maxLength={80} /></label>
+        <label className="field">{t('forum.categoryLabel')}
           <select name="parentId" defaultValue={fields.parentId ?? fields.parent_id ?? parent?.id ?? ''}>
-            <option value="">None (main category)</option>
+            <option value="">{t('wiki.topLevelCategory')}</option>
             {parents.map(parent => (
               <option key={parent.id} value={parent.id}>{parent.trail.join(' / ')}</option>
             ))}
           </select>
         </label>
-        <label className="field">Description
+        <label className="field">{t('common.description')}
           <textarea name="description" defaultValue={fields.description} maxLength={400} rows={3} />
         </label>
-        <EditorActions><Action href={current}>Cancel</Action><Action tone="primary">Save category</Action></EditorActions>
+        {portal && sidebarMenus.length > 0 && <SidebarMenuSelectField menus={sidebarMenus} value={menuChoice}
+          inheritLabel="Inherit (parent category or portal default)"
+          help="Applies to this category page and all articles inside it unless overridden on an article."
+          error={error} />}
+        <EditorActions><Action href={current}>{t('common.cancel')}</Action><Action tone="primary">{t('forum.saveCategory')}</Action></EditorActions>
       </form>
   </Panel>
   if (portal) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="categories" current={title}>{content}</PortalSettingsShell>
@@ -979,7 +1706,8 @@ export function CategoryForm({ portal, categories, category, parent, draft, erro
 }
 
 export function PortalArticleCategoryForm({ portal, item, categories, selected, error }) {
-  const title = 'Change portal category'
+  const { t } = useI18n()
+  const title = t('wiki.changePortalCategory')
   return <div className="container narrow wiki-layout">
     <Breadcrumbs items={[...wikiBreadcrumbs(portal), { label: title }]} />
     <Panel className="form-card">
@@ -987,7 +1715,7 @@ export function PortalArticleCategoryForm({ portal, item, categories, selected, 
       {error && <p className="form-error" role="alert">{error.message}</p>}
       <form method="post" action={portalClassificationPath(portal, item)}>
         <PortalCategoryField {...{ categories, selected, error }} />
-        <EditorActions><Action href={wikiPath(portal.slug)}>Cancel</Action><Action tone="primary">Save category</Action></EditorActions>
+        <EditorActions><Action href={wikiPath(portal.slug)}>{t('common.cancel')}</Action><Action tone="primary">{t('forum.saveCategory')}</Action></EditorActions>
       </form>
     </Panel>
   </div>
@@ -1010,32 +1738,27 @@ function articleHeadings(document) {
   return headings
 }
 
-function ArticleContents({ headings, hasNotes, hasReferences }) {
+function ArticleContents({ headings, hasNotes, hasReferences, compact = false }) {
+  const { t } = useI18n()
+  const list = <ul>
+    {[...headings.values()].map(({ id, label, subheading }) => (
+      <li key={id} className={subheading ? 'wiki-contents-subheading' : undefined}><a href={`#${id}`}>{label}</a></li>
+    ))}
+    {hasNotes && <li><a href="#footnotes">{t('wiki.footnotes')}</a></li>}
+    {hasReferences && <li><a href="#references">{t('wiki.references')}</a></li>}
+  </ul>
+  if (compact) return <nav className="wiki-contents wiki-contents-compact" aria-label={t('wiki.onThisPage')}>{list}</nav>
   return <Panel as="nav" className="ui-panel-inset wiki-contents" aria-labelledby="wiki-contents-title">
-    <h2 id="wiki-contents-title" className="ui-panel-heading">On this page</h2>
-    <ul>
-      {[...headings.values()].map(({ id, label, subheading }) => (
-        <li key={id} className={subheading ? 'wiki-contents-subheading' : undefined}><a href={`#${id}`}>{label}</a></li>
-      ))}
-      {hasNotes && <li><a href="#footnotes">Footnotes</a></li>}
-      {hasReferences && <li><a href="#references">References</a></li>}
-    </ul>
+    <h2 id="wiki-contents-title" className="ui-panel-heading">{t('wiki.onThisPage')}</h2>
+    {list}
   </Panel>
 }
 
-function AnnotationBacklinks({ markers, kind }) {
-  return <span className="wiki-annotation-backlinks">
-    {markers.map((id, index) => <a key={id} href={`#${id}`} role="doc-backlink"
-      aria-label={`Back to ${kind}${markers.length > 1 ? ` use ${index + 1}` : ''}`}>
-      <Icon name="arrowUp" size={12} />{markers.length > 1 && index + 1}
-    </a>)}
-  </span>
-}
-
 function ArticleFootnotes({ notes }) {
+  const { t } = useI18n()
   if (!notes.length) return null
   return <section className="wiki-article-notes" aria-labelledby="footnotes">
-    <h2 id="footnotes">Footnotes</h2>
+    <h2 id="footnotes">{t('wiki.footnotes')}</h2>
     <ol>{notes.map(({ id, marker, text }) => <li key={id} id={id}>
       <span className="wiki-footnote-text">{text}</span>
       <AnnotationBacklinks markers={[marker]} kind="footnote marker" />
@@ -1044,22 +1767,11 @@ function ArticleFootnotes({ notes }) {
 }
 
 function ArticleReferences({ references, style }) {
+  const { t } = useI18n()
   if (!references.length) return null
-  const List = style === 'apa' ? 'ul' : 'ol'
   return <section className="wiki-article-notes wiki-references" aria-labelledby="references">
-    <h2 id="references">References</h2>
-    <List className={style === 'apa' ? 'wiki-references-apa' : undefined} data-reference-columns={references.length >= 6 || undefined}>
-      {references.map(({ source, parts, href, details, backlinks }) => <li key={source.id} id={`reference-${source.id}`}>
-        {style === 'apa' ? <>
-          {parts.map(({ text, italic }, index) => italic ? <i key={index}>{text}</i> : <React.Fragment key={index}>{text}</React.Fragment>)}
-          {href && <> <ContentLink href={href} rel="ugc">{href}</ContentLink></>}
-        </> : <>
-          {href ? <ContentLink href={href} rel="ugc">{citationTitle(source)}</ContentLink> : citationTitle(source)}
-          {details && <span className="wiki-reference-details"> · {details}</span>}
-        </>}
-        <AnnotationBacklinks markers={backlinks} kind="citation" />
-      </li>)}
-    </List>
+    <h2 id="references">{t('wiki.references')}</h2>
+    <CitationReferences references={references} style={style} columns={references.length >= 6} />
   </section>
 }
 
@@ -1084,16 +1796,17 @@ function ArticleInfobox({ box, parts, citations }) {
 }
 
 function ArticleCategories({ categories, portal, status }) {
+  const { t } = useI18n()
   const { site, local } = categories
   const links = [
     ...site.map(category => ({ name: category.name, href: categoryPath(wikiPath(), category) })),
     ...(portal ? local.map(category => ({ name: category.name, href: categoryPath(wikiPath(portal.slug), category, true) })) : []),
   ]
-  if (status === 'stub') links.push({ name: 'Stub pages', href: wikiStubsPath(portal?.slug) })
-  if (status === 'wanted') links.push({ name: 'Wanted pages', href: wikiWantedPath(portal?.slug) })
+  if (status === 'stub') links.push({ name: t('wiki.stubPages'), href: wikiStubsPath(portal?.slug) })
+  if (status === 'wanted') links.push({ name: t('wiki.wantedPages'), href: wikiWantedPath(portal?.slug) })
   if (!links.length) return null
   return <section className="wiki-article-categories" aria-labelledby="wiki-article-categories">
-    <h2 className="ui-panel-heading" id="wiki-article-categories">Categories</h2>
+    <h2 className="ui-panel-heading" id="wiki-article-categories">{t('wiki.categories')}</h2>
     <ul>
       {links.map(({ name, href }) => <li key={href}><Pill href={href}>{name}</Pill></li>)}
     </ul>
@@ -1101,33 +1814,31 @@ function ArticleCategories({ categories, portal, status }) {
 }
 
 function ArticleStatusAdmonition({ item, portal, canEdit, archived }) {
+  const { t } = useI18n()
   if (item.article_status !== 'stub' && item.article_status !== 'wanted') return null
   const isWanted = item.article_status === 'wanted'
   const listHref = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
-  const listLabel = isWanted ? 'Wanted pages' : 'Stub pages'
+  const listLabel = isWanted ? t('wiki.wantedPages') : t('wiki.stubPages')
   const attachedPatterns = isWanted
     ? articlePatterns(item.infobox).map(box => box.pattern?.name).filter(Boolean)
     : []
   return <aside className={`wiki-admonition wiki-admonition-${item.article_status}`} role="note"
-    aria-label={isWanted ? 'Wanted page notice' : 'Stub article notice'}>
+    aria-label={isWanted ? t('wiki.wantedNoticeTitle') : t('wiki.stubNoticeTitle')}>
     <div className="wiki-admonition-icon" aria-hidden="true">
       <Icon name={isWanted ? 'info' : 'edit'} size={18} />
     </div>
     <div className="wiki-admonition-body">
-      <strong>{isWanted ? 'This is a wanted page.' : 'This article is a stub.'}</strong>
-      <p>{isWanted
-        ? 'It is planned for this wiki and ready to be written. You can help the wiki by writing this article.'
-        : 'You can help this wiki by adding more detail, examples, or references.'}
-      </p>
+      <strong>{isWanted ? t('wiki.wantedNoticeTitle') : t('wiki.stubNoticeTitle')}</strong>
+      <p>{isWanted ? t('wiki.wantedNoticeBody') : t('wiki.stubNoticeBody')}</p>
       {attachedPatterns.length > 0 && <p className="wiki-admonition-patterns">
-        <strong>{attachedPatterns.length === 1 ? 'Starter pattern:' : 'Starter patterns:'}</strong>{' '}
+        <strong>{t('wiki.patterns')}:</strong>{' '}
         {attachedPatterns.join(', ')}
       </p>}
       <div className="wiki-admonition-actions">
         {!archived && canEdit && <Action href={articleActionPath(item, 'edit')} size="small" tone={isWanted ? 'primary' : 'secondary'} icon="edit">
-          {isWanted ? 'Write this article' : 'Expand article'}
+          {isWanted ? t('wiki.writeThisArticle') : t('wiki.expandArticle')}
         </Action>}
-        <Action href={listHref} size="small">View {listLabel}</Action>
+        <Action href={listHref} size="small">{listLabel}</Action>
       </div>
     </div>
   </aside>
@@ -1151,6 +1862,7 @@ function pageNumbers(current, total) {
 }
 
 function WikiPagination({ listPath, activeCategory = null, activeLetter, page, totalPages, pageSize, filteredTotal }) {
+  const { t } = useI18n()
   if (totalPages <= 1) return null
   const hrefFor = targetPage => {
     const params = new URLSearchParams()
@@ -1163,25 +1875,26 @@ function WikiPagination({ listPath, activeCategory = null, activeLetter, page, t
   const end = Math.min(page * pageSize, filteredTotal)
   return <nav className="wiki-pagination" aria-label="Pagination">
     <span className="wiki-pagination-summary muted">
-      Showing {count.format(start)}–{count.format(end)} of {count.format(filteredTotal)}
+      {count.format(start)}–{count.format(end)} / {count.format(filteredTotal)}
     </span>
     <div className="wiki-pagination-links">
       {page > 1
-        ? <Action href={hrefFor(page - 1)} size="small">← Previous</Action>
-        : <Action type="button" size="small" disabled>← Previous</Action>}
+        ? <Action href={hrefFor(page - 1)} size="small">{t('common.previous')}</Action>
+        : <Action type="button" size="small" disabled>{t('common.previous')}</Action>}
       <div className="wiki-pagination-pages">
         {pageNumbers(page, totalPages).map((entry, idx) => entry === '…'
           ? <span key={`gap-${idx}`} className="wiki-pagination-gap" aria-hidden="true">…</span>
           : <a key={entry} href={hrefFor(entry)} aria-current={entry === page ? 'page' : undefined}>{entry}</a>)}
       </div>
       {page < totalPages
-        ? <Action href={hrefFor(page + 1)} size="small">Next →</Action>
-        : <Action type="button" size="small" disabled>Next →</Action>}
+        ? <Action href={hrefFor(page + 1)} size="small">{t('common.next')}</Action>
+        : <Action type="button" size="small" disabled>{t('common.next')}</Action>}
     </div>
   </nav>
 }
 
 function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath = null, activeCategory = null, letterCounts = null, activeLetter = 'all', totalCount = items.length, page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length }) {
+  const { t } = useI18n()
   const grouped = new Map()
   for (const item of items) {
     const letter = indexBucket(item.title)
@@ -1224,9 +1937,12 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
               : (multipleCategories ? (item.local_category_name || item.category_name) : null)
             const noteCategorySlug = portal && multipleCategories && listPath && item.local_category_slug ? item.local_category_slug : null
             return <li key={item.id}>
-              <a className={isWanted ? 'wiki-index-link wiki-index-wanted' : 'wiki-index-link'} href={pathFor(item)}>
+              <a className={isWanted ? 'wiki-index-link wiki-index-wanted' : 'wiki-index-link'}
+                href={portalArticleHref(item, portal)}
+                data-wiki-preview={item.id}>
                 {item.title}
               </a>
+              {!isWanted && item.article_status === 'stub' && <span className="wiki-index-note">{t('badge.stub')}</span>}
               {note && (noteCategorySlug
                 ? <a className="wiki-index-note wiki-index-note-link" href={`${listPath}?category=${encodeURIComponent(noteCategorySlug)}`}>{note}</a>
                 : <span className="wiki-index-note">{note}</span>)}
@@ -1240,11 +1956,10 @@ function WikiAlphaIndex({ items, isWanted, portal, showCategory = true, listPath
 }
 
 export function WikiMaintenancePage({ portal, status, items, counts, categoryCounts = [], activeCategory = null, categoryTotal = null, letterCounts = null, activeLetter = 'all', page = 1, totalPages = 1, pageSize = 2000, filteredTotal = items.length, canCreate, canSeed, seeded }) {
+  const { t } = useI18n()
   const isWanted = status === 'wanted'
-  const title = isWanted ? 'Wanted pages' : 'Stub pages'
-  const description = isWanted
-    ? 'Planned articles ready to be written in this wiki.'
-    : 'Starter articles that need expansion, examples, or references.'
+  const title = isWanted ? t('wiki.wantedPages') : t('wiki.stubPages')
+  const description = isWanted ? t('wiki.wantedDesc') : t('wiki.stubsDesc')
   const base = wikiPath(portal?.slug)
   const listPath = isWanted ? wikiWantedPath(portal?.slug) : wikiStubsPath(portal?.slug)
   const totalCount = isWanted ? counts.wanted : counts.stubs
@@ -1254,43 +1969,42 @@ export function WikiMaintenancePage({ portal, status, items, counts, categoryCou
   return <div className="container wiki-layout wiki-maintenance-page">
     <Breadcrumbs items={[...wikiBreadcrumbs(portal), ...(activeCategory ? [{ label: title, href: listPath }, { label: activeCategory.name }] : [{ label: title }])]} />
     <PageHeading title={activeCategory ? `${title} · ${activeCategory.name}` : title} description={description} actions={<div className="wiki-actions">
-      {canSeed && <Action href={seedHref} tone={isWanted ? 'primary' : 'secondary'} icon="plus">Seed wiki</Action>}
-      {canCreate && <Action href={`${base}/new`} tone={!canSeed ? 'primary' : 'secondary'} icon="plus">Write article</Action>}
+      {canSeed && <Action href={seedHref} tone={isWanted ? 'primary' : 'secondary'} icon="plus">{t('wiki.seedWiki')}</Action>}
+      {canCreate && <Action href={`${base}/new`} tone={!canSeed ? 'primary' : 'secondary'} icon="plus">{t('wiki.writeArticleShort')}</Action>}
     </div>} />
+    <PortalWikiGuidelines portal={portal} canEdit={canSeed} />
     {seeded && <Panel className="wiki-seed-summary-banner" role="status">
       <strong>Seed complete:</strong> created {count.format(seeded.created)} {seeded.created === 1 ? 'page' : 'pages'}
       {seeded.categories > 0 && <> and {count.format(seeded.categories)} portal {seeded.categories === 1 ? 'category' : 'categories'}</>}
       {seeded.skipped > 0 && <> ({count.format(seeded.skipped)} existing {seeded.skipped === 1 ? 'article' : 'articles'} skipped without overwriting)</>}.
     </Panel>}
-    <Tabs label="Wiki maintenance lists">
+    <Tabs label={title}>
       <a href={`${wikiWantedPath(portal?.slug)}${tabQuery}`} aria-current={isWanted ? 'page' : undefined}>
-        Wanted pages ({count.format(counts.wanted)})
+        {t('wiki.wantedPages')} ({count.format(counts.wanted)})
       </a>
       <a href={`${wikiStubsPath(portal?.slug)}${tabQuery}`} aria-current={!isWanted ? 'page' : undefined}>
-        Stub pages ({count.format(counts.stubs)})
+        {t('wiki.stubPages')} ({count.format(counts.stubs)})
       </a>
     </Tabs>
     {(categoryCounts.length > 0 || activeCategory) && <form className="wiki-maintenance-filter" method="get" action={listPath}>
       <label className="wiki-maintenance-filter-label">
-        <span>{portal ? 'Portal category' : 'Category'}</span>
+        <span>{portal ? t('quests.portalCategory') : t('forum.categoryLabel')}</span>
         <select name="category" defaultValue={activeCategory?.slug ?? ''} data-auto-submit-select="">
-          <option value="">All categories ({count.format(totalCount)})</option>
+          <option value="">{t('wiki.allCategories')} ({count.format(totalCount)})</option>
           {categoryCounts.map(cat => <option key={cat.slug} value={cat.slug}>
             {cat.name} ({count.format(cat.total)})
           </option>)}
         </select>
       </label>
-      <Action type="submit" size="small">Filter</Action>
-      {activeCategory && <Action href={listPath} size="small">Show all categories</Action>}
-      {activeCategory && <Action href={categoryPath(base, activeCategory, Boolean(portal))} size="small">Open category page</Action>}
+      <Action type="submit" size="small">{t('common.filter')}</Action>
+      {activeCategory && <Action href={listPath} size="small">{t('wiki.showAllCategories')}</Action>}
+      {activeCategory && <Action href={categoryPath(base, activeCategory, Boolean(portal))} size="small">{t('wiki.openCategoryPage')}</Action>}
     </form>}
     {activeTotal > 0 ? <WikiAlphaIndex items={items} isWanted={isWanted} portal={portal}
       listPath={listPath} activeCategory={activeCategory} letterCounts={letterCounts} activeLetter={activeLetter} totalCount={activeTotal}
       page={page} totalPages={totalPages} pageSize={pageSize} filteredTotal={filteredTotal} />
       : <Panel as="p" className="empty">
-        {activeCategory
-          ? `No ${isWanted ? 'wanted' : 'stub'} pages in ${activeCategory.name} right now.`
-          : isWanted ? 'No wanted pages are queued for this wiki right now.' : 'No stub pages are listed in this wiki right now.'}
+        {isWanted ? t('wiki.noWantedPages') : t('wiki.noStubPages')}
       </Panel>}
     <script type="module" src="/assets/wiki.js" />
   </div>
@@ -1453,6 +2167,7 @@ function SeedGroupCard({ portal, group, patterns = [], canCreatePattern = false,
 }
 
 export function WikiSeedPage({ portal, categories, portalCategories = [], patterns = [], creatablePortals = [], groups, draft, preview, error }) {
+  const { t } = useI18n()
   const action = portal ? portalSeedSettingsPath(portal.slug) : `${wikiPath()}/seed`
   const list = groups?.length ? groups : [{ category: '', titles: '', headings: '', patterns: [] }]
   const canCreatePattern = Boolean(portal || creatablePortals.length > 0)
@@ -1460,9 +2175,9 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
   const previewItems = preview?.toCreate.slice(0, previewLimit) ?? []
   const previewOverflow = (preview?.toCreate.length ?? 0) - previewItems.length
   const content = <Panel className="form-card wiki-seed-card">
-    <PageHeading title="Seed wiki"
+    <PageHeading title={t('wiki.seedWiki')}
       description="Quickly queue up Wanted pages by category with optional starter section headings and blank infobox patterns. Existing articles are never overwritten."
-      actions={<Action href={wikiWantedPath(portal?.slug)}>Wanted pages</Action>} />
+      actions={<Action href={wikiWantedPath(portal?.slug)}>{t('wiki.wantedPages')}</Action>} />
     {error && <p className="form-error" role="alert">{error.message}</p>}
     <form className="wiki-seed-form" method="post" action={action} data-wiki-seed-builder="">
       {preview && <section className="wiki-seed-preview" aria-labelledby="wiki-seed-preview-title">
@@ -1536,8 +2251,8 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
         <Action type="button" icon="plus" data-add-seed-group="">
           {portal ? 'Add portal category' : 'Add group'}
         </Action>
-        <Action type="button" data-clear-seed-form="">Clear form</Action>
-        <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>Preview</Action>
+        <Action type="button" data-clear-seed-form="">{t('wiki.clearForm')}</Action>
+        <Action type="submit" name="seedAction" value="preview" tone={preview ? 'secondary' : 'primary'}>{t('wiki.preview')}</Action>
         {preview && preview.toCreate.length > 0 && (
           <Action type="submit" name="seedAction" value="apply" tone="primary" icon="plus">
             Create {count.format(preview.toCreate.length)} wanted {preview.toCreate.length === 1 ? 'page' : 'pages'}
@@ -1556,56 +2271,58 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
 }
 
 function ArticleBacklinks({ path, backlinks }) {
+  const { t } = useI18n()
   const { items, total, next, paged, open } = backlinks
   return <Panel as="details" className="wiki-category-browser wiki-backlinks" id="what-links-here" open={open}>
     <summary>
-      <span>What links here <span className="wiki-backlink-count">({total.toLocaleString('en')})</span></span>
+      <span>{t('wiki.whatLinksHere')} <span className="wiki-backlink-count">({total.toLocaleString('en')})</span></span>
       <Icon name="chevronDown" size={15} />
     </summary>
-    <nav aria-label="Articles linking here">
+    <nav aria-label={t('wiki.whatLinksHere')}>
       {items.length ? <ul>
         {items.map(item => <li key={item.id}>
           <NavLink href={pathFor(item)}>
             <span>{item.title}</span>
-            <small>{item.address_scope ? portalReference(item.address_scope) : 'Site-wide Wiki'}</small>
+            <small>{item.address_scope ? portalReference(item.address_scope) : t('wiki.siteWide')}</small>
           </NavLink>
         </li>)}
-      </ul> : <p>{paged && total ? 'No more linking articles.' : 'No articles link here yet.'}</p>}
+      </ul> : <p>{t('wiki.noArticlesYet')}</p>}
       {(paged || next) && <div className="wiki-backlink-pages">
-        {paged && <Action size="small" href={`${path}?linkedBefore=first#what-links-here`}>First page</Action>}
-        {next && <Action size="small" href={`${path}?${new URLSearchParams({ linkedBefore: next })}#what-links-here`}>Next page</Action>}
+        {paged && <Action size="small" href={`${path}?linkedBefore=first#what-links-here`}>{t('wiki.firstPage')}</Action>}
+        {next && <Action size="small" href={`${path}?${new URLSearchParams({ linkedBefore: next })}#what-links-here`}>{t('wiki.nextPage')}</Action>}
       </div>}
     </nav>
   </Panel>
 }
 
 function ArticleSubjectRail({ item, subject, canCurate, archived }) {
+  const { t } = useI18n()
   if (!subject && (!canCurate || archived)) return null
   return <Panel as="section" className="ui-panel-inset wiki-subject-rail" aria-labelledby="wiki-article-subject-title">
-    <h2 id="wiki-article-subject-title" className="ui-panel-heading">Subject</h2>
+    <h2 id="wiki-article-subject-title" className="ui-panel-heading">{t('wiki.subjectHeading')}</h2>
     {subject ? <>
       <a className="wiki-subject-rail-link" href={wikiSubjectPath(subject.slug)}>
         <strong>{subject.name}</strong>
         {subject.description && <small>{subject.description}</small>}
       </a>
       <p className="wiki-subject-rail-meta">
-        {count.format(subject.version_count)} {subject.version_count === 1 ? 'version' : 'versions'}
-        {subject.portal_count > 0 && ` · ${count.format(subject.portal_count)} ${subject.portal_count === 1 ? 'portal' : 'portals'}`}
+        {count.format(subject.version_count)}
+        {subject.portal_count > 0 && ` · ${count.format(subject.portal_count)}`}
       </p>
       {subject.others.length > 0 && <ul className="wiki-subject-rail-others">
         {subject.others.slice(0, 4).map(other => <li key={other.id}>
           <a href={pathFor(other)}>
             <span>{other.title}</span>
-            <small>{other.portal_slug && other.portal_wiki_enabled ? portalReference(other.portal_slug) : 'Site-wide Wiki'}</small>
+            <small>{other.portal_slug && other.portal_wiki_enabled ? portalReference(other.portal_slug) : t('wiki.siteWide')}</small>
           </a>
         </li>)}
       </ul>}
-    </> : <p className="wiki-subject-rail-meta">Not linked to a subject yet.</p>}
+    </> : <p className="wiki-subject-rail-meta">{t('wiki.notLinkedSubject')}</p>}
     {canCurate && !archived && <details className="wiki-subject-assign-disclosure">
-      <summary>{subject ? 'Change subject' : 'Link to a subject'}</summary>
+      <summary>{t('home.change')}</summary>
       <form className="wiki-subject-assign-form" method="post" action={articleActionPath(item, 'subject')}>
         <SubjectPicker subject={subject} />
-        <Action type="submit" size="small" tone="primary">Save subject</Action>
+        <Action type="submit" size="small" tone="primary">{t('wiki.saveSubject')}</Action>
       </form>
       <script type="module" src="/assets/wiki.js" />
     </details>}
@@ -1613,78 +2330,77 @@ function ArticleSubjectRail({ item, subject, canCurate, archived }) {
 }
 
 export function SubjectPage({ subject, articles, canCurate, canCreate, draft, error }) {
+  const { t } = useI18n()
   const path = wikiSubjectPath(subject.slug)
-  const writeAnother = canCreate && <Action href={`${wikiPath()}/new?subject=${encodeURIComponent(subject.slug)}`} tone="primary" icon="plus">Write another version</Action>
+  const writeAnother = canCreate && <Action href={`${wikiPath()}/new?subject=${encodeURIComponent(subject.slug)}`} tone="primary" icon="plus">{t('wiki.writeAnotherVersion')}</Action>
   return <div className="container wiki-layout wiki-subject-page">
     <Breadcrumbs items={[...wikiBreadcrumbs(), { label: subject.name }]} />
     <PageHeading title={subject.name} description={subject.description || undefined} actions={writeAnother} />
     <div className="wiki-subject-meta-bar">
       <span className="wiki-subject-counts">
-        <strong>{count.format(subject.version_count)}</strong> {subject.version_count === 1 ? 'version' : 'versions'}
-        {subject.portal_count > 0 && <> · <strong>{count.format(subject.portal_count)}</strong> {subject.portal_count === 1 ? 'portal wiki' : 'portal wikis'}</>}
+        <strong>{count.format(subject.version_count)}</strong> {t('wiki.versionsHeading').toLowerCase()}
+        {subject.portal_count > 0 && <> · <strong>{count.format(subject.portal_count)}</strong> {t('portals.title').toLowerCase()}</>}
       </span>
-      {subject.aliases.length > 0 && <div className="wiki-subject-aliases" aria-label="Also known as">
-        <span className="muted">Also known as:</span>
+      {subject.aliases.length > 0 && <div className="wiki-subject-aliases" aria-label={t('wiki.aliasesHeading')}>
+        <span className="muted">{t('wiki.alsoKnownAs')}</span>
         {subject.aliases.map(alias => <Pill key={alias.id}>{alias.alias}</Pill>)}
       </div>}
     </div>
     {canCurate && <Panel as="details" className="wiki-subject-curate" open={Boolean(error)}>
-      <summary>Curate subject<Icon name="chevronDown" size={15} /></summary>
+      <summary>{t('wiki.curateSubject')}<Icon name="chevronDown" size={15} /></summary>
       <div className="wiki-subject-curate-body">
         {error && <p className="form-error" role="alert">{error.message}</p>}
         <form className="wiki-subject-curate-section" method="post" action={`${path}/edit`}>
-          <h3>Subject details</h3>
+          <h3>{t('wiki.subjectDetails')}</h3>
           <div className="wiki-subject-curate-fields">
-            <label className="field">Name
+            <label className="field">{t('common.name')}
               <input name="name" required maxLength={120} defaultValue={draft?.name ?? subject.name}
                 aria-invalid={error?.field === 'subjectName' || undefined} />
             </label>
-            <label className="field">Short description
+            <label className="field">{t('common.description')}
               <input name="description" maxLength={300} defaultValue={draft?.description ?? subject.description}
-                placeholder="Disambiguating note" aria-invalid={error?.field === 'subjectDescription' || undefined} />
+                aria-invalid={error?.field === 'subjectDescription' || undefined} />
             </label>
           </div>
-          <Action type="submit" size="small" tone="primary">Save details</Action>
+          <Action type="submit" size="small" tone="primary">{t('wiki.saveDetails')}</Action>
         </form>
         <div className="wiki-subject-curate-section">
-          <h3>Aliases</h3>
+          <h3>{t('wiki.aliasesHeading')}</h3>
           {subject.aliases.length > 0 && <ul className="wiki-subject-alias-list">
             {subject.aliases.map(alias => <li key={alias.id}>
               <span>{alias.alias}</span>
               <form method="post" action={`${path}/aliases/${alias.id}/delete`}>
-                <Action type="submit" size="small" aria-label={`Remove alias ${alias.alias}`}>Remove</Action>
+                <Action type="submit" size="small" aria-label={`${t('common.remove')} ${alias.alias}`}>{t('common.remove')}</Action>
               </form>
             </li>)}
           </ul>}
           <form className="wiki-subject-inline-form" method="post" action={`${path}/aliases`}>
-            <label className="field">Add alias
+            <label className="field">{t('wiki.addAlias')}
               <input name="alias" required maxLength={120} defaultValue={draft?.alias ?? ''}
-                placeholder="Alternate name, acronym, or former title"
                 aria-invalid={error?.field === 'alias' || undefined} />
             </label>
-            <Action type="submit" size="small">Add alias</Action>
+            <Action type="submit" size="small">{t('wiki.addAlias')}</Action>
           </form>
         </div>
         <form className="wiki-subject-curate-section" method="post" action={`${path}/merge`}>
-          <h3>Merge duplicate subject</h3>
-          <p className="field-message">Moves all articles, aliases, and redirects from the duplicate subject into {subject.name}.</p>
+          <h3>{t('wiki.mergeDuplicateSubject')}</h3>
           <div className="wiki-subject-inline-form">
-            <label className="field">Duplicate subject slug
+            <label className="field">Slug
               <input name="mergeSlug" required maxLength={120} defaultValue={draft?.mergeSlug ?? ''}
                 placeholder="e.g. bruce-lee-2" aria-invalid={error?.field === 'mergeSlug' || undefined} />
             </label>
-            <Action type="submit" size="small" tone="danger">Merge into this subject</Action>
+            <Action type="submit" size="small" tone="danger">{t('wiki.mergeIntoSubject')}</Action>
           </div>
         </form>
       </div>
     </Panel>}
     <section className="wiki-results" aria-labelledby="wiki-subject-versions-title">
       <div className="wiki-results-heading">
-        <h2 id="wiki-subject-versions-title">Versions</h2>
+        <h2 id="wiki-subject-versions-title">{t('wiki.versionsHeading')}</h2>
       </div>
       <div className="wiki-articles">
         {articles.map(item => <WikiPublicationCard key={item.id} item={item} showPortal heading="h3" />)}
-        {!articles.length && <Panel as="p" className="empty">No published articles are linked to this subject yet.</Panel>}
+        {!articles.length && <Panel as="p" className="empty">{t('wiki.noSubjectArticles')}</Panel>}
       </div>
     </section>
     {articles.some(item => item.portal_id) && <script src="/assets/portal-colors.js" defer />}
@@ -1692,17 +2408,18 @@ export function SubjectPage({ subject, articles, canCurate, canCreate, draft, er
 }
 
 export function ArticleSharePage({ item, portals, draft, error }) {
+  const { t } = useI18n()
   const path = pathFor(item)
   const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
   const revisions = Array.from({ length: item.current_revision }, (_, idx) => item.current_revision - idx)
   return <div className="container narrow wiki-layout wiki-network-page">
-    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: 'Share' }]} />
-    <PageHeading title="Share article" description={item.title} actions={<div className="wiki-actions">
-      <Action href={wikiSharesPath(item)}>Shared in ({count.format(item.share_count ?? 0)})</Action>
-      <Action href={path}>Back to article</Action>
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: t('wiki.share') }]} />
+    <PageHeading title={t('wiki.shareArticle')} description={item.title} actions={<div className="wiki-actions">
+      <Action href={wikiSharesPath(item)}>{t('wiki.sharedIn')} ({count.format(item.share_count ?? 0)})</Action>
+      <Action href={path}>{t('wiki.backToArticle')}</Action>
     </div>} />
     <Panel className="wiki-network-note">
-      <p>Sharing adds this article to your portal’s wiki while keeping its authorship, revision history, and discussion linked to the original. Edits or suggestions stay upstream—to write your own divergent version, <a href={articleActionPath(item, 'fork')}>fork this article</a> instead.</p>
+      <p>Embedding adds this article to your portal’s wiki while keeping its authorship, revision history, and discussion linked to the original. Edits or suggestions stay upstream—to write your own divergent version, <a href={articleActionPath(item, 'fork')}>fork this article</a> instead.</p>
     </Panel>
     {error && <p className="form-error" role="alert">{error.message}</p>}
     {portals.length ? <div className="wiki-share-portal-list">
@@ -1727,68 +2444,69 @@ export function ArticleSharePage({ item, portals, draft, error }) {
           <form className="wiki-share-portal-form" method="post" action={articleActionPath(item, 'share')}>
             <input type="hidden" name="portalId" value={portal.id} />
             <fieldset className="wiki-share-mode-group">
-              <legend>Version to display</legend>
+              <legend>{t('wiki.versionToDisplay')}</legend>
               <label className="wiki-share-radio">
                 <input type="radio" name="shareMode" value="latest" defaultChecked={mode !== 'pin'} />
-                <span><strong>Follow latest</strong> <small>Automatically updates when the original changes (currently Rev {item.current_revision}).</small></span>
+                <span><strong>{t('wiki.followLatest')}</strong> <small>Rev {item.current_revision}</small></span>
               </label>
               <label className="wiki-share-radio">
                 <input type="radio" name="shareMode" value="pin" defaultChecked={mode === 'pin'} />
-                <span><strong>Pin exact revision</strong> <small>Always show this exact version in your portal’s wiki.</small></span>
+                <span><strong>{t('wiki.pinExactRevision')}</strong></span>
               </label>
-              <label className="field wiki-share-pin-select">Revision to pin
+              <label className="field wiki-share-pin-select">{t('wiki.pinExactRevision')}
                 <select name="pinnedRevision" defaultValue={pinValue}>
                   {revisions.map(rev => <option key={rev} value={rev}>
-                    Revision {rev}{rev === item.current_revision ? ' (latest)' : ''}
+                    Rev {rev}
                   </option>)}
                 </select>
               </label>
             </fieldset>
-            {portal.categories.length > 0 && <label className="field">Portal category (optional)
+            {portal.categories.length > 0 && <label className="field">{t('wiki.portalCategoryOptional')}
               <select name="portalCategoryId" defaultValue={categoryValue}>
-                <option value="">No portal category</option>
+                <option value="">{t('wiki.noPortalCategory')}</option>
                 {portal.categories.map(category => <option key={category.id} value={category.id}>{category.trail.join(' / ')}</option>)}
               </select>
             </label>}
             <div className="wiki-share-portal-actions">
-              <Action type="submit" size="small" tone="primary">{portal.is_shared ? 'Update share' : 'Share to portal'}</Action>
+              <Action type="submit" size="small" tone="primary">{portal.is_shared ? t('wiki.updateShare') : t('wiki.shareToPortal')}</Action>
             </div>
           </form>
           {portal.is_shared && <form className="wiki-share-remove-form" method="post" action={articleActionPath(item, 'unshare')}>
             <input type="hidden" name="portalId" value={portal.id} />
-            <Action type="submit" size="small" tone="danger">Remove share</Action>
+            <Action type="submit" size="small" tone="danger">{t('wiki.removeShare')}</Action>
           </form>}
         </Panel>
       })}
     </div> : <Panel className="empty">
-      <p>You don’t manage any other portals with an active wiki yet. Enable a wiki in Portal settings to share articles into it.</p>
+      <p>You don’t manage any other portals with an active wiki yet. Enable a wiki in Portal settings to embed articles into it.</p>
     </Panel>}
     {portals.length > 0 && <script src="/assets/portal-colors.js" defer />}
   </div>
 }
 
 export function ArticleForkPage({ item, revision, portals }) {
+  const { t } = useI18n()
   const path = pathFor(item)
   const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
   const query = `?${new URLSearchParams({ fork: item.id, rev: String(revision) })}`
   const mine = portals.filter(portal => portal.is_owner || portal.is_joined)
   const others = portals.filter(portal => !portal.is_owner && !portal.is_joined)
   return <div className="container narrow wiki-layout wiki-network-page">
-    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: 'Fork' }]} />
-    <PageHeading title="Fork article" description={`Choose where to fork “${item.title}” (Rev ${revision})`}
-      actions={<Action href={path}>Back to article</Action>} />
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: t('wiki.fork') }]} />
+    <PageHeading title={t('wiki.forkArticle')} description={`${item.title} (Rev ${revision})`}
+      actions={<Action href={path}>{t('wiki.backToArticle')}</Action>} />
     <Panel className="wiki-network-note">
       <p>Forking opens the article editor pre-filled with Revision {revision} so you can customize it before publishing. Your fork will have its own revision history, link back to the original, and stay grouped under the same subject.</p>
     </Panel>
     <Panel className="wiki-fork-destination-card">
       <div>
-        <h2>Site-wide Wiki</h2>
+        <h2>{t('wiki.siteWide')}</h2>
         <p className="muted">Publish an independent fork directly in the site-wide Wiki.</p>
       </div>
-      <Action href={`${wikiPath()}/new${query}`} tone="primary" icon="fork">Fork to Site-wide Wiki</Action>
+      <Action href={`${wikiPath()}/new${query}`} tone="primary" icon="fork">{t('wiki.forkToSiteWiki')}</Action>
     </Panel>
     {mine.length > 0 && <section className="wiki-fork-destination-group" aria-labelledby="wiki-fork-your-portals">
-      <h2 id="wiki-fork-your-portals" className="ui-panel-heading">Your portal wikis</h2>
+      <h2 id="wiki-fork-your-portals" className="ui-panel-heading">{t('wiki.yourPortalWikis')}</h2>
       <div className="wiki-fork-destination-list">
         {mine.map(portal => <Panel key={portal.id} className="wiki-fork-destination-card">
           <div className="wiki-share-portal-identity">
@@ -1798,12 +2516,12 @@ export function ArticleForkPage({ item, revision, portals }) {
               <span className="muted">{portalReference(portal.slug)} Wiki</span>
             </div>
           </div>
-          <Action href={`${wikiPath(portal.slug)}/new${query}`} icon="fork">Fork here</Action>
+          <Action href={`${wikiPath(portal.slug)}/new${query}`} icon="fork">{t('wiki.forkHere')}</Action>
         </Panel>)}
       </div>
     </section>}
     {others.length > 0 && <section className="wiki-fork-destination-group" aria-labelledby="wiki-fork-other-portals">
-      <h2 id="wiki-fork-other-portals" className="ui-panel-heading">Other active portal wikis</h2>
+      <h2 id="wiki-fork-other-portals" className="ui-panel-heading">{t('wiki.morePortalWikis')}</h2>
       <div className="wiki-fork-destination-list">
         {others.map(portal => <Panel key={portal.id} className="wiki-fork-destination-card">
           <div className="wiki-share-portal-identity">
@@ -1813,7 +2531,7 @@ export function ArticleForkPage({ item, revision, portals }) {
               <span className="muted">{portalReference(portal.slug)} Wiki</span>
             </div>
           </div>
-          <Action href={`${wikiPath(portal.slug)}/new${query}`} size="small" icon="fork">Fork here</Action>
+          <Action href={`${wikiPath(portal.slug)}/new${query}`} size="small" icon="fork">{t('wiki.forkHere')}</Action>
         </Panel>)}
       </div>
     </section>}
@@ -1848,7 +2566,7 @@ function ForkTree({ nodes }) {
             </div>
           </div>
           <div className="wiki-network-row-counts">
-            {node.share_count > 0 && <a href={wikiSharesPath(node)}><Icon name="share" size={13} />{count.format(node.share_count)}</a>}
+            {node.share_count > 0 && <a href={wikiSharesPath(node)}><Icon name="embed" size={13} />{count.format(node.share_count)}</a>}
             {node.fork_count > 0 && <a href={wikiForksPath(node)}><Icon name="fork" size={13} />{count.format(node.fork_count)}</a>}
           </div>
         </Panel>
@@ -1859,23 +2577,24 @@ function ForkTree({ nodes }) {
 }
 
 export function ArticleNetworkPage({ item, tab, shares, forks, actor, canCreate }) {
+  const { t } = useI18n()
   const path = pathFor(item)
   const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
   const hasPortals = shares.length > 0 || forks.items.some(node => node.portal_id)
   return <div className="container narrow wiki-layout wiki-network-page">
-    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: tab === 'shares' ? 'Shared in' : 'Forks' }]} />
-    <PageHeading title={item.title} description={tab === 'shares' ? 'Portal wikis sharing this article' : 'Forks and lineage of this article'}
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: tab === 'shares' ? t('wiki.sharedIn') : t('wiki.forks') }]} />
+    <PageHeading title={item.title} description={tab === 'shares' ? t('wiki.sharedIn') : t('wiki.forks')}
       actions={<div className="wiki-actions">
-        <Action href={path}>Back to article</Action>
-        {actor && <Action href={articleActionPath(item, 'share')} icon="share">Share</Action>}
-        {canCreate && <Action href={articleActionPath(item, 'fork')} tone="primary" icon="fork">Fork</Action>}
+        <Action href={path}>{t('wiki.backToArticle')}</Action>
+        {actor && <Action href={articleActionPath(item, 'share')} icon="embed">{t('wiki.share')}</Action>}
+        {canCreate && <Action href={articleActionPath(item, 'fork')} tone="primary" icon="fork">{t('wiki.fork')}</Action>}
       </div>} />
-    <Tabs label="Article network">
+    <Tabs label={t('wiki.title')}>
       <a href={wikiSharesPath(item)} aria-current={tab === 'shares' ? 'page' : undefined}>
-        Shared in ({count.format(shares.length)})
+        {t('wiki.sharedIn')} ({count.format(shares.length)})
       </a>
       <a href={wikiForksPath(item)} aria-current={tab === 'forks' ? 'page' : undefined}>
-        Forks ({count.format(forks.total)})
+        {t('wiki.forks')} ({count.format(forks.total)})
       </a>
     </Tabs>
     {tab === 'shares' ? (shares.length ? <ul className="wiki-network-list">
@@ -1897,26 +2616,26 @@ export function ArticleNetworkPage({ item, tab, shares, forks, actor, canCreate 
                   {share.category_slug && <Pill href={`${wikiPath(portal.slug)}/local/${share.category_slug}`}>{share.category_name}</Pill>}
                 </div>
                 <div className="wiki-network-row-meta">
-                  <span>Shared by <ArticleAuthor item={share} /> on {date.format(new Date(share.added_at))}</span>
+                  <span>Embedded by <ArticleAuthor item={share} /> on {date.format(new Date(share.added_at))}</span>
                 </div>
               </div>
             </div>
             <div className="wiki-network-row-aside">
               {share.pinned_revision ? <a className="wiki-pin-badge-link" href={shareHref}>
-                <Badge tone="neutral"><Icon name="pin" size={12} /> Pinned Rev {share.pinned_revision}</Badge>
+                <Badge tone="neutral"><Icon name="pin" size={12} /> Rev {share.pinned_revision}</Badge>
               </a> : <a className="wiki-pin-badge-link" href={shareHref}>
-                <Badge tone="info">Follows latest</Badge>
+                <Badge tone="info">{t('wiki.followLatest')}</Badge>
               </a>}
               {share.pinned_revision && item.current_revision > share.pinned_revision && (
-                <small className="muted">Latest is Rev {item.current_revision}</small>
+                <small className="muted">Rev {item.current_revision}</small>
               )}
             </div>
           </Panel>
         </li>
       })}
-    </ul> : <Panel as="p" className="empty">No other portal wikis are sharing this article yet.</Panel>)
+    </ul> : <Panel as="p" className="empty">{t('wiki.noOtherShares')}</Panel>)
       : (forks.tree.length ? <ForkTree nodes={forks.tree} />
-        : <Panel as="p" className="empty">No forks of this article have been published yet.</Panel>)}
+        : <Panel as="p" className="empty">{t('wiki.noForksYet')}</Panel>)}
     {hasPortals && <script src="/assets/portal-colors.js" defer />}
   </div>
 }
@@ -1987,6 +2706,7 @@ function DiffSegments({ segments, fallback, kind }) {
 }
 
 function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
+  const { t } = useI18n()
   if (!diff || !previous) return null
   const revAuthor = { account_id: current.revision_author_id, display_name: current.revision_author_name, username: current.revision_author_username }
   const earlierRevisions = Array.from({ length: current.revision - 1 }, (_, i) => current.revision - 1 - i)
@@ -1994,12 +2714,12 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
     <header className="wiki-diff-header">
       <div className="wiki-diff-title-row">
         <div>
-          <h2 id="wiki-diff-heading">Changes in Revision {current.revision}</h2>
+          <h2 id="wiki-diff-heading">{t('wiki.diffChangesHeading', { rev: current.revision })}</h2>
           <p className="wiki-diff-subtitle">
-            Comparing <a href={`${historyPath}/${previous.revision}`}>Rev {previous.revision}</a>
+            <a href={`${historyPath}/${previous.revision}`}>Rev {previous.revision}</a>
             {' → '}
             <strong>Rev {current.revision}</strong>
-            {' · '}edited by <ArticleAuthor item={revAuthor} />
+            {' · '}<ArticleAuthor item={revAuthor} />
           </p>
         </div>
         <div className="wiki-diff-stats">
@@ -2012,17 +2732,17 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
       </div>
       {earlierRevisions.length > 1 && <form className="wiki-diff-compare-form" method="get" action={`${historyPath}/${current.revision}`}>
         <label>
-          Compare against
+          {t('wiki.compareAgainst')}
           <select name="from" defaultValue={String(previous.revision)}>
-            {earlierRevisions.map(rev => <option key={rev} value={rev}>Revision {rev}{rev === current.revision - 1 ? ' (previous)' : ''}</option>)}
+            {earlierRevisions.map(rev => <option key={rev} value={rev}>Rev {rev}</option>)}
           </select>
         </label>
-        <Action type="submit" size="small">Compare</Action>
+        <Action type="submit" size="small">{t('wiki.compare')}</Action>
       </form>}
     </header>
 
     {diff.titleChanged && <div className="wiki-diff-meta-block">
-      <h3>Title changed</h3>
+      <h3>{t('wiki.titleChanged')}</h3>
       <p className="wiki-diff-inline">
         {diff.titleDiff.map((part, index) => part.type === 'remove'
           ? <del key={index}>{part.text}</del>
@@ -2031,7 +2751,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
     </div>}
 
     {(diff.infobox.added.length > 0 || diff.infobox.changed.length > 0 || diff.infobox.removed.length > 0) && <div className="wiki-diff-meta-block">
-      <h3>Infobox &amp; pattern changes</h3>
+      <h3>{t('wiki.infoboxChanges')}</h3>
       <ul className="wiki-diff-meta-list">
         {diff.infobox.added.map((entry, idx) => <li key={`a-${idx}`} className="wiki-diff-meta-add">+ <strong>{entry.label}:</strong> {entry.value}</li>)}
         {diff.infobox.changed.map((entry, idx) => <li key={`c-${idx}`} className="wiki-diff-meta-change">~ <strong>{entry.label}:</strong> <del>{entry.before}</del> → <ins>{entry.after}</ins></li>)}
@@ -2040,7 +2760,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
     </div>}
 
     {(diff.sources.added.length > 0 || diff.sources.removed.length > 0) && <div className="wiki-diff-meta-block">
-      <h3>Citation changes</h3>
+      <h3>{t('wiki.citationChanges')}</h3>
       <ul className="wiki-diff-meta-list">
         {diff.sources.added.map((src, idx) => <li key={`sa-${idx}`} className="wiki-diff-meta-add">+ {src.title}{src.extra ? <span className="muted"> · {src.extra}</span> : ''}</li>)}
         {diff.sources.removed.map((src, idx) => <li key={`sr-${idx}`} className="wiki-diff-meta-remove">− {src.title}{src.extra ? <span className="muted"> · {src.extra}</span> : ''}</li>)}
@@ -2053,7 +2773,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
             <span className="wiki-diff-num" aria-hidden="true">…</span>
             <span className="wiki-diff-num" aria-hidden="true">…</span>
             <span className="wiki-diff-sign" aria-hidden="true" />
-            <span className="wiki-diff-text">{row.count} unchanged {row.count === 1 ? 'line' : 'lines'}</span>
+            <span className="wiki-diff-text">{row.count} …</span>
           </div>
         : <div key={index} className={`wiki-diff-line wiki-diff-${row.type}`}>
             <span className="wiki-diff-num">{row.oldLine ?? ''}</span>
@@ -2063,11 +2783,18 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
               {row.type === 'equal' ? row.text : <DiffSegments segments={row.segments} fallback={row.text} kind={row.type} />}
             </span>
           </div>)}
-    </div> : !diff.hasChanges && <p className="muted wiki-diff-empty">No text, citation, or infobox changes between these revisions.</p>}
+    </div> : !diff.hasChanges && <p className="muted wiki-diff-empty">{t('wiki.noDiffChanges')}</p>}
   </Panel>
 }
 
-export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount, revisionView = false, previousRevision = null, diff = null, revisionAwards = null }) {
+export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, discussionCount, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null }) {
+  const { t } = useI18n()
+  const { flagStates } = React.useContext(InlineActions)
+  const earnedBreakdown = earned ? [
+    earned.intro ? t('quests.statIntros') : '',
+    earned.infobox ? `${earned.infobox} ${t('quests.statInfoboxes')}` : '',
+    earned.section ? `${earned.section} ${t('quests.statSections')}` : '',
+  ].filter(Boolean).join(' · ') : ''
   const visiblePatterns = articlePatterns(item.infobox)
     .map((box, index) => ({ box, index }))
     .filter(({ box }) => box.imageId || box.facts.length)
@@ -2078,8 +2805,8 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
   const archived = item.revision !== item.current_revision
   const revAuthor = { account_id: item.revision_author_id ?? item.account_id, display_name: item.revision_author_name ?? item.display_name, username: item.revision_author_username ?? item.username }
   const discussionLabel = discussionCount
-    ? `Discussion (${discussionCount} ${discussionCount === 1 ? 'topic' : 'topics'})`
-    : 'Discussion'
+    ? `${t('wiki.discussion')} (${discussionCount})`
+    : t('wiki.discussion')
   const historyPath = `${path}/history`
   const category = item.category_id && { label: item.category_name, slug: item.category_slug }
   const portal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
@@ -2091,20 +2818,44 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
   const hasNotes = citations.notes.length > 0
   const hasReferences = citations.references.length > 0
   const hasContents = headings.size > 0 || hasNotes || hasReferences
-  return <article className="container wiki-layout wiki-reading">
+  const leftMenu = !history && sidebarMenu?.menu?.placement === 'left' ? sidebarMenu : null
+  const rightMenu = !history && sidebarMenu?.menu?.placement === 'right' ? sidebarMenu : null
+  return <article className={`container wiki-layout wiki-reading${leftMenu ? ' wiki-reading-has-left-menu' : ''}`}>
     <Breadcrumbs items={[...breadcrumbs, ...(history
-      ? [{ label: item.title, href: path }, { label: 'Revision history' }]
+      ? [{ label: item.title, href: path }, { label: t('wiki.revisionHistory') }]
       : revisionView
-        ? [{ label: item.title, href: path }, { label: 'History', href: historyPath }, { label: `Revision ${item.revision}` }]
+        ? [{ label: item.title, href: path }, { label: t('wiki.history'), href: historyPath }, { label: `Rev ${item.revision}` }]
         : [{ label: item.title }])]} />
-    <PageHeading title={history ? `Revision history for ${item.title}` : item.title} actions={history
-      ? <Action href={path}>Current article</Action>
+    <PageHeading title={history ? t('wiki.revisionHistoryFor', { title: item.title }) : item.title} actions={history
+      ? <Action href={path}>{t('wiki.currentArticle')}</Action>
       : <div className="wiki-article-reference">
           <CopyReference href={revisionView ? `${historyPath}/${item.revision}` : path} kind="article" showReference />
+          {actor && (actor.isSiteAdmin || item.owner_id !== actor.id) && (
+            <Action type="button" size="small" icon="flag"
+              className={`content-flag-trigger${flagStates?.summaries?.get(item.id)?.activeCount > 0 ? ' is-flagged' : ''}`}
+              data-flag-trigger={item.id} data-flag-kind="article"
+              aria-label={t('flags.flagAction')} title={t('flags.flagAction')} />
+          )}
         </div>} />
+    {!history && <ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
+    {!history && redirectedFrom && <p className="wiki-redirect-notice muted">
+      {t('wiki.redirectedFrom')} <strong>{redirectedFrom}</strong>
+    </p>}
+    {!history && aliases.length > 0 && <p className="wiki-aliases-bar muted">
+      {t('wiki.alsoKnownAs')} {aliases.map((alias, idx) => <React.Fragment key={alias.slug}>
+        {idx > 0 && ' · '}<span>{alias.title}</span>
+      </React.Fragment>)}
+    </p>}
+    {earned && (earned.points > 0 || earned.paidMilli > 0n) && <Panel className="wiki-seed-summary-banner wiki-contrib-feedback wiki-earned-banner" role="status">
+      {earned.points > 0 && <span className="wiki-contrib-feedback-pts">+{count.format(earned.points)} {earned.points === 1 ? 'pt' : 'pts'}</span>}
+      {earned.paidMilli > 0n && <span className="wiki-contrib-feedback-marks">{formatMarks(earned.paidMilli, { signed: true })}</span>}
+      <span>
+        {t('economy.civicWork')}{earnedBreakdown ? ` (${earnedBreakdown})` : ''} · <a href="/bank">{t('economy.bank')}</a>
+      </span>
+    </Panel>}
     {!history && item.forked_from_article_id && item.fork_parent_slug && <p className="wiki-fork-origin">
       <Icon name="fork" size={14} />
-      <span>Forked from{' '}
+      <span>{t('wiki.forkedFrom')}{' '}
         <a href={`${wikiArticlePath({ address_scope: item.fork_parent_scope, slug: item.fork_parent_slug })}${item.forked_from_revision ? `/history/${item.forked_from_revision}` : ''}`}>
           {item.fork_parent_scope ? `${portalReference(item.fork_parent_scope)} / ` : ''}{item.fork_parent_title ?? item.fork_parent_slug}
         </a>
@@ -2113,44 +2864,44 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
     </p>}
     {!history && sharedBy && <Panel className="wiki-share-banner">
       <span>
-        Shared in <a href={wikiPath(sharedBy.portal_slug)}><strong>{portalReference(sharedBy.portal_slug)} Wiki</strong></a>
+        {t('wiki.sharedIn')} <a href={wikiPath(sharedBy.portal_slug)}><strong>{portalReference(sharedBy.portal_slug)} Wiki</strong></a>
         {sharedBy.pinned_revision
-          ? <> · Pinned to Revision {sharedBy.pinned_revision}{item.current_revision > sharedBy.pinned_revision ? ` (latest is Rev ${item.current_revision})` : ''}</>
-          : ' · Following latest revision'}
+          ? <> · Rev {sharedBy.pinned_revision}{item.current_revision > sharedBy.pinned_revision ? ` (Rev ${item.current_revision})` : ''}</>
+          : ` · ${t('wiki.followingLatest')}`}
       </span>
       <div className="wiki-share-banner-actions">
-        {archived && <Action href={path} size="small">View latest (Rev {item.current_revision})</Action>}
-        <Action href={wikiDiscussionPath(item)} size="small">Suggest edits upstream</Action>
+        {archived && <Action href={path} size="small">Rev {item.current_revision}</Action>}
+        <Action href={wikiDiscussionPath(item)} size="small">{t('wiki.suggestEditsUpstream')}</Action>
       </div>
     </Panel>}
     {history ? <Panel as="ol" className="wiki-history">
       {history.items.map(entry => <li key={entry.revision} className="wiki-history-row">
         <div className="wiki-history-main">
-          <span><a className="wiki-history-rev" href={`${historyPath}/${entry.revision}`}>Revision {entry.revision}</a> · <ArticleAuthor item={entry} /></span>
-          {entry.revision === item.current_revision && <Badge tone="info">Current</Badge>}
-          {entry.revision === 1 && <Badge tone="neutral">Initial</Badge>}
+          <span><a className="wiki-history-rev" href={`${historyPath}/${entry.revision}`}>Rev {entry.revision}</a> · <ArticleAuthor item={entry} /></span>
+          {entry.revision === item.current_revision && <Badge tone="info">{t('wiki.current')}</Badge>}
+          {entry.revision === 1 && <Badge tone="neutral">{t('wiki.initial')}</Badge>}
           <time dateTime={new Date(entry.created_at).toISOString()}>{date.format(new Date(entry.created_at))}</time>
         </div>
         <div className="wiki-history-actions">
-          {entry.revision > 1 && <Action href={`${historyPath}/${entry.revision}#diff`} size="small">View diff</Action>}
+          {entry.revision > 1 && <Action href={`${historyPath}/${entry.revision}#diff`} size="small">{t('wiki.viewDiff')}</Action>}
           <RevisionAwardButton articleId={item.id} revision={entry.revision}
             authorId={entry.account_id} authorName={entry.display_name}
             actor={actor} awards={revisionAwards} source="history" />
         </div>
       </li>)}
-      {history.before && <li><Action href={`${historyPath}?before=${history.before}`}>Older revisions</Action></li>}
+      {history.before && <li><Action href={`${historyPath}?before=${history.before}`}>{t('wiki.olderRevisions')}</Action></li>}
     </Panel> : <>
       {revisionView && <Panel className="wiki-revision-banner">
         <div className="wiki-revision-banner-info">
-          <strong>Revision {item.revision} of {item.current_revision}</strong>
-          {!archived && <Badge tone="info">Current</Badge>}
-          <span>by <ArticleAuthor item={revAuthor} /> · <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time></span>
+          <strong>Rev {item.revision} / {item.current_revision}</strong>
+          {!archived && <Badge tone="info">{t('wiki.current')}</Badge>}
+          <span><ArticleAuthor item={revAuthor} /> · <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time></span>
         </div>
         <div className="wiki-revision-banner-actions">
           {item.revision > 1 && <Action href={`${historyPath}/${item.revision - 1}`} size="small">← Rev {item.revision - 1}</Action>}
           {item.revision < item.current_revision && <Action href={`${historyPath}/${item.revision + 1}`} size="small">Rev {item.revision + 1} →</Action>}
-          <Action href={historyPath} size="small">All history</Action>
-          <Action href={path} size="small" tone="primary">Current article</Action>
+          <Action href={historyPath} size="small">{t('wiki.allHistory')}</Action>
+          <Action href={path} size="small" tone="primary">{t('wiki.currentArticle')}</Action>
           <RevisionAwardButton articleId={item.id} revision={item.revision}
             authorId={revAuthor.account_id} authorName={revAuthor.display_name}
             actor={actor} awards={revisionAwards} source="revision" />
@@ -2160,65 +2911,111 @@ export function ArticlePage({ item, actor, canEdit, canClassify, canCurateSubjec
       <div className="wiki-byline">
         <AvatarStack participants={contributors} label="Contributors" />
         <span className="wiki-article-date">
-          {revisionView ? `Revision ${item.revision}` : 'Last updated'}{' '}
+          {revisionView ? `Rev ${item.revision}` : t('wiki.lastUpdated')}{' '}
           <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time>
-          {' · '}by <ArticleAuthor item={revAuthor} />
+          {' · '}<ArticleAuthor item={revAuthor} />
           {!revisionView && item.current_revision > 1 && <>
-            {' · '}<a href={`${historyPath}/${item.revision}#diff`}>View diff</a>
-            {' · '}<a href={historyPath}>History ({item.current_revision})</a>
+            {' · '}<a href={`${historyPath}/${item.revision}#diff`}>{t('wiki.viewDiff')}</a>
+            {' · '}<a href={historyPath}>{t('wiki.history')} ({item.current_revision})</a>
           </>}
         </span>
       </div>
-      <div className="wiki-reading-body">
+      <div className={`wiki-reading-body${leftMenu ? ' has-left-menu' : ''}`}>
+        {leftMenu && <aside className="wiki-reading-menu-rail" aria-label={leftMenu.menu.name}>
+          <MobileDisclosure label={leftMenu.menu.name}>
+            <WikiSidebarMenuPanel sidebarMenu={leftMenu} canEdit={canManageMenu} />
+          </MobileDisclosure>
+        </aside>}
         <aside className="wiki-reading-rail" aria-label="Article tools">
           <div className="wiki-reading-actions" role="group" aria-label="Article actions">
-            {!archived && <Action href={wikiDiscussionPath(item)} size="small" icon="replies"
-              aria-label={discussionLabel} title={discussionLabel}>{discussionCount || null}</Action>}
-            {revisionView
-              ? <Action href={path} size="small" icon="arrowLeft" aria-label="Current article" title="Current article" />
-              : <Action href={historyPath} size="small" icon="history" aria-label="History" title="History" />}
-            {!archived && !revisionView && canEdit && <Action href={articleActionPath(item, 'edit')} size="small" icon="edit"
-              aria-label="Edit article" title="Edit article" />}
-            {!archived && !revisionView && !canEdit && canClassify && <Action href={articleActionPath(item, 'category')} size="small" icon="edit"
-              aria-label="Change category" title="Change category" />}
-            <RevisionAwardButton articleId={item.id} revision={item.revision}
-              authorId={revAuthor.account_id} authorName={revAuthor.display_name}
-              actor={actor} awards={revisionAwards} source={revisionView ? 'revision' : 'article'} />
+            {!archived && !revisionView && canEdit && (
+              <Action href={articleActionPath(item, 'edit')} size="small" icon="edit">{t('common.edit')}</Action>
+            )}
+            {!archived && !revisionView && !canEdit && canClassify && (
+              <Action href={articleActionPath(item, 'category')} size="small" icon="edit">{t('wiki.category')}</Action>
+            )}
+            {revisionView ? (
+              <Action href={path} size="small" icon="arrowLeft">{t('wiki.currentArticle')}</Action>
+            ) : (
+              <Action href={historyPath} size="small" icon="history">
+                {t('wiki.history')}{item.current_revision > 1 ? ` (${item.current_revision})` : ''}
+              </Action>
+            )}
+            {!archived && (
+              <Action href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)} size="small" icon="embed">
+                {t('wiki.share')}{(item.share_count ?? 0) > 0 ? ` (${count.format(item.share_count)})` : ''}
+              </Action>
+            )}
+            <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)} size="small" icon="fork">
+              {archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')}
+              {(item.fork_count ?? 0) > 0 ? ` (${count.format(item.fork_count)})` : ''}
+            </Action>
           </div>
-          <div className="wiki-network-buttons" role="group" aria-label="Share and fork">
-            {!archived && <div className="wiki-split-button">
-              <a className="wiki-split-action" href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)}>
-                <Icon name="share" size={14} /><span>Share</span>
-              </a>
-              <a className="wiki-split-count" href={wikiSharesPath(item)}
-                aria-label={`Shared in ${item.share_count ?? 0} ${(item.share_count ?? 0) === 1 ? 'portal' : 'portals'}`}>
-                {count.format(item.share_count ?? 0)}
-              </a>
-            </div>}
-            <div className="wiki-split-button">
-              <a className="wiki-split-action" href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)}>
-                <Icon name="fork" size={14} /><span>{archived ? `Fork Rev ${item.revision}` : 'Fork'}</span>
-              </a>
-              <a className="wiki-split-count" href={wikiForksPath(item)}
-                aria-label={`${item.fork_count ?? 0} ${(item.fork_count ?? 0) === 1 ? 'fork' : 'forks'}`}>
-                {count.format(item.fork_count ?? 0)}
-              </a>
-            </div>
-          </div>
-          {hasContents && <MobileDisclosure label="On this page">
-            <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} />
+          {rightMenu && <MobileDisclosure label={rightMenu.menu.name}>
+            <WikiSidebarMenuPanel sidebarMenu={rightMenu} canEdit={canManageMenu} />
           </MobileDisclosure>}
+          {hasContents && <div className="wiki-rail-toc">
+            <MobileDisclosure label={t('wiki.onThisPage')}>
+              <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} />
+            </MobileDisclosure>
+          </div>}
           <ArticleSubjectRail item={item} subject={subject} canCurate={canCurateSubjects} archived={archived} />
           {backlinks && <ArticleBacklinks path={path} backlinks={backlinks} />}
         </aside>
         <Panel as="div" className="ui-panel-inset wiki-document">
+          <div className="wiki-mobile-toolbar">
+            {hasContents && <details className="wiki-mobile-toc" data-auto-close-menu="">
+              <summary className="button secondary small">
+                <Icon name="bulletList" size={14} />
+                <span>{t('wiki.tableOfContents')}</span>
+                <Icon name="chevronDown" size={14} className="wiki-mobile-toc-caret" />
+              </summary>
+              <Panel className="wiki-mobile-toc-panel">
+                <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} compact />
+              </Panel>
+            </details>}
+            <div className="wiki-mobile-toolbar-actions" role="group" aria-label={t('wiki.articleActions')}>
+              {!archived && !revisionView && canEdit && (
+                <Action href={articleActionPath(item, 'edit')} size="small" icon="edit"
+                  aria-label={t('common.edit')} title={t('common.edit')} />
+              )}
+              {!archived && !revisionView && !canEdit && canClassify && (
+                <Action href={articleActionPath(item, 'category')} size="small" icon="edit"
+                  aria-label={t('wiki.category')} title={t('wiki.category')} />
+              )}
+              {revisionView ? (
+                <Action href={path} size="small" icon="arrowLeft"
+                  aria-label={t('wiki.currentArticle')} title={t('wiki.currentArticle')} />
+              ) : (
+                <Action href={historyPath} size="small" icon="history"
+                  aria-label={t('wiki.history')} title={t('wiki.history')} />
+              )}
+              {!archived && (
+                <Action href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)} size="small" icon="embed"
+                  aria-label={t('wiki.share')} title={t('wiki.share')} />
+              )}
+              <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)}
+                size="small" icon="fork"
+                aria-label={archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')}
+                title={archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')} />
+            </div>
+          </div>
           <ArticleStatusAdmonition item={item} portal={portal} canEdit={canEdit} archived={archived} />
           {beside.length > 0 && <div className="wiki-vertical-patterns">{beside.map(renderPattern)}</div>}
-          <DiscussionBody item={item} revision={item.revision} headings={headings} annotationMarker={citations.marker} />
+          <DiscussionBody item={item} previewLinks={false} headings={headings} annotationMarker={citations.marker} />
           <ArticleFootnotes notes={citations.notes} />
           <ArticleReferences references={citations.references} style={item.citations?.style} />
           {below.length > 0 && <div className="wiki-horizontal-patterns">{below.map(renderPattern)}</div>}
+          <WikiSidebarMenuPager sidebarMenu={sidebarMenu} />
           <ArticleCategories categories={categories} portal={portal} status={item.article_status} />
+          {!archived && !revisionView && <section className="wiki-inline-discussion post-with-replies" id="discussion">
+            <div className="feed-card-actions">
+              <DiscussionActions item={item} kind="article" href={path} repliesHref={`/article/${item.id}`}
+                total={articleReplyTotal} panelId={`replies-${item.id}`} />
+            </div>
+            {canReplyArticle && <QuickReplyForm action={`/article/${item.id}/replies`} panelId={`replies-${item.id}`} />}
+            <RepliesPanel postId={item.id} path={`/article/${item.id}`} collapsed />
+          </section>}
         </Panel>
       </div>
     </>}

@@ -7,6 +7,8 @@
     "node": ">=24"
   },
   "scripts": {
+    "lint:ui": "node scripts/check-ui.mjs",
+    "prebuild": "npm run lint:ui",
     "build": "esbuild src/start.jsx src/app.jsx --bundle --splitting --platform=node --format=esm --packages=external --outdir=build --out-extension:.js=.mjs && esbuild src/forum-editor.js src/sheriff-import.js src/links.js --bundle --format=esm --minify --outdir=build/assets",
     "start": "node --env-file-if-exists=.env build/start.mjs",
     "dev": "npm run build && npm start",
@@ -25,6 +27,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.19",
     "@electric-sql/pglite": "^0.4.0",
     "@flydotio/dockerfile": "^0.7.15",
     "@tiptap/core": "3.22.1",
@@ -35,6 +38,7 @@
     "@tiptap/starter-kit": "3.22.1",
     "esbuild": "^0.25.0",
     "lowlight": "3.3.0",
-    "markdown-it": "14.1.1"
+    "markdown-it": "14.1.1",
+    "postcss": "^8.5.35"
   }
 }

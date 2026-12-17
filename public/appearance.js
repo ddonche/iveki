@@ -34,6 +34,15 @@
 
   // Apply the persisted choice before the page styles are rendered.
   applyPreference()
+  try {
+    const urlLayout = new URLSearchParams(window.location.search).get('layout')
+    const savedLayout = urlLayout === 'list' || urlLayout === 'grid'
+      ? (localStorage.setItem('iveki.directoryLayout', urlLayout), urlLayout)
+      : localStorage.getItem('iveki.directoryLayout')
+    if (savedLayout === 'list' || savedLayout === 'grid') root.dataset.directoryLayout = savedLayout
+  } catch {
+    // Fallback to default grid layout.
+  }
   systemDark.addEventListener('change', applyPreference)
   window.addEventListener('storage', event => {
     if (event.key !== storageKey && event.key !== null) return
