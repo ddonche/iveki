@@ -1277,35 +1277,17 @@ export function createCourse(db, actor, input = {}) {
     await authorizeWrite(client, actor, 'post.create')
     const title = inputText(input.title).slice(0, 140)
     if (title.length < 2) throw fail(400, 'Enter a course title (at least 2 characters).', 'title')
-    const subtitle = inputText(input.subtitle).slice(0, 240)
-    const richDescription = await readCourseRichField(client, actor, input, 'description', null)
-    const description = richDescription ? richDescription.body.slice(0, 2000) : inputText(input.description).slice(0, 2000)
-    const accent = normalizeAccent(input.accent, input.customAccent)
-    const visibility = inputText(input.visibility) === 'unlisted' ? 'unlisted' : 'public'
-    const coverImageId = await resolveCoverImageId(client, actor.id, input.coverImageId, null)
-    const tags = forumTags(input)
-    const level = normalizeCourseLevel(input.level)
-    const language = normalizeCourseLanguage(input.language)
-    const richLearn = await readCourseRichField(client, actor, input, 'learnItems', null)
-    const learnItems = richLearn?.document ? [] : courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' })
-    const richRequirements = await readCourseRichField(client, actor, input, 'requirements', null)
-    const requirements = richRequirements?.document ? [] : courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' })
-    const json = written => written?.document ? JSON.stringify(written.document) : null
 
     const preferred = normalizeCourseSlug(title)
     let slug = preferred
     let course = null
     for (let copy = 2; ; copy++) {
       const res = await client.query(
-        `INSERT INTO iveki.courses (owner_id, slug, title, subtitle, description, cover_image_id, accent, status, visibility,
-                                    tags, level, language, learn_items, requirements,
-                                    rich_description, rich_learn, rich_requirements)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16::jsonb)
+        `INSERT INTO iveki.courses (owner_id, slug, title, status)
+         VALUES ($1, $2, $3, 'draft')
          ON CONFLICT (slug) DO NOTHING
          RETURNING *`,
-        [actor.id, slug, title, subtitle, description, coverImageId, accent, visibility,
-          tags, level, language, learnItems, requirements,
-          json(richDescription), json(richLearn), json(richRequirements)],
+        [actor.id, slug, title],
       )
       if (res.rowCount) {
         course = res.rows[0]
@@ -1320,7 +1302,9 @@ export function createCourse(db, actor, input = {}) {
        VALUES ($1, 'Module 1: Getting Started', '', 0)`,
       [course.id],
     )
-    return course
+    // Every setting goes through the same path as editing, so create and edit cannot differ.
+    const { status: _status, ...settings } = input
+    return updateCourseWith(client, actor, course.id, settings)
   })
 }
 
@@ -1370,7 +1354,11 @@ async function readCourseRichField(client, actor, input, name, existingDoc) {
 }
 
 export function updateCourse(db, actor, courseId, input = {}) {
-  return transaction(db, async client => {
+  return transaction(db, client => updateCourseWith(client, actor, courseId, input))
+}
+
+async function updateCourseWith(client, actor, courseId, input) {
+  {
     await authorizeWrite(client, actor, 'post.create')
     const course = await lockOwnedCourse(client, actor, courseId)
     const title = inputText(input.title || course.title).slice(0, 140)
@@ -1476,7 +1464,7 @@ export function updateCourse(db, actor, courseId, input = {}) {
       )
     }
     return updated
-  })
+  }
 }
 
 export function deleteCourse(db, actor, courseId) {

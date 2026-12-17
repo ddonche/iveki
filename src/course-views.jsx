@@ -951,69 +951,126 @@ function CourseCoverPicker({ coverImageId = '', accent = 'indigo' }) {
   </div>
 }
 
-function CourseListingFields({ values = {} }) {
-  const { t } = useI18n()
-  const tags = Array.isArray(values.tags) ? values.tags.join(', ') : (values.tags ?? '')
-  const lines = list => Array.isArray(list) ? list.join('\n') : (list ?? '')
-  return <>
-    <TextInputField label={t('courses.fieldTags')} name="tags" type="text" maxLength={200}
-      defaultValue={tags} placeholder={t('courses.tagsPlaceholder')}
-      help={t('courses.tagsHelp')} />
-    <SelectField label={t('courses.fieldLevel')} name="level" defaultValue={values.level || 'all'}>
-      {courseLevels.map(level => <option key={level} value={level}>{t(`courses.level.${level}`)}</option>)}
-    </SelectField>
-    <SelectField label={t('courses.fieldLanguage')} name="language" defaultValue={values.language || 'en'}>
-      {contentLanguages.map(item => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
-    </SelectField>
-    <ForumEditor field="learnItems" optional recording={false} id="course-learn" mode="course"
-      label={t('courses.fieldLearn')} body={lines(values.learnItems)} richDraft={values.learnItemsRich}
-      previewLinks={false} />
-    <ForumEditor field="requirements" optional recording={false} id="course-requirements" mode="course"
-      label={t('courses.fieldRequirements')} body={lines(values.requirements)} richDraft={values.requirementsRich}
-      previewLinks={false} />
-  </>
-}
-
 export function CourseCreatePage({ error = null, values = {} }) {
   const { t } = useI18n()
-  const accentVal = values.accent || 'indigo'
-  const colorValues = {
-    accent: customPortalAccent.test(accentVal) ? 'custom' : accentVal,
-    customAccent: values.customAccent || (customPortalAccent.test(accentVal) ? accentVal : '#a81c22'),
+  const course = {
+    ...values,
+    cover_image_id: values.coverImageId || '',
+    tags: String(values.tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean),
+    instructor_title: values.instructorTitle || '',
+    learn_items: String(values.learnItems ?? '').split(/\r?\n/).filter(Boolean),
+    requirements: String(values.requirements ?? '').split(/\r?\n/).filter(Boolean),
+    includes: String(values.includes ?? '').split(/\r?\n/).filter(Boolean),
+    visibility: values.visibility || 'public',
+    certificate: values.certificate === '1',
   }
-  return <div className="container privileges-page privilege-training-page">
+  return <div className="container profile-page course-editor-page course-create-page">
     <p className="privilege-back-link"><a href="/courses">← {t('courses.title')}</a></p>
     <PageHeading title={t('courses.createCourse')} description={t('courses.createSubtitle')} />
     {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
-    <Panel className="ui-panel-inset">
-      <form className="ui-form-stack" method="post" action="/courses/new">
-        <CourseCoverPicker coverImageId={values.coverImageId || ''} accent={accentVal} />
+    <CourseDetailsForm course={course} action="/courses/new" submitLabel={t('courses.createDraftButton')} />
+    <script src="/assets/portal-colors.js" defer />
+  </div>
+}
 
-        <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140}
-          defaultValue={values.title || ''} placeholder={t('courses.titlePlaceholder')} />
-        <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240}
-          defaultValue={values.subtitle || ''} placeholder={t('courses.subtitlePlaceholder')} />
+// One course settings form, used to create a course and to edit it.
+function CourseDetailsForm({ course, action, submitLabel, drafts = {} }) {
+  const { t } = useI18n()
+  const accentVal = course.accent || 'indigo'
+  const colorValues = {
+    accent: customPortalAccent.test(accentVal) ? 'custom' : accentVal,
+    customAccent: customPortalAccent.test(accentVal) ? accentVal : '#a81c22',
+  }
+  return (
+  <form className="course-editor-form" method="post" action={action}>
+    <Panel as="section" className="ui-panel-inset" aria-labelledby="course-basics-heading">
+      <h2 id="course-basics-heading" className="ui-panel-heading">{t('courses.editorBasics')}</h2>
+      <div className="ui-form-stack">
+        <CourseCoverPicker coverImageId={course.cover_image_id || ''} accent={accentVal} />
+        <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140} defaultValue={course.title} />
+        <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240} defaultValue={course.subtitle} />
         <ForumEditor field="description" optional recording={false} id="course-description" mode="course"
-          label={t('courses.descriptionHeading')} body={values.description || ''} richDraft={values.descriptionRich}
+          label={t('courses.descriptionHeading')} body={course.description} document={course.rich_description} richDraft={course.descriptionRich}
           previewLinks={false} placeholder={t('courses.descriptionPlaceholder')} />
+      </div>
+    </Panel>
 
-        <CourseListingFields values={values} />
+    <Panel as="section" className="ui-panel-inset" aria-labelledby="course-listing-heading">
+      <h2 id="course-listing-heading" className="ui-panel-heading">{t('courses.editorListing')}</h2>
+      <div className="ui-form-stack">
+        <TextInputField label={t('courses.fieldTags')} name="tags" type="text" maxLength={200}
+          defaultValue={(course.tags ?? []).join(', ')} placeholder={t('courses.tagsPlaceholder')} help={t('courses.tagsHelp')} />
+        <div className="course-field-row">
+          <SelectField label={t('courses.fieldLevel')} name="level" defaultValue={course.level || 'all'}>
+            {courseLevels.map(level => <option key={level} value={level}>{t(`courses.level.${level}`)}</option>)}
+          </SelectField>
+          <SelectField label={t('courses.fieldLanguage')} name="language" defaultValue={course.language || 'en'}>
+            {contentLanguages.map(item => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
+          </SelectField>
+        </div>
+        <TextInputField label={t('courses.fieldInstructorTitle')} name="instructorTitle" type="text" maxLength={120}
+          defaultValue={course.instructor_title || ''} placeholder={t('courses.instructorTitlePlaceholder')} />
+      </div>
+    </Panel>
 
+    <Panel as="section" className="ui-panel-inset" aria-labelledby="course-learners-heading">
+      <h2 id="course-learners-heading" className="ui-panel-heading">{t('courses.editorLearners')}</h2>
+      <div className="ui-form-stack">
+        <ForumEditor field="learnItems" optional recording={false} id="course-learn" mode="course"
+          label={t('courses.fieldLearn')} body={(course.learn_items ?? []).join('\n')}
+          document={course.rich_learn ?? legacyListDocument(course.learn_items)} richDraft={course.learnItemsRich}
+          previewLinks={false} />
+        <ForumEditor field="requirements" optional recording={false} id="course-requirements" mode="course"
+          label={t('courses.fieldRequirements')} body={(course.requirements ?? []).join('\n')}
+          document={course.rich_requirements ?? legacyListDocument(course.requirements)} richDraft={course.requirementsRich}
+          previewLinks={false} />
+        <TextAreaField label={t('courses.fieldIncludes')} name="includes" rows={3} maxLength={700}
+          defaultValue={(course.includes ?? []).join('\n')} help={t('courses.fieldIncludesHelp')} />
+        <input type="hidden" name="certificateField" value="1" />
+        <label className="course-checkbox-field">
+          <input type="checkbox" name="certificate" value="1" defaultChecked={Boolean(course.certificate)} />
+          <span>{t('courses.fieldCertificate')}</span>
+        </label>
+      </div>
+    </Panel>
+
+    <Panel as="section" className="ui-panel-inset" aria-labelledby="course-pricing-heading">
+      <h2 id="course-pricing-heading" className="ui-panel-heading">{t('courses.editorPricing')}</h2>
+      <div className="ui-form-stack">
+        <p className="muted course-editor-note">{t('courses.pricingNote')}</p>
+        <div className="course-field-row">
+          <TextInputField label={t('courses.fieldPrice')} name="price" type="text" inputMode="decimal" maxLength={9}
+            defaultValue={course.price_cents ? (course.price_cents / 100).toFixed(2).replace(/\.00$/, '') : ''}
+            placeholder="0" help={t('courses.fieldPriceHelp')} />
+          <TextInputField label={t('courses.fieldListPrice')} name="listPrice" type="text" inputMode="decimal" maxLength={9}
+            defaultValue={course.list_price_cents ? (course.list_price_cents / 100).toFixed(2).replace(/\.00$/, '') : ''}
+            help={t('courses.fieldListPriceHelp')} />
+        </div>
+        <div className="course-field-row">
+          <TextInputField label={t('courses.fieldSaleEnds')} name="saleEndsAt" type="date"
+            defaultValue={course.sale_ends_at ? new Date(course.sale_ends_at).toISOString().slice(0, 10) : ''} />
+          <TextInputField label={t('courses.fieldGuarantee')} name="guaranteeDays" type="number" min={1} max={365}
+            defaultValue={course.guarantee_days ?? ''} help={t('courses.fieldGuaranteeHelp')} />
+        </div>
+      </div>
+    </Panel>
+
+    <Panel as="section" className="ui-panel-inset" aria-labelledby="course-appearance-heading">
+      <h2 id="course-appearance-heading" className="ui-panel-heading">{t('courses.editorAppearance')}</h2>
+      <div className="ui-form-stack">
         <PortalColorField values={colorValues} label={t('notebooks.fieldAccent')} />
-
-        <SelectField label={t('courses.visibilityLabel')} name="visibility" defaultValue={values.visibility || 'public'}>
+        <SelectField label={t('courses.visibilityLabel')} name="visibility" defaultValue={course.visibility}>
           <option value="public">{t('courses.visibilityPublic')}</option>
           <option value="unlisted">{t('courses.visibilityUnlisted')}</option>
         </SelectField>
-
-        <div className="form-actions">
-          <Action href="/courses">{t('common.cancel')}</Action>
-          <Action type="submit" tone="primary">{t('courses.createDraftButton')}</Action>
-        </div>
-      </form>
+      </div>
     </Panel>
-    <script src="/assets/portal-colors.js" defer />
-  </div>
+
+    <div className="course-editor-savebar">
+      <Action type="submit" tone="primary">{submitLabel}</Action>
+    </div>
+  </form>
+  )
 }
 
 // Older courses kept these as plain lists; open them in the editor as a bulleted list.
@@ -1397,94 +1454,7 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
           </Panel>
         ) : (
           <>
-            <form className="course-editor-form" method="post" action={`${href}/edit`}>
-              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-basics-heading">
-                <h2 id="course-basics-heading" className="ui-panel-heading">{t('courses.editorBasics')}</h2>
-                <div className="ui-form-stack">
-                  <CourseCoverPicker coverImageId={course.cover_image_id || ''} accent={accentVal} />
-                  <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140} defaultValue={course.title} />
-                  <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240} defaultValue={course.subtitle} />
-                  <ForumEditor field="description" optional recording={false} id="course-description" mode="course"
-                    label={t('courses.descriptionHeading')} body={course.description} document={course.rich_description}
-                    previewLinks={false} placeholder={t('courses.descriptionPlaceholder')} />
-                </div>
-              </Panel>
-
-              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-listing-heading">
-                <h2 id="course-listing-heading" className="ui-panel-heading">{t('courses.editorListing')}</h2>
-                <div className="ui-form-stack">
-                  <TextInputField label={t('courses.fieldTags')} name="tags" type="text" maxLength={200}
-                    defaultValue={(course.tags ?? []).join(', ')} placeholder={t('courses.tagsPlaceholder')} help={t('courses.tagsHelp')} />
-                  <div className="course-field-row">
-                    <SelectField label={t('courses.fieldLevel')} name="level" defaultValue={course.level || 'all'}>
-                      {courseLevels.map(level => <option key={level} value={level}>{t(`courses.level.${level}`)}</option>)}
-                    </SelectField>
-                    <SelectField label={t('courses.fieldLanguage')} name="language" defaultValue={course.language || 'en'}>
-                      {contentLanguages.map(item => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
-                    </SelectField>
-                  </div>
-                  <TextInputField label={t('courses.fieldInstructorTitle')} name="instructorTitle" type="text" maxLength={120}
-                    defaultValue={course.instructor_title || ''} placeholder={t('courses.instructorTitlePlaceholder')} />
-                </div>
-              </Panel>
-
-              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-learners-heading">
-                <h2 id="course-learners-heading" className="ui-panel-heading">{t('courses.editorLearners')}</h2>
-                <div className="ui-form-stack">
-                  <ForumEditor field="learnItems" optional recording={false} id="course-learn" mode="course"
-                    label={t('courses.fieldLearn')} body={(course.learn_items ?? []).join('\n')}
-                    document={course.rich_learn ?? legacyListDocument(course.learn_items)}
-                    previewLinks={false} />
-                  <ForumEditor field="requirements" optional recording={false} id="course-requirements" mode="course"
-                    label={t('courses.fieldRequirements')} body={(course.requirements ?? []).join('\n')}
-                    document={course.rich_requirements ?? legacyListDocument(course.requirements)}
-                    previewLinks={false} />
-                  <TextAreaField label={t('courses.fieldIncludes')} name="includes" rows={3} maxLength={700}
-                    defaultValue={(course.includes ?? []).join('\n')} help={t('courses.fieldIncludesHelp')} />
-                  <input type="hidden" name="certificateField" value="1" />
-                  <label className="course-checkbox-field">
-                    <input type="checkbox" name="certificate" value="1" defaultChecked={Boolean(course.certificate)} />
-                    <span>{t('courses.fieldCertificate')}</span>
-                  </label>
-                </div>
-              </Panel>
-
-              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-pricing-heading">
-                <h2 id="course-pricing-heading" className="ui-panel-heading">{t('courses.editorPricing')}</h2>
-                <div className="ui-form-stack">
-                  <p className="muted course-editor-note">{t('courses.pricingNote')}</p>
-                  <div className="course-field-row">
-                    <TextInputField label={t('courses.fieldPrice')} name="price" type="text" inputMode="decimal" maxLength={9}
-                      defaultValue={course.price_cents ? (course.price_cents / 100).toFixed(2).replace(/\.00$/, '') : ''}
-                      placeholder="0" help={t('courses.fieldPriceHelp')} />
-                    <TextInputField label={t('courses.fieldListPrice')} name="listPrice" type="text" inputMode="decimal" maxLength={9}
-                      defaultValue={course.list_price_cents ? (course.list_price_cents / 100).toFixed(2).replace(/\.00$/, '') : ''}
-                      help={t('courses.fieldListPriceHelp')} />
-                  </div>
-                  <div className="course-field-row">
-                    <TextInputField label={t('courses.fieldSaleEnds')} name="saleEndsAt" type="date"
-                      defaultValue={course.sale_ends_at ? new Date(course.sale_ends_at).toISOString().slice(0, 10) : ''} />
-                    <TextInputField label={t('courses.fieldGuarantee')} name="guaranteeDays" type="number" min={1} max={365}
-                      defaultValue={course.guarantee_days ?? ''} help={t('courses.fieldGuaranteeHelp')} />
-                  </div>
-                </div>
-              </Panel>
-
-              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-appearance-heading">
-                <h2 id="course-appearance-heading" className="ui-panel-heading">{t('courses.editorAppearance')}</h2>
-                <div className="ui-form-stack">
-                  <PortalColorField values={colorValues} label={t('notebooks.fieldAccent')} />
-                  <SelectField label={t('courses.visibilityLabel')} name="visibility" defaultValue={course.visibility}>
-                    <option value="public">{t('courses.visibilityPublic')}</option>
-                    <option value="unlisted">{t('courses.visibilityUnlisted')}</option>
-                  </SelectField>
-                </div>
-              </Panel>
-
-              <div className="course-editor-savebar">
-                <Action type="submit" tone="primary">{t('common.saveChanges')}</Action>
-              </div>
-            </form>
+            <CourseDetailsForm course={course} action={`${href}/edit`} submitLabel={t('common.saveChanges')} />
 
             {!course.is_official && (
               <Panel className="ui-panel-inset course-danger-panel">
