@@ -943,6 +943,7 @@ const courseSelect = `
          c.cover_image_id, c.accent, c.status, c.visibility, c.course_kind, c.is_official,
          c.price_cents, c.created_at, c.updated_at, c.published_at,
          c.tags, c.level, c.language, c.learn_items, c.requirements,
+         c.list_price_cents, c.sale_ends_at, c.instructor_title, c.certificate, c.guarantee_days, c.includes,
          pt.name AS portal_name, pt.slug AS portal_slug, pt.image_id AS portal_image_id,
          pt.accent AS portal_accent, pt.official_category_slug AS portal_official_category_slug,
          p.display_name AS owner_name, u.username AS owner_username, p.bio AS owner_bio,
@@ -1328,6 +1329,29 @@ async function lockOwnedCourse(client, actor, courseId) {
   return course
 }
 
+function priceToCents(raw, field, label) {
+  const text = inputText(raw).replace(/[$,\s]/g, '')
+  if (!text) return null
+  if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(text)) throw fail(400, `Enter ${label} as a dollar amount, like 49 or 49.99.`, field)
+  return Math.round(Number(text) * 100)
+}
+
+export function coursePricing(course, now = new Date()) {
+  const current = Number(course.price_cents ?? 0)
+  const list = course.list_price_cents === null || course.list_price_cents === undefined ? null : Number(course.list_price_cents)
+  const endsAt = course.sale_ends_at ? new Date(course.sale_ends_at) : null
+  const saleOver = endsAt && endsAt <= now
+  const onSale = list !== null && list > current && !saleOver
+  const price = list !== null && saleOver ? list : current
+  const msLeft = onSale && endsAt ? endsAt - now : null
+  return {
+    price,
+    original: onSale ? list : null,
+    percentOff: onSale ? Math.round((1 - current / list) * 100) : 0,
+    daysLeft: msLeft === null ? null : Math.max(1, Math.ceil(msLeft / 86400000)),
+  }
+}
+
 export function updateCourse(db, actor, courseId, input = {}) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'post.create')
@@ -1353,6 +1377,33 @@ export function updateCourse(db, actor, courseId, input = {}) {
     const requirements = input.requirements !== undefined
       ? courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' }) : course.requirements
 
+    const priceCents = input.price !== undefined ? (priceToCents(input.price, 'price', 'the price') ?? 0) : course.price_cents
+    let listPriceCents = input.listPrice !== undefined ? priceToCents(input.listPrice, 'listPrice', 'the original price') : course.list_price_cents
+    if (listPriceCents !== null && listPriceCents !== undefined && listPriceCents <= priceCents) listPriceCents = null
+    let saleEndsAt = course.sale_ends_at
+    if (input.saleEndsAt !== undefined) {
+      const raw = inputText(input.saleEndsAt)
+      if (!raw) saleEndsAt = null
+      else {
+        const parsed = new Date(`${raw}T23:59:59Z`)
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(parsed.getTime())) throw fail(400, 'Enter the sale end date as YYYY-MM-DD.', 'saleEndsAt')
+        saleEndsAt = parsed
+      }
+    }
+    if (listPriceCents === null || listPriceCents === undefined) saleEndsAt = null
+    const instructorTitle = input.instructorTitle !== undefined ? inputText(input.instructorTitle).slice(0, 120) : course.instructor_title
+    const certificate = input.certificateField !== undefined ? input.certificate === '1' : course.certificate
+    let guaranteeDays = course.guarantee_days
+    if (input.guaranteeDays !== undefined) {
+      const raw = inputText(input.guaranteeDays)
+      guaranteeDays = raw ? Number(raw) : null
+      if (guaranteeDays !== null && (!Number.isInteger(guaranteeDays) || guaranteeDays < 1 || guaranteeDays > 365)) {
+        throw fail(400, 'Enter the guarantee as a number of days between 1 and 365.', 'guaranteeDays')
+      }
+    }
+    const includes = input.includes !== undefined
+      ? courseList(input.includes, { max: 6, label: 'included items', field: 'includes' }) : course.includes
+
     let nextStatus = course.status
     if (input.status === 'published' || input.status === 'draft') {
       if (input.status === 'published') {
@@ -1372,12 +1423,15 @@ export function updateCourse(db, actor, courseId, input = {}) {
        SET title = $2, subtitle = $3, description = $4, cover_image_id = $5,
            accent = $6, visibility = $7, status = $8,
            tags = $9, level = $10, language = $11, learn_items = $12, requirements = $13,
+           price_cents = $14, list_price_cents = $15, sale_ends_at = $16, instructor_title = $17,
+           certificate = $18, guarantee_days = $19, includes = $20,
            published_at = CASE WHEN $8 = 'published' AND published_at IS NULL THEN now() ELSE published_at END,
            updated_at = now()
        WHERE id = $1
        RETURNING *`,
       [course.id, title, subtitle, description, coverImageId, accent, visibility, nextStatus,
-        tags, level, language, learnItems, requirements],
+        tags, level, language, learnItems, requirements,
+        priceCents, listPriceCents ?? null, saleEndsAt, instructorTitle, certificate, guaranteeDays, includes],
     )
     if (nextStatus !== course.status) {
       await client.query(
@@ -1596,6 +1650,7 @@ export function updateCourseLesson(db, actor, courseId, lessonId, input = {}) {
       richDocObj = written.document
       richBody = written.document ? JSON.stringify(written.document) : null
     }
+    const isPreview = input.isPreviewField !== undefined ? input.isPreview === '1' : existing.is_preview
     const videoUrl = input.videoUrl !== undefined ? inputText(input.videoUrl).slice(0, 500) : existing.video_url
     if (videoUrl && !externalUrl(videoUrl)) throw fail(400, 'Enter a valid video URL (https://…).', 'videoUrl')
     const audioUrl = input.audioUrl !== undefined ? inputText(input.audioUrl).slice(0, 500) : existing.audio_url
@@ -1640,9 +1695,9 @@ export function updateCourseLesson(db, actor, courseId, lessonId, input = {}) {
     const { rows: [updated] } = await client.query(
       `UPDATE iveki.course_lessons
        SET title = $2, summary = $3, body = $4, rich_body = $5::jsonb,
-           step_kind = $6, video_url = $7, audio_url = $8, updated_at = now()
+           step_kind = $6, video_url = $7, audio_url = $8, is_preview = $9, updated_at = now()
        WHERE id = $1 RETURNING *`,
-      [existing.id, title, summary, body, richBody, stepKind, videoUrl, audioUrl],
+      [existing.id, title, summary, body, richBody, stepKind, videoUrl, audioUrl, isPreview],
     )
     await client.query('UPDATE iveki.courses SET updated_at = now() WHERE id = $1', [course.id])
     return { course, lesson: updated }

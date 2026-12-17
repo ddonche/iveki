@@ -7,7 +7,7 @@ import { ContentFlagStrip } from './flag-views.jsx'
 import { forumImagePath } from './forum-document.js'
 import { customPortalAccent, portalAccents } from './portals.js'
 import { portalPath, profilePath, socialPlayerUrl, youtubeVideo } from './links.js'
-import { courseLessonPath, courseLevels, coursePath, requiredQuizScore } from './courses.js'
+import { courseLessonPath, courseLevels, coursePath, coursePricing, requiredQuizScore } from './courses.js'
 import { contentLanguages } from './i18n.js'
 
 const countFmt = new Intl.NumberFormat('en-US')
@@ -53,6 +53,21 @@ function formatDurationShort(totalSeconds) {
   const hrs = Math.floor(mins / 60)
   const rem = mins % 60
   return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`
+}
+
+const mockupIconPaths = {
+  play: 'M8 5v14l11-7z',
+  lock: 'M12 2a5 5 0 00-5 5v3H6a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2v-8a2 2 0 00-2-2h-1V7a5 5 0 00-5-5zm-3 8V7a3 3 0 016 0v3H9z',
+  quiz: 'M12 2a10 10 0 100 20 10 10 0 000-20zm1 16h-2v-2h2v2zm1.8-7.8l-.9.9c-.7.7-.9 1.1-.9 2.4h-2v-.5c0-1 .3-1.9.9-2.5l1.2-1.3c.4-.3.6-.8.6-1.3a2 2 0 00-4 0H8a4 4 0 118 0c0 .9-.4 1.7-1.2 2.3z',
+  check: 'M20 6L9 17l-5-5',
+  chevron: 'M6 9l6 6 6-6',
+}
+
+function CourseGlyph({ name, size = 16 }) {
+  const stroke = name === 'chevron' || name === 'check'
+  return <svg className="course-glyph" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+    fill={stroke ? 'none' : 'currentColor'} stroke={stroke ? 'currentColor' : 'none'}
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={mockupIconPaths[name]} /></svg>
 }
 
 function formatClock(totalSeconds) {
@@ -344,7 +359,9 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
     </>}
   />
 
-  const isFree = Number(course.price_cents ?? 0) === 0
+  const pricing = coursePricing(course)
+  const isFree = pricing.price === 0
+  const previewLesson = workspace.flatLessons?.find(l => l.is_preview) ?? null
   const progressPct = workspace.progressPercent
   const coverSrc = course.cover_image_id ? forumImagePath(course.cover_image_id) : null
   const { className: accentClass, dataAccent } = courseAccentAttrs(course.accent)
@@ -353,17 +370,32 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
     { icon: 'citation', text: t('courses.stepsCount', { count: totalLessons }) },
     quizSteps > 0 && { icon: 'question', text: t('courses.includesQuizzes', { count: quizSteps }) },
     language && { icon: 'globe', text: language.name },
+    ...(course.includes ?? []).map(text => ({ icon: 'check', text })),
+    course.certificate && { icon: 'trophy', text: t('courses.includesCertificate') },
   ].filter(Boolean)
 
   const aside = <div className="course-aside">
     <Panel as="section" className="ui-panel-inset course-enroll-panel" aria-label={course.title}>
       <div className={`course-enroll-cover ${accentClass}`.trim()} data-portal-accent={dataAccent}>
         {coverSrc && <img alt="" src={coverSrc} />}
+        {previewLesson && !course.enrolled && (
+          <a className="course-enroll-preview" href={courseLessonPath(course.slug, previewLesson.slug)}>
+            <span className="course-enroll-play"><CourseGlyph name="play" size={28} /></span>
+            <span>{t('courses.previewCourse')}</span>
+          </a>
+        )}
       </div>
       <div className="course-enroll-body">
-        <p className="course-enroll-price">
-          {isFree ? t('courses.freeBadge') : priceFmt.format(course.price_cents / 100)}
-        </p>
+        <div className="course-enroll-pricing">
+          <p className="course-enroll-price">
+            {isFree ? t('courses.freeBadge') : priceFmt.format(pricing.price / 100)}
+          </p>
+          {pricing.original !== null && <>
+            <s className="muted">{priceFmt.format(pricing.original / 100)}</s>
+            <span className="course-enroll-off">{t('courses.percentOff', { percent: pricing.percentOff })}</span>
+          </>}
+        </div>
+        {pricing.daysLeft !== null && <p className="course-enroll-sale-ends">{t('courses.saleEnds', { count: pricing.daysLeft })}</p>}
         {actor && course.enrolled && totalLessons > 0 && (
           <div className="course-card-progress">
             <div className="privilege-meter-row">
@@ -387,6 +419,7 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
           )}
           {canManage && <Action href={`${href}/edit`} icon="edit">{t('courses.manageCourse')}</Action>}
         </div>
+        {course.guarantee_days && !isFree && <p className="muted course-enroll-guarantee">{t('courses.guaranteeDays', { count: course.guarantee_days })}</p>}
         <h2 className="ui-panel-heading">{t('courses.includesHeading')}</h2>
         <ul className="course-includes">
           {includes.map(item => <li key={item.text}><Icon name={item.icon} size={15} /> {item.text}</li>)}
@@ -467,17 +500,17 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
                 {modules.map((mod, index) => <li key={mod.id}>
                   <details className="course-module-card" open={index === 0}>
                     <summary className="course-module-head">
-                      <Icon name="chevronDown" size={16} />
+                      <CourseGlyph name="chevron" />
                       <h3>{mod.title}</h3>
                       <span className="muted">{t('courses.lessonsCount', { count: mod.lessons.length })}</span>
                     </summary>
-                    {mod.description && <p className="muted course-module-description">{mod.description}</p>}
                     <ol className="course-lesson-list">
-                      {mod.lessons.map(lesson => <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
+                      {mod.lessons.map(lesson => <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}${lesson.is_preview ? ' is-preview' : ''}`}>
                         <span className="course-lesson-status-icon" aria-hidden="true">
-                          <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : lesson.step_kind === 'quiz' ? 'question' : 'play'} size={14} />
+                          <CourseGlyph name={lesson.completed ? 'check' : lesson.repLocked ? 'lock' : lesson.step_kind === 'quiz' ? 'quiz' : 'play'} size={14} />
                         </span>
                         <a href={courseLessonPath(course.slug, lesson.slug)}>{lesson.title}</a>
+                        {lesson.is_preview && !isFree && !course.enrolled && <span className="course-lesson-preview-tag">{t('courses.previewTag')}</span>}
                         <span className="course-lesson-time muted">
                           {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0
                             ? t('courses.questionsCount', { count: lesson.quiz_count })
@@ -517,6 +550,7 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
                 <div>
                   <strong>{ownerLink}</strong>
                   {course.owner_username && <span className="muted"> @{course.owner_username}</span>}
+                  {course.instructor_title && <p className="muted course-instructor-title">{course.instructor_title}</p>}
                   <p className="muted course-instructor-stats">
                     {t('courses.instructorStats', {
                       students: countFmt.format(course.owner_student_count ?? 0),
@@ -995,7 +1029,7 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
   const rail = <div className="profile-rail">
     <Panel as="aside" className="ui-panel-inset course-outline-panel" data-course-outline="" data-reorder-url={`${href}/reorder`}>
       <div className="course-outline-header">
-        <h2 className="ui-panel-heading">{t('courses.curriculumBuilder')}</h2>
+        <h2 className="ui-panel-heading">{t('courses.courseContent')}</h2>
         <span className="muted course-outline-status" data-outline-status="" role="status" />
       </div>
 
@@ -1076,7 +1110,7 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
     </Panel>
   </div>
 
-  return <div className="container profile-page">
+  return <div className="container profile-page course-editor-page">
     <p className="privilege-back-link"><a href={href}>← {t('courses.backToCourse')}</a></p>
     <PageHeading
       title={`${t('courses.manageCourse')}: ${course.title}`}
@@ -1156,6 +1190,12 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                   />
                 )}
 
+                <input type="hidden" name="isPreviewField" value="1" />
+                <label className="course-checkbox-field">
+                  <input type="checkbox" name="isPreview" value="1" defaultChecked={Boolean(activeLesson.is_preview)} />
+                  <span>{t('courses.lessonFreePreview')}</span>
+                </label>
+                <p className="muted course-editor-note">{t('courses.lessonFreePreviewHelp')}</p>
                 <div className="form-actions">
                   <Action type="submit" tone="primary" size="small">{t('courses.saveLesson')}</Action>
                 </div>
@@ -1351,29 +1391,88 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
           </Panel>
         ) : (
           <>
-            <Panel as="section" className="ui-panel-inset privilege-guide-section" aria-labelledby="course-details-heading">
-              <h2 id="course-details-heading" className="ui-panel-heading">{t('courses.courseDetails')}</h2>
-              <form className="ui-form-stack" method="post" action={`${href}/edit`}>
-                <CourseCoverPicker coverImageId={course.cover_image_id || ''} accent={accentVal} />
-
-                <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140} defaultValue={course.title} />
-                <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240} defaultValue={course.subtitle} />
-                <TextAreaField label={t('courses.fieldDescription')} name="description" rows={4} maxLength={2000} defaultValue={course.description} />
-
-                <CourseListingFields values={course} />
-
-                <PortalColorField values={colorValues} label={t('notebooks.fieldAccent')} />
-
-                <SelectField label={t('courses.visibilityLabel')} name="visibility" defaultValue={course.visibility}>
-                  <option value="public">{t('courses.visibilityPublic')}</option>
-                  <option value="unlisted">{t('courses.visibilityUnlisted')}</option>
-                </SelectField>
-
-                <div className="form-actions">
-                  <Action type="submit" tone="primary" size="small">{t('common.save')}</Action>
+            <form className="course-editor-form" method="post" action={`${href}/edit`}>
+              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-basics-heading">
+                <h2 id="course-basics-heading" className="ui-panel-heading">{t('courses.editorBasics')}</h2>
+                <div className="ui-form-stack">
+                  <CourseCoverPicker coverImageId={course.cover_image_id || ''} accent={accentVal} />
+                  <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140} defaultValue={course.title} />
+                  <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240} defaultValue={course.subtitle} />
+                  <TextAreaField label={t('courses.fieldDescription')} name="description" rows={5} maxLength={2000} defaultValue={course.description} />
                 </div>
-              </form>
-            </Panel>
+              </Panel>
+
+              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-listing-heading">
+                <h2 id="course-listing-heading" className="ui-panel-heading">{t('courses.editorListing')}</h2>
+                <div className="ui-form-stack">
+                  <TextInputField label={t('courses.fieldTags')} name="tags" type="text" maxLength={200}
+                    defaultValue={(course.tags ?? []).join(', ')} placeholder={t('courses.tagsPlaceholder')} help={t('courses.tagsHelp')} />
+                  <div className="course-field-row">
+                    <SelectField label={t('courses.fieldLevel')} name="level" defaultValue={course.level || 'all'}>
+                      {courseLevels.map(level => <option key={level} value={level}>{t(`courses.level.${level}`)}</option>)}
+                    </SelectField>
+                    <SelectField label={t('courses.fieldLanguage')} name="language" defaultValue={course.language || 'en'}>
+                      {contentLanguages.map(item => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
+                    </SelectField>
+                  </div>
+                  <TextInputField label={t('courses.fieldInstructorTitle')} name="instructorTitle" type="text" maxLength={120}
+                    defaultValue={course.instructor_title || ''} placeholder={t('courses.instructorTitlePlaceholder')} />
+                </div>
+              </Panel>
+
+              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-learners-heading">
+                <h2 id="course-learners-heading" className="ui-panel-heading">{t('courses.editorLearners')}</h2>
+                <div className="ui-form-stack">
+                  <TextAreaField label={t('courses.fieldLearn')} name="learnItems" rows={5} maxLength={1700}
+                    defaultValue={(course.learn_items ?? []).join('\n')} help={t('courses.fieldLearnHelp')} />
+                  <TextAreaField label={t('courses.fieldRequirements')} name="requirements" rows={4} maxLength={1100}
+                    defaultValue={(course.requirements ?? []).join('\n')} help={t('courses.fieldRequirementsHelp')} />
+                  <TextAreaField label={t('courses.fieldIncludes')} name="includes" rows={3} maxLength={700}
+                    defaultValue={(course.includes ?? []).join('\n')} help={t('courses.fieldIncludesHelp')} />
+                  <input type="hidden" name="certificateField" value="1" />
+                  <label className="course-checkbox-field">
+                    <input type="checkbox" name="certificate" value="1" defaultChecked={Boolean(course.certificate)} />
+                    <span>{t('courses.fieldCertificate')}</span>
+                  </label>
+                </div>
+              </Panel>
+
+              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-pricing-heading">
+                <h2 id="course-pricing-heading" className="ui-panel-heading">{t('courses.editorPricing')}</h2>
+                <div className="ui-form-stack">
+                  <p className="muted course-editor-note">{t('courses.pricingNote')}</p>
+                  <div className="course-field-row">
+                    <TextInputField label={t('courses.fieldPrice')} name="price" type="text" inputMode="decimal" maxLength={9}
+                      defaultValue={course.price_cents ? (course.price_cents / 100).toFixed(2).replace(/\.00$/, '') : ''}
+                      placeholder="0" help={t('courses.fieldPriceHelp')} />
+                    <TextInputField label={t('courses.fieldListPrice')} name="listPrice" type="text" inputMode="decimal" maxLength={9}
+                      defaultValue={course.list_price_cents ? (course.list_price_cents / 100).toFixed(2).replace(/\.00$/, '') : ''}
+                      help={t('courses.fieldListPriceHelp')} />
+                  </div>
+                  <div className="course-field-row">
+                    <TextInputField label={t('courses.fieldSaleEnds')} name="saleEndsAt" type="date"
+                      defaultValue={course.sale_ends_at ? new Date(course.sale_ends_at).toISOString().slice(0, 10) : ''} />
+                    <TextInputField label={t('courses.fieldGuarantee')} name="guaranteeDays" type="number" min={1} max={365}
+                      defaultValue={course.guarantee_days ?? ''} help={t('courses.fieldGuaranteeHelp')} />
+                  </div>
+                </div>
+              </Panel>
+
+              <Panel as="section" className="ui-panel-inset" aria-labelledby="course-appearance-heading">
+                <h2 id="course-appearance-heading" className="ui-panel-heading">{t('courses.editorAppearance')}</h2>
+                <div className="ui-form-stack">
+                  <PortalColorField values={colorValues} label={t('notebooks.fieldAccent')} />
+                  <SelectField label={t('courses.visibilityLabel')} name="visibility" defaultValue={course.visibility}>
+                    <option value="public">{t('courses.visibilityPublic')}</option>
+                    <option value="unlisted">{t('courses.visibilityUnlisted')}</option>
+                  </SelectField>
+                </div>
+              </Panel>
+
+              <div className="course-editor-savebar">
+                <Action type="submit" tone="primary">{t('common.saveChanges')}</Action>
+              </div>
+            </form>
 
             {!course.is_official && (
               <Panel className="ui-panel-inset course-danger-panel">

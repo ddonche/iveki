@@ -134,4 +134,50 @@ test('Course page: tag breadcrumb, portal and user credit, learn list, durations
   assert.match(portalPage, /p\/music-hall/)
   assert.match(portalPage, /Taught by/)
   assert.doesNotMatch(portalPage, /Published by/)
+
+  // Pricing, sale, preview lessons, certificate and instructor title show on the page.
+  const future = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)
+  const priced = await req(`/courses/${slug}/edit`, {
+    cookie: teacher.cookie,
+    form: {
+      title: 'Guitar 101', price: '49', listPrice: '79', saleEndsAt: future, guaranteeDays: '30',
+      instructorTitle: 'Session guitarist & teacher', includes: 'Lifetime access\nPrintable chord charts',
+      certificateField: '1', certificate: '1',
+    },
+  })
+  assert.equal(priced.status, 303)
+  const { rows: [commerce] } = await db.query('SELECT price_cents, list_price_cents, guarantee_days, certificate, includes FROM iveki.courses WHERE slug = $1', [slug])
+  assert.equal(commerce.price_cents, 4900)
+  assert.equal(commerce.list_price_cents, 7900)
+  assert.equal(commerce.guarantee_days, 30)
+  assert.equal(commerce.certificate, true)
+  assert.deepEqual(commerce.includes, ['Lifetime access', 'Printable chord charts'])
+
+  const { rows: [firstLesson] } = await db.query('SELECT id FROM iveki.course_lessons WHERE course_id = (SELECT id FROM iveki.courses WHERE slug = $1) LIMIT 1', [slug])
+  assert.equal((await req(`/courses/${slug}/lessons/${firstLesson.id}/edit`, { cookie: teacher.cookie, form: { title: 'Anatomy of the guitar', isPreviewField: '1', isPreview: '1' } })).status, 303)
+  const sale = await (await req(`/courses/${slug}`)).text()
+  assert.match(sale, /\$49/)
+  assert.match(sale, /\$79/)
+  assert.match(sale, /discount|38% off/)
+  assert.match(sale, /Sale ends in [2-4] days/)
+  assert.match(sale, /30-day money-back guarantee/)
+  assert.match(sale, /Certificate of completion/)
+  assert.match(sale, /Lifetime access/)
+  assert.match(sale, /Session guitarist &amp; teacher/)
+  assert.match(sale, /PREVIEW/)
+  assert.match(sale, /Preview this course/)
+
+  // An original price at or below the price, a bad price and a bad guarantee are rejected or dropped.
+  assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', price: 'free' } })).status, 400)
+  assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', guaranteeDays: '9000' } })).status, 400)
+  assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', price: '49', listPrice: '20' } })).status, 303)
+  const { rows: [dropped] } = await db.query('SELECT list_price_cents, sale_ends_at FROM iveki.courses WHERE slug = $1', [slug])
+  assert.equal(dropped.list_price_cents, null)
+  assert.equal(dropped.sale_ends_at, null)
+
+  // Unchecking a box that was submitted as a field clears it; leaving the field out keeps it.
+  assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101' } })).status, 303)
+  assert.equal((await db.query('SELECT certificate FROM iveki.courses WHERE slug = $1', [slug])).rows[0].certificate, true)
+  assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', certificateField: '1' } })).status, 303)
+  assert.equal((await db.query('SELECT certificate FROM iveki.courses WHERE slug = $1', [slug])).rows[0].certificate, false)
 })
