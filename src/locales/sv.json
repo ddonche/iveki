@@ -1438,7 +1438,7 @@
   "courses.stepOfTotal": "Lektion {current} av {total}",
   "courses.completeAndNext": "Slutför & nästa →",
   "courses.lessonDiscussionHeading": "Diskussion",
-  "courses.dragReorderHint": "Dra moduler eller lektioner för att ändra ordning, eller använd pilarna.",
+  "courses.dragReorderHint": "Dra moduler eller lektioner för att ändra ordning.",
   "courses.dragToReorder": "Dra för att ändra ordning",
   "courses.addReading": "Text",
   "courses.addVideo": "Video",

@@ -1438,7 +1438,7 @@
   "courses.stepOfTotal": "Leçon {current} sur {total}",
   "courses.completeAndNext": "Terminer et suivant →",
   "courses.lessonDiscussionHeading": "Discussion",
-  "courses.dragReorderHint": "Glissez les modules ou leçons pour réorganiser, ou utilisez les flèches.",
+  "courses.dragReorderHint": "Glissez les modules ou leçons pour réorganiser.",
   "courses.dragToReorder": "Glisser pour réorganiser",
   "courses.addReading": "Texte",
   "courses.addVideo": "Vidéo",

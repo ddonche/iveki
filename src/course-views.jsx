@@ -412,11 +412,6 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
               {workspace.completedCount > 0 ? t('courses.continueCourse') : t('courses.startCourse')}
             </Action>
           )}
-          {actor && !course.enrolled && course.status === 'published' && (
-            <form method="post" action={`${href}/enroll`}>
-              <Action type="submit">{t('courses.enroll')}</Action>
-            </form>
-          )}
           {canManage && <Action href={`${href}/edit`} icon="edit">{t('courses.manageCourse')}</Action>}
         </div>
         {course.guarantee_days && !isFree && <p className="muted course-enroll-guarantee">{t('courses.guaranteeDays', { count: course.guarantee_days })}</p>}
@@ -1041,18 +1036,34 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
         <span>{t('courses.courseDetails')}</span>
       </a>
 
+      <details className="course-add-module-inline">
+        <summary className="button secondary small">+ {t('courses.addModule')}</summary>
+        <form className="ui-form-stack course-add-lesson-form" method="post" action={`${href}/modules/new`}>
+          <TextInputField label={t('courses.moduleTitle')} name="title" type="text" required maxLength={120} />
+          <TextInputField label={t('courses.moduleDescription')} name="description" type="text" maxLength={500} />
+          <div className="form-actions">
+            <Action type="submit" tone="primary" size="small">{t('courses.createModule')}</Action>
+          </div>
+        </form>
+      </details>
+
+      {mix && mix.total > 0 && (
+        <div className="course-outline-mix">
+          <strong className="course-outline-mix-label">{t('courses.formatMixHeading')}</strong>
+          <CourseMixBar mix={mix} compact />
+        </div>
+      )}
+
       <div className="course-outline-modules" data-module-list="">
         {modules.map(mod => (
           <div key={mod.id} className="course-outline-module" draggable="true" data-module-item="" data-module-id={mod.id}>
             <div className={`course-outline-module-head${selection.type === 'module' && selection.id === mod.id ? ' is-active' : ''}`}>
               <span className="course-drag-grip" aria-hidden="true" title={t('courses.dragToReorder')}>⋮⋮</span>
+              <Action type="button" size="small" icon="chevronDown" className="course-outline-toggle" data-module-toggle="" aria-expanded="true"
+                aria-label={t('courses.collapseAll')} title={t('courses.collapseAll')} />
               <a className="course-outline-module-link" draggable={false} href={`${href}/edit?module=${mod.id}`}>
                 <strong>{mod.title}</strong>
               </a>
-              <div className="course-move-controls">
-                <Action type="button" size="small" icon="arrowUp" data-move-module="up" aria-label={t('notebooks.moveUp')} title={t('notebooks.moveUp')} />
-                <Action type="button" size="small" icon="arrowDown" data-move-module="down" aria-label={t('notebooks.moveDown')} title={t('notebooks.moveDown')} />
-              </div>
             </div>
 
             <ul className="course-outline-steps" data-step-list="">
@@ -1066,10 +1077,6 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                   <a className="course-outline-step-link" draggable={false} href={`${href}/edit?lesson=${step.id}`}>
                     {step.title}
                   </a>
-                  <div className="course-move-controls">
-                    <Action type="button" size="small" icon="arrowUp" data-move-step="up" aria-label={t('notebooks.moveUp')} title={t('notebooks.moveUp')} />
-                    <Action type="button" size="small" icon="arrowDown" data-move-step="down" aria-label={t('notebooks.moveDown')} title={t('notebooks.moveDown')} />
-                  </div>
                 </li>
               ))}
             </ul>
@@ -1090,23 +1097,6 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
         ))}
       </div>
 
-      <details className="course-add-module-inline">
-        <summary className="button secondary small">+ {t('courses.addModule')}</summary>
-        <form className="ui-form-stack course-add-lesson-form" method="post" action={`${href}/modules/new`}>
-          <TextInputField label={t('courses.moduleTitle')} name="title" type="text" required maxLength={120} />
-          <TextInputField label={t('courses.moduleDescription')} name="description" type="text" maxLength={500} />
-          <div className="form-actions">
-            <Action type="submit" tone="primary" size="small">{t('courses.createModule')}</Action>
-          </div>
-        </form>
-      </details>
-
-      {mix && mix.total > 0 && (
-        <div className="course-outline-mix">
-          <strong className="course-outline-mix-label">{t('courses.formatMixHeading')}</strong>
-          <CourseMixBar mix={mix} compact />
-        </div>
-      )}
     </Panel>
   </div>
 
@@ -1305,10 +1295,6 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                               ))}
                             </ul>
                             {q.explanation && <p className="muted course-quiz-explanation-preview">{q.explanation}</p>}
-                          </div>
-                          <div className="course-move-controls">
-                            <Action type="button" size="small" icon="arrowUp" data-move-quiz="up" aria-label={t('notebooks.moveUp')} title={t('notebooks.moveUp')} />
-                            <Action type="button" size="small" icon="arrowDown" data-move-quiz="down" aria-label={t('notebooks.moveDown')} title={t('notebooks.moveDown')} />
                           </div>
                         </div>
 

@@ -3872,3 +3872,14 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
 .course-editor-page .course-outline-mix { padding: .75rem 1.25rem 1rem; border-top: 1px solid var(--ui-border-light); }
 
 .course-editor-page .course-field-row { align-items: start; }
+
+/* Course editor outline: separate module cards, collapsible modules */
+.course-editor-page .course-outline-modules { gap: .75rem; padding: .75rem 1rem 1rem; }
+.course-editor-page .course-outline-module { border: 1px solid var(--ui-border-light); border-radius: var(--ui-control-radius); overflow: hidden; background: var(--surface); }
+.course-editor-page .course-outline-toggle { padding: .2rem; min-height: 0; border: 0; background: none; box-shadow: none; }
+.course-editor-page .course-outline-toggle .ui-icon { transition: transform .12s; }
+.course-editor-page .course-outline-module.is-collapsed .course-outline-toggle .ui-icon { transform: rotate(-90deg); }
+.course-editor-page .course-outline-module.is-collapsed .course-outline-steps,
+.course-editor-page .course-outline-module.is-collapsed .course-quick-add-row { display: none; }
+.course-editor-page .course-outline-mix { border-top: 0; border-bottom: 1px solid var(--ui-border-light); padding: .75rem 1.25rem; }
+.course-editor-page .course-add-module-inline { border-top: 0; border-bottom: 1px solid var(--ui-border-light); }

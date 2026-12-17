@@ -1438,7 +1438,7 @@
   "courses.stepOfTotal": "レッスン {current} / {total}",
   "courses.completeAndNext": "完了して次へ →",
   "courses.lessonDiscussionHeading": "ディスカッション",
-  "courses.dragReorderHint": "モジュールやレッスンをドラッグまたは矢印で並び替えられます。",
+  "courses.dragReorderHint": "モジュールやレッスンをドラッグして並び替えられます。",
   "courses.dragToReorder": "ドラッグして並び替え",
   "courses.addReading": "テキスト",
   "courses.addVideo": "動画",
