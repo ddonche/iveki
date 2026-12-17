@@ -1019,11 +1019,11 @@ function CourseDetailsForm({ course, action, submitLabel, drafts = {} }) {
         <ForumEditor field="learnItems" optional recording={false} id="course-learn" mode="course"
           label={t('courses.fieldLearn')} body={(course.learn_items ?? []).join('\n')}
           document={course.rich_learn ?? legacyListDocument(course.learn_items)} richDraft={course.learnItemsRich}
-          previewLinks={false} />
+          previewLinks={false} placeholder={t('courses.fieldLearn')} />
         <ForumEditor field="requirements" optional recording={false} id="course-requirements" mode="course"
           label={t('courses.fieldRequirements')} body={(course.requirements ?? []).join('\n')}
           document={course.rich_requirements ?? legacyListDocument(course.requirements)} richDraft={course.requirementsRich}
-          previewLinks={false} />
+          previewLinks={false} placeholder={t('courses.fieldRequirements')} />
         <TextAreaField label={t('courses.fieldIncludes')} name="includes" rows={3} maxLength={700}
           defaultValue={(course.includes ?? []).join('\n')} help={t('courses.fieldIncludesHelp')} />
         <input type="hidden" name="certificateField" value="1" />
