@@ -1523,5 +1523,7 @@
   "courses.fieldRequirements": "Requirements",
   "courses.fieldRequirementsHelp": "One requirement per line, up to 8.",
   "courses.descriptionHeading": "Description",
-  "courses.repToUnlock": "Unlocks at {count} rep"
+  "courses.expandAll": "Expand all",
+  "courses.collapseAll": "Collapse all",
+  "courses.totalTime": "{time} total"
 }

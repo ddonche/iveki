@@ -1523,5 +1523,7 @@
   "courses.fieldRequirements": "Requisitos",
   "courses.fieldRequirementsHelp": "Un requisito por línea, hasta 8.",
   "courses.descriptionHeading": "Descripción",
-  "courses.repToUnlock": "Se desbloquea con {count} de reputación"
+  "courses.expandAll": "Expandir todo",
+  "courses.collapseAll": "Contraer todo",
+  "courses.totalTime": "{time} en total"
 }

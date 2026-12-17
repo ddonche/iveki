@@ -1523,5 +1523,7 @@
   "courses.fieldRequirements": "Voraussetzungen",
   "courses.fieldRequirementsHelp": "Eine Voraussetzung pro Zeile, bis zu 8.",
   "courses.descriptionHeading": "Beschreibung",
-  "courses.repToUnlock": "Freigeschaltet ab {count} Reputation"
+  "courses.expandAll": "Alle öffnen",
+  "courses.collapseAll": "Alle schließen",
+  "courses.totalTime": "{time} insgesamt"
 }

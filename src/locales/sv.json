@@ -1523,5 +1523,7 @@
   "courses.fieldRequirements": "Förkunskaper",
   "courses.fieldRequirementsHelp": "Ett krav per rad, upp till 8.",
   "courses.descriptionHeading": "Beskrivning",
-  "courses.repToUnlock": "Låses upp vid {count} rykte"
+  "courses.expandAll": "Visa alla",
+  "courses.collapseAll": "Dölj alla",
+  "courses.totalTime": "{time} totalt"
 }

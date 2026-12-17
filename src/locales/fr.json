@@ -1523,5 +1523,7 @@
   "courses.fieldRequirements": "Prérequis",
   "courses.fieldRequirementsHelp": "Un prérequis par ligne, jusqu’à 8.",
   "courses.descriptionHeading": "Description",
-  "courses.repToUnlock": "Débloqué à {count} de réputation"
+  "courses.expandAll": "Tout développer",
+  "courses.collapseAll": "Tout réduire",
+  "courses.totalTime": "{time} au total"
 }

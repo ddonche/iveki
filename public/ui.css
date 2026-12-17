@@ -2655,90 +2655,51 @@ a.badge-tally:hover { color: var(--ui-accent); }
   display: grid;
   gap: .75rem;
 }
+.course-syllabus-summary { margin: -.5rem 0 0; font-size: .86rem; }
 .course-module-list {
   list-style: none;
-  margin: 0;
+  margin: 0 -1rem -.875rem;
   padding: 0;
   display: grid;
-  gap: .85rem;
 }
-.course-module-card {
-  display: grid;
-  gap: .5rem;
-  padding: .85rem;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-control-radius);
+.course-module-list > li { border-top: 1px solid var(--line); }
+.course-module-card { display: grid; }
+.course-module-head {
+  padding: .8rem 1rem;
   background: var(--ui-surface-inset);
 }
 .course-module-head h3 {
   margin: 0;
   font-size: .98rem;
 }
-.course-module-head p {
-  margin: .2rem 0 0;
-  font-size: .84rem;
+.course-module-card .course-module-description {
+  padding: .6rem 1rem 0;
 }
 .course-lesson-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: .4rem;
 }
 .course-lesson-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: .5rem .75rem;
-  padding: .6rem .75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--ui-control-radius);
+  gap: .75rem;
+  padding: .65rem 1rem .65rem 1.9rem;
+  border-top: 1px solid var(--line);
   background: var(--surface);
 }
-.course-lesson-row.is-completed {
-  border-color: var(--ui-success-border, var(--line));
-}
-.course-lesson-row.is-locked {
-  opacity: .76;
-}
-.course-lesson-row-main {
-  display: flex;
-  align-items: flex-start;
-  gap: .55rem;
-  min-width: 0;
+.course-lesson-row a {
   flex: 1;
-}
-.course-lesson-status-icon {
-  margin-top: .15rem;
-  color: var(--muted);
-  flex: none;
-}
-.course-lesson-row.is-completed .course-lesson-status-icon {
-  color: var(--ui-success-ink);
-}
-.course-lesson-row-copy {
-  display: grid;
-  gap: .15rem;
   min-width: 0;
-}
-.course-lesson-row-copy a {
   color: var(--ink);
   text-decoration: none;
 }
-.course-lesson-row-copy a:is(:hover, :focus-visible) {
-  text-decoration: underline;
-}
-.course-lesson-row-copy p {
-  margin: 0;
-  font-size: .82rem;
-}
-.course-lesson-row-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .35rem;
-}
+.course-lesson-row a:is(:hover, :focus-visible) { text-decoration: underline; }
+.course-lesson-row.is-locked a { color: var(--muted); }
+.course-lesson-row.is-completed .course-lesson-status-icon { color: var(--ui-success-ink); }
+.course-lesson-status-icon { color: var(--muted); flex: none; display: inline-flex; }
+.course-lesson-time { font-size: .84rem; white-space: nowrap; }
 .course-page { padding-block: 0 54px; }
 .course-page > .ui-breadcrumbs {
   margin: .75rem 0;

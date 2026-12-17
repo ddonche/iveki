@@ -102,11 +102,6 @@ function CourseMixBar({ mix, compact = false }) {
   </div>
 }
 
-function moduleRep(mod) {
-  const reps = mod.lessons.map(l => l.unlock_reputation).filter(r => r !== null && r !== undefined).map(Number)
-  return reps.length ? Math.min(...reps) : null
-}
-
 function RatingStars({ rating }) {
   const value = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)))
   return <span className="course-stars" aria-label={`${value} out of 5 stars`}>
@@ -553,11 +548,14 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
           <Panel as="section" className="ui-panel-inset course-syllabus-panel" aria-labelledby="course-syllabus-heading">
             <div className="ui-panel-heading-row">
               <h2 id="course-syllabus-heading" className="ui-panel-heading">{t('courses.syllabus')}</h2>
-              <span className="muted">
-                {t('courses.modulesCount', { count: modules.length })} · {t('courses.stepsCount', { count: totalLessons })}
-                {totalSeconds > 0 && <> · {formatDurationShort(totalSeconds)}</>}
-              </span>
+              {modules.length > 0 && totalLessons > 0 && (
+                <Action type="button" size="small" data-expand-all data-label-expand={t('courses.expandAll')} data-label-collapse={t('courses.collapseAll')}>{t('courses.expandAll')}</Action>
+              )}
             </div>
+            <p className="muted course-syllabus-summary">
+              {t('courses.modulesCount', { count: modules.length })} · {t('courses.lessonsCount', { count: totalLessons })}
+              {totalSeconds > 0 && <> · {t('courses.totalTime', { time: formatDurationShort(totalSeconds) })}</>}
+            </p>
 
             {modules.length === 0 || totalLessons === 0 ? (
               <p className="muted">{t('courses.noLessonsYet')}</p>
@@ -568,50 +566,28 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
                     <summary className="course-module-head">
                       <Icon name="chevronDown" size={16} />
                       <h3>{mod.title}</h3>
-                      <span className="muted">
-                        {t('courses.stepsCount', { count: mod.lessons.length })}
-                        {mod.totalSeconds > 0 && <> · {formatDurationShort(mod.totalSeconds)}</>}
-                        {moduleRep(mod) !== null && <> · {t('courses.repToUnlock', { count: moduleRep(mod) })}</>}
-                      </span>
+                      <span className="muted">{t('courses.lessonsCount', { count: mod.lessons.length })}</span>
                     </summary>
                     {mod.description && <p className="muted course-module-description">{mod.description}</p>}
                     <ol className="course-lesson-list">
-                      {mod.lessons.map(lesson => {
-                        const lessonHref = courseLessonPath(course.slug, lesson.slug)
-                        return <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
-                          <div className="course-lesson-row-main">
-                            <span className="course-step-num-badge">{lesson.stepNumber}</span>
-                            <span className="course-lesson-status-icon" aria-hidden="true">
-                              <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : stepKindIcon(lesson.step_kind)} size={16} />
-                            </span>
-                            <div className="course-lesson-row-copy">
-                              <a href={lessonHref}><strong>{lesson.title}</strong></a>
-                              {lesson.summary && <p className="muted">{lesson.summary}</p>}
-                            </div>
-                          </div>
-                          <div className="course-lesson-row-badges">
-                            <Badge tone="neutral">{stepKindLabel(t, lesson.step_kind)}</Badge>
-                            {lesson.mediaAnalysis?.totalSeconds > 0 && lesson.step_kind !== 'quiz' && (
-                              <Badge tone="neutral">{formatDurationShort(lesson.mediaAnalysis.totalSeconds)}</Badge>
-                            )}
-                            {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0 && (
-                              <Badge tone="neutral">{t('courses.questionsCount', { count: lesson.quiz_count })}</Badge>
-                            )}
-                            {lesson.reply_count > 0 && (
-                              <Badge tone="neutral"><Icon name="replies" size={12} /> {lesson.reply_count}</Badge>
-                            )}
-                            {lesson.completed && (
-                              <Badge tone="success">{t('courses.completedBadge')}</Badge>
-                            )}
-                          </div>
-                        </li>
-                      })}
+                      {mod.lessons.map(lesson => <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
+                        <span className="course-lesson-status-icon" aria-hidden="true">
+                          <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : stepKindIcon(lesson.step_kind)} size={16} />
+                        </span>
+                        <a href={courseLessonPath(course.slug, lesson.slug)}>{lesson.title}</a>
+                        <span className="course-lesson-time muted">
+                          {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0
+                            ? t('courses.questionsCount', { count: lesson.quiz_count })
+                            : lesson.mediaAnalysis?.totalSeconds > 0 ? formatDurationShort(lesson.mediaAnalysis.totalSeconds) : ''}
+                        </span>
+                      </li>)}
                     </ol>
                   </details>
                 </li>)}
               </ol>
             )}
           </Panel>
+          <script src="/assets/course-curriculum.js" defer />
 
           {(course.requirements?.length > 0 || course.description) && (
             <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
