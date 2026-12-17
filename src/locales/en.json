@@ -1521,5 +1521,7 @@
   "courses.fieldLearn": "What learners will be able to do",
   "courses.fieldLearnHelp": "One point per line, up to 12.",
   "courses.fieldRequirements": "Requirements",
-  "courses.fieldRequirementsHelp": "One requirement per line, up to 8."
+  "courses.fieldRequirementsHelp": "One requirement per line, up to 8.",
+  "courses.descriptionHeading": "Description",
+  "courses.repToUnlock": "Unlocks at {count} rep"
 }

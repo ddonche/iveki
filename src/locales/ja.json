@@ -1521,5 +1521,7 @@
   "courses.fieldLearn": "受講者ができるようになること",
   "courses.fieldLearnHelp": "1行に1項目、最大12項目。",
   "courses.fieldRequirements": "受講の前提条件",
-  "courses.fieldRequirementsHelp": "1行に1項目、最大8項目。"
+  "courses.fieldRequirementsHelp": "1行に1項目、最大8項目。",
+  "courses.descriptionHeading": "説明",
+  "courses.repToUnlock": "評価{count}で解放"
 }

@@ -76,9 +76,18 @@ function CourseMixBar({ mix, compact = false }) {
       </div>
     )}
     <div className="course-mix-bar" role="img" aria-label={segments.map(s => `${s.label} ${s.pct}%`).join(', ')}>
-      {segments.map(s => (
-        <span key={s.key} className={`course-mix-seg is-${s.key}`} style={{ flexGrow: s.pct }} title={`${s.label}: ${s.pct}% (${formatDurationShort(s.sec)})`} />
-      ))}
+      <svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        {(() => {
+          const total = segments.reduce((n, s) => n + s.pct, 0) || 1
+          let x = 0
+          return segments.map(s => {
+            const w = (s.pct / total) * 100
+            const rect = <rect key={s.key} className={`course-mix-seg is-${s.key}`} x={x} y="0" width={Math.max(w - 0.6, 0.4)} height="1"><title>{`${s.label}: ${s.pct}% (${formatDurationShort(s.sec)})`}</title></rect>
+            x += w
+            return rect
+          })
+        })()}
+      </svg>
     </div>
     <ul className="course-mix-legend">
       {segments.map(s => (
@@ -91,6 +100,11 @@ function CourseMixBar({ mix, compact = false }) {
       ))}
     </ul>
   </div>
+}
+
+function moduleRep(mod) {
+  const reps = mod.lessons.map(l => l.unlock_reputation).filter(r => r !== null && r !== undefined).map(Number)
+  return reps.length ? Math.min(...reps) : null
 }
 
 function RatingStars({ rating }) {
@@ -557,6 +571,7 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
                       <span className="muted">
                         {t('courses.stepsCount', { count: mod.lessons.length })}
                         {mod.totalSeconds > 0 && <> · {formatDurationShort(mod.totalSeconds)}</>}
+                        {moduleRep(mod) !== null && <> · {t('courses.repToUnlock', { count: moduleRep(mod) })}</>}
                       </span>
                     </summary>
                     {mod.description && <p className="muted course-module-description">{mod.description}</p>}
@@ -585,16 +600,7 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
                             {lesson.reply_count > 0 && (
                               <Badge tone="neutral"><Icon name="replies" size={12} /> {lesson.reply_count}</Badge>
                             )}
-                            {lesson.unlock_reputation !== null && lesson.unlock_reputation !== undefined && (
-                              <Badge tone={lesson.completed ? 'success' : lesson.repLocked ? 'neutral' : 'accent'}>
-                                {lesson.completed
-                                  ? t('courses.completedBadge')
-                                  : lesson.repLocked
-                                    ? `${lesson.unlock_reputation} rep`
-                                    : t('courses.unlockedToTake')}
-                              </Badge>
-                            )}
-                            {lesson.unlock_reputation === null && lesson.completed && (
+                            {lesson.completed && (
                               <Badge tone="success">{t('courses.completedBadge')}</Badge>
                             )}
                           </div>
@@ -607,19 +613,18 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
             )}
           </Panel>
 
-          {course.requirements?.length > 0 && (
-            <Panel as="section" className="ui-panel-inset course-requirements-panel" aria-labelledby="course-requirements-heading">
-              <h2 id="course-requirements-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
-              <ul className="course-check-list">
-                {course.requirements.map(item => <li key={item}><Icon name="chevronRight" size={14} /> {item}</li>)}
-              </ul>
-            </Panel>
-          )}
-
-          {course.description && (
+          {(course.requirements?.length > 0 || course.description) && (
             <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
-              <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.aboutCourse')}</h2>
-              <DiscussionBody item={{ body: course.description, bodyParts: [{ text: course.description }] }} previewLinks={false} />
+              {course.requirements?.length > 0 && <>
+                <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
+                <ul className="course-check-list">
+                  {course.requirements.map(item => <li key={item}><Icon name="chevronRight" size={14} /> {item}</li>)}
+                </ul>
+              </>}
+              {course.description && <div className={course.requirements?.length > 0 ? 'course-about-body has-divider' : 'course-about-body'}>
+                <h2 id={course.requirements?.length > 0 ? undefined : 'course-about-heading'} className="ui-panel-heading">{t('courses.descriptionHeading')}</h2>
+                <DiscussionBody item={{ body: course.description, bodyParts: [{ text: course.description }] }} previewLinks={false} />
+              </div>}
             </Panel>
           )}
 

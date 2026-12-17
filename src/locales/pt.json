@@ -1521,5 +1521,7 @@
   "courses.fieldLearn": "O que os alunos conseguirão fazer",
   "courses.fieldLearnHelp": "Um ponto por linha, até 12.",
   "courses.fieldRequirements": "Requisitos",
-  "courses.fieldRequirementsHelp": "Um requisito por linha, até 8."
+  "courses.fieldRequirementsHelp": "Um requisito por linha, até 8.",
+  "courses.descriptionHeading": "Descrição",
+  "courses.repToUnlock": "Desbloqueia com {count} de reputação"
 }

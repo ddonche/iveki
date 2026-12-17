@@ -1521,5 +1521,7 @@
   "courses.fieldLearn": "Vad deltagarna ska kunna göra",
   "courses.fieldLearnHelp": "En punkt per rad, upp till 12.",
   "courses.fieldRequirements": "Förkunskaper",
-  "courses.fieldRequirementsHelp": "Ett krav per rad, upp till 8."
+  "courses.fieldRequirementsHelp": "Ett krav per rad, upp till 8.",
+  "courses.descriptionHeading": "Beskrivning",
+  "courses.repToUnlock": "Låses upp vid {count} rykte"
 }

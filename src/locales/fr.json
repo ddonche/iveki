@@ -1521,5 +1521,7 @@
   "courses.fieldLearn": "Ce que les apprenants sauront faire",
   "courses.fieldLearnHelp": "Un point par ligne, jusqu’à 12.",
   "courses.fieldRequirements": "Prérequis",
-  "courses.fieldRequirementsHelp": "Un prérequis par ligne, jusqu’à 8."
+  "courses.fieldRequirementsHelp": "Un prérequis par ligne, jusqu’à 8.",
+  "courses.descriptionHeading": "Description",
+  "courses.repToUnlock": "Débloqué à {count} de réputation"
 }
