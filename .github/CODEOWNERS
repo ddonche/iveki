@@ -1,0 +1,10 @@
+/.github/ @ddonche
+/AGENTS.md @ddonche
+/Dockerfile @ddonche
+/fly.toml @ddonche
+/package*.json @ddonche
+/scripts/check-ui.mjs @ddonche
+/scripts/ui-legacy.json @ddonche
+/src/ui.jsx @ddonche
+/public/ui.css @ddonche
+/public/theme-*.css @ddonche

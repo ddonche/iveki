@@ -1,0 +1,111 @@
+import { audioEnvelope, waveformLines } from './audio-waveform.js'
+
+const players = new Map()
+const selector = '[data-audio-player]'
+
+function mountPlayer(panel) {
+  if (players.has(panel)) return
+  const audio = panel.querySelector('audio')
+  const controls = panel.querySelector('[data-audio-controls]')
+  const toggle = panel.querySelector('[data-audio-toggle]')
+  const seek = panel.querySelector('[data-audio-seek]')
+  const track = panel.querySelector('[data-audio-track]')
+  const progress = panel.querySelector('[data-audio-progress]')
+  const status = panel.querySelector('[data-audio-player-status]')
+  const listeners = new AbortController()
+  const options = { signal: listeners.signal }
+  let lines = waveformLines(panel.dataset.audioPeaks ?? '')
+  let recordedDuration = Number(panel.dataset.audioDuration ?? 0) / 1000
+  let loadingWaveform = false
+
+  function duration() {
+    return Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : recordedDuration
+  }
+
+  function spokenTime(seconds) {
+    return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
+  }
+
+  function updatePosition() {
+    const total = duration()
+    const position = audio.currentTime || 0
+    const ratio = total ? Math.min(1, position / total) : 0
+    seek.disabled = !total
+    seek.value = Math.round(ratio * 1000)
+    seek.setAttribute('aria-valuetext', spokenTime(position) + ' of ' + spokenTime(total))
+    const played = lines.length ? lines.slice(0, Math.round(ratio * lines.length)).join('') : 'M0 16H' + (288 * ratio)
+    progress.setAttribute('d', ratio ? played : '')
+  }
+
+  function updateWaveform() {
+    track.setAttribute('d', lines.length ? lines.join('') : 'M0 16H288')
+    updatePosition()
+  }
+
+  function updateButton() {
+    const active = !audio.paused && !audio.ended
+    panel.toggleAttribute('data-playing', active)
+    const label = active ? 'Pause audio' : 'Play audio'
+    toggle.setAttribute('aria-label', label)
+    toggle.title = label
+  }
+
+  async function loadLegacyWaveform() {
+    // Existing recordings can draw a waveform as soon as their audio has played.
+    if (lines.length || loadingWaveform || !globalThis.OfflineAudioContext) return
+    loadingWaveform = true
+    try {
+      const res = await fetch(audio.src, { signal: listeners.signal })
+      const envelope = res.ok && await audioEnvelope(await res.blob())
+      if (!envelope || listeners.signal.aborted) return
+      recordedDuration = envelope.duration / 1000
+      lines = waveformLines(envelope.peaks)
+      updateWaveform()
+    } catch { /* Playback and seeking still work with the neutral track. */ }
+  }
+
+  toggle.addEventListener('click', () => {
+    if (!audio.paused) { audio.pause(); return }
+    status.textContent = ''
+    audio.play().catch(() => {
+      if (!listeners.signal.aborted) status.textContent = 'Could not play the audio. Try again.'
+    })
+  }, options)
+  audio.addEventListener('play', () => {
+    for (const [other, controller] of players) if (other !== panel) controller.pause()
+    updateButton()
+    void loadLegacyWaveform()
+  }, options)
+  for (const event of ['pause', 'ended']) audio.addEventListener(event, updateButton, options)
+  for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'seeked']) audio.addEventListener(event, updatePosition, options)
+  seek.addEventListener('input', () => { audio.currentTime = duration() * Number(seek.value) / 1000 }, options)
+  players.set(panel, {
+    pause() { if (!audio.paused) audio.pause() },
+    destroy() {
+      listeners.abort()
+      audio.pause()
+    },
+  })
+  updateWaveform()
+  updateButton()
+  audio.hidden = true
+  controls.hidden = false
+}
+
+function mount(root) {
+  if (root instanceof Element && root.matches(selector)) mountPlayer(root)
+  root.querySelectorAll?.(selector).forEach(mountPlayer)
+}
+
+mount(document)
+new MutationObserver(records => {
+  for (const record of records) {
+    for (const node of record.addedNodes) if (node.isConnected) mount(node)
+  }
+  for (const [panel, controller] of players) {
+    if (panel.isConnected) continue
+    controller.destroy()
+    players.delete(panel)
+  }
+}).observe(document.body, { childList: true, subtree: true })
+
