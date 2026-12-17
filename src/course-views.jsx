@@ -295,7 +295,7 @@ function CourseProgressPanel({ workspace }) {
   </Panel>
 }
 
-export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syllabus', notice = null, error = null }) {
+export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syllabus', notice = null, error = null, rich = null }) {
   const { t, locale } = useI18n()
   const { course, canManage, modules, totalLessons, mix, reviews, totalSeconds } = workspace
   const href = coursePath(course.slug)
@@ -467,12 +467,14 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
 
         {actor && totalLessons > 0 && <CourseProgressPanel workspace={workspace} />}
 
-          {course.learn_items?.length > 0 && (
+          {(course.learn_items?.length > 0 || rich?.learn?.rich_body) && (
             <Panel as="section" className="ui-panel-inset course-learn-panel" aria-labelledby="course-learn-heading">
               <h2 id="course-learn-heading" className="ui-panel-heading">{t('courses.learnHeading')}</h2>
-              <ul className="course-check-list course-learn-list">
-                {course.learn_items.map(item => <li key={item}><Icon name="check" size={16} /> {item}</li>)}
-              </ul>
+              {rich?.learn?.rich_body
+                ? <DiscussionBody item={rich.learn} previewLinks={false} />
+                : <ul className="course-check-list course-learn-list">
+                  {course.learn_items.map(item => <li key={item}><Icon name="check" size={16} /> {item}</li>)}
+                </ul>}
             </Panel>
           )}
 
@@ -520,20 +522,23 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
           </Panel>
           <script src="/assets/course-curriculum.js" defer />
 
-          {(course.requirements?.length > 0 || course.description) && (
-            <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
-              {course.requirements?.length > 0 && <>
+          {(course.requirements?.length > 0 || rich?.requirements?.rich_body || course.description) && (() => {
+            const hasRequirements = course.requirements?.length > 0 || Boolean(rich?.requirements?.rich_body)
+            return <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
+              {hasRequirements && <>
                 <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
-                <ul className="course-bullet-list">
-                  {course.requirements.map(item => <li key={item}>{item}</li>)}
-                </ul>
+                {rich?.requirements?.rich_body
+                  ? <DiscussionBody item={rich.requirements} previewLinks={false} />
+                  : <ul className="course-bullet-list">
+                    {course.requirements.map(item => <li key={item}>{item}</li>)}
+                  </ul>}
               </>}
-              {course.description && <div className={course.requirements?.length > 0 ? 'course-about-body has-divider' : 'course-about-body'}>
-                <h2 id={course.requirements?.length > 0 ? undefined : 'course-about-heading'} className="ui-panel-heading">{t('courses.descriptionHeading')}</h2>
-                <DiscussionBody item={{ body: course.description, bodyParts: [{ text: course.description }] }} previewLinks={false} />
+              {course.description && <div className={hasRequirements ? 'course-about-body has-divider' : 'course-about-body'}>
+                <h2 id={hasRequirements ? undefined : 'course-about-heading'} className="ui-panel-heading">{t('courses.descriptionHeading')}</h2>
+                <DiscussionBody item={rich?.description ?? { body: course.description, bodyParts: [{ text: course.description }] }} previewLinks={false} />
               </div>}
             </Panel>
-          )}
+          })()}
 
           {course.owner_id && !course.is_official && (
             <Panel as="section" className="ui-panel-inset course-instructor-panel" aria-labelledby="course-instructor-heading">
@@ -1008,6 +1013,18 @@ export function CourseCreatePage({ error = null, values = {} }) {
   </div>
 }
 
+// Older courses kept these as plain lists; open them in the editor as a bulleted list.
+function legacyListDocument(items) {
+  if (!items?.length) return undefined
+  return {
+    type: 'doc',
+    content: [{
+      type: 'bulletList',
+      content: items.map(text => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })),
+    }],
+  }
+}
+
 export function CourseEditorPage({ workspace, selection = { type: 'details', id: null }, activeQuestions = [], error = null, notice = null }) {
   const { t } = useI18n()
   const { course, modules, flatLessons, totalLessons, mix } = workspace
@@ -1384,7 +1401,9 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                   <CourseCoverPicker coverImageId={course.cover_image_id || ''} accent={accentVal} />
                   <TextInputField label={t('courses.fieldTitle')} name="title" type="text" required maxLength={140} defaultValue={course.title} />
                   <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240} defaultValue={course.subtitle} />
-                  <TextAreaField label={t('courses.fieldDescription')} name="description" rows={5} maxLength={2000} defaultValue={course.description} />
+                  <ForumEditor field="description" optional recording={false} id="course-description" mode="course"
+                    label={t('courses.descriptionHeading')} body={course.description} document={course.rich_description}
+                    previewLinks={false} placeholder={t('courses.descriptionPlaceholder')} />
                 </div>
               </Panel>
 
@@ -1409,10 +1428,14 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
               <Panel as="section" className="ui-panel-inset" aria-labelledby="course-learners-heading">
                 <h2 id="course-learners-heading" className="ui-panel-heading">{t('courses.editorLearners')}</h2>
                 <div className="ui-form-stack">
-                  <TextAreaField label={t('courses.fieldLearn')} name="learnItems" rows={5} maxLength={1700}
-                    defaultValue={(course.learn_items ?? []).join('\n')} help={t('courses.fieldLearnHelp')} />
-                  <TextAreaField label={t('courses.fieldRequirements')} name="requirements" rows={4} maxLength={1100}
-                    defaultValue={(course.requirements ?? []).join('\n')} help={t('courses.fieldRequirementsHelp')} />
+                  <ForumEditor field="learnItems" optional recording={false} id="course-learn" mode="course"
+                    label={t('courses.fieldLearn')} body={(course.learn_items ?? []).join('\n')}
+                    document={course.rich_learn ?? legacyListDocument(course.learn_items)}
+                    previewLinks={false} />
+                  <ForumEditor field="requirements" optional recording={false} id="course-requirements" mode="course"
+                    label={t('courses.fieldRequirements')} body={(course.requirements ?? []).join('\n')}
+                    document={course.rich_requirements ?? legacyListDocument(course.requirements)}
+                    previewLinks={false} />
                   <TextAreaField label={t('courses.fieldIncludes')} name="includes" rows={3} maxLength={700}
                     defaultValue={(course.includes ?? []).join('\n')} help={t('courses.fieldIncludesHelp')} />
                   <input type="hidden" name="certificateField" value="1" />

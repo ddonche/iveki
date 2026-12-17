@@ -1750,7 +1750,7 @@ function ForumTool({ command, label, compact }) {
     disabled={command === 'editImage' || undefined}><Icon name={command === 'editImage' ? 'edit' : command} /></button>
 }
 
-export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
+export function ForumEditor({ field = 'body', optional, recording = true, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
   const { t } = useI18n()
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
@@ -1758,7 +1758,7 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
     ? <CitationControls initial={citationsDraft === undefined ? (citations ?? emptyCitations) : citationDraft(citationsDraft)} kind={mode} />
     : null)
   const replyFooter = Boolean(children)
-  const canRecord = replyFooter || mode === 'edit-reply' || mode === 'course'
+  const canRecord = recording && (replyFooter || mode === 'edit-reply' || mode === 'course')
   const mediaTools = <>
     <ForumTool command="image" label={t('editor.uploadImage')} compact={replyFooter} />
     {canRecord && <RecordingTools />}
@@ -1768,9 +1768,9 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
     </>}
     <EmojiButton className={replyFooter ? 'reply-action' : undefined} />
   </>
-  return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode}>
+  return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode} data-forum-field={field} data-forum-optional={optional ? '' : undefined}>
     <label className={compact ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
-    <MentionInput id={id} name="body" rows={compact ? 2 : 7} required={!recordingId} maxLength={limits.text} defaultValue={body} emoji
+    <MentionInput id={id} name={field} rows={compact ? 2 : 7} required={!recordingId && !optional} maxLength={limits.text} defaultValue={body} emoji
       aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder={placeholder ?? (compact ? t('discussion.addReplyPlaceholder') : t('discussion.writeTopicPlaceholder'))} />
     <textarea data-forum-document hidden defaultValue={initial ? JSON.stringify(initial) : ''} />
     <div data-forum-editor-ui hidden>

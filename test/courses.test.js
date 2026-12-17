@@ -180,4 +180,22 @@ test('Course page: tag breadcrumb, portal and user credit, learn list, durations
   assert.equal((await db.query('SELECT certificate FROM iveki.courses WHERE slug = $1', [slug])).rows[0].certificate, true)
   assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', certificateField: '1' } })).status, 303)
   assert.equal((await db.query('SELECT certificate FROM iveki.courses WHERE slug = $1', [slug])).rows[0].certificate, false)
+
+  // Description, learning points and requirements are written in the rich editor.
+  const doc = text => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+  assert.equal((await req(`/courses/${slug}/edit`, {
+    cookie: teacher.cookie,
+    form: { title: 'Guitar 101', descriptionRich: doc('Rich about text'), learnItemsRich: doc('Rich learn text'), requirementsRich: doc('Rich requirement text') },
+  })).status, 303)
+  const richPage = await (await req(`/courses/${slug}`)).text()
+  assert.match(richPage, /Rich about text/)
+  assert.match(richPage, /Rich learn text/)
+  assert.match(richPage, /Rich requirement text/)
+  const { rows: [cleared] } = await db.query('SELECT learn_items, requirements FROM iveki.courses WHERE slug = $1', [slug])
+  assert.deepEqual(cleared.learn_items, [])
+  assert.deepEqual(cleared.requirements, [])
+  // An emptied editor clears the field.
+  const empty = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })
+  assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', learnItemsRich: empty } })).status, 303)
+  assert.equal((await db.query('SELECT rich_learn FROM iveki.courses WHERE slug = $1', [slug])).rows[0].rich_learn, null)
 })

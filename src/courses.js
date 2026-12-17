@@ -944,6 +944,7 @@ const courseSelect = `
          c.price_cents, c.created_at, c.updated_at, c.published_at,
          c.tags, c.level, c.language, c.learn_items, c.requirements,
          c.list_price_cents, c.sale_ends_at, c.instructor_title, c.certificate, c.guarantee_days, c.includes,
+         c.rich_description, c.rich_learn, c.rich_requirements,
          pt.name AS portal_name, pt.slug AS portal_slug, pt.image_id AS portal_image_id,
          pt.accent AS portal_accent, pt.official_category_slug AS portal_official_category_slug,
          p.display_name AS owner_name, u.username AS owner_username, p.bio AS owner_bio,
@@ -1352,6 +1353,16 @@ export function coursePricing(course, now = new Date()) {
   }
 }
 
+// Course text fields written in the editor: a rich document when the editor ran, plain lines otherwise.
+async function readCourseRichField(client, actor, input, name, existingDoc) {
+  const rich = input[`${name}Rich`]
+  if (input[name] === undefined && rich === undefined) return null
+  const written = forumWriting({ body: input[name], richBody: rich }, 'course', { allowEmpty: true })
+  await verifyUploadedImages(client, actor.id, written.imageIds, existingDoc)
+  if (written.document && !written.body.trim()) written.document = null
+  return written
+}
+
 export function updateCourse(db, actor, courseId, input = {}) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'post.create')
@@ -1359,7 +1370,10 @@ export function updateCourse(db, actor, courseId, input = {}) {
     const title = inputText(input.title || course.title).slice(0, 140)
     if (title.length < 2) throw fail(400, 'Enter a course title (at least 2 characters).', 'title')
     const subtitle = input.subtitle !== undefined ? inputText(input.subtitle).slice(0, 240) : course.subtitle
-    const description = input.description !== undefined ? inputText(input.description).slice(0, 2000) : course.description
+    const richDescription = await readCourseRichField(client, actor, input, 'description', course.rich_description)
+    const description = richDescription ? richDescription.body.slice(0, 2000)
+      : (input.description !== undefined ? inputText(input.description).slice(0, 2000) : course.description)
+    const nextRichDescription = richDescription ? richDescription.document : course.rich_description
     const accent = input.accent !== undefined ? normalizeAccent(input.accent, input.customAccent) : course.accent
     const visibility = input.visibility !== undefined
       ? (inputText(input.visibility) === 'unlisted' ? 'unlisted' : 'public')
@@ -1372,10 +1386,20 @@ export function updateCourse(db, actor, courseId, input = {}) {
     const tags = input.tags !== undefined ? forumTags(input) : course.tags
     const level = input.level !== undefined ? normalizeCourseLevel(input.level, course.level) : course.level
     const language = input.language !== undefined ? normalizeCourseLanguage(input.language, course.language) : course.language
-    const learnItems = input.learnItems !== undefined
-      ? courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' }) : course.learn_items
-    const requirements = input.requirements !== undefined
-      ? courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' }) : course.requirements
+    const richLearn = await readCourseRichField(client, actor, input, 'learnItems', course.rich_learn)
+    let learnItems = course.learn_items
+    let nextRichLearn = course.rich_learn
+    if (richLearn) {
+      nextRichLearn = richLearn.document
+      learnItems = richLearn.document ? [] : courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' })
+    }
+    const richRequirements = await readCourseRichField(client, actor, input, 'requirements', course.rich_requirements)
+    let requirements = course.requirements
+    let nextRichRequirements = course.rich_requirements
+    if (richRequirements) {
+      nextRichRequirements = richRequirements.document
+      requirements = richRequirements.document ? [] : courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' })
+    }
 
     const priceCents = input.price !== undefined ? (priceToCents(input.price, 'price', 'the price') ?? 0) : course.price_cents
     let listPriceCents = input.listPrice !== undefined ? priceToCents(input.listPrice, 'listPrice', 'the original price') : course.list_price_cents
@@ -1425,13 +1449,17 @@ export function updateCourse(db, actor, courseId, input = {}) {
            tags = $9, level = $10, language = $11, learn_items = $12, requirements = $13,
            price_cents = $14, list_price_cents = $15, sale_ends_at = $16, instructor_title = $17,
            certificate = $18, guarantee_days = $19, includes = $20,
+           rich_description = $21::jsonb, rich_learn = $22::jsonb, rich_requirements = $23::jsonb,
            published_at = CASE WHEN $8 = 'published' AND published_at IS NULL THEN now() ELSE published_at END,
            updated_at = now()
        WHERE id = $1
        RETURNING *`,
       [course.id, title, subtitle, description, coverImageId, accent, visibility, nextStatus,
         tags, level, language, learnItems, requirements,
-        priceCents, listPriceCents ?? null, saleEndsAt, instructorTitle, certificate, guaranteeDays, includes],
+        priceCents, listPriceCents ?? null, saleEndsAt, instructorTitle, certificate, guaranteeDays, includes,
+        nextRichDescription ? JSON.stringify(nextRichDescription) : null,
+        nextRichLearn ? JSON.stringify(nextRichLearn) : null,
+        nextRichRequirements ? JSON.stringify(nextRichRequirements) : null],
     )
     if (nextStatus !== course.status) {
       await client.query(

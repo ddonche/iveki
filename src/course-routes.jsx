@@ -173,8 +173,14 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
     res.locals.forumStyles = true
     const siblings = await listCourses(db, actor, { tag: workspace.course.tags?.[0] ?? '', limit: 4 })
     const related = siblings.filter(item => item.id !== workspace.course.id).slice(0, 3)
+    const rich = {
+      description: { body: workspace.course.description, rich_body: workspace.course.rich_description },
+      learn: { body: '', rich_body: workspace.course.rich_learn },
+      requirements: { body: '', rich_body: workspace.course.rich_requirements },
+    }
+    await prepareContentBodies(db, Object.values(rich), origin.origin)
     return page(res, workspace.course.title, actor,
-      <CourseOverviewPage actor={actor} workspace={workspace} related={related} tab={tab} notice={notice} />)
+      <CourseOverviewPage actor={actor} workspace={workspace} related={related} tab={tab} notice={notice} rich={rich} />)
   })
 
   app.post('/courses/:slug/enroll', member, async (req, res) => {
