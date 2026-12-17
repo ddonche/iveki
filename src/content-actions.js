@@ -42,18 +42,18 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     }
     let writing
     let result
-    if (rootKind === 'post') await loadPostMedia(client, [Object.assign(content, { id })])
-    const media = rootKind === 'post' ? readPostMedia(input, content.postMedia) : null
+    if (kind !== 'topic') await loadPostMedia(client, [Object.assign(content, { id })])
+    const media = kind === 'topic' ? null : readPostMedia(input, content.postMedia, { recordingOnly: rootKind === 'topic' })
     if (kind === 'reply') {
       const { rows: [prev] } = await client.query('SELECT rich_body, citations FROM iveki.replies WHERE content_id = $1', [id])
       const hasRich = input.richBody !== undefined && input.richBody !== ''
-      writing = rootKind === 'topic' || hasRich ? forumWriting(input, 'reply') : { body: replyBody(input, media) }
+      writing = rootKind === 'topic' || hasRich ? forumWriting(input, 'reply', { allowEmpty: Boolean(media.recording_id) }) : { body: replyBody(input, media) }
       const citations = writing.document
         ? readRichCitations(writing.document, input.citations, prev?.citations, prev?.rich_body)
         : readPlainCitations(input.citations, prev?.citations)
       result = await client.query(`UPDATE iveki.replies SET body = $2, rich_body = $3, citations = $4 WHERE content_id = $1
         AND (body, rich_body, citations) IS DISTINCT FROM ($2, $3, $4) RETURNING content_id`,
-      [id, writing.body, writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
+      [id, writing.body || 'Media recording', writing.document ? JSON.stringify(writing.document) : null, JSON.stringify(citations)])
     } else if (kind === 'topic') {
       const { rows: [prev] } = await client.query('SELECT rich_body, citations FROM iveki.forum_topics WHERE content_id = $1', [id])
       const topic = writing = topicInput(input, { previousCitations: prev?.citations, previousDocument: prev?.rich_body })

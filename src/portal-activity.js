@@ -49,23 +49,23 @@ async function listActivity(db, { portalId = null, accountId = null, before, fil
         WHERE c.author_id = $4 AND ${publicContent('c')}
       )
     ), ${visibleReplyTree('SELECT id FROM topics')}, ${retainedReplyTree}, activity AS (
-      SELECT id, author_id AS account_id, created_at, 'topic' AS kind, id AS topic_id, body, portal_id
+      SELECT id, author_id AS account_id, owner_id, created_at, 'topic' AS kind, id AS topic_id, body, portal_id
       FROM topics WHERE $4::uuid IS NULL OR author_id = $4
       UNION ALL
-      SELECT v.content_id, v.author_id, c.created_at, 'reply', v.discussion_id, r.body, t.portal_id
+      SELECT v.content_id, v.author_id, c.owner_id, c.created_at, 'reply', v.discussion_id, r.body, t.portal_id
       FROM visible_replies v JOIN iveki.content c ON c.id = v.content_id
       JOIN iveki.replies r ON r.content_id = v.content_id
       JOIN topics t ON t.id = v.discussion_id
       WHERE v.deleted_at IS NULL AND ($4::uuid IS NULL OR v.author_id = $4)
       UNION ALL
-      SELECT c.id, c.author_id, c.created_at, 'trivia', NULL, NULL, quiz.portal_id
+      SELECT c.id, c.author_id, c.owner_id, c.created_at, 'trivia', NULL, NULL, quiz.portal_id
       FROM iveki.trivia_questions quiz
       JOIN iveki.portals quiz_portal ON quiz_portal.id = quiz.portal_id AND quiz_portal.trivia_enabled
       JOIN iveki.content c ON c.id = quiz.content_id
       WHERE quiz.portal_id = $1 AND ($5::text IS NULL OR $5 = 'trivia')
         AND quiz.seed_key IS NULL AND ${publicContent('c')}
       UNION ALL
-      SELECT c.id, c.author_id, c.created_at, 'article', NULL, NULL, a.origin_portal_id
+      SELECT c.id, c.author_id, c.owner_id, c.created_at, 'article', NULL, NULL, a.origin_portal_id
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
       LEFT JOIN iveki.portals p ON p.id = a.origin_portal_id
@@ -81,7 +81,7 @@ async function listActivity(db, { portalId = null, accountId = null, before, fil
       FROM retained child JOIN page event ON event.kind = 'reply' AND event.id = child.parent_id
       GROUP BY child.parent_id
     )
-    SELECT event.*, t.owner_id, t.parent_article_id, t.wiki_article,
+    SELECT event.*, t.parent_article_id, t.wiki_article,
       COALESCE(topic_document.rich_body, wiki_topic_document.rich_body, reply_document.rich_body) AS rich_body,
       COALESCE(topic_document.citations, wiki_topic_document.citations) AS citations,
       COALESCE(direct_replies.total, 0) AS direct_replies,

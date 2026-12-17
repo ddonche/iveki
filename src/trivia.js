@@ -1,5 +1,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
+import { syncAccountAchievements } from './achievements.js'
+import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
 import { payCivicWork } from './economy.js'
 import { forumTag } from './forum-document.js'
@@ -152,6 +154,8 @@ export function publishTrivia(db, actor, input, { siteOrigin, portal }) {
     const id = await writeTrivia(client, actor, question, { siteOrigin, portal, submissionKey, citations })
     await payCivicWork(client, { accountId: actor.id, contributionId: id, mode: 'trivia', points: triviaPoints,
       memo: 'Trivia question', metadata: { questionId: id, question: question.prompt } })
+    await activateInvitationIfEligible(client, actor.id)
+    await syncAccountAchievements(client, actor.id, { triggers: ['trivia'] })
     return id
   })
 }

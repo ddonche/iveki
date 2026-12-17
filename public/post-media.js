@@ -1,3 +1,5 @@
+import './media-recorder.js'
+import './audio-player.js'
 import { prepareEditorImage, uploadEditorImage } from './image-crop.js'
 import { facebookEmbedText, previewForText, socialPlayerUrl, videoProviderNames } from './links.js'
 
@@ -38,7 +40,8 @@ function initComposer(shell) {
   }
 
   function syncBodyRequired() {
-    body.required = form.hasAttribute('data-trivia-mode') || refs.length === 0
+    body.required = form.hasAttribute('data-trivia-mode') ||
+      !(refs.length || form.elements.namedItem('recordingId')?.value)
   }
 
   function render() {
@@ -143,6 +146,7 @@ function initComposer(shell) {
     updatePreview()
   })
   body.addEventListener('input', updatePreview)
+  form.addEventListener('mediaattachmentchange', syncBodyRequired)
   form.addEventListener('reset', () => queueMicrotask(() => {
     refs = readImages()
     status.textContent = ''
@@ -441,6 +445,73 @@ async function showDraftPreview(draft, href, signal) {
   }
 }
 
+const activeEmbeds = new Map()
+const activeVideos = new Set()
+
+function stopEmbed(player) {
+  const cover = activeEmbeds.get(player)
+  if (!cover) return
+  activeEmbeds.delete(player)
+  playbackObserver.unobserve(player)
+  if (!player.isConnected) return
+  player.src = 'about:blank'
+  player.replaceWith(cover)
+}
+
+function stopOtherPlayback(except = null) {
+  for (const player of [...activeEmbeds.keys()]) {
+    if (player !== except) stopEmbed(player)
+  }
+  for (const video of [...activeVideos]) {
+    if (video === except) continue
+    activeVideos.delete(video)
+    playbackObserver.unobserve(video)
+    if (!video.paused) video.pause()
+  }
+  for (const audio of document.querySelectorAll('audio')) {
+    if (audio !== except && !audio.paused) audio.pause()
+  }
+}
+
+const playbackObserver = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!target.isConnected) {
+      playbackObserver.unobserve(target)
+      activeEmbeds.delete(target)
+      activeVideos.delete(target)
+      continue
+    }
+    const fullscreen = document.fullscreenElement
+    if (fullscreen && (fullscreen === target || fullscreen.contains(target) || target.contains(fullscreen))) continue
+    if (document.pictureInPictureElement === target) continue
+    if (isIntersecting) continue
+    if (activeEmbeds.has(target)) {
+      stopEmbed(target)
+    } else if (activeVideos.has(target) && !target.paused) {
+      target.pause()
+    }
+  }
+}, { threshold: 0.05 })
+
+document.addEventListener('play', event => {
+  const media = event.target
+  if (!(media instanceof HTMLMediaElement) || media.hasAttribute('data-record-camera')) return
+  stopOtherPlayback(media)
+  if (media instanceof HTMLVideoElement) {
+    activeVideos.add(media)
+    playbackObserver.observe(media)
+  }
+}, true)
+
+for (const type of ['pause', 'ended']) {
+  document.addEventListener(type, event => {
+    const media = event.target
+    if (!(media instanceof HTMLVideoElement) || !activeVideos.has(media)) return
+    activeVideos.delete(media)
+    playbackObserver.unobserve(media)
+  }, true)
+}
+
 const previewObserver = new IntersectionObserver(entries => {
   for (const { target, isIntersecting } of entries) {
     if (!isIntersecting) continue
@@ -474,6 +545,18 @@ new MutationObserver(records => {
     for (const node of removedNodes) if (node instanceof Element && !node.isConnected) {
       if (node.matches('[data-link-preview]')) previewObserver.unobserve(node)
       for (const link of node.querySelectorAll('[data-link-preview]')) previewObserver.unobserve(link)
+      for (const player of [...activeEmbeds.keys()]) {
+        if (!player.isConnected) {
+          activeEmbeds.delete(player)
+          playbackObserver.unobserve(player)
+        }
+      }
+      for (const video of [...activeVideos]) {
+        if (!video.isConnected) {
+          activeVideos.delete(video)
+          playbackObserver.unobserve(video)
+        }
+      }
     }
   }
 }).observe(document.body, { childList: true, subtree: true })
@@ -485,6 +568,24 @@ document.addEventListener('load', event => {
 }, true)
 
 document.addEventListener('click', event => {
+  const recording = event.target.closest('[data-play-recording]')
+  if (recording && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault()
+    const frame = recording.closest('[data-recorded-video]')
+    const player = document.createElement('video')
+    player.controls = true
+    player.playsInline = true
+    player.setAttribute('aria-label', 'Video recording')
+    const poster = recording.querySelector('img')?.src
+    if (poster) player.poster = poster
+    player.src = recording.href
+    frame.toggleAttribute('data-recording-playing', true)
+    stopOtherPlayback(player)
+    recording.replaceWith(player)
+    player.focus()
+    player.play().catch(() => {})
+    return
+  }
   const video = event.target.closest('[data-youtube-video], [data-social-video]')
   if (video) {
     const preview = video.closest('[data-video-provider]')
@@ -501,7 +602,10 @@ document.addEventListener('click', event => {
     player.referrerPolicy = 'strict-origin-when-cross-origin'
     player.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
     player.allowFullscreen = true
+    stopOtherPlayback(player)
+    activeEmbeds.set(player, video)
     video.replaceWith(player)
+    playbackObserver.observe(player)
     player.focus()
     return
   }

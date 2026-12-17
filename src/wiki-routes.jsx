@@ -1,20 +1,22 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumTag } from './forum-document.js'
 import { can } from './policy.js'
-import { findPortal } from './portals.js'
+import { findPortal, savePortalWikiGuidelines } from './portals.js'
 import { prepareContentBodies } from './profile-links.js'
 import { articleRevisionAwardStates } from './reputation.js'
 import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social.js'
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
-import { ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiSettings, SubjectPage, categoryPath } from './wiki-views.jsx'
+import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
+import { deletePortalSidebarMenu, findPortalSidebarMenu, formatSidebarMenuChoice, listPortalSidebarMenus, resolveMenuForPortalContext, savePortalSidebarMenu } from './wiki-menus.js'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
 import { listCivicWorkRates } from './economy.js'
+import { publishTrivia, triviaPath, triviaPoints } from './trivia.js'
 import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, quickPlaySuggestions, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { wikiStats } from './wiki-stats.js'
@@ -22,7 +24,27 @@ import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWi
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, getArticleRevision, listArticles, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, publishArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
+import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
+
+const earnedFlashCookie = 'iveki_wiki_earned'
+
+function readEarnedCookie(req, articleId) {
+  const raw = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${earnedFlashCookie}=`))
+  if (!raw) return null
+  try {
+    const data = JSON.parse(decodeURIComponent(raw.slice(earnedFlashCookie.length + 1)))
+    if (data?.articleId !== articleId) return null
+    return {
+      points: Number(data.points) || 0,
+      paidMilli: /^\d+$/.test(String(data.paidMilli ?? '')) ? BigInt(data.paidMilli) : 0n,
+      infobox: Number(data.infobox) || 0,
+      intro: Number(data.intro) || 0,
+      section: Number(data.section) || 0,
+    }
+  } catch {
+    return null
+  }
+}
 
 function revisionNumber(value) {
   return typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null
@@ -80,7 +102,10 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       if (wantsJson) return res.status(403).json({ error: 'You do not have permission to manage these categories.' })
       throw fail(403, 'You do not have permission to manage these categories.')
     }
-    const categories = await wikiCategories(db, portal)
+    const [categories, sidebarMenus] = await Promise.all([
+      wikiCategories(db, portal),
+      portal ? listPortalSidebarMenus(db, portal.id) : [],
+    ])
     const category = req.params.category && categoryAt(categories, req.params.category)
     const title = category ? 'Edit category' : 'Add category'
     const draft = req.method === 'POST' ? req.body ?? {} : undefined
@@ -115,31 +140,46 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         error = failure
       }
     }
-    return wikiPage(res, title, <CategoryForm {...{ portal, categories, category, parent, draft, error }} />, error?.status)
+    return wikiPage(res, title, <CategoryForm {...{ portal, categories, category, parent, sidebarMenus, draft, error }} />, error?.status)
   }
 
   async function directory(req, res) {
     const portal = res.locals.portal && wikiPortal(res.locals.portal)
+    if (req.query.random === '1') {
+      const pick = await randomWikiArticle(db, portal)
+      return res.redirect(302, pick ? wikiArticlePath(pick) : wikiPath(portal?.slug))
+    }
     const local = Boolean(req.params.localCategory)
     const [categories, portalCategories] = await Promise.all([wikiCategories(db), portal ? wikiCategories(db, portal) : []])
     const selected = req.params.localCategory ?? req.params.category
     const active = selected && categoryAt(local ? portalCategories : categories, selected)
     const query = inputText(req.query.q).slice(0, 150)
     const actor = res.locals.actor
+    const catSort = inputText(req.query.catSort) === 'alpha' ? 'alpha' : 'popular'
+    const rawView = inputText(req.query.view)
+    const portalView = ['highlights', 'recent', 'az', 'stubs'].includes(rawView) ? rawView : 'highlights'
     const siteHome = !portal && !active && !query && !req.query.before
-    const [articles, canCreate, canEditCategories, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount, matchingSubjects, maintenanceCounts, wantedInCategory] = await Promise.all([
-      listArticles(db, { portal, category: active, local, query, before: req.query.before }),
+    const portalHome = Boolean(portal && !active && !query && !req.query.before)
+    const categoryIndexMode = Boolean(active && !query && !req.query.before)
+    const [articles, categoryArticles, canCreate, canEditCategories, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount, matchingSubjects, maintenanceCounts, wantedInCategory, showcase, sidebarMenu] = await Promise.all([
+      (portalHome || categoryIndexMode) ? { items: [], before: null } : listArticles(db, { portal, category: active, local, query, before: req.query.before }),
+      categoryIndexMode ? listCategoryArticlesIndex(db, { portal, category: active, local }) : null,
       can(db, actor, 'article.create'),
       canManageCategories(actor, portal),
       !active && !query && !req.query.before && wikiStats(db, portal, origin.origin),
       !portal && !query ? wikiCategoryCounts(db) : null,
-      portal && !query ? wikiCategoryCounts(db, portal) : null,
+      portal ? wikiCategoryCounts(db, portal) : null,
       siteHome ? wikiPortalSummaries(db, actor?.id) : null,
       siteHome ? recentWikiEdits(db) : null,
-      actor && !portal ? countWikiDrafts(db, actor.id) : 0,
+      actor ? countWikiDrafts(db, actor.id) : 0,
       !portal && query ? searchSubjects(db, query) : [],
       wikiMaintenanceCounts(db, portal),
       active && !query && !req.query.before ? listMaintenanceArticles(db, { portal, category: active, local, status: 'wanted' }) : [],
+      portalHome ? portalWikiShowcase(db, portal) : null,
+      portal ? resolveMenuForPortalContext(db, portal, {
+        categoryId: local ? active?.id : null,
+        currentPath: req.path,
+      }) : null,
     ])
     if (!query && !req.query.before) {
       const base = wikiPath(portal?.slug)
@@ -147,9 +187,9 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     }
     return wikiPage(res, active?.name ?? (portal ? `${portalReference(portal.slug)} Wiki` : 'Iveki Wiki'),
       <ArticleDirectory {...{
-        portal, categories, portalCategories, active, local, articles, canCreate, canEditCategories,
+        portal, categories, portalCategories, active, local, articles, categoryArticles, canCreate, canEditCategories,
         query, stats, categoryCounts, portalCategoryCounts, portalWikis, recentEdits, draftCount, matchingSubjects,
-        maintenanceCounts, wantedInCategory,
+        maintenanceCounts, wantedInCategory, showcase, catSort, portalView, sidebarMenu,
       }} showDrafts={Boolean(actor)} />)
   }
 
@@ -192,9 +232,27 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
           const draftId = await saveWikiDraft(db, actor, item, portal, posted, savedDraft)
           return res.redirect(303, wikiDraftPath(draftId))
         }
+        let reward = null
         if (classification) await classifyArticle(db, actor, item.id, posted)
-        else if (item) await editArticle(db, actor, item, posted, origin.origin, portal, savedDraft)
+        else if (item) ({ reward } = await editArticle(db, actor, item, posted, origin.origin, portal, savedDraft))
         const saved = item || await publishArticle(db, actor, portal, posted, origin.origin, savedDraft)
+        if (!item && saved?.reward) reward = saved.reward
+        if (reward && (reward.totalPoints > 0 || reward.totalPaidMilli > 0n)) {
+          res.cookie(earnedFlashCookie, JSON.stringify({
+            articleId: saved.id,
+            points: reward.totalPoints,
+            paidMilli: reward.totalPaidMilli.toString(),
+            infobox: reward.counts?.infobox ?? 0,
+            intro: reward.counts?.intro ?? 0,
+            section: reward.counts?.section ?? 0,
+          }), {
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: origin.protocol === 'https:',
+            path: '/',
+            maxAge: 60 * 1000,
+          })
+        }
         return res.redirect(303, wikiArticlePath(saved))
       } catch (failure) {
         if (!failure.field) throw failure
@@ -214,10 +272,11 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const patternInputs = classification ? [] : draft?.articlePatterns === 'yes'
       ? articlePatternInputs(draft).map(({ slot, input }) => ({ slot, input, box: takeAttachedPattern(remaining, input.infoboxPattern) }))
       : attached.map((box, slot) => ({ box, slot }))
-    const [categories, portalCategories, placement, rawPatterns, initialSubject] = await Promise.all([
+    const [categories, portalCategories, placement, portalMenus, rawPatterns, initialSubject, existingAliases] = await Promise.all([
       wikiCategories(db),
       showPortalCategory ? wikiCategories(db, portal) : [],
-      showPortalCategory && item && portalArticlePlacement(db, portal, item.id),
+      portal && item && portal.id === item.origin_portal_id ? portalArticlePlacement(db, portal, item.id) : null,
+      portal && !classification ? listPortalSidebarMenus(db, portal.id) : [],
       Promise.all(patternInputs.map(async ({ slot, input, box }) => {
         const address = input ? patternAddress(input.infoboxPattern) : box?.pattern
         const pattern = await findEditorPattern(db, address, patternPortalId, box?.pattern)
@@ -241,6 +300,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         }
         return null
       })(),
+      !classification && item ? articleAliases(db, item.id) : [],
     ])
     const patterns = forkSource && !draft
       ? rawPatterns.filter(({ box, pattern }) => !box?.pattern || canUsePattern(pattern, patternPortalId))
@@ -250,13 +310,14 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const localSelection = !item && portalCategories.find(category => category.slug === req.query.portalCategory)
     const selection = !item && preselected ? { category_id: preselected.id } : sourceForPrefill
     const portalCategoryId = placement?.category_id ?? localSelection?.id ?? ''
+    const sidebarMenuChoice = formatSidebarMenuChoice(placement?.sidebar_menu_mode, placement?.sidebar_menu_id)
     const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : forkSource ? 'Fork article' : 'Write article'
     const draftKey = !classification && !savedDraft && (uuidPattern.test(posted?.draftKey ?? '') ? posted.draftKey : randomUUID())
     const draftVersion = posted?.draftVersion ?? savedDraft?.version
     res.locals.forumEditor = !classification
-    return wikiPage(res, title, <ArticleForm {...{ categories, portal, portalCategories, item, forkSource, classification,
+    return wikiPage(res, title, <ArticleForm {...{ categories, portal, portalCategories, portalMenus, sidebarMenuChoice, item, forkSource, classification,
       draft, savedDraft, draftKey, draftVersion, selection, error, patterns, patternPortalSlug, requestedSlug, missingTitle,
-      showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject }} />, error?.status)
+      showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases }} />, error?.status)
   }
 
   async function patternLibrary(req, res, workspace = false) {
@@ -395,7 +456,27 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       if (req.params.revision && !revision) throw fail(404, 'That article revision is unavailable.')
       const address = req.params.id ?? { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }
       const item = await findArticle(db, address, revision)
-      if (!item) return missingArticle(req, res)
+      if (!item) {
+        if (!historyPage && !revision && typeof address === 'object') {
+          const aliasMatches = await findArticlesByAlias(db, address.scope, address.slug)
+          if (aliasMatches.length === 1) {
+            const target = aliasMatches[0]
+            return res.redirect(302, `${wikiArticlePath(target)}?${new URLSearchParams({ redirectedFrom: target.alias_title })}`)
+          }
+          if (aliasMatches.length > 1) {
+            const portal = address.scope ? await findPortal(db, address.scope) : null
+            if (address.scope && !portal?.wiki_enabled) throw fail(404, 'That article is unavailable.')
+            if (portal) useWikiOrigin(res, { portal_slug: portal.slug, portal_wiki_enabled: true })
+            const aliasTitle = aliasMatches[0].alias_title
+            const canCreate = await can(db, res.locals.actor, 'article.create')
+            const base = wikiPath(portal?.slug)
+            const createPath = canCreate ? `${base}/new?${new URLSearchParams({ missing: address.slug, title: aliasTitle })}` : null
+            return wikiPage(res, `${aliasTitle} · Disambiguation`,
+              <AliasDisambiguationPage {...{ aliasTitle, portal, matches: aliasMatches, createPath }} />)
+          }
+        }
+        return missingArticle(req, res)
+      }
       useWikiOrigin(res, item)
       const canonical = wikiArticlePath(item)
       const suffix = historyPage ? '/history' : revision ? `/history/${revision}` : ''
@@ -413,26 +494,42 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       const baseRevisionNumber = revisionView
         ? (compareFrom && compareFrom < item.revision ? compareFrom : item.revision > 1 ? item.revision - 1 : null)
         : null
-      const [canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, contributors, categories, backlinks, discussionCount, previousRevision, revisionAwards] = await Promise.all([
+      const originPortal = await prepareWikiPortal(res)
+      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, discussionCount, previousRevision, revisionAwards, sidebarMenu] = await Promise.all([
         actionable && (await can(db, actor, 'article.edit', { accountId: item.owner_id }) ||
           (item.article_status === 'wanted' && await can(db, actor, 'article.create'))),
         actionable && can(db, actor, taxonomyPrivilege),
         actionable && can(db, actor, subjectCuratePrivilege),
         !historyPage && can(db, actor, 'article.create'),
+        !historyPage && originPortal ? canManageCategories(actor, originPortal) : false,
         !historyPage && item.subject_id ? findSubjectForArticle(db, item.subject_id, item.id) : null,
         !historyPage && req.query.sharedBy ? findPortalShareBanner(db, item.id, req.query.sharedBy) : null,
         !historyPage && articleContributors(db, item),
         !historyPage && articleCategoryPaths(db, item),
+        !historyPage ? articleAliases(db, item.id) : [],
         actionable && articleBacklinks(db, item, req.query.linkedBefore),
         actionable && countWikiDiscussions(db, item.id),
         baseRevisionNumber ? getArticleRevision(db, item.id, baseRevisionNumber) : null,
         articleRevisionAwardStates(db, actor, item.id, history ? history.items.map(entry => entry.revision) : [item.revision]),
+        !historyPage && originPortal ? resolveMenuForPortalContext(db, originPortal, {
+          articleId: item.id,
+          currentArticleSlug: item.slug,
+          currentPath: canonical,
+        }) : null,
         !historyPage && prepareContentBodies(db, [item], origin.origin),
+        actionable && preparePostList ? preparePostList(res, [], { articles: [item] }) : null,
       ])
+      const redirectedFrom = actionable ? inputText(req.query.redirectedFrom).slice(0, 150) : ''
+      const earned = actionable ? readEarnedCookie(req, item.id) : null
+      if (earned) {
+        res.clearCookie(earnedFlashCookie, { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' })
+      }
       const diff = previousRevision ? diffRevisions(previousRevision, item) : null
       if (!historyPage) res.locals.canonicalUrl = new URL(canonical, origin).href
+      const articleReplyTotal = res.locals.replyActions?.activity?.get(item.id)?.total ?? 0
+      const canReplyArticle = Boolean(res.locals.replyActions?.canReply)
       return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
-        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, subject, sharedBy, history, contributors, categories, backlinks, discussionCount, revisionView, previousRevision, diff, revisionAwards }} />)
+        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, discussionCount, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu }} />)
     }
   }
 
@@ -521,10 +618,21 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     return res.redirect(308, path + (query === -1 ? '' : req.originalUrl.slice(query)))
   })
 
-  app.get('/p/:slug/settings/wiki', member, async (_req, res) => {
+  app.get('/p/:slug/settings/wiki', member, async (req, res) => {
     const portal = res.locals.portal
     if (!await canManageCategories(res.locals.actor, portal)) throw fail(403, 'You do not have permission to manage this portal.')
-    return wikiPage(res, 'Wiki settings', <PortalWikiSettings portal={portal} />)
+    return wikiPage(res, 'Wiki settings', <PortalWikiSettings portal={portal} saved={req.query.saved === 'guidelines'} />)
+  })
+  app.post('/p/:slug/settings/wiki/guidelines', member, async (req, res) => {
+    const portal = res.locals.portal
+    if (!await canManageCategories(res.locals.actor, portal)) throw fail(403, 'You do not have permission to manage this portal.')
+    try {
+      await savePortalWikiGuidelines(db, res.locals.actor, portal, req.body?.wikiGuidelines)
+      return res.redirect(303, `/p/${portal.slug}/settings/wiki?saved=guidelines`)
+    } catch (failure) {
+      if (!failure.field) throw failure
+      return wikiPage(res, 'Wiki settings', <PortalWikiSettings portal={portal} draft={req.body?.wikiGuidelines} error={failure} />, failure.status)
+    }
   })
   app.get('/p/:slug/settings/wiki/categories', member, async (req, res) => {
     const portal = res.locals.portal
@@ -538,9 +646,52 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       ? <PortalWikiCategories portal={portal}
           categories={await wikiCategories(db, portal)}
           counts={await portalCategoryDirectCounts(db, portal.id)}
+          menus={await listPortalSidebarMenus(db, portal.id)}
           backfilled={backfilled} />
       : <PortalWikiDisabled portal={portal} wikiPanel="categories" title="Categories" />
     return wikiPage(res, 'Categories', content)
+  })
+
+  app.get('/p/:slug/settings/wiki/menus', member, async (req, res) => {
+    const portal = res.locals.portal
+    if (!await canManageCategories(res.locals.actor, portal)) throw fail(403, 'You do not have permission to manage sidebar menus in this portal.')
+    const saved = inputText(req.query.saved)
+    const content = portal.wiki_enabled
+      ? <PortalWikiMenus portal={portal} menus={await listPortalSidebarMenus(db, portal.id)} saved={saved} />
+      : <PortalWikiDisabled portal={portal} wikiPanel="menus" title="Sidebar menus" />
+    return wikiPage(res, 'Sidebar menus', content)
+  })
+
+  async function portalMenuForm(req, res) {
+    const actor = res.locals.actor
+    const portal = wikiPortal(res.locals.portal)
+    if (!await canManageCategories(actor, portal)) throw fail(403, 'You do not have permission to manage sidebar menus in this portal.')
+    const existing = req.params.menu ? await findPortalSidebarMenu(db, portal.id, req.params.menu) : null
+    if (req.params.menu && !existing) throw fail(404, 'That sidebar menu could not be found.')
+    const draft = req.method === 'POST' ? req.body ?? {} : undefined
+    let error
+    if (draft) {
+      try {
+        await savePortalSidebarMenu(db, actor, portal, existing, draft)
+        return res.redirect(303, `${portalMenuSettingsPath(portal.slug)}?saved=${existing ? 'updated' : 'created'}`)
+      } catch (failure) {
+        if (!failure.field) throw failure
+        error = failure
+      }
+    }
+    const title = existing ? `Edit menu · ${existing.name}` : 'Create sidebar menu'
+    return wikiPage(res, title, <PortalWikiMenuForm {...{ portal, menu: existing, draft, error }} />, error?.status)
+  }
+  app.get(['/p/:slug/settings/wiki/menus/new', '/p/:slug/settings/wiki/menus/:menu/edit'], member, portalMenuForm)
+  app.post(['/p/:slug/settings/wiki/menus/new', '/p/:slug/settings/wiki/menus/:menu/edit'], member, portalMenuForm)
+  app.post('/p/:slug/settings/wiki/menus/:menu/delete', member, async (req, res) => {
+    const actor = res.locals.actor
+    const portal = wikiPortal(res.locals.portal)
+    if (!await canManageCategories(actor, portal)) throw fail(403, 'You do not have permission to manage sidebar menus in this portal.')
+    const existing = await findPortalSidebarMenu(db, portal.id, req.params.menu)
+    if (!existing) throw fail(404, 'That sidebar menu could not be found.')
+    await deletePortalSidebarMenu(db, actor, portal, existing)
+    return res.redirect(303, `${portalMenuSettingsPath(portal.slug)}?saved=deleted`)
   })
 
   async function portalCategoryPatterns(req, res) {
@@ -769,7 +920,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       }
     }
     const portals = await shareablePortals(db, actor, item)
-    return wikiPage(res, `Share ${item.title}`, <ArticleSharePage {...{ item, portals, draft: posted, error }} />, error?.status)
+    return wikiPage(res, `Embed ${item.title}`, <ArticleSharePage {...{ item, portals, draft: posted, error }} />, error?.status)
   }
 
   app.get(`${siteWiki}/:id/share`, member, articleShareView)
@@ -808,7 +959,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         can(db, actor, 'article.create'),
       ])
       res.locals.canonicalUrl = new URL(canonical, origin).href
-      return wikiPage(res, `${tab === 'shares' ? 'Shared in' : 'Forks'} · ${item.title}`,
+      return wikiPage(res, `${tab === 'shares' ? 'Embedded in' : 'Forks'} · ${item.title}`,
         <ArticleNetworkPage {...{ item, tab, shares, forks, actor, canCreate }} />)
     }
   }
@@ -870,7 +1021,11 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const base = wikiContributePath(portal?.slug)
     const isPost = req.method === 'POST'
     const source = isPost ? (req.body ?? {}) : req.query
+    const rawMode = inputText(source.mode).toLowerCase()
+    if (!portal && rawMode === 'invites') return res.redirect(302, '/invitations')
+    if (!portal && rawMode === 'achievements') return res.redirect(302, '/achievements')
     const mode = resolveContributionMode(source.mode)
+    const triviaAvailable = !portal || Boolean(portal.trivia_enabled)
     const rawCategory = inputText(source.category).toLowerCase()
     const rawField = (mode === 'infobox' || mode === 'section') ? inputText(source.field) : ''
     const keepSource = inputText(source.keepSource) === '1'
@@ -878,8 +1033,45 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const pinnedSourceUrl = /^https?:\/\//i.test(rawPinnedSource) ? rawPinnedSource : ''
     let error = null
     let draft = null
+    let triviaKey = null
 
-    if (isPost) {
+    if (mode === 'trivia' && !triviaAvailable) {
+      if (isPost) throw fail(404, 'Trivia is unavailable in this portal.')
+      return res.redirect(302, base)
+    }
+
+    if (isPost && mode === 'trivia') {
+      const posted = req.body ?? {}
+      const key = inputText(posted.submissionKey)
+      triviaKey = uuidPattern.test(key) ? key : randomUUID()
+      try {
+        const questionId = await publishTrivia(db, actor, { ...posted, submissionKey: triviaKey }, { siteOrigin: origin.origin, portal })
+        const { rows: [payoutRow] } = await db.query(
+          `SELECT be.amount_milli
+           FROM iveki.bank_transactions bt
+           JOIN iveki.bank_entries be ON be.transaction_id = bt.id AND be.amount_milli > 0
+           WHERE bt.reference_id = $1 AND bt.kind = 'civic_work'
+           LIMIT 1`,
+          [questionId],
+        )
+        const paidMilli = payoutRow ? BigInt(payoutRow.amount_milli) : 0n
+        const promptPreview = inputText(posted.prompt).slice(0, 120)
+        const params = new URLSearchParams({
+          mode: 'trivia',
+          done: 'submit',
+          pts: String(triviaPoints),
+          doneField: 'Trivia question',
+          doneTitle: promptPreview || 'Trivia question',
+          doneHref: triviaPath(questionId, portal?.slug),
+        })
+        if (paidMilli > 0n) params.set('doneMilli', paidMilli.toString())
+        return res.redirect(303, `${base}?${params}`)
+      } catch (failure) {
+        if (!failure.field && failure.status !== 409) throw failure
+        error = failure
+        draft = posted
+      }
+    } else if (isPost) {
       try {
         const result = await submitContribution(db, actor, req.body ?? {}, origin.origin, { portal })
         const params = new URLSearchParams()
@@ -915,12 +1107,40 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       }
     }
 
+    const feedback = !isPost && req.query.done ? {
+      action: inputText(req.query.done),
+      points: Number(req.query.pts) || 0,
+      paidMilli: /^\d+$/.test(inputText(req.query.doneMilli)) ? BigInt(inputText(req.query.doneMilli)) : 0n,
+      field: inputText(req.query.doneField).slice(0, 80),
+      title: inputText(req.query.doneTitle).slice(0, 150),
+      href: inputText(req.query.doneHref).startsWith('/') ? inputText(req.query.doneHref) : null,
+      diff: inputText(req.query.doneDiff).startsWith('/') ? inputText(req.query.doneDiff) : null,
+    } : null
+
+    if (mode === 'trivia') {
+      const [stats, civicRates, canCreateTrivia, canCreatePost] = await Promise.all([
+        contributorStats(db, actor?.id),
+        listCivicWorkRates(db),
+        actor ? can(db, actor, 'trivia.create') : false,
+        actor ? can(db, actor, 'post.create') : false,
+      ])
+      res.locals.triviaStyles = true
+      res.locals.triviaPortalColors = true
+      return wikiPage(res, portal ? `Quests · ${portalReference(portal.slug)} Wiki` : 'Quests · Iveki',
+        <WikiContributePage {...{
+          actor, portal, mode, stats, feedback, draft, error, civicRates,
+          triviaAvailable,
+          canWriteTrivia: Boolean(actor && canCreateTrivia && canCreatePost),
+          triviaKey: triviaKey ?? randomUUID(),
+        }} />, error?.status ?? 200)
+    }
+
     const [allCategories, categoryOptions, stats, civicRates, quickPlay] = await Promise.all([
       wikiCategories(db, portal),
       contributeCategoryOptions(db, { portal, mode, accountId: actor?.id }),
       contributorStats(db, actor?.id),
       listCivicWorkRates(db),
-      quickPlaySuggestions(db, { portal, accountId: actor?.id }),
+      (!rawCategory && !rawField) ? quickPlaySuggestions(db, { portal, accountId: actor?.id }) : [],
     ])
     const activeCategory = rawCategory ? allCategories.find(cat => cat.slug === rawCategory) ?? null : null
     const local = Boolean(portal)
@@ -936,15 +1156,6 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const activeField = (mode === 'infobox' || mode === 'section') && rawField
       ? (fields.find(entry => entry.label.toLowerCase() === rawField.toLowerCase())?.label ?? rawField)
       : ''
-    const feedback = !isPost && req.query.done ? {
-      action: inputText(req.query.done),
-      points: Number(req.query.pts) || 0,
-      paidMilli: /^\d+$/.test(inputText(req.query.doneMilli)) ? BigInt(inputText(req.query.doneMilli)) : 0n,
-      field: inputText(req.query.doneField).slice(0, 80),
-      title: inputText(req.query.doneTitle).slice(0, 150),
-      href: inputText(req.query.doneHref).startsWith('/') ? inputText(req.query.doneHref) : null,
-      diff: inputText(req.query.doneDiff).startsWith('/') ? inputText(req.query.doneDiff) : null,
-    } : null
 
     if (mode === 'intro' || mode === 'section') {
       res.locals.forumStyles = true
@@ -956,13 +1167,19 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         actor, portal, mode, categories: categoryOptions, activeCategory, fields, activeField,
         task: queue.task, remaining: queue.remaining, skippedCount: queue.skippedCount,
         stats, feedback, draft, error, keepSource, pinnedSourceUrl,
-        civicRates, quickPlay, communityProgress: progress,
+        civicRates, quickPlay, communityProgress: progress, triviaAvailable,
       }} />, error?.status ?? 200)
   }
 
   const questRoutes = [wikiContributePath(), `${siteWiki}/contribute`, '/p/:slug/wiki/contribute', '/p/:slug/quests']
   app.get(questRoutes, contributeView)
   app.post(questRoutes, member, contributeView)
+  app.get(`${siteWiki}/preview/:id`, async (req, res) => {
+    const rev = revisionNumber(req.query.rev)
+    const item = await findArticle(db, req.params.id, rev)
+    if (!item) return res.sendStatus(404)
+    return renderWikiArticlePreview(res, item)
+  })
   app.get([wikiWantedPath(), '/p/:slug/wiki/wanted'], maintenanceList('wanted'))
   app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)

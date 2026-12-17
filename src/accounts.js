@@ -2,6 +2,9 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { randomDefaultAvatar } from './avatars.js'
 import { transaction } from './db.js'
+import { isValidEmail, normalizeEmail } from './email.js'
+import { defaultLocale, normalizeLocale } from './i18n.js'
+import { applyRegistrationGrowth, claimPendingInvitationForAccount } from './invitations.js'
 import { usernamePattern, uuidPattern } from './links.js'
 import { authorizeWrite } from './policy.js'
 import { randomStarterUsername, starterWords } from './starter-names.js'
@@ -132,20 +135,41 @@ export async function register(db, input) {
   const passwordHash = await createPassword(input.password)
   return transaction(db, async client => {
     const accountId = await createAccount(client, profile)
+    await applyRegistrationGrowth(client, { accountId, rawInviteCode: input.inviteCode ?? '' })
     await client.query('INSERT INTO iveki.passwords (account_id, password_hash) VALUES ($1, $2)', [accountId, passwordHash])
     return accountId
   })
 }
 
-export async function accountForIdentity(db, issuer, subject) {
+export async function accountForIdentity(db, issuer, subject, { inviteCode = '', email = '', ignoreInvalidInviteWhenOpen = false } = {}) {
+  const cleanEmail = normalizeEmail(email)
   return transaction(db, async client => {
     // Two callbacks for the same identity must create only one account and profile.
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 22791))', [JSON.stringify([issuer, subject])])
     const { rows: [known] } = await client.query(`
       SELECT account_id FROM iveki.identities WHERE issuer = $1 AND subject = $2`, [issuer, subject])
-    if (known) return known.account_id
+    if (known) {
+      if (isValidEmail(cleanEmail)) {
+        await client.query(
+          'UPDATE iveki.accounts SET email = $2 WHERE id = $1 AND email IS NULL',
+          [known.account_id, cleanEmail],
+        )
+      }
+      if (inviteCode || isValidEmail(cleanEmail)) {
+        await claimPendingInvitationForAccount(client, {
+          accountId: known.account_id,
+          rawInviteCode: inviteCode,
+          email: cleanEmail,
+        })
+      }
+      return known.account_id
+    }
 
     const accountId = await createAccount(client)
+    if (isValidEmail(cleanEmail)) {
+      await client.query('UPDATE iveki.accounts SET email = $2 WHERE id = $1', [accountId, cleanEmail])
+    }
+    await applyRegistrationGrowth(client, { accountId, rawInviteCode: inviteCode, email: cleanEmail, ignoreInvalidWhenOpen: ignoreInvalidInviteWhenOpen })
     await client.query(`
       INSERT INTO iveki.identities (issuer, subject, account_id) VALUES ($1, $2, $3)`, [issuer, subject, accountId])
     return accountId
@@ -199,7 +223,7 @@ export async function closeSession(db, token) {
 export async function sessionAccount(db, token) {
   if (!tokenPattern.test(token ?? '')) return null
   const { rows } = await db.query(`
-    SELECT a.id, u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id
+    SELECT a.id, a.locale, u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id
     FROM iveki.sessions s
     JOIN iveki.accounts a ON a.id = s.account_id
     LEFT JOIN iveki.usernames u ON u.account_id = a.id AND u.is_current
@@ -230,12 +254,20 @@ export async function findProfileLinkNames(db, accountIds) {
   return new Map(rows.map(profile => [profile.account_id, profile]))
 }
 
-const profileTotals = account => `COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = ${account}), 0) AS reputation,
-  (COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = ${account}), 0)
+export const profilePointsSql = account => `(COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = ${account}), 0)
     + COALESCE((SELECT sum(q.points) FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
       WHERE c.author_id = ${account}), 0)
     + COALESCE((SELECT sum(participation_points) FROM iveki.content
-      WHERE author_id = ${account} AND participation_points > 0), 0))::int AS points`
+      WHERE author_id = ${account} AND participation_points > 0), 0)
+    + COALESCE((SELECT sum(signup_reward_points) FROM iveki.invitations
+      WHERE inviter_id = ${account} AND signup_reward_paid_at IS NOT NULL), 0)
+    + COALESCE((SELECT sum(reward_points) FROM iveki.invitations
+      WHERE inviter_id = ${account} AND reward_paid_at IS NOT NULL), 0)
+    + COALESCE((SELECT sum(review_reward_points) FROM iveki.content_flags
+      WHERE resolved_by = ${account} AND review_reward_paid_at IS NOT NULL), 0))::int`
+
+const profileTotals = account => `COALESCE((SELECT sum(amount) FROM iveki.reputation_events WHERE account_id = ${account}), 0) AS reputation,
+  ${profilePointsSql(account)} AS points`
 
 export async function directoryProfiles(db, accountIds) {
   if (!accountIds.length) return new Map()
@@ -246,10 +278,53 @@ export async function directoryProfiles(db, accountIds) {
 
 export async function accountSettings(db, actor) {
   const { rows: [record] } = await db.query(`
-    SELECT EXISTS (SELECT 1 FROM iveki.passwords WHERE account_id = $1) AS has_password,
+    SELECT a.locale, a.email, a.email_notifications_enabled, a.email_notify_replies,
+      a.email_notify_mentions, a.email_notify_follows,
+      EXISTS (SELECT 1 FROM iveki.passwords WHERE account_id = $1) AS has_password,
       ARRAY(SELECT DISTINCT issuer FROM iveki.identities WHERE account_id = $1) AS identity_issuers,
-      ${profileTotals('$1')}`, [actor.id])
+      ${profileTotals('$1')}
+    FROM iveki.accounts a
+    WHERE a.id = $1`, [actor.id])
   return record
+}
+
+export async function updateAccountLocale(db, accountId, rawLocale) {
+  const locale = normalizeLocale(rawLocale) ?? defaultLocale
+  await db.query('UPDATE iveki.accounts SET locale = $2 WHERE id = $1', [accountId, locale])
+  return locale
+}
+
+export async function updateEmailPreferences(db, actor, input = {}) {
+  const email = normalizeEmail(input.email)
+  if (email && !isValidEmail(email)) {
+    throw fail(400, 'Enter a valid email address, or leave it blank to remove it.', 'email')
+  }
+  const enabled = input.emailNotificationsEnabled === 'yes' || input.emailNotificationsEnabled === 'on'
+  const replies = input.emailNotifyReplies === 'yes' || input.emailNotifyReplies === 'on'
+  const mentions = input.emailNotifyMentions === 'yes' || input.emailNotifyMentions === 'on'
+  const follows = input.emailNotifyFollows === 'yes' || input.emailNotifyFollows === 'on'
+  await db.query(
+    `UPDATE iveki.accounts
+     SET email = $2,
+         email_notifications_enabled = $3,
+         email_notify_replies = $4,
+         email_notify_mentions = $5,
+         email_notify_follows = $6
+     WHERE id = $1`,
+    [actor.id, email || null, enabled, replies, mentions, follows],
+  )
+}
+
+export async function unsubscribeEmailByToken(db, rawToken) {
+  const token = inputText(rawToken)
+  if (!token || token.length < 16 || token.length > 128) return false
+  const { rowCount } = await db.query(
+    `UPDATE iveki.accounts
+     SET email_notifications_enabled = false
+     WHERE email_unsubscribe_token = $1`,
+    [token],
+  )
+  return rowCount > 0
 }
 
 export async function changeProfile(db, actor, input) {

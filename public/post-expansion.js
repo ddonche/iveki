@@ -17,7 +17,9 @@ const resize = new ResizeObserver(entries => {
 function expand(preview, open) {
   preview.shell.toggleAttribute('data-text-collapsed', !open)
   preview.button.setAttribute('aria-expanded', String(open))
-  preview.label.textContent = open ? 'Show less' : 'Show more'
+  const more = preview.button.dataset.labelMore || 'Show more'
+  const less = preview.button.dataset.labelLess || 'Show less'
+  preview.label.textContent = open ? less : more
   refresh(preview)
 }
 

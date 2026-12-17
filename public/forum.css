@@ -41,12 +41,7 @@
 .forum-topic-compose .form-card { padding: 0; border: 0; background: transparent; }
 .forum-topic-compose .form-card form { gap: 1rem; }
 .forum-topic-compose .form-actions { justify-content: flex-end; }
-.forum-page .forum-editor-toolbar, .content-dialog .forum-editor-toolbar { background: var(--surface); border-radius: calc(var(--ui-panel-radius) - 1px) calc(var(--ui-panel-radius) - 1px) 0 0; }
-.forum-page .forum-editor [data-forum-editor-ui], .content-dialog [data-forum-editor-ui] { border-radius: var(--ui-panel-radius); background: var(--ui-surface-raised); }
-.forum-page .forum-editor-toolbar button:is(:hover, [aria-pressed="true"]) { background: var(--ui-accent-soft); }
-.forum-page .forum-tag-input { border-radius: var(--ui-control-radius); background: var(--ui-surface-raised); }
 .forum-page .forum-tag-input button { border-radius: var(--ui-control-radius); }
-.forum-page .forum-tag-input input { background: transparent; }
 .forum-page .forum-settings-disclosures details { border-radius: var(--ui-control-radius); background: var(--ui-surface-hover); }
 .forum-page .forum-settings-list li { padding-block: .6rem; }
 .forum-confirmation { max-width: 808px; }

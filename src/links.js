@@ -34,6 +34,7 @@ export function portalActivityPath(slug, { filter, before } = {}) {
 export const portalSettingsPath = slug => portalPath(slug) + '/settings'
 export const portalWikiSettingsPath = slug => portalSettingsPath(slug) + '/wiki'
 export const portalCategorySettingsPath = slug => portalWikiSettingsPath(slug) + '/categories'
+export const portalMenuSettingsPath = slug => portalWikiSettingsPath(slug) + '/menus'
 export const portalPatternSettingsPath = slug => portalWikiSettingsPath(slug) + '/patterns'
 export const portalSeedSettingsPath = slug => portalWikiSettingsPath(slug) + '/seed'
 export const portalTriviaPath = (slug, id) => `${portalPath(slug)}/trivia${id ? '/' + id : ''}`
@@ -138,7 +139,7 @@ export function facebookEmbedUrl(value, width, height) {
   const video = facebookVideo(value)
   if (!video || video.facebook === 'share') return null
   height ??= Math.round(width * (video.facebook === 'reel' ? 16 / 9 : 9 / 16))
-  const params = new URLSearchParams({ href: video.href, show_text: 'false', width: String(width), height: String(height) })
+  const params = new URLSearchParams({ href: video.href, show_text: 'false', autoplay: 'true', width: String(width), height: String(height) })
   return facebookOrigin + '/plugins/video.php?' + params
 }
 
@@ -349,6 +350,7 @@ export function infoboxFactParts({ value, href }, split) {
 
 export function plainWikiExcerpt(text, limit = 300) {
   const cleaned = (text ?? '')
+    .replace(/^Planned article for [^\r\n.]+\.(?:\s*Help grow this wiki by adding an introduction, key details, and references\.)?\s*/iu, '')
     .replace(/\[\[([^[\]|\r\n]*)(?:\|([^[\]\r\n]*))?\]\]/gu, (_raw, target, label) => {
       const alias = label?.trim()
       if (alias) return alias

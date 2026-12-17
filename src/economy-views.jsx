@@ -1,5 +1,6 @@
 import React from 'react'
 import { portalPath, profilePath, wikiContributePath } from './links.js'
+import { useI18n } from './i18n-context.jsx'
 import { Action, Badge, Breadcrumbs, Panel, Pill, Tabs } from './ui.jsx'
 import { CURRENCY_CODE, CURRENCY_NAME, formatMarks, formatMarksInput } from './economy.js'
 
@@ -16,7 +17,7 @@ const banknotes = [
   {
     src: '/assets/inora/one-mark-back.jpg',
     title: 'One Mark — Reverse',
-    caption: 'Scales & Sword within the Laurel Wreath · 1.000 IM',
+    caption: 'Scales & Sword within the Laurel Wreath · ᵻᴍ 1.000 (1.000 IM)',
   },
   {
     src: '/assets/inora/five-marks-front.jpg',
@@ -26,7 +27,7 @@ const banknotes = [
   {
     src: '/assets/inora/five-marks-back.jpg',
     title: 'Five Marks — Reverse',
-    caption: 'The Inoran Bull · 5.000 IM',
+    caption: 'The Inoran Bull · ᵻᴍ 5.000 (5.000 IM)',
   },
 ]
 
@@ -49,16 +50,20 @@ function civicSummaryCopy(entry) {
   if (entry.triviaCount > 0) {
     parts.push(`${count.format(entry.triviaCount)} trivia ${entry.triviaCount === 1 ? 'question' : 'questions'}`)
   }
+  if (entry.inviteCount > 0) {
+    parts.push(`${count.format(entry.inviteCount)} ${entry.inviteCount === 1 ? 'invitation' : 'invitations'}`)
+  }
   return parts.length ? parts.join(' · ') : `${count.format(entry.count)} civic ${entry.count === 1 ? 'task' : 'tasks'}`
 }
 
 function EconomyNav({ active, isSiteAdmin }) {
+  const { t } = useI18n()
   return <Tabs label="Inoran Economy navigation">
-    <a href="/bank" aria-current={active === 'bank' ? 'page' : undefined}>Bank of Inora</a>
-    <a href="/treasury" aria-current={active === 'treasury' ? 'page' : undefined}>National Treasury</a>
-    <a href={wikiContributePath()}>Civic Work</a>
-    <a href={portalPath('republic-of-inora')}>Republic of Inora</a>
-    {isSiteAdmin && <a href="/bank/admin" aria-current={active === 'admin' ? 'page' : undefined}>Monetary Policy</a>}
+    <a href="/bank" aria-current={active === 'bank' ? 'page' : undefined}>{t('economy.bank')}</a>
+    <a href="/treasury" aria-current={active === 'treasury' ? 'page' : undefined}>{t('economy.treasury')}</a>
+    <a href={wikiContributePath()}>{t('economy.civicWork')}</a>
+    <a href={portalPath('republic-of-inora')}>{t('economy.republic')}</a>
+    {isSiteAdmin && <a href="/bank/admin" aria-current={active === 'admin' ? 'page' : undefined}>{t('economy.monetaryPolicy')}</a>}
   </Tabs>
 }
 
@@ -70,11 +75,12 @@ export function BankPage({
   error = null,
   draft = null,
 }) {
+  const { t } = useI18n()
   return <div className="container economy-page">
     <header className="economy-topbar">
       <div>
-        <Breadcrumbs items={[{ label: 'Republic of Inora', href: portalPath('republic-of-inora') }, { label: 'Bank of Inora' }]} />
-        <h1>Bank of Inora</h1>
+        <Breadcrumbs items={[{ label: t('economy.republic'), href: portalPath('republic-of-inora') }, { label: t('economy.bank') }]} />
+        <h1>{t('economy.bank')}</h1>
       </div>
       <EconomyNav active="bank" isSiteAdmin={Boolean(actor?.isSiteAdmin)} />
     </header>
@@ -83,12 +89,12 @@ export function BankPage({
       <img className="bank-hero-art" src="/assets/inora/one-mark-front.jpg" alt="" />
       <div className="bank-hero-scrim" aria-hidden="true" />
       <div className="bank-hero-content">
-        <span className="bank-hero-kicker">Digital Republic of Inora · Hic Stamus</span>
-        <h2>Manage your {CURRENCY_NAME} ({CURRENCY_CODE})</h2>
-        <p>Earn Inoran Marks directly from the National Treasury for civic encyclopedia work, review daily-rolled statements, and transfer Marks to fellow citizens.</p>
+        <span className="bank-hero-kicker">{t('economy.heroKicker')}</span>
+        <h2>{t('economy.guestHeading', { name: CURRENCY_NAME, code: CURRENCY_CODE })}</h2>
+        <p>{t('economy.guestBody')}</p>
         <div className="bank-hero-actions">
-          <Action href="/login" tone="primary">Sign in to your account</Action>
-          <Action href="/treasury">Inspect National Treasury</Action>
+          <Action href="/login" tone="primary">{t('economy.signInAccount')}</Action>
+          <Action href="/treasury">{t('economy.inspectTreasury')}</Action>
         </div>
       </div>
     </Panel> : <>
@@ -98,34 +104,34 @@ export function BankPage({
         <div className="bank-hero-content">
           <div className="bank-hero-top">
             <div>
-              <span className="bank-hero-kicker">Bank of Inora · Personal Deposit Account</span>
+              <span className="bank-hero-kicker">{t('economy.bank')}</span>
               <p className="bank-hero-holder">
                 {actor.display_name}{actor.username ? ` · @${actor.username}` : ''}
               </p>
             </div>
             <div className="bank-hero-actions">
-              <Action href={wikiContributePath()} tone="primary" size="small">Earn Marks</Action>
-              <Action href="/treasury" size="small">Treasury</Action>
-              {actor.isSiteAdmin && <Action href="/bank/admin" size="small">Policy &amp; Review</Action>}
+              <Action href={wikiContributePath()} tone="primary" size="small">{t('economy.earnMarks')}</Action>
+              <Action href="/treasury" size="small">{t('economy.treasury')}</Action>
+              {actor.isSiteAdmin && <Action href="/bank/admin" size="small">{t('economy.monetaryPolicy')}</Action>}
             </div>
           </div>
 
           <div className="bank-hero-balance-row">
             <div>
-              <span className="bank-hero-balance-label">Available Balance</span>
+              <span className="bank-hero-balance-label">{t('economy.availableBalance')}</span>
               <strong className="bank-hero-balance">{formatMarks(overview.balanceMilli)}</strong>
             </div>
             <div className="bank-hero-kpis">
               <div className="bank-hero-kpi">
-                <span>Civic wages</span>
+                <span>{t('economy.civicWages')}</span>
                 <strong>{formatMarks(overview.civicEarnedMilli)}</strong>
               </div>
               <div className="bank-hero-kpi">
-                <span>Transfers in</span>
+                <span>{t('economy.transfersIn')}</span>
                 <strong>{formatMarks(overview.transfersInMilli)}</strong>
               </div>
               <div className="bank-hero-kpi">
-                <span>Transfers sent</span>
+                <span>{t('economy.transfersSent')}</span>
                 <strong>{formatMarks(overview.transfersOutMilli)}</strong>
               </div>
             </div>
@@ -135,7 +141,7 @@ export function BankPage({
 
       {overview.civicPayoutsPaused && (
         <Panel className="economy-alert" role="status">
-          <strong>Civic work payouts are currently paused on this account</strong> pending a Treasury activity review. You can still view your balance and existing ledger entries.
+          <strong>{t('economy.payoutsPausedTitle')}</strong> {t('economy.payoutsPausedBody')}
         </Panel>
       )}
 
@@ -145,38 +151,38 @@ export function BankPage({
       <div className="bank-workspace">
         <aside className="bank-rail">
           <Panel as="section" className="bank-panel" aria-labelledby="bank-transfer-title">
-            <h2 id="bank-transfer-title" className="ui-panel-heading">Transfer Inoran Marks</h2>
+            <h2 id="bank-transfer-title" className="ui-panel-heading">{t('economy.transferTitle')}</h2>
             <form className="bank-transfer-form" method="post" action="/bank/transfer">
               <label className="field">
-                <span>Recipient username</span>
+                <span>{t('economy.recipient')}</span>
                 <input name="recipient" required placeholder="@username"
                   defaultValue={draft?.recipient ?? ''} />
               </label>
               <label className="field">
-                <span>Amount ({CURRENCY_CODE})</span>
+                <span>{t('economy.amount', { code: CURRENCY_CODE })}</span>
                 <input name="amount" required inputMode="decimal" placeholder="0.000"
                   defaultValue={draft?.amount ?? ''} />
               </label>
               <label className="field">
-                <span>Memo <span className="field-message">Optional</span></span>
-                <input name="memo" maxLength={280} placeholder="Thanks for the help…"
+                <span>{t('economy.memo')} <span className="field-message">{t('economy.optional')}</span></span>
+                <input name="memo" maxLength={280} placeholder="…"
                   defaultValue={draft?.memo ?? ''} />
               </label>
-              <Action type="submit" tone="primary">Send Marks</Action>
+              <Action type="submit" tone="primary">{t('economy.sendMarks')}</Action>
             </form>
           </Panel>
 
           <Panel as="section" className="bank-panel" aria-labelledby="bank-rates-title">
             <div className="bank-panel-head">
-              <h2 id="bank-rates-title" className="ui-panel-heading">Civic Work Wages</h2>
-              <a className="bank-panel-link" href={wikiContributePath()}>Contribute →</a>
+              <h2 id="bank-rates-title" className="ui-panel-heading">{t('economy.civicWorkWages')}</h2>
+              <a className="bank-panel-link" href={wikiContributePath()}>{t('economy.contributeLink')}</a>
             </div>
             <ul className="bank-rate-list">
               {overview.rates.map(rate => (
                 <li key={rate.work_type}>
                   <div>
                     <strong>{rate.label}</strong>
-                    {!rate.enabled && <Badge tone="neutral">Paused</Badge>}
+                    {!rate.enabled && <Badge tone="neutral">{t('common.paused')}</Badge>}
                   </div>
                   <span className="bank-rate-amount">{formatMarks(rate.amountMilli)}</span>
                 </li>
@@ -186,8 +192,8 @@ export function BankPage({
 
           <Panel as="section" className="bank-panel" aria-labelledby="bank-notes-title">
             <div className="bank-panel-head">
-              <h2 id="bank-notes-title" className="ui-panel-heading">Official Banknotes</h2>
-              <a className="bank-panel-link" href="/treasury#banknotes">All specimens →</a>
+              <h2 id="bank-notes-title" className="ui-panel-heading">{t('economy.officialBanknotes')}</h2>
+              <a className="bank-panel-link" href="/treasury#banknotes">→</a>
             </div>
             <div className="bank-note-thumbs">
               <a href="/treasury#banknotes" className="bank-note-thumb">
@@ -205,21 +211,19 @@ export function BankPage({
         <Panel as="section" className="bank-statement" aria-labelledby="bank-statement-title">
           <div className="bank-statement-head">
             <div>
-              <h2 id="bank-statement-title" className="ui-panel-heading">Account Statement</h2>
-              <p className="muted">Civic work wages are grouped daily; click any day to inspect individual contributions.</p>
+              <h2 id="bank-statement-title" className="ui-panel-heading">{t('economy.accountStatement')}</h2>
+              <p className="muted">{t('economy.statementSubtitle')}</p>
             </div>
             <div className="bank-statement-filters" role="navigation" aria-label="Statement filter">
-              <a href="/bank" aria-current={filter === 'all' ? 'page' : undefined}>All</a>
-              <a href="/bank?filter=civic" aria-current={filter === 'civic' ? 'page' : undefined}>Civic Work</a>
-              <a href="/bank?filter=transfers" aria-current={filter === 'transfers' ? 'page' : undefined}>Transfers</a>
+              <a href="/bank" aria-current={filter === 'all' ? 'page' : undefined}>{t('economy.all')}</a>
+              <a href="/bank?filter=civic" aria-current={filter === 'civic' ? 'page' : undefined}>{t('economy.civicWork')}</a>
+              <a href="/bank?filter=transfers" aria-current={filter === 'transfers' ? 'page' : undefined}>{t('economy.transfers')}</a>
             </div>
           </div>
 
           {overview.statement.length === 0 ? (
             <div className="bank-statement-empty">
-              <p className="muted">
-                No transactions recorded yet. Complete a quick task in <a href={wikiContributePath()}>Wiki Contributions</a> to earn your first Inoran Marks from the National Treasury.
-              </p>
+              <p className="muted">{t('economy.noTransactions')}</p>
             </div>
           ) : (
             <ul className="bank-ledger-list">
@@ -230,14 +234,14 @@ export function BankPage({
                       <summary>
                         <div className="bank-ledger-main">
                           <div className="bank-ledger-title">
-                            <Pill>Civic Work</Pill>
+                            <Pill>{t('economy.civicWork')}</Pill>
                             <strong>{formatUtcDay(item.day)}</strong>
                           </div>
-                          <span className="bank-ledger-sub muted">{civicSummaryCopy(item)} · click to inspect</span>
+                          <span className="bank-ledger-sub muted">{civicSummaryCopy(item)} · {t('economy.clickToInspect')}</span>
                         </div>
                         <div className="bank-ledger-amounts">
                           <strong className="bank-amount-pos">{formatMarks(item.amountMilli, { signed: true })}</strong>
-                          <span className="muted">Bal {formatMarks(item.balanceAfterMilli)}</span>
+                          <span className="muted">{t('economy.balPrefix')} {formatMarks(item.balanceAfterMilli)}</span>
                         </div>
                       </summary>
                       <ul className="bank-civic-breakdown">
@@ -250,7 +254,7 @@ export function BankPage({
                           </li>
                         ))}
                         {item.count > item.items.length && (
-                          <li className="muted">…and {count.format(item.count - item.items.length)} more civic tasks that day.</li>
+                          <li className="muted">{t('economy.moreTasksThatDay', { count: count.format(item.count - item.items.length) })}</li>
                         )}
                       </ul>
                     </details>
@@ -259,10 +263,10 @@ export function BankPage({
 
                 const positive = item.amountMilli > 0n
                 const badgeText = item.kind === 'clawback'
-                  ? 'Clawback'
+                  ? t('economy.badgeClawback')
                   : item.kind === 'adjustment'
-                    ? 'Adjustment'
-                    : positive ? 'Received' : 'Sent'
+                    ? t('economy.badgeAdjustment')
+                    : positive ? t('economy.badgeReceived') : t('economy.badgeSent')
                 return <li key={item.id} className="bank-ledger-row">
                   <div className="bank-ledger-main">
                     <div className="bank-ledger-title">
@@ -281,7 +285,7 @@ export function BankPage({
                     <strong className={positive ? 'bank-amount-pos' : 'bank-amount-neg'}>
                       {formatMarks(item.amountMilli, { signed: true })}
                     </strong>
-                    <span className="muted">Bal {formatMarks(item.balanceAfterMilli)}</span>
+                    <span className="muted">{t('economy.balPrefix')} {formatMarks(item.balanceAfterMilli)}</span>
                   </div>
                 </li>
               })}
@@ -294,13 +298,14 @@ export function BankPage({
 }
 
 export function TreasuryPage({ actor, data }) {
+  const { t } = useI18n()
   const maxDayMilli = data.dailyOutflows.reduce((max, row) => row.totalMilli > max ? row.totalMilli : max, 1n)
 
   return <div className="container economy-page">
     <header className="economy-topbar">
       <div>
-        <Breadcrumbs items={[{ label: 'Republic of Inora', href: portalPath('republic-of-inora') }, { label: 'National Treasury' }]} />
-        <h1>National Treasury of Inora</h1>
+        <Breadcrumbs items={[{ label: t('economy.republic'), href: portalPath('republic-of-inora') }, { label: t('economy.treasury') }]} />
+        <h1>{t('economy.treasuryTitle')}</h1>
       </div>
       <EconomyNav active="treasury" isSiteAdmin={Boolean(actor?.isSiteAdmin)} />
     </header>
@@ -311,29 +316,29 @@ export function TreasuryPage({ actor, data }) {
       <div className="bank-hero-content">
         <div className="bank-hero-top">
           <div>
-            <span className="bank-hero-kicker">Public Financial Transparency Ledger · Digital Republic of Inora</span>
-            <h2>Monetary Supply &amp; Public Reserves</h2>
+            <span className="bank-hero-kicker">{t('economy.treasuryKicker')}</span>
+            <h2>{t('economy.monetarySupplyHeading')}</h2>
           </div>
           <span className={data.ledgerBalanced ? 'treasury-audit-pill treasury-audit-ok' : 'treasury-audit-pill treasury-audit-err'}>
-            {data.ledgerBalanced ? 'Double-entry ledger balanced ✓' : 'Audit mismatch'}
+            {data.ledgerBalanced ? t('economy.ledgerBalanced') : t('economy.auditMismatch')}
           </span>
         </div>
 
         <div className="treasury-kpi-grid">
           <div className="treasury-kpi">
-            <span>Authorized Supply</span>
+            <span>{t('economy.authorizedSupply')}</span>
             <strong>{formatMarks(data.authorizedSupplyMilli)}</strong>
           </div>
           <div className="treasury-kpi">
-            <span>Treasury Reserves</span>
+            <span>{t('economy.treasuryReserves')}</span>
             <strong>{formatMarks(data.treasuryReservesMilli)}</strong>
           </div>
           <div className="treasury-kpi">
-            <span>In Public Circulation</span>
+            <span>{t('economy.inPublicCirculation')}</span>
             <strong>{formatMarks(data.circulationMilli)}</strong>
           </div>
           <div className="treasury-kpi">
-            <span>Civic Work Disbursed</span>
+            <span>{t('economy.civicWorkDisbursed')}</span>
             <strong>{formatMarks(data.civicPaidMilli)}</strong>
           </div>
         </div>
@@ -343,8 +348,8 @@ export function TreasuryPage({ actor, data }) {
     <div className="treasury-grid">
       <Panel as="section" className="bank-panel" aria-labelledby="treasury-schedule-title">
         <div className="bank-panel-head">
-          <h2 id="treasury-schedule-title" className="ui-panel-heading">Active Civic Work Compensation</h2>
-          <a className="bank-panel-link" href={wikiContributePath()}>Start earning →</a>
+          <h2 id="treasury-schedule-title" className="ui-panel-heading">{t('economy.activeCivicComp')}</h2>
+          <a className="bank-panel-link" href={wikiContributePath()}>{t('economy.startEarning')}</a>
         </div>
         <ul className="bank-rate-list">
           {data.rates.map(rate => (
@@ -354,30 +359,30 @@ export function TreasuryPage({ actor, data }) {
                 <p className="muted bank-rate-desc">{rate.description}</p>
               </div>
               <span className="bank-rate-amount">
-                {rate.enabled ? formatMarks(rate.amountMilli) : 'Paused'}
+                {rate.enabled ? formatMarks(rate.amountMilli) : t('common.paused')}
               </span>
             </li>
           ))}
         </ul>
         <div className="treasury-meta-stats">
-          <div><span>Active citizen holders</span><strong>{count.format(data.activeHolders)}</strong></div>
-          <div><span>Civic tasks paid</span><strong>{count.format(data.civicPayments)}</strong></div>
-          <div><span>Peer transfers</span><strong>{count.format(data.transferCount)} ({formatMarks(data.transferVolumeMilli)})</strong></div>
-          <div><span>Hourly / 24h review flags</span><strong>{formatMarks(data.policy.hourlyFlagMilli)} / {formatMarks(data.policy.dailyFlagMilli)}</strong></div>
+          <div><span>{t('economy.activeCitizenHolders')}</span><strong>{count.format(data.activeHolders)}</strong></div>
+          <div><span>{t('economy.civicTasksPaid')}</span><strong>{count.format(data.civicPayments)}</strong></div>
+          <div><span>{t('economy.peerTransfers')}</span><strong>{count.format(data.transferCount)} ({formatMarks(data.transferVolumeMilli)})</strong></div>
+          <div><span>{t('economy.reviewFlagsThresholds')}</span><strong>{formatMarks(data.policy.hourlyFlagMilli)} / {formatMarks(data.policy.dailyFlagMilli)}</strong></div>
         </div>
       </Panel>
 
       <Panel as="section" className="bank-panel" aria-labelledby="treasury-outflows-title">
-        <h2 id="treasury-outflows-title" className="ui-panel-heading">Daily Civic Disbursements (14d)</h2>
+        <h2 id="treasury-outflows-title" className="ui-panel-heading">{t('economy.dailyDisbursements')}</h2>
         {data.dailyOutflows.length === 0 ? (
-          <p className="muted">No civic work disbursements have been recorded yet.</p>
+          <p className="muted">{t('economy.noDisbursementsYet')}</p>
         ) : (
           <ul className="treasury-outflow-list">
             {data.dailyOutflows.map(row => {
               const valueNum = Number((row.totalMilli * 1000n) / maxDayMilli)
               return <li key={row.day}>
                 <div className="treasury-outflow-row">
-                  <span><strong>{formatUtcDay(row.day)}</strong> · <span className="muted">{count.format(row.payments)} tasks</span></span>
+                  <span><strong>{formatUtcDay(row.day)}</strong> · <span className="muted">{t('economy.tasksCount', { count: count.format(row.payments) })}</span></span>
                   <span className="bank-rate-amount">{formatMarks(row.totalMilli)}</span>
                 </div>
                 <progress className="treasury-progress" max={1000} value={Math.max(15, valueNum)} aria-hidden="true" />
@@ -391,10 +396,10 @@ export function TreasuryPage({ actor, data }) {
     <Panel as="section" id="banknotes" className="bank-panel treasury-gallery-panel" aria-labelledby="treasury-notes-title">
       <div className="bank-panel-head">
         <div>
-          <h2 id="treasury-notes-title" className="ui-panel-heading">Official Banknotes of the Digital Republic of Inora</h2>
-          <p className="muted">Series 2025 design specimens · Denominated in Inoran Marks (1.000 IM = 1,000 thousandths).</p>
+          <h2 id="treasury-notes-title" className="ui-panel-heading">{t('economy.banknotesHeading')}</h2>
+          <p className="muted">{t('economy.banknotesSubtitle')}</p>
         </div>
-        <Action href="/bank" size="small">Open Bank of Inora</Action>
+        <Action href="/bank" size="small">{t('economy.openBank')}</Action>
       </div>
       <div className="treasury-banknote-grid">
         {banknotes.map(note => (
@@ -412,14 +417,15 @@ export function TreasuryPage({ actor, data }) {
 }
 
 export function EconomyAdminPage({ actor, data, flags = [], notice = null, error = null }) {
+  const { t } = useI18n()
   return <div className="container economy-page">
     <header className="economy-topbar">
       <div>
         <Breadcrumbs items={[
-          { label: 'Bank of Inora', href: '/bank' },
-          { label: 'Monetary Policy & Review' },
+          { label: t('economy.bank'), href: '/bank' },
+          { label: t('economy.adminCrumb') },
         ]} />
-        <h1>Monetary Policy &amp; Treasury Oversight</h1>
+        <h1>{t('economy.adminTitle')}</h1>
       </div>
       <EconomyNav active="admin" isSiteAdmin={Boolean(actor?.isSiteAdmin)} />
     </header>
@@ -429,7 +435,7 @@ export function EconomyAdminPage({ actor, data, flags = [], notice = null, error
 
     <div className="treasury-grid">
       <Panel as="section" className="bank-panel" aria-labelledby="policy-rates-title">
-        <h2 id="policy-rates-title" className="ui-panel-heading">Civic Work Compensation &amp; Flag Thresholds</h2>
+        <h2 id="policy-rates-title" className="ui-panel-heading">{t('economy.adminRatesHeading')}</h2>
         <form className="economy-policy-form" method="post" action="/bank/admin/policy">
           {data.rates.map(rate => (
             <div key={rate.work_type} className="economy-policy-row">
@@ -440,32 +446,32 @@ export function EconomyAdminPage({ actor, data, flags = [], notice = null, error
               </label>
               <label className="economy-policy-toggle">
                 <input type="checkbox" name={`enabled_${rate.work_type}`} value="yes" defaultChecked={rate.enabled} />
-                <span>Enabled</span>
+                <span>{t('common.enabled')}</span>
               </label>
             </div>
           ))}
 
           <div className="economy-policy-thresholds">
             <label className="field">
-              <span>1-hour review flag threshold ({CURRENCY_CODE})</span>
+              <span>{t('economy.hourlyThreshold', { code: CURRENCY_CODE })}</span>
               <input name="hourlyFlag" inputMode="decimal" required defaultValue={formatMarksInput(data.policy.hourlyFlagMilli)} />
             </label>
             <label className="field">
-              <span>24-hour review flag threshold ({CURRENCY_CODE})</span>
+              <span>{t('economy.dailyThreshold', { code: CURRENCY_CODE })}</span>
               <input name="dailyFlag" inputMode="decimal" required defaultValue={formatMarksInput(data.policy.dailyFlagMilli)} />
             </label>
           </div>
 
-          <Action type="submit" tone="primary">Save monetary policy</Action>
+          <Action type="submit" tone="primary">{t('economy.savePolicy')}</Action>
         </form>
       </Panel>
 
       <Panel as="section" className="bank-panel" aria-labelledby="policy-flags-title">
         <h2 id="policy-flags-title" className="ui-panel-heading">
-          Activity Review Flags ({count.format(data.openFlags)} open)
+          {t('economy.activityFlagsHeading', { count: count.format(data.openFlags) })}
         </h2>
         {flags.length === 0 ? (
-          <p className="muted">No accounts have triggered civic work velocity thresholds.</p>
+          <p className="muted">{t('economy.noFlags')}</p>
         ) : (
           <ul className="economy-flag-list">
             {flags.map(flag => (
@@ -477,25 +483,25 @@ export function EconomyAdminPage({ actor, data, flags = [], notice = null, error
                         ? <a href={profilePath(flag.username)}>{flag.display_name} (@{flag.username})</a>
                         : flag.display_name}
                     </strong>
-                    <span className="muted"> · Balance {formatMarks(flag.balanceMilli)}</span>
+                    <span className="muted"> · {t('economy.balanceLabel', { amount: formatMarks(flag.balanceMilli) })}</span>
                   </div>
                   <div className="economy-flag-badges">
                     <Badge tone={flag.status === 'open' ? 'attention' : 'neutral'}>{flag.status}</Badge>
-                    {flag.civic_payouts_paused && <Badge tone="attention">Payouts paused</Badge>}
+                    {flag.civic_payouts_paused && <Badge tone="attention">{t('economy.payoutsPausedBadge')}</Badge>}
                   </div>
                 </div>
                 <p className="economy-flag-reason">{flag.reason}</p>
-                {flag.resolution_note && <p className="muted economy-flag-note">Note: {flag.resolution_note}</p>}
+                {flag.resolution_note && <p className="muted economy-flag-note">{flag.resolution_note}</p>}
 
                 <form className="economy-flag-actions" method="post" action={`/bank/admin/flags/${flag.id}`}>
-                  <input name="note" maxLength={500} placeholder="Optional review note…" />
-                  <input name="clawbackAmount" inputMode="decimal" placeholder="Clawback IM (optional)" />
+                  <input name="note" maxLength={500} placeholder={t('economy.reviewNotePlaceholder')} />
+                  <input name="clawbackAmount" inputMode="decimal" placeholder={t('economy.clawbackPlaceholder')} />
                   <div className="economy-flag-buttons">
-                    {flag.status === 'open' && <Action type="submit" name="decision" value="clear" size="small">Clear</Action>}
+                    {flag.status === 'open' && <Action type="submit" name="decision" value="clear" size="small">{t('common.clear')}</Action>}
                     {flag.civic_payouts_paused
-                      ? <Action type="submit" name="decision" value="resume" size="small">Resume payouts</Action>
-                      : <Action type="submit" name="decision" value="pause" size="small">Pause payouts</Action>}
-                    <Action type="submit" name="decision" value="clawback" size="small" tone="danger">Clawback &amp; pause</Action>
+                      ? <Action type="submit" name="decision" value="resume" size="small">{t('economy.resumePayouts')}</Action>
+                      : <Action type="submit" name="decision" value="pause" size="small">{t('economy.pausePayouts')}</Action>}
+                    <Action type="submit" name="decision" value="clawback" size="small" tone="danger">{t('economy.clawbackAndPause')}</Action>
                   </div>
                 </form>
               </li>

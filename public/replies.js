@@ -180,7 +180,10 @@ function updateReplyVisibility(panel) {
       const marker = reply.previousElementSibling
       marker.hidden = !reachable
       marker.querySelector('button').setAttribute('aria-expanded', String(open))
-      marker.querySelector('[data-continuation-label]').textContent = open ? 'Hide continuation' : 'Continue thread'
+      const btn = marker.querySelector('button')
+      marker.querySelector('[data-continuation-label]').textContent = open
+        ? (btn?.dataset.labelHide || 'Hide continuation')
+        : (btn?.dataset.labelContinue || 'Continue thread')
     }
     reply.hidden = !reachable || (isContinuation && !open)
     if (!reply.hidden) {
@@ -317,19 +320,21 @@ async function showReplyParent(panel, link) {
   back.type = 'button'
   back.className = 'reply-action reply-return'
   back.dataset.returnToReply = ''
-  back.textContent = 'Back to reply'
-  parent.querySelector('.reply-actions').append(back)
+  back.textContent = link.dataset.labelBack || 'Back to reply'
+  const menu = parent.querySelector('.discussion-options')
+  menu.querySelector('.content-options-panel').append(back)
+  menu.open = false
   focusReply(parent)
-  back.focus({ preventScroll: true })
   back.addEventListener('click', async () => {
     const loaded = panel.querySelector(`#${source.id}`)
     const reply = loaded ?? await openReplySection(panel, sourceFocus, sourceUrl, {
       target: source.id.slice('reply-'.length), state: sourceState,
     })
     if (!reply) return
+    menu.open = false
     back.remove()
     if (loaded) focusReply(reply)
-    const returnLink = link.matches('.reply-parent-reminder') ? '.reply-parent-reminder:not([hidden])' : '.reply-parent-link'
+    const returnLink = link.matches('.reply-parent-reminder') ? '.reply-parent-reminder:not([hidden])' : '.discussion-options > summary'
     reply.querySelector(returnLink)?.focus({ preventScroll: true })
   })
 }
@@ -374,7 +379,7 @@ function updateReplyRow(row, next) {
     return
   }
   for (const selector of ['.post-body', '.reply-context', '.reply-parent-reminder', '.reply-parent-link', '[data-direct-reply-count]', '[data-reply-answer]',
-    '[data-interaction-type="like"]', '[data-interaction-type="award"]', '[data-interaction-type="bookmark"]']) {
+    '[data-interaction-type="like"]', '[data-interaction-type="award"]', '.notebook-save-trigger']) {
     const current = row.querySelector(selector)
     const replacement = next.querySelector(selector)
     if (!current || !replacement) continue
@@ -439,11 +444,16 @@ async function refreshThread(panel, order = '', focus, expansion) {
     const reply = document.getElementById(`reply-${preview.dataset.portalReply}`)
     if (!reply || !panel.contains(reply)) continue
     const count = reply.querySelector('[data-direct-reply-count]')
-    if (count) preview.querySelector('[data-portal-reply-count]').textContent = count.textContent
+    if (count) preview.querySelector('[data-portal-reply-count]').textContent = count.dataset.directReplyCount
   }
   const total = Number(next.dataset.replyCount)
   const trigger = threadTrigger(panel, '[data-open-replies]')
-  if (trigger) trigger.textContent = `${total} ${total === 1 ? 'reply' : 'replies'}`
+  if (trigger) {
+    const label = `${total} ${total === 1 ? 'reply' : 'replies'}`
+    trigger.querySelector('[data-reply-count]').textContent = total
+    trigger.querySelector('[data-reply-count-label]').textContent = label
+    trigger.title = label
+  }
   const card = trigger?.closest('article')
   const oldStack = card?.querySelector('[data-discussion-participant-stack]')
   const newStack = template.content.querySelector('[data-discussion-participants]')?.content.firstElementChild
@@ -520,17 +530,27 @@ function closeComposer(form, panel) {
 }
 
 document.addEventListener('click', event => {
+  for (const menu of document.querySelectorAll('.content-options[open]')) {
+    if (!menu.contains(event.target)) menu.open = false
+  }
   const plainClick = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
   const showParent = event.target.closest('a.reply-parent-link, a.reply-parent-reminder')
   if (showParent && plainClick) {
     event.preventDefault()
     clearThreadFocus()
+    const menu = showParent.closest('.discussion-options')
+    if (menu) menu.open = false
     showReplyParent(showParent.closest('[data-replies-url]'), showParent)
     return
   }
   if (parentJump && !event.target.closest('[data-reply-parent-highlight]')) clearParentHighlight()
   const focus = event.target.closest('button[data-thread-focus]')
   if (focus) {
+    const menu = focus.closest('.discussion-options')
+    if (menu) {
+      menu.open = false
+      menu.querySelector('summary').focus({ preventScroll: true })
+    }
     toggleThreadFocus(focus)
     return
   }
@@ -538,7 +558,7 @@ document.addEventListener('click', event => {
   if (clear) {
     const panel = clear.closest('[data-replies-url]')
     clearThreadFocus()
-    threadTrigger(panel, '[data-thread-focus]')?.focus({ preventScroll: true })
+    threadTrigger(panel, '[data-thread-focus]')?.closest('.discussion-options').querySelector('summary').focus({ preventScroll: true })
     return
   }
   if (activeThreadFocus) {
@@ -684,9 +704,8 @@ async function submitInteraction(form) {
         const share = control.closest('.share-post')
         share.dataset.reposted = String(active)
         const total = share.querySelector('[data-repost-count]')
-        total.textContent = count
-        total.hidden = !count
-        toggle.textContent = active ? 'Undo repost' : 'Repost'
+        if (total) total.textContent = count
+        toggle.querySelector('[data-repost-label]').textContent = active ? 'Undo repost' : 'Repost'
         share.open = false
         share.querySelector('summary').focus({ preventScroll: true })
         updateRepostCard(share, active)
@@ -822,7 +841,7 @@ if (contentDialog) {
           history.replaceState(null, '', url)
         }
         const updated = document.getElementById(source.id)
-        opener = updated?.querySelector('.content-options summary') ?? updated ?? threadTrigger(panel, '[data-open-replies]')
+        opener = updated?.querySelector('.content-options-header summary') ?? updated ?? threadTrigger(panel, '[data-open-replies]')
       } else if (source.hasAttribute('data-forum-topic')) {
         location.reload()
       } else if (operation === 'delete') {
@@ -954,6 +973,51 @@ document.addEventListener('submit', async event => {
     await submitFollow(form)
     return
   }
+  if (form.matches('[data-quick-reply-form]')) {
+    event.preventDefault()
+    const input = form.querySelector('input[name="body"]')
+    const button = form.querySelector('button[type="submit"]')
+    const status = form.querySelector('[data-quick-reply-status]')
+    const panelId = form.dataset.quickReplyPanel
+    const panel = panelId ? document.getElementById(panelId) : null
+    const text = input?.value?.trim() || ''
+    if (!text) return
+    if (input) input.readOnly = true
+    if (button) button.disabled = true
+    if (status) status.textContent = ''
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body: new URLSearchParams(new FormData(form)),
+        redirect: 'error',
+      })
+      if (response.status === 400) {
+        if (status) status.textContent = (await response.json()).message
+        input?.focus()
+        return
+      }
+      if (response.status === 401 || response.status === 403) {
+        if (status) status.textContent = response.status === 401 ? 'Sign in again to post your reply.' : 'You can’t post a reply right now.'
+        return
+      }
+      if (!response.ok) throw new Error('Unable to post reply')
+      const { id } = await response.json()
+      form.reset()
+      if (panel) {
+        panel.hidden = false
+        await refreshThread(panel)
+        const reply = document.getElementById(`reply-${id}`)
+        if (reply) focusReply(reply)
+      }
+    } catch {
+      if (status) status.textContent = 'Couldn’t post your reply. Try again.'
+    } finally {
+      if (input) input.readOnly = false
+      if (button) button.disabled = false
+    }
+    return
+  }
   if (!form.matches('.reply-form, .reply-sort')) return
   const panel = form.closest('[data-replies-url]')
   if (!panel) return
@@ -1028,4 +1092,12 @@ document.addEventListener('click', event => {
   const target = document.getElementById(targetId)
   const drawer = target?.closest('details[data-content-sources]')
   if (drawer && !drawer.open) drawer.open = true
+})
+
+document.addEventListener('keydown', event => {
+  const menu = event.target.closest('.content-options[open]')
+  if (event.key !== 'Escape' || !menu) return
+  event.preventDefault()
+  menu.open = false
+  menu.querySelector('summary').focus()
 })

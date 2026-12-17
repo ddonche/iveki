@@ -4,18 +4,21 @@ import { discussionLinkPreview, normalizeFacebookVideoDocument } from './forum-d
 import { attachForumImages } from './media.js'
 import { publicContent, reachableReplies } from './policy.js'
 
-const noMedia = { images: [], captionless: false, hide_preview: false }
+const noMedia = { images: [], recording_id: null, captionless: false, hide_preview: false }
 
 export async function loadPostMedia(db, items) {
   if (!items.length) return
-  const { rows } = await db.query('SELECT * FROM iveki.post_media WHERE content_id = ANY($1::uuid[])', [items.map(item => item.id)])
+  const { rows } = await db.query(`SELECT m.*, split_part(r.mime, '/', 1) AS recording_kind,
+      r.poster_id IS NOT NULL AS has_poster, r.audio_peaks, r.audio_duration_ms
+    FROM iveki.post_media m LEFT JOIN iveki.media_recordings r ON r.id = m.recording_id
+    WHERE m.content_id = ANY($1::uuid[])`, [items.map(item => item.id)])
   const byId = new Map(rows.map(row => [row.content_id, row]))
   for (const item of items) item.postMedia = byId.get(item.id)
 }
 
-export function readPostMedia(input, existing = noMedia) {
+export function readPostMedia(input, existing = noMedia, { recordingOnly = false } = {}) {
   let images = existing.images
-  if (input.images !== undefined) {
+  if (!recordingOnly && input.images !== undefined) {
     let refs
     try { refs = typeof input.images === 'string' && input.images.length <= 4096 ? JSON.parse(input.images) : null } catch { /* Invalid attachment list. */ }
     if (!Array.isArray(refs) || refs.length > 4 || refs.some(ref => typeof ref?.id !== 'string' || !uuidPattern.test(ref.id) ||
@@ -25,47 +28,71 @@ export function readPostMedia(input, existing = noMedia) {
     images = refs.map(({ id, alt }) => ({ id: id.toLowerCase(), alt: alt.trim() }))
     if (new Set(images.map(image => image.id)).size !== images.length) throw fail(400, 'Choose each image once.', 'body')
   }
-  return { images, captionless: images.length > 0 && !inputText(input.body),
-    hide_preview: input.hidePreview === undefined ? existing.hide_preview : input.hidePreview === '1' }
+  const recording = input.recordingId ?? input.audioRecording
+  if (recording !== undefined && recording !== '' && (typeof recording !== 'string' || !uuidPattern.test(recording))) {
+    throw fail(400, 'That recording is unavailable. Record it again or remove it.', 'body')
+  }
+  const recording_id = recording === undefined ? existing.recording_id : recording.toLowerCase() || null
+  return { images, recording_id, captionless: (images.length > 0 || Boolean(recording_id)) && !inputText(input.body),
+    hide_preview: recordingOnly || input.hidePreview === undefined ? existing.hide_preview : input.hidePreview === '1' }
 }
 
 export async function savePostMedia(client, accountId, contentId, media, existing) {
-  if (!existing && !media.images.length && !media.hide_preview) return false
+  if (!existing && !media.images.length && !media.recording_id && !media.hide_preview) return false
   if (existing && JSON.stringify(existing.images) === JSON.stringify(media.images) &&
-    existing.captionless === media.captionless && existing.hide_preview === media.hide_preview) return false
+    existing.recording_id === media.recording_id && existing.captionless === media.captionless && existing.hide_preview === media.hide_preview) return false
   if (media.images.length || existing?.images.length) {
     await attachForumImages(client, accountId, contentId, media.images.map(image => image.id))
   }
-  if (!media.images.length && !media.hide_preview) {
+  if (media.recording_id && media.recording_id !== existing?.recording_id) {
+    const { rowCount } = await client.query('SELECT id FROM iveki.media_recordings WHERE id = $1 AND uploader_id = $2 FOR UPDATE',
+      [media.recording_id, accountId])
+    const attached = rowCount && await client.query('SELECT 1 FROM iveki.post_media WHERE recording_id = $1', [media.recording_id])
+    if (!rowCount || attached.rowCount) throw fail(400, 'That recording is unavailable. Record it again or remove it.', 'body')
+  }
+  if (!media.images.length && !media.recording_id && !media.hide_preview) {
     await client.query('DELETE FROM iveki.post_media WHERE content_id = $1', [contentId])
   } else {
-    await client.query(`INSERT INTO iveki.post_media (content_id, images, captionless, hide_preview) VALUES ($1, $2, $3, $4)
-      ON CONFLICT (content_id) DO UPDATE SET images = excluded.images, captionless = excluded.captionless, hide_preview = excluded.hide_preview`,
-    [contentId, JSON.stringify(media.images), media.captionless, media.hide_preview])
+    await client.query(`INSERT INTO iveki.post_media (content_id, images, captionless, hide_preview, recording_id) VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (content_id) DO UPDATE SET images = excluded.images, captionless = excluded.captionless,
+        hide_preview = excluded.hide_preview, recording_id = excluded.recording_id`,
+    [contentId, JSON.stringify(media.images), media.captionless, media.hide_preview, media.recording_id])
   }
   return true
 }
 
-export async function publicLinkPreview(db, id, siteOrigin) {
+export async function publicLinkPreview(db, id, siteOrigin, actorId = null) {
   if (!uuidPattern.test(id)) return null
   const { rows: [item] } = await db.query(`WITH RECURSIVE ${reachableReplies('SELECT $1::uuid')}
-    SELECT COALESCE(p.body, t.body, r.body) AS body,
-      COALESCE(p.rich_body, t.rich_body, r.rich_body) AS rich_body, quiz.video_url
+    SELECT COALESCE(p.body, t.body, r.body, cl.body) AS body,
+      COALESCE(p.rich_body, t.rich_body, r.rich_body, cl.rich_body) AS rich_body, quiz.video_url
     FROM iveki.content c
     LEFT JOIN iveki.posts p ON p.content_id = c.id
     LEFT JOIN iveki.forum_topics t ON t.content_id = c.id
+    LEFT JOIN iveki.course_lessons cl ON cl.content_id = c.id
     LEFT JOIN iveki.trivia_questions quiz ON quiz.content_id = c.id
     LEFT JOIN iveki.replies r ON r.content_id = c.id
     LEFT JOIN iveki.content root ON root.id = r.discussion_id
     LEFT JOIN iveki.post_media media ON media.content_id = c.id
     WHERE c.id = $1 AND ${publicContent('c')} AND NOT COALESCE(media.hide_preview, false)
-      AND (c.kind IN ('post', 'topic') OR c.id IN (SELECT reply_id FROM reachable_replies))
+      AND (c.kind IN ('post', 'topic', 'course_lesson') OR c.id IN (SELECT reply_id FROM reachable_replies))
       AND NOT EXISTS (
         SELECT 1 FROM iveki.wiki_articles a JOIN iveki.portals portal ON portal.id = a.origin_portal_id
         WHERE a.content_id = COALESCE(c.parent_article_id, root.parent_article_id) AND NOT portal.wiki_enabled
       )`, [id])
-  if (!item) return null
-  if (item.video_url) return socialVideo(item.video_url)
-  const document = item.rich_body && item.body?.includes('<') ? normalizeFacebookVideoDocument(item.rich_body) : item.rich_body
-  return discussionLinkPreview(item.body, document, siteOrigin)
+  if (item) {
+    if (item.video_url) return socialVideo(item.video_url)
+    const document = item.rich_body && item.body?.includes('<') ? normalizeFacebookVideoDocument(item.rich_body) : item.rich_body
+    return discussionLinkPreview(item.body, document, siteOrigin)
+  }
+  const { rows: [nbItem] } = await db.query(
+    `SELECT i.target_url, i.note
+     FROM iveki.notebook_items i
+     JOIN iveki.notebooks n ON n.id = i.notebook_id
+     WHERE i.id = $1 AND (n.visibility = 'public' OR n.owner_id = $2::uuid)`,
+    [id, actorId ?? null],
+  )
+  if (!nbItem) return null
+  const combined = [nbItem.target_url, nbItem.note].filter(Boolean).join('\n')
+  return discussionLinkPreview(combined, null, siteOrigin)
 }
