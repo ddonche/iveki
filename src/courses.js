@@ -1278,15 +1278,19 @@ export function createCourse(db, actor, input = {}) {
     const title = inputText(input.title).slice(0, 140)
     if (title.length < 2) throw fail(400, 'Enter a course title (at least 2 characters).', 'title')
     const subtitle = inputText(input.subtitle).slice(0, 240)
-    const description = inputText(input.description).slice(0, 2000)
+    const richDescription = await readCourseRichField(client, actor, input, 'description', null)
+    const description = richDescription ? richDescription.body.slice(0, 2000) : inputText(input.description).slice(0, 2000)
     const accent = normalizeAccent(input.accent, input.customAccent)
     const visibility = inputText(input.visibility) === 'unlisted' ? 'unlisted' : 'public'
     const coverImageId = await resolveCoverImageId(client, actor.id, input.coverImageId, null)
     const tags = forumTags(input)
     const level = normalizeCourseLevel(input.level)
     const language = normalizeCourseLanguage(input.language)
-    const learnItems = courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' })
-    const requirements = courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' })
+    const richLearn = await readCourseRichField(client, actor, input, 'learnItems', null)
+    const learnItems = richLearn?.document ? [] : courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' })
+    const richRequirements = await readCourseRichField(client, actor, input, 'requirements', null)
+    const requirements = richRequirements?.document ? [] : courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' })
+    const json = written => written?.document ? JSON.stringify(written.document) : null
 
     const preferred = normalizeCourseSlug(title)
     let slug = preferred
@@ -1294,12 +1298,14 @@ export function createCourse(db, actor, input = {}) {
     for (let copy = 2; ; copy++) {
       const res = await client.query(
         `INSERT INTO iveki.courses (owner_id, slug, title, subtitle, description, cover_image_id, accent, status, visibility,
-                                    tags, level, language, learn_items, requirements)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, $9, $10, $11, $12, $13)
+                                    tags, level, language, learn_items, requirements,
+                                    rich_description, rich_learn, rich_requirements)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16::jsonb)
          ON CONFLICT (slug) DO NOTHING
          RETURNING *`,
         [actor.id, slug, title, subtitle, description, coverImageId, accent, visibility,
-          tags, level, language, learnItems, requirements],
+          tags, level, language, learnItems, requirements,
+          json(richDescription), json(richLearn), json(richRequirements)],
       )
       if (res.rowCount) {
         course = res.rows[0]

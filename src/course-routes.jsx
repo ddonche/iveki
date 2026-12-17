@@ -148,6 +148,8 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
   })
 
   app.get('/courses/new', member, async (req, res) => {
+    res.locals.forumEditor = true
+    res.locals.forumStyles = true
     return page(res, 'Create a course', res.locals.actor, <CourseCreatePage />)
   })
 
@@ -157,6 +159,8 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
       const course = await createCourse(db, actor, req.body ?? {})
       return res.redirect(303, `${coursePath(course.slug)}/edit?notice=created`)
     } catch (error) {
+      res.locals.forumEditor = true
+      res.locals.forumStyles = true
       return page(res, 'Create a course', actor,
         <CourseCreatePage error={error.message} values={req.body ?? {}} />, error.status ?? 400)
     }

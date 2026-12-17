@@ -198,4 +198,16 @@ test('Course page: tag breadcrumb, portal and user credit, learn list, durations
   const empty = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })
   assert.equal((await req(`/courses/${slug}/edit`, { cookie: teacher.cookie, form: { title: 'Guitar 101', learnItemsRich: empty } })).status, 303)
   assert.equal((await db.query('SELECT rich_learn FROM iveki.courses WHERE slug = $1', [slug])).rows[0].rich_learn, null)
+
+  // Creating a course with the rich editor fields.
+  const newDoc = text => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+  const made = await req('/courses/new', {
+    cookie: teacher.cookie,
+    form: { title: 'Rich Start', descriptionRich: newDoc('Created rich about'), learnItemsRich: newDoc('Created rich learn') },
+  })
+  assert.equal(made.status, 303)
+  const { rows: [madeRow] } = await db.query("SELECT description, rich_description, rich_learn FROM iveki.courses WHERE title = 'Rich Start'")
+  assert.equal(madeRow.description, 'Created rich about')
+  assert.equal(madeRow.rich_description.content[0].content[0].text, 'Created rich about')
+  assert.equal(madeRow.rich_learn.content[0].content[0].text, 'Created rich learn')
 })

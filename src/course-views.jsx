@@ -965,10 +965,12 @@ function CourseListingFields({ values = {} }) {
     <SelectField label={t('courses.fieldLanguage')} name="language" defaultValue={values.language || 'en'}>
       {contentLanguages.map(item => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
     </SelectField>
-    <TextAreaField label={t('courses.fieldLearn')} name="learnItems" rows={4} maxLength={1700}
-      defaultValue={lines(values.learnItems ?? values.learn_items)} help={t('courses.fieldLearnHelp')} />
-    <TextAreaField label={t('courses.fieldRequirements')} name="requirements" rows={3} maxLength={1100}
-      defaultValue={lines(values.requirements)} help={t('courses.fieldRequirementsHelp')} />
+    <ForumEditor field="learnItems" optional recording={false} id="course-learn" mode="course"
+      label={t('courses.fieldLearn')} body={lines(values.learnItems)} richDraft={values.learnItemsRich}
+      previewLinks={false} />
+    <ForumEditor field="requirements" optional recording={false} id="course-requirements" mode="course"
+      label={t('courses.fieldRequirements')} body={lines(values.requirements)} richDraft={values.requirementsRich}
+      previewLinks={false} />
   </>
 }
 
@@ -991,8 +993,9 @@ export function CourseCreatePage({ error = null, values = {} }) {
           defaultValue={values.title || ''} placeholder={t('courses.titlePlaceholder')} />
         <TextInputField label={t('courses.fieldSubtitle')} name="subtitle" type="text" maxLength={240}
           defaultValue={values.subtitle || ''} placeholder={t('courses.subtitlePlaceholder')} />
-        <TextAreaField label={t('courses.fieldDescription')} name="description" rows={4} maxLength={2000}
-          defaultValue={values.description || ''} placeholder={t('courses.descriptionPlaceholder')} />
+        <ForumEditor field="description" optional recording={false} id="course-description" mode="course"
+          label={t('courses.descriptionHeading')} body={values.description || ''} richDraft={values.descriptionRich}
+          previewLinks={false} placeholder={t('courses.descriptionPlaceholder')} />
 
         <CourseListingFields values={values} />
 
