@@ -55,6 +55,12 @@ function formatDurationShort(totalSeconds) {
   return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`
 }
 
+function formatClock(totalSeconds) {
+  const sec = Math.max(0, Math.round(Number(totalSeconds) || 0))
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), r = sec % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`
+}
+
 function CourseMixBar({ mix, compact = false }) {
   const { t } = useI18n()
   if (!mix || !mix.total) return null
@@ -549,7 +555,7 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
             <div className="ui-panel-heading-row">
               <h2 id="course-syllabus-heading" className="ui-panel-heading">{t('courses.syllabus')}</h2>
               {modules.length > 0 && totalLessons > 0 && (
-                <Action type="button" size="small" data-expand-all data-label-expand={t('courses.expandAll')} data-label-collapse={t('courses.collapseAll')}>{t('courses.expandAll')}</Action>
+                <Action type="button" size="small" className="course-link-button" data-expand-all data-label-expand={t('courses.expandAll')} data-label-collapse={t('courses.collapseAll')}>{t('courses.expandAll')}</Action>
               )}
             </div>
             <p className="muted course-syllabus-summary">
@@ -572,13 +578,13 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
                     <ol className="course-lesson-list">
                       {mod.lessons.map(lesson => <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
                         <span className="course-lesson-status-icon" aria-hidden="true">
-                          <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : stepKindIcon(lesson.step_kind)} size={16} />
+                          <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : lesson.step_kind === 'quiz' ? 'question' : 'play'} size={14} />
                         </span>
                         <a href={courseLessonPath(course.slug, lesson.slug)}>{lesson.title}</a>
                         <span className="course-lesson-time muted">
                           {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0
                             ? t('courses.questionsCount', { count: lesson.quiz_count })
-                            : lesson.mediaAnalysis?.totalSeconds > 0 ? formatDurationShort(lesson.mediaAnalysis.totalSeconds) : ''}
+                            : lesson.mediaAnalysis?.totalSeconds > 0 ? formatClock(lesson.mediaAnalysis.totalSeconds) : ''}
                         </span>
                       </li>)}
                     </ol>
@@ -593,8 +599,8 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
             <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
               {course.requirements?.length > 0 && <>
                 <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
-                <ul className="course-check-list">
-                  {course.requirements.map(item => <li key={item}><Icon name="chevronRight" size={14} /> {item}</li>)}
+                <ul className="course-bullet-list">
+                  {course.requirements.map(item => <li key={item}>{item}</li>)}
                 </ul>
               </>}
               {course.description && <div className={course.requirements?.length > 0 ? 'course-about-body has-divider' : 'course-about-body'}>
