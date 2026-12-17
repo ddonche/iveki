@@ -1525,5 +1525,7 @@
   "courses.descriptionHeading": "Descripción",
   "courses.expandAll": "Expandir todo",
   "courses.collapseAll": "Contraer todo",
-  "courses.totalTime": "{time} en total"
+  "courses.totalTime": "{time} en total",
+  "courses.courseContent": "Contenido del curso",
+  "courses.relatedHeading": "Más cursos que podrían gustarte"
 }

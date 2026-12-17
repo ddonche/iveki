@@ -3705,3 +3705,53 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
 .course-page .course-about-body { gap: 0; }
 .course-page .course-aside .course-mix-panel .ui-panel-heading { margin-bottom: .5rem; font-size: .8rem; }
 .course-page .course-mix-panel { gap: .5rem; }
+
+/* Course page bands: breadcrumb bar and hero run edge to edge, the enroll card sits beside the hero */
+.course-page { overflow-x: clip; }
+.course-page > .ui-breadcrumbs { position: relative; margin: 0; padding: .75rem 0; isolation: isolate; }
+.course-page > .ui-breadcrumbs::before {
+  content: '';
+  position: absolute;
+  inset: 0 -100vmax;
+  z-index: -1;
+  border-bottom: 1px solid var(--line);
+}
+.course-page .course-hero { position: relative; isolation: isolate; margin: 0; padding: 2rem 0; }
+.course-page .course-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 -100vmax;
+  z-index: -1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.course-page .ui-column-aside { padding-top: 2rem; position: relative; z-index: 1; }
+.course-page .ui-columns { margin-top: 0; }
+
+/* Course page hero order from the mockup: badges, title, subtitle, stats, byline */
+.course-page .course-hero .ui-page-title > div { display: flex; flex-direction: column; }
+.course-page .course-hero .ui-page-meta { display: contents; }
+.course-page .course-hero-badges { order: -1; margin: 0 0 .75rem; }
+.course-page .course-hero h1 { margin: 0 0 .75rem; }
+.course-page .course-hero .ui-page-title p { margin: 0 0 1rem; }
+.course-page .course-hero-stats { margin: 0 0 1rem; gap: .5rem 1.5rem; color: var(--muted); }
+.course-page .course-hero-stats strong { color: var(--ink); }
+.course-page .course-hero-byline { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; margin: 0; color: var(--muted); }
+.course-page .course-byline-line { display: inline-flex; align-items: center; gap: .4rem; }
+.course-page .course-byline-line :is(.avatar, .portal-mark) { width: 20px; height: 20px; font-size: .5rem; border-radius: 3px; }
+.course-page .course-byline-line a { font-weight: 600; }
+.course-page .course-main-column { gap: 1.5rem; }
+.course-page .course-enroll-discuss { margin-left: auto; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.course-page .course-enroll-portal .portal-mark { width: 32px; height: 32px; }
+@media (min-width: 901px) {
+  .course-page .ui-column-aside { padding-top: 9rem; }
+}
+
+/* Course reviews and related courses, sized from the mockup */
+.course-page .course-rating-big strong { color: var(--ui-accent); font-size: 2.75rem; font-weight: 700; }
+.course-page .course-rating-bar-row { font-size: .8rem; color: var(--muted); }
+.course-page .course-related .ui-panel-heading { margin-bottom: 1rem; }
+.course-page .course-related .portal-directory { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 900px) {
+  .course-page .course-related .portal-directory { grid-template-columns: minmax(0, 1fr); }
+}

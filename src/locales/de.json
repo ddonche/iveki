@@ -1525,5 +1525,7 @@
   "courses.descriptionHeading": "Beschreibung",
   "courses.expandAll": "Alle öffnen",
   "courses.collapseAll": "Alle schließen",
-  "courses.totalTime": "{time} insgesamt"
+  "courses.totalTime": "{time} insgesamt",
+  "courses.courseContent": "Kursinhalt",
+  "courses.relatedHeading": "Weitere Kurse, die dir gefallen könnten"
 }

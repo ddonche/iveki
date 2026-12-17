@@ -1525,5 +1525,7 @@
   "courses.descriptionHeading": "Beskrivning",
   "courses.expandAll": "Visa alla",
   "courses.collapseAll": "Dölj alla",
-  "courses.totalTime": "{time} totalt"
+  "courses.totalTime": "{time} totalt",
+  "courses.courseContent": "Kursinnehåll",
+  "courses.relatedHeading": "Fler kurser du kanske gillar"
 }

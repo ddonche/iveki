@@ -1525,5 +1525,7 @@
   "courses.descriptionHeading": "説明",
   "courses.expandAll": "すべて開く",
   "courses.collapseAll": "すべて閉じる",
-  "courses.totalTime": "合計{time}"
+  "courses.totalTime": "合計{time}",
+  "courses.courseContent": "コースの内容",
+  "courses.relatedHeading": "おすすめのコース"
 }

@@ -280,7 +280,7 @@ function CourseProgressPanel({ workspace }) {
   </Panel>
 }
 
-export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice = null, error = null }) {
+export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syllabus', notice = null, error = null }) {
   const { t, locale } = useI18n()
   const { course, canManage, modules, totalLessons, mix, reviews, totalSeconds } = workspace
   const href = coursePath(course.slug)
@@ -305,23 +305,17 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
   const studentCount = Number(course.enrolled_count ?? 0)
   const quizSteps = Number(course.quiz_step_count ?? 0)
 
-  // Portal content leads with the portal; the instructor is credited beside it.
-  const mark = portal
-    ? <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
-    : course.is_official || !course.owner_id
-      ? <span className="course-official-mark" aria-hidden="true"><Icon name="courses" size={26} /></span>
-      : <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
-        <Avatar user={ownerUser} size="large" />
-      </a>
-
   const byline = portal
     ? <>
-      <span>{t('courses.publishedInPortal')} <a href={portalPath(course.portal_slug)}>p/{course.portal_slug}</a></span>
-      {ownerLink && <span>{t('courses.taughtBy')} {ownerLink}</span>}
+      <span className="course-byline-line">
+        <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
+        {t('courses.publishedInPortal')} <a href={portalPath(course.portal_slug)}>{portal.name}</a>
+      </span>
+      {ownerLink && <span className="course-byline-line"><Avatar user={ownerUser} />{t('courses.taughtBy')} {ownerLink}</span>}
     </>
     : course.is_official || !course.owner_id
-      ? <span>{t('courses.officialIveki')}</span>
-      : <span>{t('courses.publishedBy')} {ownerLink}</span>
+      ? <span className="course-byline-line">{t('courses.officialIveki')}</span>
+      : <span className="course-byline-line"><Avatar user={ownerUser} />{t('courses.publishedBy')} {ownerLink}</span>
 
   const crumbs = [
     { label: t('courses.title'), href: '/courses' },
@@ -331,7 +325,6 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
 
   const hero = <PageHeading
     className="course-hero"
-    mark={mark}
     title={course.title}
     description={course.subtitle}
     meta={<>
@@ -403,10 +396,9 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
             <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
             <div>
               <strong>{portal.name}</strong>
-              <a href={portalPath(course.portal_slug)}>p/{course.portal_slug}</a>
+              <span className="muted">p/{course.portal_slug}</span>
             </div>
-            <Action href={portalPath(course.portal_slug)} size="small" icon="join"
-              aria-label={t('courses.discuss')} title={t('courses.discuss')} />
+            <a className="course-enroll-discuss" href={portalPath(course.portal_slug)}>{t('courses.discuss')} →</a>
           </div>
         )}
       </div>
@@ -422,9 +414,9 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
 
   return <div className="container profile-page course-page">
     <Breadcrumbs items={crumbs} />
-    {hero}
     <PageColumns aside={aside}>
       <div className="course-main-column">
+        {hero}
         {notice && <Panel className="ui-panel-inset privilege-feedback-pass" role="status"><p>{notice}</p></Panel>}
         {error && <Panel className="ui-panel-inset privilege-feedback-error" role="alert"><p>{error}</p></Panel>}
 
@@ -447,16 +439,95 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
 
         {actor && totalLessons > 0 && <CourseProgressPanel workspace={workspace} />}
 
-        <Tabs panel aria-label={course.title}>
-          <a href={href} aria-current={tab === 'syllabus' ? 'page' : undefined}>
-            {t('courses.syllabus')} ({totalLessons})
-          </a>
-          <a href={`${href}?tab=reviews`} aria-current={tab === 'reviews' ? 'page' : undefined}>
-            {t('courses.reviewsTab')} ({reviews.count})
-          </a>
-        </Tabs>
+          {course.learn_items?.length > 0 && (
+            <Panel as="section" className="ui-panel-inset course-learn-panel" aria-labelledby="course-learn-heading">
+              <h2 id="course-learn-heading" className="ui-panel-heading">{t('courses.learnHeading')}</h2>
+              <ul className="course-check-list course-learn-list">
+                {course.learn_items.map(item => <li key={item}><Icon name="check" size={16} /> {item}</li>)}
+              </ul>
+            </Panel>
+          )}
 
-        {tab === 'reviews' ? (
+          <Panel as="section" className="ui-panel-inset course-syllabus-panel" aria-labelledby="course-syllabus-heading">
+            <div className="ui-panel-heading-row">
+              <h2 id="course-syllabus-heading" className="ui-panel-heading">{t('courses.courseContent')}</h2>
+              {modules.length > 0 && totalLessons > 0 && (
+                <Action type="button" size="small" className="course-link-button" data-expand-all data-label-expand={t('courses.expandAll')} data-label-collapse={t('courses.collapseAll')}>{t('courses.expandAll')}</Action>
+              )}
+            </div>
+            <p className="muted course-syllabus-summary">
+              {t('courses.modulesCount', { count: modules.length })} · {t('courses.lessonsCount', { count: totalLessons })}
+              {totalSeconds > 0 && <> · {t('courses.totalTime', { time: formatDurationShort(totalSeconds) })}</>}
+            </p>
+
+            {modules.length === 0 || totalLessons === 0 ? (
+              <p className="muted">{t('courses.noLessonsYet')}</p>
+            ) : (
+              <ol className="course-module-list">
+                {modules.map((mod, index) => <li key={mod.id}>
+                  <details className="course-module-card" open={index === 0}>
+                    <summary className="course-module-head">
+                      <Icon name="chevronDown" size={16} />
+                      <h3>{mod.title}</h3>
+                      <span className="muted">{t('courses.lessonsCount', { count: mod.lessons.length })}</span>
+                    </summary>
+                    {mod.description && <p className="muted course-module-description">{mod.description}</p>}
+                    <ol className="course-lesson-list">
+                      {mod.lessons.map(lesson => <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
+                        <span className="course-lesson-status-icon" aria-hidden="true">
+                          <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : lesson.step_kind === 'quiz' ? 'question' : 'play'} size={14} />
+                        </span>
+                        <a href={courseLessonPath(course.slug, lesson.slug)}>{lesson.title}</a>
+                        <span className="course-lesson-time muted">
+                          {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0
+                            ? t('courses.questionsCount', { count: lesson.quiz_count })
+                            : lesson.mediaAnalysis?.totalSeconds > 0 ? formatClock(lesson.mediaAnalysis.totalSeconds) : ''}
+                        </span>
+                      </li>)}
+                    </ol>
+                  </details>
+                </li>)}
+              </ol>
+            )}
+          </Panel>
+          <script src="/assets/course-curriculum.js" defer />
+
+          {(course.requirements?.length > 0 || course.description) && (
+            <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
+              {course.requirements?.length > 0 && <>
+                <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
+                <ul className="course-bullet-list">
+                  {course.requirements.map(item => <li key={item}>{item}</li>)}
+                </ul>
+              </>}
+              {course.description && <div className={course.requirements?.length > 0 ? 'course-about-body has-divider' : 'course-about-body'}>
+                <h2 id={course.requirements?.length > 0 ? undefined : 'course-about-heading'} className="ui-panel-heading">{t('courses.descriptionHeading')}</h2>
+                <DiscussionBody item={{ body: course.description, bodyParts: [{ text: course.description }] }} previewLinks={false} />
+              </div>}
+            </Panel>
+          )}
+
+          {course.owner_id && !course.is_official && (
+            <Panel as="section" className="ui-panel-inset course-instructor-panel" aria-labelledby="course-instructor-heading">
+              <h2 id="course-instructor-heading" className="ui-panel-heading">{t('courses.instructorHeading')}</h2>
+              <div className="course-instructor">
+                <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
+                  <Avatar user={ownerUser} size="large" />
+                </a>
+                <div>
+                  <strong>{ownerLink}</strong>
+                  {course.owner_username && <span className="muted"> @{course.owner_username}</span>}
+                  <p className="muted course-instructor-stats">
+                    {t('courses.instructorStats', {
+                      students: countFmt.format(course.owner_student_count ?? 0),
+                      courses: countFmt.format(course.owner_course_count ?? 0),
+                    })}
+                  </p>
+                  {course.owner_bio && <p>{course.owner_bio}</p>}
+                </div>
+              </div>
+            </Panel>
+          )}
           <div className="course-reviews-stack">
             <Panel as="section" className="ui-panel-inset course-reviews-summary" aria-labelledby="course-reviews-heading">
               <h2 id="course-reviews-heading" className="ui-panel-heading">{t('courses.reviewsHeading')}</h2>
@@ -541,97 +612,14 @@ export function CourseOverviewPage({ actor, workspace, tab = 'syllabus', notice 
               </ul>
             )}
           </div>
-        ) : <>
-          {course.learn_items?.length > 0 && (
-            <Panel as="section" className="ui-panel-inset course-learn-panel" aria-labelledby="course-learn-heading">
-              <h2 id="course-learn-heading" className="ui-panel-heading">{t('courses.learnHeading')}</h2>
-              <ul className="course-check-list course-learn-list">
-                {course.learn_items.map(item => <li key={item}><Icon name="check" size={16} /> {item}</li>)}
-              </ul>
-            </Panel>
-          )}
-
-          <Panel as="section" className="ui-panel-inset course-syllabus-panel" aria-labelledby="course-syllabus-heading">
-            <div className="ui-panel-heading-row">
-              <h2 id="course-syllabus-heading" className="ui-panel-heading">{t('courses.syllabus')}</h2>
-              {modules.length > 0 && totalLessons > 0 && (
-                <Action type="button" size="small" className="course-link-button" data-expand-all data-label-expand={t('courses.expandAll')} data-label-collapse={t('courses.collapseAll')}>{t('courses.expandAll')}</Action>
-              )}
-            </div>
-            <p className="muted course-syllabus-summary">
-              {t('courses.modulesCount', { count: modules.length })} · {t('courses.lessonsCount', { count: totalLessons })}
-              {totalSeconds > 0 && <> · {t('courses.totalTime', { time: formatDurationShort(totalSeconds) })}</>}
-            </p>
-
-            {modules.length === 0 || totalLessons === 0 ? (
-              <p className="muted">{t('courses.noLessonsYet')}</p>
-            ) : (
-              <ol className="course-module-list">
-                {modules.map((mod, index) => <li key={mod.id}>
-                  <details className="course-module-card" open={index === 0}>
-                    <summary className="course-module-head">
-                      <Icon name="chevronDown" size={16} />
-                      <h3>{mod.title}</h3>
-                      <span className="muted">{t('courses.lessonsCount', { count: mod.lessons.length })}</span>
-                    </summary>
-                    {mod.description && <p className="muted course-module-description">{mod.description}</p>}
-                    <ol className="course-lesson-list">
-                      {mod.lessons.map(lesson => <li key={lesson.id} className={`course-lesson-row${lesson.completed ? ' is-completed' : lesson.repLocked ? ' is-locked' : ''}`}>
-                        <span className="course-lesson-status-icon" aria-hidden="true">
-                          <Icon name={lesson.completed ? 'answer' : lesson.repLocked ? 'lock' : lesson.step_kind === 'quiz' ? 'question' : 'play'} size={14} />
-                        </span>
-                        <a href={courseLessonPath(course.slug, lesson.slug)}>{lesson.title}</a>
-                        <span className="course-lesson-time muted">
-                          {lesson.step_kind === 'quiz' && Number(lesson.quiz_count) > 0
-                            ? t('courses.questionsCount', { count: lesson.quiz_count })
-                            : lesson.mediaAnalysis?.totalSeconds > 0 ? formatClock(lesson.mediaAnalysis.totalSeconds) : ''}
-                        </span>
-                      </li>)}
-                    </ol>
-                  </details>
-                </li>)}
-              </ol>
-            )}
-          </Panel>
-          <script src="/assets/course-curriculum.js" defer />
-
-          {(course.requirements?.length > 0 || course.description) && (
-            <Panel as="section" className="ui-panel-inset course-about-panel" aria-labelledby="course-about-heading">
-              {course.requirements?.length > 0 && <>
-                <h2 id="course-about-heading" className="ui-panel-heading">{t('courses.requirementsHeading')}</h2>
-                <ul className="course-bullet-list">
-                  {course.requirements.map(item => <li key={item}>{item}</li>)}
-                </ul>
-              </>}
-              {course.description && <div className={course.requirements?.length > 0 ? 'course-about-body has-divider' : 'course-about-body'}>
-                <h2 id={course.requirements?.length > 0 ? undefined : 'course-about-heading'} className="ui-panel-heading">{t('courses.descriptionHeading')}</h2>
-                <DiscussionBody item={{ body: course.description, bodyParts: [{ text: course.description }] }} previewLinks={false} />
-              </div>}
-            </Panel>
-          )}
-
-          {course.owner_id && !course.is_official && (
-            <Panel as="section" className="ui-panel-inset course-instructor-panel" aria-labelledby="course-instructor-heading">
-              <h2 id="course-instructor-heading" className="ui-panel-heading">{t('courses.instructorHeading')}</h2>
-              <div className="course-instructor">
-                <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
-                  <Avatar user={ownerUser} size="large" />
-                </a>
-                <div>
-                  <strong>{ownerLink}</strong>
-                  {course.owner_username && <span className="muted"> @{course.owner_username}</span>}
-                  <p className="muted course-instructor-stats">
-                    {t('courses.instructorStats', {
-                      students: countFmt.format(course.owner_student_count ?? 0),
-                      courses: countFmt.format(course.owner_course_count ?? 0),
-                    })}
-                  </p>
-                  {course.owner_bio && <p>{course.owner_bio}</p>}
-                </div>
-              </div>
-            </Panel>
-          )}
-        </>}
+        {related.length > 0 && (
+          <section className="course-related" aria-labelledby="course-related-heading">
+            <h2 id="course-related-heading" className="ui-panel-heading">{t('courses.relatedHeading')}</h2>
+            <ul className="portal-directory">
+              {related.map(item => <CourseCard key={item.id} course={item} actor={actor} />)}
+            </ul>
+          </section>
+        )}
       </div>
     </PageColumns>
     <script src="/assets/portal-colors.js" defer />

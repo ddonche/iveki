@@ -171,8 +171,10 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
       : req.query.notice === 'enrolled' ? 'You are enrolled in this course.'
         : req.query.notice === 'reviewed' ? 'Your review has been saved.' : null
     res.locals.forumStyles = true
+    const siblings = await listCourses(db, actor, { tag: workspace.course.tags?.[0] ?? '', limit: 4 })
+    const related = siblings.filter(item => item.id !== workspace.course.id).slice(0, 3)
     return page(res, workspace.course.title, actor,
-      <CourseOverviewPage actor={actor} workspace={workspace} tab={tab} notice={notice} />)
+      <CourseOverviewPage actor={actor} workspace={workspace} related={related} tab={tab} notice={notice} />)
   })
 
   app.post('/courses/:slug/enroll', member, async (req, res) => {
