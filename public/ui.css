@@ -4040,3 +4040,8 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .composer-rabbit-fields { display: grid; gap: .55rem; min-width: 0; padding: 0; border: 0; }
 .composer-rabbit-fields[hidden] { display: none; }
 [data-rabbit-mode] .composer-toolbar .media-tools { display: none; }
+.rabbit-extend-inline { display: grid; gap: .75rem; padding-top: .75rem; }
+.rabbit-extend-inline[hidden], .rabbit-extend-inline [hidden] { display: none; }
+.rabbit-extend-done { margin: 0; font-weight: 700; }
+.ui-game-card .field, .ui-game-card .rabbit-checkbox, .ui-game-card .ui-panel-heading { color: var(--ui-header-ink); }
+.ui-game-card .field-message, .ui-game-card .rabbit-extend-done { color: var(--ui-header-ink); opacity: .75; }

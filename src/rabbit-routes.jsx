@@ -52,9 +52,11 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
     const draft = req.body ?? {}
     try {
       const id = await extendRabbitFact(db, res.locals.actor, req.params.id, { ...draft, submissionKey: keyFor(draft) }, { siteOrigin: origin.origin })
+      if (req.accepts(['html', 'json']) === 'json') return res.json({ href: rabbitPath(id) })
       return res.redirect(303, rabbitPath(id))
     } catch (failure) {
       if (!failure.field) throw failure
+      if (req.accepts(['html', 'json']) === 'json') return res.status(failure.status ?? 400).json({ error: failure.message })
       return factPage(req, res, { draft, error: failure, status: failure.status })
     }
   })

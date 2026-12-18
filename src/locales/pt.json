@@ -1639,6 +1639,8 @@
   "rabbit.factHelp": "Um fato, até 280 caracteres.",
   "rabbit.noSourceCheck": "Não encontro uma fonte. Publicar mesmo assim e deixar que outros adicionem uma.",
   "rabbit.post": "Publicar fato",
+  "rabbit.posted": "Publicado.",
+  "rabbit.viewYourFact": "Ver seu fato",
   "rabbit.whereNext": "E agora?",
   "rabbit.waysToGo": "caminhos possíveis",
   "rabbit.noSourceBadge": "Sem fonte",

@@ -1,8 +1,8 @@
 import React from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
-import { rabbitPath } from './rabbit-holes.js'
-import { Action, Badge, GameCard, HelpTooltip, PathTrail } from './ui.jsx'
+import { rabbitLimits, rabbitPath } from './rabbit-holes.js'
+import { Action, Badge, GameCard, HelpTooltip, Notice, PathTrail, TextAreaField, TextInputField } from './ui.jsx'
 
 export function RabbitHelp({ id = 'rabbit-help' }) {
   const { t } = useI18n()
@@ -17,13 +17,36 @@ export function RabbitHelp({ id = 'rabbit-help' }) {
   </HelpTooltip>
 }
 
+export function RabbitEarns({ rates }) {
+  const { t } = useI18n()
+  return <span className="rabbit-earns"><Icon name="star" size={13} /> {t('rabbit.earns')}{rates ? ' ' + rates : ''}</span>
+}
+
+// The one form for adding the next fact. The fact page shows it in the page; feed and profile cards open it inside the card.
+export function RabbitExtendForm({ factId, draft = {}, keyValue, inline = false }) {
+  const { t } = useI18n()
+  return <form method="post" action={rabbitPath(factId) + '/extend'} data-rabbit-extend-form={inline ? '' : undefined}>
+    <input type="hidden" name="submissionKey" value={keyValue ?? ''} />
+    <TextInputField label={t('rabbit.connection')} name="connection" required maxLength={rabbitLimits.connection}
+      defaultValue={draft.connection} help={t('rabbit.connectionHelp')} />
+    <TextAreaField label={t('rabbit.fact')} name="body" rows={3} required maxLength={rabbitLimits.fact}
+      defaultValue={draft.body} placeholder={t('rabbit.factPlaceholder')} help={t('rabbit.factHelp')} />
+    <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" defaultValue={draft.sourceUrl} />
+    <TextInputField label={t('rabbit.sourceLabel')} name="sourceLabel" maxLength={rabbitLimits.label} defaultValue={draft.sourceLabel} />
+    <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" defaultChecked={Boolean(draft.noSource)} /> <span>{t('rabbit.noSourceCheck')}</span></label>
+    {inline && <div data-rabbit-extend-error role="alert" hidden><Notice tone="error"><span /></Notice></div>}
+    <div className="rabbit-form-actions"><Action type="submit" tone="primary" icon="reply">{t('rabbit.post')}</Action>
+      {inline && <Action type="button" data-rabbit-extend-cancel>{t('common.cancel')}</Action>}<RabbitEarns /></div>
+  </form>
+}
+
 export function RabbitBadge() {
   const { t } = useI18n()
   return <Badge className="rabbit-badge" tone="neutral"><Icon name="rabbit" size={13} /> {t('rabbit.badge')}</Badge>
 }
 
 // A fact drawn as a game card inside the feed, a notebook, a profile timeline or the fact's own post page.
-export function RabbitCardBody({ card, text }) {
+export function RabbitCardBody({ card, text, signedIn = false, standalone = false }) {
   const { t } = useI18n()
   const steps = card.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step.id), label: index === 0 ? t('rabbit.start') : step.connection }))
   let host = ''
@@ -39,7 +62,14 @@ export function RabbitCardBody({ card, text }) {
       : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(card.id)}#source`}>{t('rabbit.addSource')}</a></p>}
     <div className="ui-game-foot">
       <span className="ui-game-stats">{card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
-      <Action href={rabbitPath(card.id)} tone="primary" icon="chevronRight">{card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
+      <Action href={standalone ? '#extend' : rabbitPath(card.id)} tone="primary" icon="chevronRight"
+        {...(signedIn && !standalone ? { 'data-rabbit-extend': `rabbit-extend-${card.id}`, 'aria-controls': `rabbit-extend-${card.id}`, 'aria-expanded': 'false' } : {})}>
+        {card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
     </div>
+    {signedIn && !standalone && <div className="rabbit-extend-inline" id={`rabbit-extend-${card.id}`} hidden>
+      <h3 className="ui-panel-heading">{t('rabbit.extendHeading')}</h3>
+      <RabbitExtendForm factId={card.id} inline />
+      <p className="rabbit-extend-done" data-rabbit-extend-done role="status" hidden>{t('rabbit.posted')} <a href={rabbitPath(card.id)} data-rabbit-extend-link>{t('rabbit.viewYourFact')}</a></p>
+    </div>}
   </GameCard>
 }

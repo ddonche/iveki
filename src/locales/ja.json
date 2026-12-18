@@ -1639,6 +1639,8 @@
   "rabbit.factHelp": "豆知識は1つ、280文字まで。",
   "rabbit.noSourceCheck": "出典が見つかりません。このまま投稿して、他の人に追加してもらう。",
   "rabbit.post": "豆知識を投稿",
+  "rabbit.posted": "投稿しました。",
+  "rabbit.viewYourFact": "自分の豆知識を見る",
   "rabbit.whereNext": "次はどこへ？",
   "rabbit.waysToGo": "通りの行き先",
   "rabbit.noSourceBadge": "出典なし",

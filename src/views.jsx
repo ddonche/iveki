@@ -424,6 +424,7 @@ export function page(res, title, actor, content, status = 200) {
         <script type="module" src="/assets/post-media.js" />
         {res.locals.triviaStyles && <script type="module" src="/assets/trivia.js" />}
         <script type="module" src="/assets/help.js" />
+        <script type="module" src="/assets/rabbit-extend.js" />
         <script type="module" src="/assets/post-expansion.js" />
         {actor && <script type="module" src="/assets/reply-reading.js" />}
         {(portal || res.locals.triviaPortalColors) && <script src="/assets/portal-colors.js" defer />}
@@ -1408,7 +1409,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
-      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} /> : item.designation === 'quote' && !topic ? (
+      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} signedIn={Boolean(actor)} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">

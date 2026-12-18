@@ -4,15 +4,10 @@ import { useI18n } from './i18n-context.jsx'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
 import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, NavLink, Notice, PageHeading, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Avatar, Post } from './views.jsx'
-import { RabbitHelp } from './rabbit-card.jsx'
+import { RabbitEarns, RabbitExtendForm, RabbitHelp } from './rabbit-card.jsx'
 
 
 const number = new Intl.NumberFormat('en')
-
-export function RabbitEarns({ rates }) {
-  const { t } = useI18n()
-  return <span className="rabbit-earns"><Icon name="star" size={13} /> {t('rabbit.earns')}{rates ? ' ' + rates : ''}</span>
-}
 
 function SourceLine({ fact, error }) {
   const { t } = useI18n()
@@ -42,17 +37,7 @@ export function RabbitComposer({ fact, draft = {}, keyValue, error }) {
     <h2 className="ui-panel-heading">{t('rabbit.extendHeading')}</h2>
     {taken.length > 0 && <p className="muted">{t('rabbit.alreadyTaken')}: {taken.map(child => child.connection).join(', ')}. {t('rabbit.differentAngle')}</p>}
     {error && <Notice tone="error">{error.message}</Notice>}
-    <form method="post" action={rabbitPath(fact.id) + '/extend'}>
-      <input type="hidden" name="submissionKey" value={keyValue} />
-      <TextInputField label={t('rabbit.connection')} name="connection" required maxLength={rabbitLimits.connection}
-        defaultValue={draft.connection} help={t('rabbit.connectionHelp')} />
-      <TextAreaField label={t('rabbit.fact')} name="body" rows={3} required maxLength={rabbitLimits.fact}
-        defaultValue={draft.body} placeholder={t('rabbit.factPlaceholder')} help={t('rabbit.factHelp')} />
-      <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" defaultValue={draft.sourceUrl} />
-      <TextInputField label={t('rabbit.sourceLabel')} name="sourceLabel" maxLength={rabbitLimits.label} defaultValue={draft.sourceLabel} />
-      <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" defaultChecked={Boolean(draft.noSource)} /> <span>{t('rabbit.noSourceCheck')}</span></label>
-      <div className="rabbit-form-actions"><Action type="submit" tone="primary" icon="reply">{t('rabbit.post')}</Action><RabbitEarns /></div>
-    </form>
+    <RabbitExtendForm factId={fact.id} draft={draft} keyValue={keyValue} />
   </Panel>
 }
 
