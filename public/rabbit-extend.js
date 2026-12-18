@@ -30,6 +30,21 @@ function showForm(root) {
   form.querySelector('[name=connection]').focus()
 }
 
+// Move sideways between the facts that follow the same fact. One shows at a time.
+function slide(root, step) {
+  const items = [...root.querySelectorAll(':scope > .rabbit-next-list > li')]
+  const from = items.findIndex(item => !item.hidden)
+  const to = Math.min(items.length - 1, Math.max(0, from + step))
+  if (to === from) return
+  items[from].hidden = true
+  items[to].hidden = false
+  items[to].dataset.slideFrom = step > 0 ? 'right' : 'left'
+  const label = root.querySelector('[data-rabbit-slide-count]')
+  label.textContent = JSON.parse(label.dataset.labels)[to]
+  root.querySelector('[data-rabbit-slide-step="-1"]').disabled = to === 0
+  root.querySelector('[data-rabbit-slide-step="1"]').disabled = to === items.length - 1
+}
+
 const interactive = 'a, button, input, textarea, select, label, summary, details, .ui-help-button'
 
 document.addEventListener('click', async event => {
@@ -38,7 +53,11 @@ document.addEventListener('click', async event => {
   const jump = event.target.closest('[data-rabbit-jump]')
   const take = event.target.closest('[data-rabbit-take]')
   const cancel = event.target.closest('[data-rabbit-extend-cancel]')
-  if (jump) {
+  const step = event.target.closest('[data-rabbit-slide-step]')
+  if (step) {
+    event.preventDefault()
+    if (!step.disabled) slide(step.closest('[data-rabbit-slide]'), Number(step.dataset.rabbitSlideStep))
+  } else if (jump) {
     // On the fact's own page the follow-ups are already below: go there and open the form.
     event.preventDefault()
     const panel = document.getElementById('next')

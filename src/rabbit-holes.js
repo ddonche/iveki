@@ -178,6 +178,19 @@ async function belowCounts(db, ids) {
   return new Map(rows.map(row => [row.id, { below: Number(row.below), deep: Number(row.deep) }]))
 }
 
+// Where each fact stands among the facts that share its parent: its place in the order they were added, and how many there are.
+async function siblingPlaces(db, ids) {
+  if (!ids.length) return new Map()
+  const { rows } = await db.query(`SELECT s.id, s.place, s.total FROM (
+      SELECT f.content_id AS id,
+        row_number() OVER (PARTITION BY f.parent_id ORDER BY c.created_at ASC, f.content_id ASC) AS place,
+        count(*) OVER (PARTITION BY f.parent_id) AS total
+      FROM iveki.rabbit_facts f JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
+      WHERE f.parent_id IN (SELECT parent_id FROM iveki.rabbit_facts WHERE content_id = ANY($1::uuid[]))
+    ) s WHERE s.id = ANY($1::uuid[])`, [ids])
+  return new Map(rows.map(row => [row.id, { place: Number(row.place), total: Number(row.total) }]))
+}
+
 export async function rabbitFact(db, actor, id) {
   if (!uuidPattern.test(String(id ?? ''))) return null
   const { rows: [fact] } = await db.query(`${factSelect} AND f.content_id = $1`, [id])
@@ -260,17 +273,18 @@ export async function rabbitItems(db, ids) {
   const { rows } = await db.query(`${factSelect} AND f.content_id = ANY($1::uuid[])`, [wanted])
   if (!rows.length) return []
   const found = rows.map(row => row.id)
-  const [{ rows: trail }, counts] = await Promise.all([db.query(`WITH RECURSIVE up AS (
+  const [{ rows: trail }, counts, places] = await Promise.all([db.query(`WITH RECURSIVE up AS (
       SELECT f.content_id AS origin, f.content_id AS id, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = ANY($1::uuid[])
       UNION ALL
       SELECT up.origin, f.content_id, f.parent_id, f.depth, f.connection FROM up JOIN iveki.rabbit_facts f ON f.content_id = up.parent_id
-    ) SELECT origin, id, depth, connection FROM up ORDER BY origin, depth`, [found]), belowCounts(db, found)])
+    ) SELECT origin, id, depth, connection FROM up ORDER BY origin, depth`, [found]), belowCounts(db, found), siblingPlaces(db, found)])
   const steps = new Map()
   for (const row of trail) steps.set(row.origin, [...(steps.get(row.origin) ?? []), { id: row.id, depth: row.depth, connection: row.connection }])
   const byId = new Map(rows.map(row => [row.id, {
     ...row, kind: 'rabbit', account_id: row.author_id, path: rabbitPath(row.id),
     rabbit: { id: row.id, hole_id: row.hole_id, hole_title: row.hole_title, depth: row.depth, connection: row.connection,
-      source_url: row.source_url, source_label: row.source_label, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0 },
+      source_url: row.source_url, source_label: row.source_label, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0,
+      siblings: places.get(row.id) ?? { place: 1, total: 1 } },
   }]))
   return wanted.map(id => byId.get(id)).filter(Boolean)
 }

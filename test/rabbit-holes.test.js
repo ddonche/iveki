@@ -261,3 +261,16 @@ test('Rabbit Holes: a fact is its own kind of content, never a post', async t =>
   const { parseReferenceTarget } = await import('../src/notebooks.js')
   assert.deepEqual(parseReferenceTarget(`/rabbit-holes/${child}`, 'http://x'), { itemType: 'rabbit', targetUrl: `/rabbit-holes/${child}`, targetId: child })
 })
+
+test('Rabbit Holes: facts report where they stand among their siblings', async t => {
+  const { db, member } = await setup(t)
+  const { rabbitItems } = await import('../src/rabbit-holes.js')
+  const alice = await member('alice'), bob = await member('bob'), carol = await member('carol')
+  const root = await startRabbitHole(db, alice, { title: 'Octopuses', body: 'Three hearts.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const first = await extendRabbitFact(db, bob, root, { connection: 'Blood', body: 'Blue blood.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const second = await extendRabbitFact(db, carol, root, { connection: 'Arms', body: 'Eight arms.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const [r, a, b] = await rabbitItems(db, [root, first, second])
+  assert.deepEqual(r.rabbit.siblings, { place: 1, total: 1 }, 'a first fact has no siblings')
+  assert.deepEqual(a.rabbit.siblings, { place: 1, total: 2 })
+  assert.deepEqual(b.rabbit.siblings, { place: 2, total: 2 })
+})
