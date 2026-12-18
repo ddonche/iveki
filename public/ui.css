@@ -3909,3 +3909,6 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
   background: linear-gradient(180deg, rgba(12, 16, 24, 0) 0%, rgba(12, 16, 24, .06) 45%, rgba(12, 16, 24, .58) 100%);
   pointer-events: none;
 }
+
+/* Wiki article: the discussion bar follows the categories strip, which already draws the divider */
+.wiki-document:has(> .wiki-article-categories) > .wiki-inline-discussion > .feed-card-actions { border-top: 0; padding-top: 0; }

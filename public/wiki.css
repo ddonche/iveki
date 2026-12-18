@@ -2409,4 +2409,3 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wiki-document:has(> .wiki-article-categories) > .wiki-inline-discussion > .feed-card-actions { border-top: 0; padding-top: 0; }
