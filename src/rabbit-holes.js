@@ -217,7 +217,9 @@ export async function rabbitFact(db, actor, id) {
   }
 }
 
-export async function rabbitHoleDirectory(db, { limit = 30 } = {}) {
+export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'active', actorId = null } = {}) {
+  const term = String(q ?? '').trim().slice(0, 100)
+  const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`
   const { rows } = await db.query(`SELECT h.content_id AS id, h.title, h.tags, post.body, c.created_at,
       p.display_name, u.username, c.author_id,
       (SELECT count(*) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
@@ -229,8 +231,11 @@ export async function rabbitHoleDirectory(db, { limit = 30 } = {}) {
     JOIN iveki.posts post ON post.content_id = c.id
     JOIN iveki.profiles p ON p.account_id = c.author_id
     LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
-    ORDER BY (SELECT max(fc.created_at) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id WHERE f.hole_id = h.content_id) DESC, h.content_id DESC
-    LIMIT $1`, [limit])
+    WHERE ($2 = '' OR h.title ILIKE $3 OR post.body ILIKE $3 OR EXISTS (SELECT 1 FROM unnest(h.tags) tag WHERE tag ILIKE $3))
+      AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM iveki.rabbit_facts mine JOIN iveki.content mc ON mc.id = mine.content_id
+        WHERE mine.hole_id = h.content_id AND mc.author_id = $4))
+    ORDER BY ${view === 'new' ? 'c.created_at DESC' : view === 'deep' ? 'facts DESC, c.created_at DESC' : '(SELECT max(fc.created_at) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id WHERE f.hole_id = h.content_id) DESC'}, h.content_id DESC
+    LIMIT $1`, [limit, term, like, view === 'mine' ? actorId : null])
   return rows.map(row => ({ ...row, facts: Number(row.facts), people: Number(row.people) }))
 }
 

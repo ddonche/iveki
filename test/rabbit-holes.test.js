@@ -147,3 +147,18 @@ test('Rabbit Holes: pages and forms', async t => {
   assert.doesNotMatch(await (await send(child)).text(), /data-rabbit-nosource/)
   assert.equal((await send('/rabbit-holes/00000000-0000-4000-8000-000000000000')).status, 404)
 })
+
+test('Rabbit Holes: directory search and tabs', async t => {
+  const { db, member } = await setup(t)
+  const alice = await member('alice'), bob = await member('bob')
+  const a = await startRabbitHole(db, alice, { title: 'Octopuses', body: 'Three hearts.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  await startRabbitHole(db, bob, { title: 'Volcanoes', body: 'Lava is hot.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  await extendRabbitFact(db, bob, a, { connection: 'Blood', body: 'Blue blood.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const titles = rows => rows.map(row => row.title).sort()
+  assert.deepEqual(titles(await rabbitHoleDirectory(db)), ['Octopuses', 'Volcanoes'])
+  assert.deepEqual(titles(await rabbitHoleDirectory(db, { q: 'octo' })), ['Octopuses'])
+  assert.deepEqual(titles(await rabbitHoleDirectory(db, { q: '100%' })), [])
+  assert.equal((await rabbitHoleDirectory(db, { view: 'deep' }))[0].title, 'Octopuses')
+  assert.deepEqual(titles(await rabbitHoleDirectory(db, { view: 'mine', actorId: bob.id })), ['Octopuses', 'Volcanoes'])
+  assert.deepEqual(titles(await rabbitHoleDirectory(db, { view: 'mine', actorId: alice.id })), ['Octopuses'])
+})

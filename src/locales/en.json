@@ -1616,5 +1616,12 @@
   "rabbit.treeHint": "The whole hole as an outline. Select a fact to read from it. The number is how many facts are below it.",
   "rabbit.mapHint": "Bigger circles have more below them. The orange line is your path. Select a fact to read from it.",
   "rabbit.mapTooLarge": "This Rabbit Hole is too large to draw. Use the Tree view.",
-  "nav.rabbitHoles": "Rabbit Holes"
+  "nav.rabbitHoles": "Rabbit Holes",
+  "rabbit.tabActive": "Active",
+  "rabbit.tabNew": "Newest",
+  "rabbit.tabDeep": "Deepest",
+  "rabbit.tabMine": "My holes",
+  "rabbit.searchPlaceholder": "Search Rabbit Holes…",
+  "rabbit.emptyMine": "You haven't added to a Rabbit Hole yet.",
+  "rabbit.emptySearch": "No Rabbit Holes match that search."
 }

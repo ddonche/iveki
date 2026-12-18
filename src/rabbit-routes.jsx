@@ -23,10 +23,12 @@ export function registerRabbitRoutes(app, { db, member, origin }) {
       tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />, status)
   }
 
-  app.get(rabbitDirectoryPath, async (_req, res) => {
+  app.get(rabbitDirectoryPath, async (req, res) => {
     const actor = res.locals.actor
-    const [holes, canCreate, canPost] = await Promise.all([rabbitHoleDirectory(db), can(db, actor, 'rabbit.create'), can(db, actor, 'post.create')])
-    return page(res, 'Rabbit Holes', actor, <RabbitDirectoryPage holes={holes} canStart={canCreate && canPost} />)
+    const q = inputText(req.query.q).slice(0, 100)
+    const view = ['new', 'deep', 'mine'].includes(req.query.view) && (req.query.view !== 'mine' || actor) ? req.query.view : 'active'
+    const [holes, canCreate, canPost] = await Promise.all([rabbitHoleDirectory(db, { q, view, actorId: actor?.id ?? null }), can(db, actor, 'rabbit.create'), can(db, actor, 'post.create')])
+    return page(res, 'Rabbit Holes', actor, <RabbitDirectoryPage holes={holes} canStart={canCreate && canPost} signedIn={Boolean(actor)} view={view} q={q} />)
   })
 
   async function start(req, res) {

@@ -3,7 +3,7 @@ import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { postPath, profilePath } from './links.js'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
-import { Action, Breadcrumbs, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, PathTrail, Panel, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, PathTrail, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Avatar } from './views.jsx'
 
 
@@ -149,14 +149,36 @@ export function RabbitFactPage({ fact, view = 'read', draft, keyValue, error, tr
   </div>
 }
 
-export function RabbitDirectoryPage({ holes, canStart }) {
+export function RabbitDirectoryPage({ holes, canStart, signedIn, view = 'active', q = '' }) {
   const { t } = useI18n()
-  return <div className="container rabbit-page">
-    <Breadcrumbs items={[{ label: t('rabbit.title') }]} />
+  const tabs = [
+    { id: 'active', label: t('rabbit.tabActive') },
+    { id: 'new', label: t('rabbit.tabNew') },
+    { id: 'deep', label: t('rabbit.tabDeep') },
+    ...(signedIn ? [{ id: 'mine', label: t('rabbit.tabMine') }] : []),
+  ]
+  const tabHref = id => {
+    const params = new URLSearchParams()
+    if (id !== 'active') params.set('view', id)
+    if (q) params.set('q', q)
+    const query = params.toString()
+    return query ? `${rabbitDirectoryPath}?${query}` : rabbitDirectoryPath
+  }
+  return <div className="container notebooks-directory-page">
     <PageHeading title={t('rabbit.title')} description={t('rabbit.directoryIntro')}
       actions={<div className="rabbit-toolbar-actions"><RabbitHelp />{canStart && <Action href={rabbitNewPath} tone="primary" icon="plus">{t('rabbit.startAction')}</Action>}</div>} />
-    {holes.length === 0 && <Notice tone="info">{t('rabbit.empty')}</Notice>}
-    <ul className="rabbit-directory">
+    <SearchForm action={rabbitDirectoryPath} id="rabbit-search" defaultValue={q} placeholder={t('rabbit.searchPlaceholder')}
+      hiddenFields={view !== 'active' ? <input type="hidden" name="view" value={view} /> : null} />
+    <DirectoryToolbar>
+      <Tabs panel scrollable aria-label={t('rabbit.title')}>
+        {tabs.map(tab => <a key={tab.id} href={tabHref(tab.id)} aria-current={view === tab.id ? 'page' : undefined}>{tab.label}</a>)}
+      </Tabs>
+    </DirectoryToolbar>
+    {holes.length === 0 ? <Panel className="notebook-empty-state">
+      <Icon name="rabbit" size={28} />
+      <p className="muted">{view === 'mine' ? t('rabbit.emptyMine') : q ? t('rabbit.emptySearch') : t('rabbit.empty')}</p>
+      {canStart && <Action tone="primary" size="small" href={rabbitNewPath}>{t('rabbit.startAction')}</Action>}
+    </Panel> : <ul className="portal-directory rabbit-directory" data-directory-switchable="">
       {holes.map(hole => <li key={hole.id}><GameCard>
         <div className="ui-game-top"><span className="ui-game-kicker"><Icon name="rabbit" size={14} /> {t('rabbit.title')}</span>
           <a className="ui-game-title" href={rabbitPath(hole.id)}>{hole.title}</a></div>
@@ -165,16 +187,16 @@ export function RabbitDirectoryPage({ holes, canStart }) {
           <span className="ui-game-stats">{number.format(hole.facts)} {t('rabbit.facts')} · {number.format(hole.people)} {t('rabbit.explorers')}</span>
           <Action href={rabbitPath(hole.id)} tone="primary" icon="chevronRight">{t('rabbit.explore')}</Action>
         </div></GameCard></li>)}
-    </ul>
+    </ul>}
   </div>
 }
 
 export function RabbitStartPage({ draft = {}, keyValue, error }) {
   const { t } = useI18n()
-  return <div className="container narrow rabbit-page">
-    <Breadcrumbs items={[{ label: t('rabbit.title'), href: rabbitDirectoryPath }, { label: t('rabbit.startAction') }]} />
+  return <div className="container rabbit-page">
+    <p className="privilege-back-link"><a href={rabbitDirectoryPath}>← {t('rabbit.title')}</a></p>
+    <PageHeading title={t('rabbit.startAction')} description={t('rabbit.startIntro')} />
     <Panel className="form-card">
-      <PageHeading title={t('rabbit.startAction')} description={t('rabbit.startIntro')} />
       {error && <Notice tone="error">{error.message}</Notice>}
       <form method="post" action={rabbitNewPath}>
         <input type="hidden" name="submissionKey" value={keyValue} />
