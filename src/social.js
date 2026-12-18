@@ -156,6 +156,9 @@ const signalHalfLifeHours = 12
 const recentSignalLimit = 2000
 const hotPoolLimit = 400
 const hotPageSize = 20
+const recommendedDays = 14
+const freshHours = 72
+const seenLimit = 200
 
 function readHotCursor(value) {
   if (typeof value !== 'string') return null
@@ -183,82 +186,45 @@ function seededUnit(seed, key) {
   return (h >>> 0) / 4294967296
 }
 
-function rankHotCandidates(rows, seed, limit) {
-  const scored = rows.map(row => {
+// A page of the Recommended feed: about half the newest posts, a quarter that others recently engaged with, a quarter picked from the rest.
+// Within each part the order is a weighted random draw, so a high weight means a better chance, never a guaranteed place.
+const recommendedPattern = ['fresh', 'engaged', 'fresh', 'wild']
+const recommendedFallback = { fresh: ['engaged', 'wild'], engaged: ['fresh', 'wild'], wild: ['fresh', 'engaged'] }
+
+function composeRecommended(rows, seed) {
+  const queues = { fresh: [], engaged: [], wild: [] }
+  for (const row of rows) {
+    const age = Number(row.age_hours) || 0
     const engagement = Number(row.engagement) || 0
-    const ageHours = Number(row.age_hours) || 0
-    const baseScore = Number(row.base_score) || 0
-    const affinity = row.is_own ? 0.65
-      : (row.is_followed_author || row.is_joined_portal) ? 1.25
-        : 1.0
-    const u = seededUnit(seed, row.feed_id)
-    const visitJitter = engagement >= 2.0 ? 0.92 + 0.16 * u
-      : engagement >= 0.75 ? 0.82 + 0.36 * u
-        : 0.45 + 1.10 * u
-    let serendipity = 0
-    if (engagement < 0.75 && ageHours >= 18 && ageHours <= 30 * 24) {
-      const gem = seededUnit(`${seed}:gem`, row.feed_id)
-      if (gem > 0.80) serendipity = 0.75 * ((gem - 0.80) / 0.20)
-    }
-    const itemKind = row.article_id ? 'article' : row.topic_id ? 'topic' : row.post_id ? 'post' : row.portal_id ? 'portal' : 'rabbit'
-    return {
-      row,
-      itemKind,
-      initialScore: baseScore * affinity * visitJitter + serendipity,
-      feedAtMs: row.feed_at instanceof Date ? row.feed_at.getTime() : Date.parse(row.feed_at) || 0,
-    }
-  })
-
-  const picked = []
-  const remaining = scored.slice()
-  const authorCounts = new Map()
-  const portalCounts = new Map()
-  let lastAuthorId = null
-  let lastPortalId = null
-  const recentKinds = []
-  const target = Math.min(remaining.length, limit)
-
-  for (let step = 0; step < target; step++) {
-    let bestIndex = 0
-    let bestScore = -1
-    for (let i = 0; i < remaining.length; i++) {
-      const candidate = remaining[i]
-      const { author_id: authorId, portal_id: portalId } = candidate.row
-      let penalty = 1
-      if (authorId) {
-        const seen = authorCounts.get(authorId) ?? 0
-        penalty /= 1 + 0.55 * seen
-        if (authorId === lastAuthorId) penalty *= 0.5
-      }
-      if (portalId) {
-        const seen = portalCounts.get(portalId) ?? 0
-        penalty /= 1 + 0.35 * seen
-        if (portalId === lastPortalId) penalty *= 0.7
-      }
-      if (recentKinds.length === 2 && recentKinds[0] === candidate.itemKind && recentKinds[1] === candidate.itemKind) {
-        penalty *= 0.85
-      }
-      const effective = candidate.initialScore * penalty
-      if (effective > bestScore || (effective === bestScore && (
-        candidate.feedAtMs > remaining[bestIndex].feedAtMs ||
-        (candidate.feedAtMs === remaining[bestIndex].feedAtMs && candidate.row.feed_id > remaining[bestIndex].row.feed_id)
-      ))) {
-        bestScore = effective
-        bestIndex = i
-      }
-    }
-    const [chosen] = remaining.splice(bestIndex, 1)
-    picked.push(chosen.row)
-    const { author_id: authorId, portal_id: portalId } = chosen.row
-    if (authorId) authorCounts.set(authorId, (authorCounts.get(authorId) ?? 0) + 1)
-    if (portalId) portalCounts.set(portalId, (portalCounts.get(portalId) ?? 0) + 1)
-    lastAuthorId = authorId ?? null
-    lastPortalId = portalId ?? null
-    recentKinds.push(chosen.itemKind)
-    if (recentKinds.length > 2) recentKinds.shift()
+    const bucket = age <= freshHours ? 'fresh' : engagement > 0.05 ? 'engaged' : 'wild'
+    const follow = row.is_followed_author || row.is_joined_portal ? 3 : 1
+    const weight = follow * (bucket === 'fresh' ? 1 / (1 + age / 24) : bucket === 'engaged' ? engagement : 1)
+    const u = Math.max(seededUnit(seed, row.feed_id), 1e-9)
+    queues[bucket].push({ row, key: -Math.log(u) / weight, author: row.author_id })
   }
+  for (const queue of Object.values(queues)) queue.sort((a, b) => a.key - b.key || (a.row.feed_id < b.row.feed_id ? -1 : 1))
+  const order = []
+  const recentAuthors = []
+  const total = rows.length
+  for (let slot = 0; order.length < total; slot++) {
+    const wanted = recommendedPattern[slot % recommendedPattern.length]
+    const queue = queues[[wanted, ...recommendedFallback[wanted]].find(name => queues[name].length)]
+    let at = queue.findIndex(entry => !entry.author || !recentAuthors.includes(entry.author))
+    if (at < 0 || at > 5) at = 0
+    const [chosen] = queue.splice(at, 1)
+    order.push(chosen.row)
+    recentAuthors.push(chosen.author)
+    if (recentAuthors.length > 2) recentAuthors.shift()
+  }
+  return order
+}
 
-  return picked
+async function markFeedSeen(db, accountId, feedIds) {
+  if (!accountId || !feedIds.length) return
+  await db.query(`INSERT INTO iveki.feed_seen (account_id, feed_id) SELECT $1::uuid, unnest($2::uuid[])
+    ON CONFLICT (account_id, feed_id) DO UPDATE SET seen_at = statement_timestamp()`, [accountId, feedIds])
+  await db.query(`DELETE FROM iveki.feed_seen WHERE account_id = $1 AND feed_id NOT IN (
+    SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit})`, [accountId])
 }
 
 async function getHotTimeline(db, accountId, before) {
@@ -276,7 +242,7 @@ async function getHotTimeline(db, accountId, before) {
     ${feedWikiArticles('discover')}
     ${feedRabbitFacts('discover')}`
 
-  const { rows: poolRows } = await db.query(`WITH RECURSIVE clock AS (
+  const run = excludeSeen => db.query(`WITH RECURSIVE clock AS (
     SELECT coalesce($1::timestamptz, statement_timestamp()) AS cutoff
   ), recent_replies AS MATERIALIZED (
     SELECT c.id, r.discussion_id, r.parent_id, c.author_id, c.created_at
@@ -334,10 +300,6 @@ async function getHotTimeline(db, accountId, before) {
       COALESCE(meta.author_id, meta_portal.owner_id) AS author_id,
       COALESCE(rank.engagement, 0::double precision) AS engagement,
       greatest(0::double precision, extract(epoch FROM (clock.cutoff - event.feed_at)) / 3600.0) AS age_hours,
-      (COALESCE(rank.engagement, 0::double precision) * 3.0 +
-        0.9 / power(greatest(0::double precision, extract(epoch FROM (clock.cutoff - event.feed_at)) / 3600.0) / 18.0 + 1.0, 1.3)
-      ) AS base_score,
-      ($2::uuid IS NOT NULL AND COALESCE(meta.author_id, meta_portal.owner_id) = $2::uuid) AS is_own,
       ($2::uuid IS NOT NULL AND EXISTS (
         SELECT 1 FROM iveki.follows f
         WHERE f.follower_id = $2::uuid AND f.followed_id = COALESCE(meta.author_id, meta_portal.owner_id)
@@ -353,17 +315,25 @@ async function getHotTimeline(db, accountId, before) {
     LEFT JOIN ranking rank ON rank.content_id = event.feed_id
     LEFT JOIN iveki.content meta ON meta.id = event.feed_id
     LEFT JOIN iveki.portals meta_portal ON meta_portal.id = event.portal_id
-    WHERE event.feed_at <= clock.cutoff
+    WHERE event.feed_at <= clock.cutoff AND event.feed_at > clock.cutoff - interval '${recommendedDays} days'
+      AND ($2::uuid IS NULL OR COALESCE(meta.author_id, meta_portal.owner_id) IS DISTINCT FROM $2::uuid)
+      AND ($3::boolean IS NOT TRUE OR event.feed_id NOT IN (
+        SELECT feed_id FROM (SELECT feed_id FROM iveki.feed_seen WHERE account_id = $2::uuid AND seen_at <= clock.cutoff
+          ORDER BY seen_at DESC LIMIT ${seenLimit}) seen))
   )
   SELECT * FROM enriched
-  ORDER BY base_score DESC, feed_at DESC, feed_id DESC
-  LIMIT ${hotPoolLimit}`, [cursor?.asOf ?? null, accountId ?? null])
+  ORDER BY feed_at DESC, feed_id DESC
+  LIMIT ${hotPoolLimit}`, [cursor?.asOf ?? null, accountId ?? null, excludeSeen])
+  // Once someone has been shown nearly everything, offer the already-seen posts again instead of an empty page.
+  let { rows: poolRows } = await run(Boolean(accountId))
+  if (accountId && poolRows.length < hotPageSize) ({ rows: poolRows } = await run(false))
 
   if (!poolRows.length) return { items: [], before: null }
   const cutoffIso = poolRows[0].cutoff_iso
-  const picked = rankHotCandidates(poolRows, seed, offset + hotPageSize + 1)
+  const picked = composeRecommended(poolRows, seed)
   const pageSlice = picked.slice(offset, offset + hotPageSize)
   if (!pageSlice.length) return { items: [], before: null }
+  await markFeedSeen(db, accountId, pageSlice.map(row => row.feed_id))
   const hasMore = picked.length > offset + hotPageSize
 
   const payload = pageSlice.map((row, index) => ({

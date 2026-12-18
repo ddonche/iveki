@@ -2185,7 +2185,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
         <h1 className="visually-hidden" id="feed-title">{title}</h1>
         <Panel className="home-feed-filters">
           <Tabs aria-label="Feed filters">
-            <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.hotContent')}</a>
+            <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.recommended')}</a>
             <a href={discoverPath('questions')} aria-current={filter === 'questions' ? 'page' : undefined}>{t('home.questions')}</a>
             <a href={discoverPath('quote')} aria-current={filter === 'quote' ? 'page' : undefined}>{t('home.quotes')}</a>
             <a href={discoverPath('unanswered')} aria-current={filter === 'unanswered' ? 'page' : undefined}>{t('home.unanswered')}</a>
