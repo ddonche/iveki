@@ -1308,16 +1308,17 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
     <span className="visually-hidden" data-reply-count-label>{countLabel}</span></>
   const saveTitle = item.title || (typeof item.body === 'string' ? item.body.replace(/\s+/g, ' ').trim().slice(0, 90) : '')
   const nbCount = notebookCounts?.get(item.id) ?? 0
+  const fact = kind === 'rabbit'
   return <div className="reply-actions">
     <div className="reply-action-row">
-      {panelId ? replyActions?.canReply && <a className="reply-action" href={`${repliesHref}?compose=1#replies`}
+      {fact ? null : panelId ? replyActions?.canReply && <a className="reply-action" href={`${repliesHref}?compose=1#replies`}
         data-compose-reply="" aria-controls={panelId}><Icon name="reply" size={15} />{t('discussion.reply')}</a> : replyControl}
-      {panelId ? <a className="reply-action" href={`${repliesHref}#replies`} data-open-replies="" aria-controls={panelId} title={countLabel}>{count}</a>
+      {fact ? null : panelId ? <a className="reply-action" href={`${repliesHref}#replies`} data-open-replies="" aria-controls={panelId} title={countLabel}>{count}</a>
         : !standalone ? <a className="reply-action" href={href} title={countLabel}>{count}</a>
           : <span className="reply-action reply-count" data-direct-reply-count={countLabel} title={countLabel}>{count}</span>}
       {!deleted && <>
-        <Interaction item={item} kind={kind} type="like" />
-        <ReputationAward item={item} kind={kind} standalone={standalone} />
+        {!fact && <Interaction item={item} kind={kind} type="like" />}
+        {!fact && <ReputationAward item={item} kind={kind} standalone={standalone} />}
         <DiscussionShareMenu {...{ item, kind, href }} />
         {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply' || kind === 'rabbit') && (actor ? (
           <Action type="button" className="engagement-button notebook-save-trigger" icon="notebook"
@@ -1332,32 +1333,8 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
           </span>
         ))}
       </>}
-      <DiscussionOptions {...{ item, kind, parentLink, panelId, deleted, standalone }} />
+      {!fact && <DiscussionOptions {...{ item, kind, parentLink, panelId, deleted, standalone }} />}
     </div>
-  </div>
-}
-
-// A fact is not a post: its card has no reply or action row. Everything you can do to it lives in the gear menu.
-function RabbitMenu({ item, href }) {
-  const { t } = useI18n()
-  const { actor, notebookCounts, flagStates } = useContext(InlineActions)
-  const nbCount = notebookCounts?.get(item.id) ?? 0
-  const own = Boolean(actor && item.account_id === actor.id)
-  const canFlag = Boolean(actor && !own)
-  const flagged = flagStates?.summaries?.get(item.id)?.activeCount > 0
-  const saveTitle = typeof item.body === 'string' ? item.body.replace(/\s+/g, ' ').trim().slice(0, 90) : ''
-  return <div className="content-header-actions">
-    <details className="content-options content-options-header rabbit-menu">
-      <summary aria-label={t('discussion.moreOptions')} title={t('discussion.moreOptions')}><Icon name="settings" size={15} /></summary>
-      <div className="content-options-panel">
-        <Action type="button" icon="share" data-share-link={href}>{t('discussion.share')}</Action>
-        {actor && <Action type="button" icon="notebook" className="notebook-save-trigger"
-          data-save-to-notebook={href} data-save-title={saveTitle} data-save-target-id={item.id}
-          aria-label={`${t('notebooks.saveToNotebook')} (${nbCount})`}>{t('notebooks.saveToNotebook')}</Action>}
-        {canFlag && <Action type="button" icon="flag" className={`content-flag-trigger${flagged ? ' is-flagged' : ''}`}
-          data-flag-trigger={item.id} data-flag-kind="rabbit">{t('flags.flagAction')}</Action>}
-      </div>
-    </details>
   </div>
 }
 
@@ -1427,7 +1404,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       <a className="post-date" href={href}><time dateTime={created.toISOString()}>{date.format(created)}</time></a>
       {item.edited_at && <span className="post-date">· {t('discussion.edited')}</span>}
     </>}
-    headerRight={rabbit ? <RabbitMenu item={item} href={href} /> : <ContentActions item={item} kind={kind} href={href} />}
+    headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
       {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} /> : item.designation === 'quote' && !topic ? (
@@ -1449,7 +1426,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       {standalone && <IssueResolution item={item} href={href} />}
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </>}
-    actions={rabbit ? null : <>
+    actions={<>
       <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </>}

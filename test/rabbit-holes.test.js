@@ -153,7 +153,7 @@ test('Rabbit Holes: pages and forms', async t => {
   assert.match(feed, /Take it further|Be the first to go further/)
   assert.doesNotMatch(await (await send('/?type=quote')).text(), /Their blood is blue/)
   const card = await (await send(child)).text()
-  for (const needle of ['reply-action-row', 'data-like-count', 'data-reply-count', 'data-compose-reply', 'id="replies"']) assert.ok(!card.includes(needle), needle)
+  for (const needle of ['data-like-count', 'data-award-count', 'data-open-replies', 'data-reply-count', 'data-compose-reply', 'id="replies"']) assert.ok(!card.includes(needle), needle)
   assert.match(card, /data-save-to-notebook/)
   assert.match(card, /data-share-link/)
   const own = await send(child + '/source', { sourceUrl: 'https://example.com/blue-blood' })
