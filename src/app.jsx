@@ -1002,16 +1002,17 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       for (const ancestor of row.trail ?? []) if (ancestor) nodes.add(ancestor)
     }
     const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
-    const nextFacts = kind === 'rabbit' ? await rabbitItems(db, root.fact.children.map(child => child.id)) : []
+    const nextFacts = kind === 'rabbit' ? await rabbitItems(db, root.fact.children.slice(0, 1).map(child => child.id)) : []
+    const ancestors = kind === 'rabbit' ? await rabbitItems(db, root.fact.trail.slice(0, -1).map(step => step.id)) : []
     const question = item.designation === 'question'
     const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || kind === 'article' || kind === 'rabbit' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
       question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
       question && can(db, actor, 'answer.mark'),
       !fragment && item.designation === 'issue' && hasOwnershipAccess(actor, item.account_id) && can(db, actor, 'issue.resolve'),
       !fragment && question && can(db, actor, 'question.duplicate'),
-      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item, ...nextFacts], replies } : { posts: [item], replies }),
+      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item, ...ancestors, ...nextFacts], replies } : { posts: [item], replies }),
       prepareContentBodies(db, kind === 'article' ? replies : kind === 'rabbit' ? replies : [item, ...replies], origin.origin),
-      prepareInteractions(res, [item, ...nextFacts, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
+      prepareInteractions(res, [item, ...ancestors, ...nextFacts, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }
     const duplicateLocked = item.duplicate?.status === 'locked'
@@ -1038,7 +1039,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.locals.flagDialogOptions = rabbitFlagOptions(actor)
       res.locals.forumEditor = true
       res.locals.canonicalUrl = new URL(path, origin).href
-      return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} item={item} items={nextFacts} view={view} flagStates={res.locals.flagStates}
+      return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} item={item} items={nextFacts} ancestors={ancestors} view={view} flagStates={res.locals.flagStates}
         draft={form.draft} error={form.error} keyValue={form.keyValue ?? randomUUID()} discussion={discussion}
         tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />,
       form.status ?? (draft ? 400 : 200))

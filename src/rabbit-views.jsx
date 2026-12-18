@@ -40,7 +40,6 @@ export function RabbitNext({ fact, items = [], draft, keyValue, error }) {
       ? <><h3 className="ui-panel-heading">{t('rabbit.whereNext')}</h3>
         <ul className="rabbit-next-list">{items.slice(0, 1).map(child => <li key={child.id}><Post item={child} kind="rabbit" /></li>)}</ul></>
       : <p className="rabbit-next-empty">{t('rabbit.nobodyFurther')}</p>}
-    {fact.children.length > 0 && <p className="rabbit-next-taken">{t('rabbit.alreadyTaken')}: {fact.children.map(child => child.connection).join(', ')}. {t('rabbit.differentAngle')}</p>}
     {!viewer.signedIn ? <p className="rabbit-next-note"><a href="/login">{t('rabbit.signInToExtend')}</a></p>
       : viewer.own ? <p className="rabbit-next-note">{t('rabbit.needsSomeoneElse')}</p>
       : !viewer.canExtend ? null
@@ -71,19 +70,24 @@ export function RabbitFactHeader({ fact, view }) {
   </>
 }
 
-export function RabbitFactPage({ fact, item, items, view = 'read', flagStates, draft, keyValue, error, tree, map, discussion }) {
+export function RabbitFactPage({ fact, item, items, ancestors = [], view = 'read', flagStates, draft, keyValue, error, tree, map, discussion }) {
   const { t } = useI18n()
+  // Reading a hole is reading a feed: the path down to this fact, then this fact, with what follows opening under it.
+  if (view === 'read') return <div className="container narrow rabbit-page">
+    <h1 className="visually-hidden">{fact.hole.title}</h1>
+    <div className="rabbit-toolbar"><RabbitViewTabs fact={fact} view={view} /></div>
+    {ancestors.map(ancestor => <Post key={ancestor.id} item={ancestor} kind="rabbit" />)}
+    <div data-rabbit-focus="">
+      <Post item={item} kind="rabbit" />
+    </div>
+    {!fact.source_url && fact.viewer.canAddSource && <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />}
+    {draft && <section className="rabbit-next-panel is-page" id="next" data-rabbit-next-url={rabbitPath(fact.id) + '/next'} data-loaded="">
+      <RabbitNext fact={fact} items={items} draft={draft} keyValue={keyValue} error={error} />
+    </section>}
+  </div>
   return <div className="container rabbit-page">
     <RabbitFactHeader fact={fact} view={view} />
     <div className="rabbit-toolbar"><RabbitViewTabs fact={fact} view={view} /></div>
-    {view === 'read' && <>
-      <Post item={item} kind="rabbit" standalone />
-      {!fact.source_url && fact.viewer.canAddSource && <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />}
-      {fact.parent_id && <p className="rabbit-fact-links"><Action href={rabbitPath(fact.parent_id)} size="small" icon="arrowLeft">{t('rabbit.back')}</Action></p>}
-      <section className="rabbit-next-panel is-page" id="next" data-rabbit-next-url={rabbitPath(fact.id) + '/next'} data-loaded="">
-        <RabbitNext fact={fact} items={items} draft={draft} keyValue={keyValue} error={draft ? error : null} />
-      </section>
-    </>}
     {view === 'tree' && tree}
     {view === 'map' && map}
   </div>

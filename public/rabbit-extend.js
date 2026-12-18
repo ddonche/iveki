@@ -111,3 +111,7 @@ document.addEventListener('submit', async event => {
     for (const button of buttons) button.disabled = false
   }
 })
+
+// On a fact's own page the facts after it are already open.
+const focus = document.querySelector('[data-rabbit-focus] [data-rabbit-card]')
+if (focus && panelOf(focus)) open(focus).catch(() => {})
