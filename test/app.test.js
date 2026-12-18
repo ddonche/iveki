@@ -5675,6 +5675,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(unanswered, /href="\/trivia\?tag=outer-space">#outer-space/)
     assert.match(await read('/trivia?tag=orbits'), /Which planet is closest/)
     assert.doesNotMatch(unanswered, /data-correct=""|Correct answer<\/span>/)
+    assert.match(unanswered, /data-trivia-discussion="[^"]+" hidden=""><\/div>/)
     const { rows: [row] } = await db.query('SELECT choices, correct_choice FROM iveki.trivia_questions WHERE content_id = $1', [id])
     assert.equal(row.choices[row.correct_choice], 'Mercury')
     assert.equal((await send(path + '/answer', author, { answer: row.correct_choice })).status, 403)
@@ -5682,7 +5683,9 @@ test('local account, authorization, profile and social workflows', async t => {
       cookie: player.cookie, form: { answer: row.correct_choice }, triviaAnswer: true,
     })
     assert.equal(answerResult.status, 200)
-    assert.match(await answerResult.text(), /data-result="correct".*planet-reference/s)
+    const answerMarkup = await answerResult.text()
+    assert.match(answerMarkup, /data-result="correct".*planet-reference/s)
+    assert.match(answerMarkup, /data-trivia-discussion="[^"]+"><div class="feed-card-actions">.*reply-action-row.*data-quick-reply-form/s)
     assert.equal((await send(path + '/answer', player, { answer: (row.correct_choice + 1) % 4 })).status, 303)
     assert.equal((await send(path + '/answer', other, { answer: (row.correct_choice + 1) % 4 })).status, 303)
     const played = await read(path, player)

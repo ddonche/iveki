@@ -340,10 +340,17 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   }
 
   async function prepareTriviaCardActions(res, questions) {
-    await Promise.all([
+    const ids = questions.map(question => question.id)
+    const [activity, canReply, sharing] = await Promise.all([
+      replyActivity(db, ids), can(db, res.locals.actor, 'discussion.reply'),
+      preparePostSharing(db, res.locals.actor, ids.map(id => ({ id })), origin.origin),
       prepareInlineActions(res, { posts: questions.map(({ author_id, owner_id }) => ({ account_id: author_id, owner_id })) }),
+      prepareInteractions(res, ids.map(id => ({ id }))),
       preparePortalActions(res, questions),
     ])
+    res.locals.replyActions = { activity, canReply }
+    res.locals.sharing = sharing
+    res.locals.forumEditor = ids.length > 0
   }
 
   async function preparePostList(res, posts, { topics = [], replyEvents = [], articles = [] } = {}) {

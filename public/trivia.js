@@ -258,12 +258,17 @@ document.addEventListener('submit', async event => {
     }
     const template = document.createElement('template')
     template.innerHTML = markup
-    const [next, sources] = template.content.children
+    const [next, sources, discussion] = template.content.children
     const id = responseBlock.dataset.triviaResponse
     if (next?.dataset.triviaResponse !== id || sources?.dataset.triviaSources !== id) throw new Error()
     responseBlock.replaceWith(next)
     for (const panel of document.querySelectorAll('[data-trivia-sources]')) {
       if (panel.dataset.triviaSources === id) panel.replaceWith(sources.cloneNode(true))
+    }
+    if (discussion?.dataset.triviaDiscussion === id) {
+      for (const bar of document.querySelectorAll('[data-trivia-discussion]')) {
+        if (bar.dataset.triviaDiscussion === id) bar.replaceWith(discussion.cloneNode(true))
+      }
     }
     next.querySelector('[data-trivia-result]').focus({ preventScroll: true })
     for (const other of document.querySelectorAll('[data-trivia-response]')) {

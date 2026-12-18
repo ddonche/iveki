@@ -394,6 +394,13 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   background: var(--ui-surface-inset);
 }
 .wiki-article-categories .ui-panel-heading { margin: 0; }
+/* The discussion bar sits inside the card below the categories strip, so the strip stops being the card's bottom edge. */
+.wiki-document:has(> .wiki-inline-discussion) > .wiki-article-categories {
+  margin-block-end: 0;
+  border-block-end: 1px solid var(--line);
+  border-radius: 0;
+}
+.wiki-document > .wiki-inline-discussion { margin-top: .75rem; }
 .wiki-article-categories ul {
   display: flex;
   flex: 1 1 auto;
@@ -2402,3 +2409,4 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.wiki-document:has(> .wiki-article-categories) > .wiki-inline-discussion > .feed-card-actions { border-top: 0; padding-top: 0; }
