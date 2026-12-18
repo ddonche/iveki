@@ -112,10 +112,11 @@ export async function extendRabbitFact(db, actor, parentId, input, { siteOrigin 
   const key = submissionKey(input)
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'rabbit.extend')
-    const { rows: [parent] } = await client.query(`SELECT f.content_id, f.hole_id, f.depth
+    const { rows: [parent] } = await client.query(`SELECT f.content_id, f.hole_id, f.depth, c.author_id
       FROM iveki.rabbit_facts f JOIN iveki.content c ON c.id = f.content_id
       WHERE f.content_id = $1 AND ${publicContent('c')} FOR SHARE OF f`, [parentId])
     if (!parent) throw fail(404, 'Fact not found.')
+    if (parent.author_id === actor.id) throw fail(403, 'Someone else has to extend your fact.')
     if (parent.depth >= rabbitLimits.depth) throw fail(400, 'This path is as deep as it can go.')
     if (key) {
       const { rows: [existing] } = await client.query(`SELECT f.content_id FROM iveki.rabbit_facts f

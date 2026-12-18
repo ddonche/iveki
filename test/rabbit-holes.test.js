@@ -116,10 +116,12 @@ test('Rabbit Holes: pages and forms', async t => {
   origin.port = String(server.address().port)
   t.after(() => new Promise(resolve => server.close(resolve)))
   const alice = await member('alice')
+  const bob = await member('bob')
   const cookie = `iveki_session=${await openSession(db, alice.id, 'h')}`
-  const send = (path, form) => fetch(new URL(path, origin), {
+  const bobCookie = `iveki_session=${await openSession(db, bob.id, 'h')}`
+  const send = (path, form, as = cookie) => fetch(new URL(path, origin), {
     method: form ? 'POST' : 'GET', redirect: 'manual',
-    headers: { cookie, ...(form ? { origin: origin.origin, 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+    headers: { cookie: as, ...(form ? { origin: origin.origin, 'content-type': 'application/x-www-form-urlencoded' } : {}) },
     body: form ? new URLSearchParams(form) : undefined,
   })
 
@@ -132,7 +134,10 @@ test('Rabbit Holes: pages and forms', async t => {
   assert.equal(created.status, 303)
   const root = created.headers.get('location')
   assert.match(root, /^\/rabbit-holes\/[0-9a-f-]{36}$/)
-  const extended = await send(root + '/extend', { connection: 'Blood', body: 'Their blood is blue.', noSource: 'on' })
+  const selfExtend = await send(root + '/extend', { connection: 'Blood', body: 'Their blood is blue.', noSource: 'on' }, cookie)
+  assert.equal(selfExtend.status, 403, 'nobody extends their own fact')
+  assert.match(await selfExtend.text(), /Someone else has to extend your fact/)
+  const extended = await send(root + '/extend', { connection: 'Blood', body: 'Their blood is blue.', noSource: 'on' }, bobCookie)
   assert.equal(extended.status, 303)
   const child = extended.headers.get('location')
   for (const path of [root, root + '?view=tree', root + '?view=map', child]) {
@@ -147,14 +152,14 @@ test('Rabbit Holes: pages and forms', async t => {
   assert.match(html, /Blood/)
   assert.equal((await send(`/post/${factId}`)).status, 404, 'a fact is not a post')
   assert.equal((await send(`/post/${factId}/edit`, { body: 'Changed after the fact.' })).status, 404)
-  assert.match(await (await send(`${child}/edit`)).text(), /Their blood is blue/, 'the author gets an edit page')
-  assert.equal((await send(`${child}/edit`, { body: 'Their blood is copper-based and blue.' })).status, 303)
+  assert.match(await (await send(`${child}/edit`, undefined, bobCookie)).text(), /Their blood is blue/, 'the author gets an edit page')
+  assert.equal((await send(`${child}/edit`, { body: 'Their blood is copper-based and blue.' }, bobCookie)).status, 303)
   const edited = await (await send(child)).text()
   assert.match(edited, /copper-based and blue/)
   assert.match(edited, /Edited/)
   assert.equal((await send(`${root}/delete`, {})).status, 400, 'a fact other facts build on cannot be deleted')
   assert.match(await (await send(root)).text(), /Octopuses/)
-  assert.equal((await fetch(new URL(`${child}/edit`, origin), { method: 'POST', redirect: 'manual', headers: { origin: origin.origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'body=Hijack' })).status !== 303, true, 'only the author edits')
+  assert.equal((await fetch(new URL(`${child}/edit`, origin), { method: 'POST', redirect: 'manual', headers: { cookie, origin: origin.origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'body=Hijack' })).status !== 303, true, 'only the author edits')
   const feed = await (await send('/?type=rabbit')).text()
   assert.match(feed, /copper-based and blue/)
   assert.match(feed, /Take it further|Be the first to go further/)
@@ -163,11 +168,16 @@ test('Rabbit Holes: pages and forms', async t => {
   for (const needle of ['data-like-count', 'data-award-count', 'data-open-replies', 'data-reply-count', 'data-compose-reply', 'id="replies"']) assert.ok(!card.includes(needle), needle)
   assert.match(card, /data-save-to-notebook/)
   assert.match(card, /data-share-link/)
-  const own = await send(child + '/source', { sourceUrl: 'https://example.com/blue-blood' })
-  assert.equal(own.status, 303)
+  const sourced = await send(child + '/source', { sourceUrl: 'https://example.com/blue-blood' }, bobCookie)
+  assert.equal(sourced.status, 303)
   assert.doesNotMatch(await (await send(child)).text(), /data-rabbit-nosource/)
-  assert.match(await (await send(`${child}/delete`)).text(), /Delete/)
-  const removed = await send(`${child}/delete`, {})
+  const next = await (await send(`${root}/next`)).text()
+  assert.match(next, /copper-based and blue/, 'the facts after a fact load in place')
+  assert.match(next, /Someone else|Another member has to go further/, 'authors are told someone else has to extend their fact')
+  assert.doesNotMatch(next, /data-rabbit-add/)
+  assert.match(await (await send(`${child}/next`)).text(), /data-rabbit-add/, 'another member gets the add form')
+  assert.match(await (await send(`${child}/delete`, undefined, bobCookie)).text(), /Delete/)
+  const removed = await send(`${child}/delete`, {}, bobCookie)
   assert.equal(removed.status, 303)
   assert.equal(removed.headers.get('location'), root)
   assert.equal((await send(child)).status, 404, 'a deleted fact is gone')
@@ -193,8 +203,8 @@ test('Rabbit Holes: directory search and tabs', async t => {
 test('Rabbit Holes: any member can flag a fact for free and accuracy flags show as a community note', async t => {
   const { db, member } = await setup(t)
   const { fileContentFlag, flagSummariesForContent, allowedFlagOptions, rabbitFlagOptions } = await import('../src/flags.js')
-  const alice = await member('alice'), bob = await member('bob')
-  const root = await startRabbitHole(db, alice, { title: 'Octopuses', body: 'Three hearts.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const alice = await member('alice'), bob = await member('bob'), carol = await member('carol')
+  const root = await startRabbitHole(db, carol, { title: 'Octopuses', body: 'Three hearts.', noSource: 'on' }, { siteOrigin: 'http://x' })
   const child = await extendRabbitFact(db, alice, root, { connection: 'Blood', body: 'Blue blood.', noSource: 'on' }, { siteOrigin: 'http://x' })
   const { publishPost } = await import('../src/social.js')
   const plain = await publishPost(db, alice, { body: 'Just a regular post.' }, 'http://x')

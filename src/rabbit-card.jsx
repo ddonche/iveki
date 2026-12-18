@@ -46,7 +46,7 @@ export function RabbitBadge() {
 }
 
 // A fact drawn as a game card inside the feed, a notebook, a profile timeline or the fact's own post page.
-export function RabbitCardBody({ card, text, signedIn = false, standalone = false }) {
+export function RabbitCardBody({ card, text, standalone = false }) {
   const { t } = useI18n()
   const steps = card.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step.id), label: index === 0 ? t('rabbit.start') : step.connection }))
   let host = ''
@@ -62,14 +62,10 @@ export function RabbitCardBody({ card, text, signedIn = false, standalone = fals
       : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(card.id)}#source`}>{t('rabbit.addSource')}</a></p>}
     <div className="ui-game-foot">
       <span className="ui-game-stats">{card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
-      <Action href={standalone ? '#extend' : rabbitPath(card.id)} tone="primary" icon="chevronRight"
-        {...(signedIn && !standalone ? { 'data-rabbit-extend': `rabbit-extend-${card.id}`, 'aria-controls': `rabbit-extend-${card.id}`, 'aria-expanded': 'false' } : {})}>
+      <Action href={rabbitPath(card.id)} tone="primary" icon="chevronRight"
+        {...(standalone ? {} : { 'data-rabbit-more': '', 'aria-expanded': 'false' })}>
         {card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
     </div>
-    {signedIn && !standalone && <div className="rabbit-extend-inline" id={`rabbit-extend-${card.id}`} hidden>
-      <h3 className="ui-panel-heading">{t('rabbit.extendHeading')}</h3>
-      <RabbitExtendForm factId={card.id} inline />
-      <p className="rabbit-extend-done" data-rabbit-extend-done role="status" hidden>{t('rabbit.posted')} <a href={rabbitPath(card.id)} data-rabbit-extend-link>{t('rabbit.viewYourFact')}</a></p>
-    </div>}
+    {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card.id) + '/next'} hidden />}
   </GameCard>
 }

@@ -4040,8 +4040,16 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .composer-rabbit-fields { display: grid; gap: .55rem; min-width: 0; padding: 0; border: 0; }
 .composer-rabbit-fields[hidden] { display: none; }
 [data-rabbit-mode] .composer-toolbar .media-tools { display: none; }
-.rabbit-extend-inline { display: grid; gap: .75rem; padding-top: .75rem; }
-.rabbit-extend-inline[hidden], .rabbit-extend-inline [hidden] { display: none; }
-.rabbit-extend-done { margin: 0; font-weight: 700; }
+.rabbit-next-panel { display: grid; gap: .75rem; padding-top: .75rem; }
+.rabbit-next-panel[hidden], .rabbit-next-panel [hidden] { display: none; }
+.rabbit-next { display: grid; gap: .75rem; }
+.rabbit-next-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.rabbit-next-count { font-size: .8rem; font-weight: 500; opacity: .75; }
+.rabbit-next-empty, .rabbit-next-taken, .rabbit-next-note { margin: 0; font-size: .875rem; opacity: .85; }
+.rabbit-add { display: grid; gap: .75rem; justify-items: start; }
+.rabbit-add-form { display: grid; gap: .5rem; width: 100%; }
+.rabbit-child-by { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .85rem; }
+.ui-game-card .ui-game-card { background: #ffffff0f; border-color: #ffffff29; box-shadow: none; }
 .ui-game-card .field, .ui-game-card .rabbit-checkbox, .ui-game-card .ui-panel-heading { color: var(--ui-header-ink); }
-.ui-game-card .field-message, .ui-game-card .rabbit-extend-done { color: var(--ui-header-ink); opacity: .75; }
+.ui-game-card .field-message { color: var(--ui-header-ink); opacity: .75; }
+.rabbit-next-panel.is-page { padding-top: 1rem; }

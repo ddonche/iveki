@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
-import { addRabbitSource, extendRabbitFact, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
-import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
+import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { I18nProvider } from './i18n-context.jsx'
+import { RabbitDirectoryPage, RabbitNext, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
 export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt }) {
@@ -47,6 +49,13 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
   app.post(rabbitNewPath, member, start)
 
   app.get('/rabbit-holes/:id', (req, res) => factPage(req, res))
+
+  // The facts after this one, as a fragment that cards and the fact page open in place.
+  app.get('/rabbit-holes/:id/next', async (req, res) => {
+    const fact = await rabbitFact(db, res.locals.actor, req.params.id)
+    if (!fact) throw fail(404, 'Fact not found.')
+    return res.type('html').send(renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><RabbitNext fact={fact} keyValue={randomUUID()} /></I18nProvider>))
+  })
 
   app.post('/rabbit-holes/:id/extend', member, async (req, res) => {
     const draft = req.body ?? {}

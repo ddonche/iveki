@@ -30,36 +30,49 @@ function SourceLine({ fact, error }) {
   </div>
 }
 
-export function RabbitComposer({ fact, draft = {}, keyValue, error }) {
+function RabbitChild({ child }) {
   const { t } = useI18n()
-  const taken = fact.children
-  return <Panel className="rabbit-composer form-card" id="extend">
-    <h2 className="ui-panel-heading">{t('rabbit.extendHeading')}</h2>
-    {taken.length > 0 && <p className="muted">{t('rabbit.alreadyTaken')}: {taken.map(child => child.connection).join(', ')}. {t('rabbit.differentAngle')}</p>}
-    {error && <Notice tone="error">{error.message}</Notice>}
-    <RabbitExtendForm factId={fact.id} draft={draft} keyValue={keyValue} />
-  </Panel>
+  let host = ''
+  try { host = new URL(child.source_url).hostname.replace(/^www\./, '') } catch { host = '' }
+  return <GameCard className="rabbit-child">
+    <p className="ui-game-via"><Icon name="link" size={13} /> {t('rabbit.via')} <strong>{child.connection}</strong></p>
+    <p className="ui-game-fact">{child.body}</p>
+    {child.source_url
+      ? <p className="ui-game-source"><Icon name="citation" size={14} /> <a href={child.source_url} rel="noopener noreferrer nofollow ugc" target="_blank">{child.source_label || host}</a></p>
+      : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(child.id)}#source`}>{t('rabbit.addSource')}</a></p>}
+    <p className="rabbit-child-by"><Avatar user={child} size="small" /> <a href={`/u/${child.username}`}>{child.display_name}</a></p>
+    <div className="ui-game-foot">
+      <span className="ui-game-stats">{child.below > 0 ? t('rabbit.furtherCount', { count: child.below }) : t('rabbit.endpoint')}</span>
+      <Action href={rabbitPath(child.id)} tone="primary" icon="chevronRight" data-rabbit-more="" aria-expanded="false">
+        {child.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
+    </div>
+    <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(child.id) + '/next'} hidden />
+  </GameCard>
 }
 
-function Choices({ fact }) {
+// The facts that follow one fact, and the way to add another. Cards and the fact page load this in place.
+export function RabbitNext({ fact, draft, keyValue, error }) {
   const { t } = useI18n()
-  if (fact.children.length === 0) return null
-  return <section className="rabbit-next" aria-labelledby="rabbit-next-heading">
-    <h2 id="rabbit-next-heading">{t('rabbit.whereNext')}
-      <span className="muted"> {fact.children.length} {t('rabbit.waysToGo')}</span></h2>
-    <ul className="rabbit-choices">
-      {fact.children.map(child => <li key={child.id}><a className="rabbit-choice" href={rabbitPath(child.id)}>
-        <span className="rabbit-choice-label">{child.connection}</span>
-        <span className="rabbit-choice-text">{child.body}</span>
-        <span className="rabbit-choice-meta">
-          <Avatar user={child} /> {child.display_name}
-          {!child.source_url && <span className="ui-badge" data-tone="attention">{t('rabbit.noSourceBadge')}</span>}
-          <span className="rabbit-spacer" />
-          {child.below > 0 ? <span className="rabbit-below">{number.format(child.below)} {t('rabbit.below')} <Icon name="chevronRight" size={13} /></span>
-            : <span className="rabbit-below is-end"><Icon name="check" size={12} /> {t('rabbit.endpoint')}</span>}
-        </span></a></li>)}
-    </ul>
-  </section>
+  const { viewer } = fact
+  const adding = Boolean(draft)
+  return <div className="rabbit-next">
+    {fact.children.length > 0
+      ? <><h3 className="ui-panel-heading">{t('rabbit.whereNext')} <span className="rabbit-next-count">{fact.children.length} {t('rabbit.waysToGo')}</span></h3>
+        <ul className="rabbit-next-list">{fact.children.map(child => <li key={child.id}><RabbitChild child={child} /></li>)}</ul></>
+      : <p className="rabbit-next-empty">{t('rabbit.nobodyFurther')}</p>}
+    {fact.children.length > 0 && <p className="rabbit-next-taken">{t('rabbit.alreadyTaken')}: {fact.children.map(child => child.connection).join(', ')}. {t('rabbit.differentAngle')}</p>}
+    {!viewer.signedIn ? <p className="rabbit-next-note"><a href="/login">{t('rabbit.signInToExtend')}</a></p>
+      : viewer.own ? <p className="rabbit-next-note">{t('rabbit.needsSomeoneElse')}</p>
+      : !viewer.canExtend ? null
+      : <div className="rabbit-add">
+        <Action type="button" icon="plus" data-rabbit-add="" aria-expanded={adding} hidden={adding}>{t('rabbit.addYourOwn')}</Action>
+        <div className="rabbit-add-form" hidden={!adding}>
+          <h3 className="ui-panel-heading">{t('rabbit.extendHeading')}</h3>
+          {error && <Notice tone="error">{error.message}</Notice>}
+          <RabbitExtendForm factId={fact.id} draft={draft ?? {}} keyValue={keyValue} inline />
+        </div>
+      </div>}
+  </div>
 }
 
 export function RabbitViewTabs({ fact, view }) {
@@ -88,10 +101,9 @@ export function RabbitFactPage({ fact, item, view = 'read', flagStates, draft, k
       <Post item={item} kind="rabbit" standalone />
       {!fact.source_url && fact.viewer.canAddSource && <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />}
       {fact.parent_id && <p className="rabbit-fact-links"><Action href={rabbitPath(fact.parent_id)} size="small" icon="arrowLeft">{t('rabbit.back')}</Action></p>}
-      <Choices fact={fact} />
-      {fact.viewer.canExtend
-        ? <RabbitComposer fact={fact} draft={draft} keyValue={keyValue} error={draft ? error : null} />
-        : <Notice tone="info"><a href="/login">{t('rabbit.signInToExtend')}</a></Notice>}
+      <section className="rabbit-next-panel is-page" id="next" data-rabbit-next-url={rabbitPath(fact.id) + '/next'} data-loaded="">
+        <RabbitNext fact={fact} draft={draft} keyValue={keyValue} error={draft ? error : null} />
+      </section>
     </>}
     {view === 'tree' && tree}
     {view === 'map' && map}

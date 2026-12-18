@@ -1,22 +1,42 @@
-// Opens the add-a-fact form inside a Rabbit Hole card and posts it without leaving the page.
-document.addEventListener('click', event => {
-  const open = event.target.closest('[data-rabbit-extend]')
+// Rabbit Holes: read the facts after a fact, and add the next one, inside the card or page you are on.
+const panelFor = control => control.closest('.ui-game-card')?.querySelector(':scope > .rabbit-next-panel') ?? control.closest('.rabbit-next-panel')
+
+async function load(panel) {
+  const response = await fetch(panel.dataset.rabbitNextUrl, { headers: { Accept: 'text/html' }, redirect: 'error' })
+  if (!response.ok) throw new Error(response.statusText)
+  panel.innerHTML = await response.text()
+  panel.dataset.loaded = ''
+}
+
+document.addEventListener('click', async event => {
+  const more = event.target.closest('[data-rabbit-more]')
+  const add = event.target.closest('[data-rabbit-add]')
   const cancel = event.target.closest('[data-rabbit-extend-cancel]')
-  if (open && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+  const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+  if (more && plain) {
     event.preventDefault()
-    const panel = document.getElementById(open.getAttribute('data-rabbit-extend'))
-    panel.hidden = !panel.hidden
-    open.setAttribute('aria-expanded', String(!panel.hidden))
-    const form = panel.querySelector('form')
-    if (!panel.hidden) {
-      form.hidden = false
-      form.elements.submissionKey.value ||= crypto.randomUUID()
-      form.elements.connection.focus()
+    const panel = panelFor(more)
+    const opening = panel.hidden
+    if (opening && !('loaded' in panel.dataset)) {
+      try { await load(panel) } catch { location.href = more.href; return }
     }
+    panel.hidden = !opening
+    more.setAttribute('aria-expanded', String(opening))
+  } else if (add) {
+    const box = add.closest('.rabbit-add')
+    const form = box.querySelector('.rabbit-add-form')
+    add.hidden = true
+    add.setAttribute('aria-expanded', 'true')
+    form.hidden = false
+    const key = form.querySelector('[name=submissionKey]')
+    key.value ||= crypto.randomUUID()
+    form.querySelector('[name=connection]').focus()
   } else if (cancel) {
-    const panel = cancel.closest('.rabbit-extend-inline')
-    panel.hidden = true
-    document.querySelector(`[data-rabbit-extend="${panel.id}"]`)?.setAttribute('aria-expanded', 'false')
+    const box = cancel.closest('.rabbit-add')
+    box.querySelector('.rabbit-add-form').hidden = true
+    const button = box.querySelector('[data-rabbit-add]')
+    button.hidden = false
+    button.setAttribute('aria-expanded', 'false')
   }
 })
 
@@ -24,7 +44,7 @@ document.addEventListener('submit', async event => {
   const form = event.target.closest('[data-rabbit-extend-form]')
   if (!form) return
   event.preventDefault()
-  const panel = form.closest('.rabbit-extend-inline')
+  const panel = form.closest('.rabbit-next-panel')
   const error = form.querySelector('[data-rabbit-extend-error]')
   const buttons = form.querySelectorAll('button')
   error.hidden = true
@@ -42,9 +62,7 @@ document.addEventListener('submit', async event => {
       error.hidden = false
       return
     }
-    form.hidden = true
-    panel.querySelector('[data-rabbit-extend-link]').href = result.href
-    panel.querySelector('[data-rabbit-extend-done]').hidden = false
+    await load(panel)
   } catch {
     form.submit()
   } finally {
