@@ -11,9 +11,16 @@ async function load(panel) {
 document.addEventListener('click', async event => {
   const more = event.target.closest('[data-rabbit-more]')
   const add = event.target.closest('[data-rabbit-add]')
+  const jump = event.target.closest('[data-rabbit-jump]')
   const cancel = event.target.closest('[data-rabbit-extend-cancel]')
   const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-  if (more && plain) {
+  if (jump && plain) {
+    // On the fact's own page the follow-ups are already below: go there and open the form.
+    event.preventDefault()
+    const panel = document.getElementById('next')
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    panel.querySelector('[data-rabbit-add]:not([hidden])')?.click()
+  } else if (more && plain) {
     event.preventDefault()
     const panel = panelFor(more)
     const opening = panel.hidden

@@ -62,8 +62,8 @@ export function RabbitCardBody({ card, text, standalone = false }) {
       : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(card.id)}#source`}>{t('rabbit.addSource')}</a></p>}
     <div className="ui-game-foot">
       <span className="ui-game-stats">{card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
-      <Action href={rabbitPath(card.id)} tone="primary" icon="chevronRight"
-        {...(standalone ? {} : { 'data-rabbit-more': '', 'aria-expanded': 'false' })}>
+      <Action href={standalone ? '#next' : rabbitPath(card.id)} tone="primary" icon="chevronRight"
+        {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-more': '', 'aria-expanded': 'false' })}>
         {card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
     </div>
     {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card.id) + '/next'} hidden />}
