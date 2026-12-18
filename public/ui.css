@@ -3927,7 +3927,9 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
   box-shadow: 0 2px 8px #15243a40;
 }
 .ui-game-card a:not(.button) { color: var(--ui-header-ink); }
-.ui-game-top { display: flex; align-items: center; gap: .625rem; flex-wrap: wrap; }
+.ui-game-top { position: relative; display: flex; align-items: center; gap: .625rem; flex-wrap: wrap; }
+.ui-game-card .ui-help-button { color: var(--ui-header-ink); opacity: .75; }
+.ui-game-card .ui-help-button:is(:hover, :focus-visible) { background: #ffffff1f; opacity: 1; }
 .ui-game-kicker {
   display: inline-flex; align-items: center; gap: .375rem;
   font-size: .72rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;

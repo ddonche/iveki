@@ -2,7 +2,20 @@ import React from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { rabbitPath } from './rabbit-holes.js'
-import { Action, Badge, GameCard, PathTrail } from './ui.jsx'
+import { Action, Badge, GameCard, HelpTooltip, PathTrail } from './ui.jsx'
+
+export function RabbitHelp({ id = 'rabbit-help' }) {
+  const { t } = useI18n()
+  return <HelpTooltip id={id} label={t('rabbit.helpTitle')}>
+    <strong>{t('rabbit.helpTitle')}</strong>
+    <ol>
+      <li>{t('rabbit.helpPick')}</li>
+      <li>{t('rabbit.helpConnect')}</li>
+      <li>{t('rabbit.helpSource')}</li>
+    </ol>
+    <p>{t('rabbit.helpEarn')}</p>
+  </HelpTooltip>
+}
 
 export function RabbitBadge() {
   const { t } = useI18n()
@@ -16,7 +29,8 @@ export function RabbitCardBody({ card, text }) {
   let host = ''
   try { host = new URL(card.source_url).hostname.replace(/^www\./, '') } catch { host = '' }
   return <GameCard className="rabbit-feed-card">
-    <div className="ui-game-top"><a className="ui-game-kicker" href={rabbitPath(card.hole_id)}><Icon name="rabbit" size={14} /> {card.hole_title}</a></div>
+    <div className="ui-game-top"><a className="ui-game-kicker" href={rabbitPath(card.hole_id)}><Icon name="rabbit" size={14} /> {card.hole_title}</a>
+      <RabbitHelp id={`rabbit-help-${card.id}`} /></div>
     <PathTrail steps={steps} currentId={card.id} nextLabel={t('rabbit.yourFact')} label={t('rabbit.pathSoFar')} />
     {card.connection && <p className="ui-game-via"><Icon name="link" size={13} /> {t('rabbit.via')} <strong>{card.connection}</strong></p>}
     <p className="ui-game-fact">{text}</p>

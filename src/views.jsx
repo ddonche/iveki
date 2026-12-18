@@ -423,6 +423,7 @@ export function page(res, title, actor, content, status = 200) {
         <script type="module" src="/assets/replies.js" />
         <script type="module" src="/assets/post-media.js" />
         {res.locals.triviaStyles && <script type="module" src="/assets/trivia.js" />}
+        <script type="module" src="/assets/help.js" />
         <script type="module" src="/assets/post-expansion.js" />
         {actor && <script type="module" src="/assets/reply-reading.js" />}
         {(portal || res.locals.triviaPortalColors) && <script src="/assets/portal-colors.js" defer />}

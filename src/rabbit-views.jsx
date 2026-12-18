@@ -2,8 +2,9 @@ import React from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
-import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, NavLink, Notice, PageHeading, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Avatar, Post } from './views.jsx'
+import { RabbitHelp } from './rabbit-card.jsx'
 
 
 const number = new Intl.NumberFormat('en')
@@ -11,19 +12,6 @@ const number = new Intl.NumberFormat('en')
 export function RabbitEarns({ rates }) {
   const { t } = useI18n()
   return <span className="rabbit-earns"><Icon name="star" size={13} /> {t('rabbit.earns')}{rates ? ' ' + rates : ''}</span>
-}
-
-function RabbitHelp() {
-  const { t } = useI18n()
-  return <HelpTooltip id="rabbit-help" label={t('rabbit.helpTitle')}>
-    <strong>{t('rabbit.helpTitle')}</strong>
-    <ol>
-      <li>{t('rabbit.helpPick')}</li>
-      <li>{t('rabbit.helpConnect')}</li>
-      <li>{t('rabbit.helpSource')}</li>
-    </ol>
-    <p>{t('rabbit.helpEarn')}</p>
-  </HelpTooltip>
 }
 
 function SourceLine({ fact, error }) {
@@ -110,7 +98,7 @@ export function RabbitFactPage({ fact, item, view = 'read', flagStates, draft, k
   const { t } = useI18n()
   return <div className="container rabbit-page">
     <RabbitFactHeader fact={fact} view={view} />
-    <div className="rabbit-toolbar"><RabbitViewTabs fact={fact} view={view} /><RabbitHelp /></div>
+    <div className="rabbit-toolbar"><RabbitViewTabs fact={fact} view={view} /></div>
     {view === 'read' && <>
       <Post item={item} kind="rabbit" standalone />
       {!fact.source_url && fact.viewer.canAddSource && <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />}
