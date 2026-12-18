@@ -153,6 +153,7 @@ export const privilegeTiers = [
       'Mark Correct Answers on questions, awarding +1 rep to the answer author.',
       'Mark Duplicate Questions to consolidate overlapping threads (with author dispute support).',
       'Knowledge & Accuracy Flags (-1 rep after 7 days if unfixed): needs citation/source, factually inaccurate/outdated, or unclear question.',
+      'Add a missing source to another member\'s Rabbit Hole fact for 0.020 IM (needs 15 rep).',
     ],
     briefing: [
       'Accuracy flags carry a real -1 rep consequence after 7 days if ignored — only file them when a concrete factual, citation, or clarity gap exists.',

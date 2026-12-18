@@ -115,7 +115,7 @@ export function RabbitFactHeader({ fact, view }) {
   const { hole } = fact
   return <>
     <Breadcrumbs items={[{ label: t('rabbit.title'), href: rabbitDirectoryPath }, { label: hole.title, href: view ? rabbitPath(hole.id) : undefined }]} />
-    <PageHeading title={hole.title} meta={<span>{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.fact') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorer') : t('rabbit.explorers')} · {t('rabbit.longest')} {hole.longest}</span>} />
+    <PageHeading title={hole.title} meta={<span>{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.factOne') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorerOne') : t('rabbit.explorers')} · {t('rabbit.longest')} {hole.longest}</span>} />
   </>
 }
 
@@ -185,7 +185,7 @@ export function RabbitDirectoryPage({ holes, canStart, signedIn, view = 'active'
           <a className="ui-game-title" href={rabbitPath(hole.id)}>{hole.title}</a></div>
         <p className="ui-game-fact">{hole.body}</p>
         <div className="ui-game-foot">
-          <span className="ui-game-stats">{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.fact') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorer') : t('rabbit.explorers')}</span>
+          <span className="ui-game-stats">{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.factOne') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorerOne') : t('rabbit.explorers')}</span>
           <Action href={rabbitPath(hole.id)} tone="primary" icon="chevronRight">{t('rabbit.explore')}</Action>
         </div></GameCard></li>)}
     </ul>}
