@@ -135,6 +135,7 @@ function HeaderNavigation({ path }) {
     <Action type="button" className="header-nav-scroll is-prev" icon="chevronLeft" data-header-nav-scroll="prev"
       aria-label="Scroll navigation left" hidden />
     <div className="header-navigation-inner" data-header-nav-scroller="">
+      <NavLink href="/" current={path === '/' || /^\/following(?:\/|$)/i.test(path) && !/^\/following\/portals/i.test(path)}><Icon name="feed" size={19} />{t('nav.home')}</NavLink>
       <NavLink href="/portals" current={inPortal}><Icon name="portals" size={19} />{t('nav.portals')}</NavLink>
       <NavLink href={wikiPath()} current={inWiki}><Icon name="citation" size={19} />{t('nav.wiki')}</NavLink>
       <NavLink href="/notebooks" current={inNotebooks}><Icon name="notebook" size={19} />{t('nav.notebooks')}</NavLink>
