@@ -257,6 +257,7 @@ export async function findProfileLinkNames(db, accountIds) {
 export const profilePointsSql = account => `(COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = ${account}), 0)
     + COALESCE((SELECT sum(q.points) FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
       WHERE c.author_id = ${account}), 0)
+    + COALESCE((SELECT sum(source_points) FROM iveki.rabbit_facts WHERE source_added_by = ${account}), 0)
     + COALESCE((SELECT sum(participation_points) FROM iveki.content
       WHERE author_id = ${account} AND participation_points > 0), 0)
     + COALESCE((SELECT sum(signup_reward_points) FROM iveki.invitations

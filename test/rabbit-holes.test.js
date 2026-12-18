@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
+import { register } from '../src/accounts.js'
+import { transaction } from '../src/db.js'
+import { migrate } from '../src/migrations.js'
+import { recordReputation } from '../src/policy.js'
+import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitHoleDirectory, startRabbitHole } from '../src/rabbit-holes.js'
+
+async function setup(t) {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) {
+      const result = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1)
+      return { ...result, rowCount: result.affectedRows || result.rows.length }
+    },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const member = async name => ({ id: await register(db, { username: name, displayName: name, password: 'local test passphrase' }) })
+  const balance = async actor => Number((await db.query(`SELECT COALESCE(sum(e.amount_milli), 0) AS total FROM iveki.bank_entries e
+    JOIN iveki.bank_accounts a ON a.id = e.bank_account_id WHERE a.owner_account_id = $1`, [actor.id])).rows[0].total)
+  const points = async actor => Number((await db.query(`SELECT (COALESCE((SELECT sum(participation_points) FROM iveki.content WHERE author_id = $1), 0)
+    + COALESCE((SELECT sum(source_points) FROM iveki.rabbit_facts WHERE source_added_by = $1), 0)) AS total`, [actor.id])).rows[0].total)
+  return { db, member, balance, points }
+}
+
+const source = { sourceUrl: 'https://en.wikipedia.org/wiki/Voynich_manuscript', sourceLabel: 'Voynich manuscript' }
+
+test('Rabbit Holes: starting, extending, sources, payouts, privileges and integrity', async t => {
+  const { db, member, balance, points } = await setup(t)
+  const alice = await member('alice')
+  const bob = await member('bob')
+  const carol = await member('carol')
+
+  // A fact needs a source, or an explicit choice to post without one.
+  await assert.rejects(startRabbitHole(db, alice, { title: 'The Voynich Manuscript', body: 'It uses an unidentified writing system.' }),
+    error => error.field === 'sourceUrl')
+  await assert.rejects(startRabbitHole(db, alice, { title: 'The Voynich Manuscript', body: 'x'.repeat(281), ...source }),
+    error => error.field === 'body')
+  await assert.rejects(startRabbitHole(db, alice, { title: 'The Voynich Manuscript', body: 'Fact.', sourceUrl: 'javascript:alert(1)' }),
+    error => error.field === 'sourceUrl')
+
+  const rootId = await startRabbitHole(db, alice, { title: 'The Voynich Manuscript', body: 'It uses an unidentified writing system.', tags: 'History, Cryptography', ...source })
+  assert.equal(await balance(alice), 20, 'a sourced first fact pays the fact rate plus the own-source rate')
+  assert.equal(await points(alice), 2)
+
+  // Extending: any member, any fact. An unsourced fact must be posted on purpose.
+  await assert.rejects(extendRabbitFact(db, bob, rootId, { connection: 'Who owned it', body: 'Wilfrid Voynich bought it in 1912.' }),
+    error => error.field === 'sourceUrl')
+  await assert.rejects(extendRabbitFact(db, bob, rootId, { body: 'No connection given.', noSource: 'on' }), error => error.field === 'connection')
+  const factId = await extendRabbitFact(db, bob, rootId, { connection: 'Who owned it', body: 'Wilfrid Voynich bought it in 1912.', noSource: 'on' })
+  assert.equal(await balance(bob), 10)
+  const second = await extendRabbitFact(db, carol, rootId, { connection: 'The paper', body: 'The vellum dates to the early 1400s.', ...source })
+  const grand = await extendRabbitFact(db, carol, factId, { connection: 'His wife', body: 'Ethel Voynich wrote The Gadfly.', noSource: 'on' })
+
+  const root = await rabbitFact(db, alice, rootId)
+  assert.equal(root.children.length, 2)
+  assert.deepEqual(root.children.map(child => child.id), [factId, second])
+  assert.equal(root.below, 3)
+  assert.equal(root.deep, 2)
+  assert.deepEqual(root.children.find(child => child.id === factId), { ...root.children.find(child => child.id === factId), below: 1, deep: 1 })
+  assert.deepEqual(root.hole, { id: rootId, title: 'The Voynich Manuscript', tags: ['history', 'cryptography'], facts: 4, people: 3, longest: 3 })
+  const leaf = await rabbitFact(db, bob, grand)
+  assert.deepEqual(leaf.trail.map(step => step.connection), [null, 'Who owned it', 'His wife'])
+  assert.equal(leaf.depth, 3)
+
+  // Sources: your own fact is open to you; someone else's needs 15 reputation.
+  assert.equal((await rabbitFact(db, carol, factId)).viewer.canAddSource, false)
+  await assert.rejects(addRabbitSource(db, carol, factId, source), error => error.status === 403)
+  assert.equal(await balance(carol), 10 + 10 + 10 + 10 - 10 + 0, 'a rejected source pays nothing')
+  const own = await addRabbitSource(db, carol, grand, source)
+  assert.equal(own.own, true)
+  await transaction(db, client => recordReputation(client, { accountId: carol.id, sourceKey: 'test:rabbit', amount: 15, reason: 'test' }))
+  assert.equal((await rabbitFact(db, carol, factId)).viewer.canAddSource, true)
+  const before = await balance(carol)
+  const other = await addRabbitSource(db, carol, factId, source)
+  assert.equal(other.own, false)
+  assert.equal(await balance(carol) - before, 20, 'sourcing another member\'s fact pays double')
+  await assert.rejects(addRabbitSource(db, alice, factId, source), error => error.status === 409)
+  assert.equal((await rabbitFact(db, bob, factId)).viewer.canAddSource, false)
+  assert.equal((await db.query('SELECT source_added_by FROM iveki.rabbit_facts WHERE content_id = $1', [factId])).rows[0].source_added_by, carol.id)
+
+  // Idempotent submissions.
+  const key = '11111111-1111-4111-8111-111111111111'
+  const first = await extendRabbitFact(db, bob, second, { connection: 'Radiocarbon', body: 'Samples were tested in 2009.', noSource: 'on', submissionKey: key })
+  assert.equal(await extendRabbitFact(db, bob, second, { connection: 'Radiocarbon', body: 'Samples were tested in 2009.', noSource: 'on', submissionKey: key }), first)
+
+  // Hidden facts drop out of the tree without breaking it.
+  await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [first])
+  assert.equal(await rabbitFact(db, alice, first), null)
+  assert.equal((await rabbitFact(db, alice, second)).children.length, 0)
+  assert.equal((await rabbitFact(db, alice, rootId)).below, 3)
+
+  // Integrity: a fact cannot be removed from under the facts built on it.
+  await assert.rejects(db.query('DELETE FROM iveki.content WHERE id = $1', [factId]))
+  await assert.rejects(db.query("UPDATE iveki.rabbit_facts SET depth = 1 WHERE content_id = $1", [factId]))
+  assert.equal((await rabbitHoleDirectory(db)).length, 1)
+})
+
+test('Rabbit Holes: pages and forms', async t => {
+  const { once } = await import('node:events')
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createApp } = await import('../build/app.mjs')
+  const { openSession } = await import('../src/accounts.js')
+  const { mediaStore } = await import('../src/media.js')
+  const { db, member } = await setup(t)
+  const dir = await mkdtemp(join(tmpdir(), 'iveki-rabbit-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const origin = new URL('http://127.0.0.1')
+  const server = createApp({ db, store: await mediaStore(dir), env: {}, origin }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  origin.port = String(server.address().port)
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const alice = await member('alice')
+  const cookie = `iveki_session=${await openSession(db, alice.id, 'h')}`
+  const send = (path, form) => fetch(new URL(path, origin), {
+    method: form ? 'POST' : 'GET', redirect: 'manual',
+    headers: { cookie, ...(form ? { origin: origin.origin, 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+    body: form ? new URLSearchParams(form) : undefined,
+  })
+
+  assert.equal((await send('/rabbit-holes')).status, 200)
+  assert.equal((await fetch(new URL('/rabbit-holes/new', origin), { redirect: 'manual' })).status !== 200, true, 'starting needs an account')
+  const missing = await send('/rabbit-holes/new', { title: 'Octopuses', body: 'They have three hearts.' })
+  assert.equal(missing.status, 400)
+  assert.match(await missing.text(), /tick the box|Add a source/)
+  const created = await send('/rabbit-holes/new', { title: 'Octopuses', body: 'They have three hearts.', sourceUrl: 'https://en.wikipedia.org/wiki/Octopus' })
+  assert.equal(created.status, 303)
+  const root = created.headers.get('location')
+  assert.match(root, /^\/rabbit-holes\/[0-9a-f-]{36}$/)
+  const extended = await send(root + '/extend', { connection: 'Blood', body: 'Their blood is blue.', noSource: 'on' })
+  assert.equal(extended.status, 303)
+  const child = extended.headers.get('location')
+  for (const path of [root, root + '?view=tree', root + '?view=map', child]) {
+    const response = await send(path)
+    assert.equal(response.status, 200, path)
+  }
+  const html = await (await send(child)).text()
+  assert.match(html, /Their blood is blue/)
+  assert.match(html, /No source yet/)
+  const own = await send(child + '/source', { sourceUrl: 'https://example.com/blue-blood' })
+  assert.equal(own.status, 303)
+  assert.doesNotMatch(await (await send(child)).text(), /data-rabbit-nosource/)
+  assert.equal((await send('/rabbit-holes/00000000-0000-4000-8000-000000000000')).status, 404)
+})

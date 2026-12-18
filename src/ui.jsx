@@ -40,6 +40,26 @@ export function Notice({ tone = 'success', className, children, ...props }) {
   return <div className={`ui-notice is-${tone}${className ? ` ${className}` : ''}`} role={tone === 'error' ? 'alert' : 'status'} {...props}>{children}</div>
 }
 
+// A dark "puzzle" card that stands apart from ordinary content cards. Used by Rabbit Holes.
+export function GameCard({ as: Element = 'article', className, children, ...props }) {
+  return <Element className={className ? `ui-game-card ${className}` : 'ui-game-card'} {...props}>{children}</Element>
+}
+
+// Stepping stones along a path, ending in a dashed open slot for the next contribution.
+export function PathTrail({ steps, currentId, nextLabel, label, maxVisible = 4 }) {
+  const shown = steps.length > maxVisible ? steps.slice(-maxVisible) : steps
+  return <ol className="ui-path-trail" aria-label={label}>
+    {steps.length > maxVisible && <li className="ui-path-step is-gap" aria-hidden="true"><span className="ui-path-dot">…</span></li>}
+    {shown.map(step => <li key={step.id} className={step.id === currentId ? 'ui-path-step is-here' : 'ui-path-step'}>
+      <span className="ui-path-dot" />
+      {step.id === currentId
+        ? <span className="ui-path-label" aria-current="step">{step.label}</span>
+        : <a className="ui-path-label" href={step.href}>{step.label}</a>}
+    </li>)}
+    {nextLabel && <li className="ui-path-step is-next"><span className="ui-path-dot">?</span><span className="ui-path-label">{nextLabel}</span></li>}
+  </ol>
+}
+
 export function StatGrid({ stats }) {
   return <dl className="ui-stat-grid">
     {stats.map(({ label, value, accent }) => <div className="ui-stat-tile" data-accent={accent || undefined} key={label}>

@@ -47,6 +47,7 @@ import { findInvitationByCode, getGrowthPolicy, normalizeInviteCode } from './in
 import { registerGrowthRoutes } from './growth-routes.jsx'
 import { ensureDefaultBookmarksNotebook, listNotebooks, notebookCountsForTargets, notebookPath } from './notebooks.js'
 import { registerNotebookRoutes } from './notebook-routes.jsx'
+import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
@@ -1757,6 +1758,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   registerGrowthRoutes(app, { db, member, siteAdmin, origin })
   registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })
   registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions })
+  registerRabbitRoutes(app, { db, member, origin })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)
