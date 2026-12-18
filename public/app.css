@@ -723,12 +723,6 @@ form:has(> .ui-editor-actions, > .forum-editor > .ui-editor-actions) textarea[na
   object-fit: cover;
   object-position: center;
 }
-.profile-card-scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(12, 16, 24, 0) 0%, rgba(12, 16, 24, .06) 45%, rgba(12, 16, 24, .58) 100%);
-  pointer-events: none;
-}
 .profile-card-hero > .image-edit-button {
   position: absolute;
   top: 8px;

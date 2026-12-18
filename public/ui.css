@@ -3901,3 +3901,11 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
 
 /* Course editor and create pages: breathing room under the header */
 .container.course-editor-page { padding-block: 1.375rem 4rem; }
+
+/* Card banner overlay: light, so the image stays visible; only the title area is darkened */
+.profile-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 16, 24, 0) 0%, rgba(12, 16, 24, .06) 45%, rgba(12, 16, 24, .58) 100%);
+  pointer-events: none;
+}
