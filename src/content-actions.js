@@ -8,6 +8,7 @@ import { lockReplyParent, replyBody } from './replies.js'
 import { postInput, wikiTopicInput } from './social.js'
 import { forumWriting, readPlainCitations, readRichCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
+import { rabbitFactText } from './rabbit-holes.js'
 import { loadPostMedia, readPostMedia, savePostMedia } from './post-media.js'
 
 export async function changeContent(db, actor, { postId, rootKind = 'post', replyId, operation, input, siteOrigin }) {
@@ -31,6 +32,22 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     if (!content.visible) throw fail(404, 'Content unavailable.')
     if (replyId) await lockReplyParent(client, postId, replyId)
 
+    if (kind === 'rabbit') {
+      if (operation === 'delete') {
+        const { rows: [below] } = await client.query(`SELECT 1 FROM iveki.rabbit_facts f
+          JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')} WHERE f.parent_id = $1 LIMIT 1`, [id])
+        if (below) throw fail(400, 'Other facts build on this one, so it cannot be deleted.')
+        await client.query(`UPDATE iveki.content SET publication = 'withdrawn', deleted_at = now() WHERE id = $1`, [id])
+        return
+      }
+      const body = rabbitFactText(input)
+      const changed = await client.query('UPDATE iveki.rabbit_facts SET body = $2 WHERE content_id = $1 AND body IS DISTINCT FROM $2 RETURNING content_id', [id, body])
+      if (!changed.rowCount) return
+      await captureProfileLinks(client, id, body, siteOrigin, { actorId: actor.id, editing: true })
+      await client.query('UPDATE iveki.content SET edited_at = now() WHERE id = $1', [id])
+      return
+    }
+
     if (operation === 'delete') {
       await client.query(`UPDATE iveki.content SET publication = 'withdrawn', deleted_at = now() WHERE id = $1`, [id])
       return
@@ -39,8 +56,6 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     if (!replyId) {
       const trivia = await client.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [id])
       if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
-      const rabbit = await client.query('SELECT 1 FROM iveki.rabbit_facts WHERE content_id = $1', [id])
-      if (rabbit.rowCount) throw fail(400, 'Rabbit Hole facts cannot be edited once posted. Flag a mistake or add a corrected fact instead.')
     }
     let writing
     let result

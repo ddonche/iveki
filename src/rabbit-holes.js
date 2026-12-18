@@ -31,6 +31,8 @@ export function readSource(input) {
   return { url: url.href, label: label || url.hostname.replace(/^www\./, '') }
 }
 
+export const rabbitFactText = input => text(input.body, rabbitLimits.fact, 'body', 'The fact')
+
 function readFact(input, { root = false } = {}) {
   return {
     body: text(input.body, rabbitLimits.fact, 'body', 'The fact'),
@@ -150,7 +152,7 @@ export async function addRabbitSource(db, actor, factId, input) {
 }
 
 const factSelect = `SELECT f.content_id AS id, f.hole_id, f.parent_id, f.depth, f.connection, f.source_url, f.source_label,
-    f.source_added_by, f.body, c.author_id, c.owner_id, c.created_at, u.username, p.display_name, p.default_avatar,
+    f.source_added_by, f.body, c.author_id, c.owner_id, c.created_at, c.edited_at, u.username, p.display_name, p.default_avatar,
     avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags
   FROM iveki.rabbit_facts f
   JOIN iveki.content c ON c.id = f.content_id

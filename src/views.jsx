@@ -812,13 +812,13 @@ function ContentActions({ item, kind, href }) {
   const { t } = useI18n()
   const { actor, contentActions, triviaCards, flagStates } = useContext(InlineActions)
   const ownsContent = hasOwnershipAccess(actor, item.owner_id)
-  const edit = ownsContent && !triviaCards?.has(item.id) && item.kind !== 'rabbit' && contentActions?.has(`${kind}.edit`)
+  const edit = ownsContent && !triviaCards?.has(item.id) && contentActions?.has(`${kind}.edit`)
   const remove = ownsContent && contentActions?.has(`${kind}.delete`)
   const canFlag = Boolean(actor && item?.id && (actor.isSiteAdmin || (!ownsContent && item.account_id !== actor.id)))
   const summary = flagStates?.summaries?.get(item.id)
   if (!edit && !remove && !canFlag) return null
-  const editLabel = kind === 'reply' ? t('contentAction.editReply') : kind === 'topic' ? t('contentAction.editTopic') : t('contentAction.editPost')
-  const deleteLabel = kind === 'reply' ? t('contentAction.deleteReply') : kind === 'topic' ? t('contentAction.deleteTopic') : t('contentAction.deletePost')
+  const editLabel = kind === 'rabbit' ? t('contentAction.editFact') : kind === 'reply' ? t('contentAction.editReply') : kind === 'topic' ? t('contentAction.editTopic') : t('contentAction.editPost')
+  const deleteLabel = kind === 'rabbit' ? t('contentAction.deleteFact') : kind === 'reply' ? t('contentAction.deleteReply') : kind === 'topic' ? t('contentAction.deleteTopic') : t('contentAction.deletePost')
   return <div className="content-header-actions">
     {canFlag && <Action type="button" size="small" icon="flag"
       className={`content-flag-trigger${summary?.activeCount > 0 ? ' is-flagged' : ''}`}
@@ -2777,7 +2777,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
   const rich = forum || kind === 'reply'
   const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item.id) : discussionUrl
   const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.id}` : path
-  const heading = editing
+  const heading = kind === 'rabbit' ? t(editing ? 'contentAction.editFact' : 'contentAction.deleteFact') : editing
     ? (kind === 'reply' ? t('contentAction.editReply') : topic ? t('contentAction.editTopic') : t('contentAction.editPost'))
     : (kind === 'reply' ? t('contentAction.deleteReply') : topic ? t('contentAction.deleteTopic') : t('contentAction.deletePost'))
   return <div className={forum ? 'container forum-page forum-confirmation' : 'container narrow'}>
@@ -2786,7 +2786,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
       <form method="post" action={`${path}/${operation}`} data-content-operation={operation}>
         {editing ? <>
           {topic && <Field label={t('common.title')} name="title" required maxLength={150} defaultValue={draft?.title ?? item.title} />}
-          {rich ? <ForumEditor id="forum-edit-body" label={topic ? t('forum.newTopic') : t('composer.reply')} mode={`edit-${kind}`}
+          {kind === 'rabbit' ? <Field label={t('rabbit.fact')} name="body" multiline required maxLength={rabbitLimits.fact}
+            defaultValue={draft?.body ?? item.body} /> : rich ? <ForumEditor id="forum-edit-body" label={topic ? t('forum.newTopic') : t('composer.reply')} mode={`edit-${kind}`}
             body={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')}
             citations={item.citations} citationsDraft={draft?.citations}
             recordingId={draft?.recordingId ?? draft?.audioRecording ?? item.postMedia?.recording_id}
@@ -2797,7 +2798,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
               <MediaComposer mode={`edit-${kind}`} item={item} draft={draft} />
             </>}
           {topic && <ForumTagsField value={draft?.tags ?? item.tags?.join(', ')} />}
-          {kind !== 'reply' && <label className="field">{topic ? t('contentAction.topicType') : t('contentAction.postType')}
+          {kind !== 'reply' && kind !== 'rabbit' && <label className="field">{topic ? t('contentAction.topicType') : t('contentAction.postType')}
             <DesignationSelect options={topic ? forumDesignations : postDesignations}
               unclassified={kind === 'topic' && !item.designation}
               defaultValue={draft?.designation ?? item.designation ?? ''}
@@ -2811,7 +2812,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
               defaultValue={draft?.quoteAttribution ?? item.quote_attribution ?? ''}
               placeholder={t('composer.quoteAttribution')} aria-label={t('composer.quoteAttribution')} />
           </div>}
-        </> : <p>{kind === 'reply' ? t('contentAction.deleteReplyConfirm') : t('contentAction.deleteDiscussionConfirm')}</p>}
+        </> : <p>{kind === 'rabbit' ? t('contentAction.deleteFactConfirm') : kind === 'reply' ? t('contentAction.deleteReplyConfirm') : t('contentAction.deleteDiscussionConfirm')}</p>}
         <p className="form-error" role="alert" data-content-action-error>{error}</p>
         {editing ? <EditorActions alignEnd>
           <Action href={cancel} data-content-cancel>{t('common.cancel')}</Action>

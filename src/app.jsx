@@ -49,7 +49,7 @@ import { ensureDefaultBookmarksNotebook, listNotebooks, notebookCountsForTargets
 import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
-import { rabbitFact, rabbitHoleNodes, rabbitItems } from './rabbit-holes.js'
+import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
 import { RabbitFactPage, RabbitMap, RabbitTree } from './rabbit-views.jsx'
 import { randomUUID } from 'node:crypto'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
@@ -289,9 +289,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.cookie(sessionName, token, { ...cookieOptions, maxAge: authAge })
   }
 
-  async function prepareInlineActions(res, { posts = [], replies = [], topics = [] }) {
+  async function prepareInlineActions(res, { posts = [], replies = [], topics = [], rabbits = [] }) {
     const actor = res.locals.actor
-    const authorIds = [...new Set([...posts, ...replies, ...topics].map(item => item.account_id))].filter(id => id && id !== actor?.id)
+    const authorIds = [...new Set([...posts, ...replies, ...topics, ...rabbits].map(item => item.account_id))].filter(id => id && id !== actor?.id)
     const [follow, unfollow, following] = actor && authorIds.length ? await Promise.all([
       can(db, actor, 'follow.create'), can(db, actor, 'follow.remove'), followedAuthors(db, actor, authorIds),
     ]) : [false, false, new Set()]
@@ -299,7 +299,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.contentActions = new Set()
     if (actor) {
       const actions = []
-      for (const [kind, items] of Object.entries({ post: posts, reply: replies, topic: topics })) {
+      for (const [kind, items] of Object.entries({ post: posts, reply: replies, topic: topics, rabbit: rabbits })) {
         if (items.some(item => hasOwnershipAccess(actor, item.owner_id))) actions.push(`${kind}.edit`, `${kind}.delete`)
       }
       const allowed = await Promise.all(actions.map(action => can(db, actor, action, { accountId: actor.id })))
@@ -364,7 +364,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const [activity, canReply, sharing] = await Promise.all([
       replyActivity(db, replyTargets.map(item => item.id)), can(db, res.locals.actor, 'discussion.reply'),
       preparePostSharing(db, res.locals.actor, posts.filter(item => !item.parent_article_id), origin.origin),
-      prepareInlineActions(res, { posts, topics, replies: replyEvents }),
+      prepareInlineActions(res, { posts, topics, rabbits, replies: replyEvents }),
       prepareContentBodies(db, [...posts, ...topics, ...replyEvents], origin.origin),
       prepareInteractions(res, [...discussions, ...replyEvents, ...articles]),
       prepareTrivia(res, discussions),
@@ -898,6 +898,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   const postRoute = '/post/:id'
   const topicRoute = `${forum}/:category/topic/:id`
   const articleRoute = '/article/:id'
+  const rabbitRoute = '/rabbit-holes/:id'
 
   async function discussionAt(req) {
     const { id, slug, category } = req.params
@@ -991,7 +992,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       question && can(db, actor, 'answer.mark'),
       !fragment && item.designation === 'issue' && hasOwnershipAccess(actor, item.account_id) && can(db, actor, 'issue.resolve'),
       !fragment && question && can(db, actor, 'question.duplicate'),
-      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' || kind === 'rabbit' ? { replies } : { posts: [item], replies }),
+      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item], replies } : { posts: [item], replies }),
       prepareContentBodies(db, kind === 'article' ? replies : kind === 'rabbit' ? replies : [item, ...replies], origin.origin),
       prepareInteractions(res, [item, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
     res.locals.sharing = sharing
@@ -1189,7 +1190,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const trivia = await db.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [item.id])
       if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
     }
-    if (kind !== 'topic' && operation === 'edit') await loadPostMedia(db, [item])
+    if (kind !== 'topic' && kind !== 'rabbit' && operation === 'edit') await loadPostMedia(db, [item])
     await prepareDiscussionPortal(res, root.item)
     const forum = root.kind === 'topic' || Boolean(item.parent_article_id)
     res.locals.forumEditor = (forum || kind === 'reply') && operation === 'edit'
@@ -1202,6 +1203,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   for (const operation of ['edit', 'delete']) {
     const paths = [
       ...[postRoute, topicRoute].flatMap(route => [`${route}/${operation}`, `${route}/reply/:replyId/${operation}`]),
+      `${rabbitRoute}/${operation}`,
       `${articleRoute}/reply/:replyId/${operation}`,
     ]
     app.get(paths, member, (req, res) => showContentAction(req, res, operation))
@@ -1220,7 +1222,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       }
       if (json) return res.sendStatus(204)
       const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${replyId.toLowerCase()}` : '#replies'}`
-        : operation === 'edit' ? path : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
+        : operation === 'edit' ? path : root?.kind === 'rabbit' ? (root.fact.parent_id ? rabbitPath(root.fact.parent_id) : rabbitDirectoryPath) : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
           : article ? wikiDiscussionPath(article) : '/'
       return res.redirect(303, destination)
     })
