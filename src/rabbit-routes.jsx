@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
-import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
+import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
 import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
-export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext }) {
+export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact }) {
   const keyFor = draft => {
     const key = inputText(draft?.submissionKey)
     return uuidPattern.test(key) ? key : randomUUID()
@@ -53,6 +53,14 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
     const fact = await rabbitFact(db, res.locals.actor, req.params.id)
     if (!fact) throw fail(404, 'Fact not found.')
     return renderRabbitNext(res, fact)
+  })
+
+  // A sibling of this fact, as a finished fact card that replaces it in place.
+  app.get('/rabbit-holes/:id/sibling', async (req, res) => {
+    const step = req.query.step === '-1' ? -1 : 1
+    const id = await rabbitSibling(db, req.params.id, step)
+    if (!id) throw fail(404, 'Fact not found.')
+    return renderRabbitFact(res, id)
   })
 
   app.post('/rabbit-holes/:id/extend', member, async (req, res) => {

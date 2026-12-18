@@ -36,7 +36,7 @@ import { changeRepost, preparePostSharing } from './sharing.js'
 import { clearReadNotifications, countUnreadNotifications, dismissNotification, listNotifications, markNotificationsRead, openNotification, recentNotifications } from './notifications.js'
 import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, markRepliesRead, publishReply, replyActivity, replyOrder, replyWindow } from './replies.js'
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getPostsById, getProfileActivity, isFollowing, listMembers, listPeople, memberSortOptions, publishPost, searchPeople, searchPosts, suggestMentions } from './social.js'
-import { ContentActionPage, EmailUnsubscribedPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
+import { ContentActionPage, EmailUnsubscribedPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, Post, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
 import { configureMailer } from './email.js'
 import { defaultLocale, localeCookieName, normalizeLocale, resolveLocale } from './i18n.js'
 import { registerWikiRoutes } from './wiki-routes.jsx'
@@ -380,6 +380,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     await preparePostList(res, [], { rabbits: items })
     if (res.locals.actor) res.locals.flagDialogOptions = rabbitFlagOptions(res.locals.actor)
     return renderContentFragment(res, <RabbitNext fact={fact} items={items} keyValue={randomUUID()} />)
+  }
+
+  async function renderRabbitFact(res, id) {
+    const items = await rabbitItems(db, [id])
+    if (!items.length) throw fail(404, 'Fact not found.')
+    await preparePostList(res, [], { rabbits: items })
+    if (res.locals.actor) res.locals.flagDialogOptions = rabbitFlagOptions(res.locals.actor)
+    return renderContentFragment(res, <Post item={items[0]} kind="rabbit" />)
   }
 
   async function homeProgress(actor) {
@@ -1794,7 +1802,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   registerGrowthRoutes(app, { db, member, siteAdmin, origin })
   registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })
   registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions })
-  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext })
+  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)

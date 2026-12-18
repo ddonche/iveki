@@ -37,18 +37,8 @@ export function RabbitNext({ fact, items = [], draft, keyValue, error }) {
   const adding = Boolean(draft)
   return <div className="rabbit-next">
     {fact.children.length > 0
-      ? <div className="rabbit-slide" data-rabbit-slide="">
-        <div className="rabbit-slide-bar">
-          <h3 className="ui-panel-heading">{t('rabbit.whereNext')}</h3>
-          {items.length > 1 && <div className="rabbit-slide-controls">
-            <Action size="small" icon="chevronLeft" data-rabbit-slide-step="-1" aria-label={t('rabbit.prevBranch')} title={t('rabbit.prevBranch')} disabled />
-            <span className="rabbit-slide-count" data-rabbit-slide-count="" aria-live="polite"
-              data-labels={JSON.stringify(items.map((_, index) => t('rabbit.branchOf', { place: index + 1, total: items.length })))}>{t('rabbit.branchOf', { place: 1, total: items.length })}</span>
-            <Action size="small" icon="chevronRight" data-rabbit-slide-step="1" aria-label={t('rabbit.nextBranch')} title={t('rabbit.nextBranch')} />
-          </div>}
-        </div>
-        <ul className="rabbit-next-list">{items.map((child, index) => <li key={child.id} hidden={index > 0}><Post item={child} kind="rabbit" /></li>)}</ul>
-      </div>
+      ? <><h3 className="ui-panel-heading">{t('rabbit.whereNext')}</h3>
+        <ul className="rabbit-next-list">{items.slice(0, 1).map(child => <li key={child.id}><Post item={child} kind="rabbit" /></li>)}</ul></>
       : <p className="rabbit-next-empty">{t('rabbit.nobodyFurther')}</p>}
     {fact.children.length > 0 && <p className="rabbit-next-taken">{t('rabbit.alreadyTaken')}: {fact.children.map(child => child.connection).join(', ')}. {t('rabbit.differentAngle')}</p>}
     {!viewer.signedIn ? <p className="rabbit-next-note"><a href="/login">{t('rabbit.signInToExtend')}</a></p>

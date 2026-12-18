@@ -191,6 +191,17 @@ async function siblingPlaces(db, ids) {
   return new Map(rows.map(row => [row.id, { place: Number(row.place), total: Number(row.total) }]))
 }
 
+// The fact that sits `step` places from this one among the facts sharing its parent, or null at either end.
+export async function rabbitSibling(db, id, step) {
+  if (!uuidPattern.test(String(id ?? ''))) return null
+  const { rows } = await db.query(`SELECT f.content_id AS id FROM iveki.rabbit_facts f
+    JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
+    WHERE f.parent_id = (SELECT parent_id FROM iveki.rabbit_facts WHERE content_id = $1)
+    ORDER BY c.created_at ASC, f.content_id ASC`, [id])
+  const at = rows.findIndex(row => row.id === id)
+  return at < 0 ? null : rows[at + step]?.id ?? null
+}
+
 export async function rabbitFact(db, actor, id) {
   if (!uuidPattern.test(String(id ?? ''))) return null
   const { rows: [fact] } = await db.query(`${factSelect} AND f.content_id = $1`, [id])
