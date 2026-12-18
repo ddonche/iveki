@@ -4,12 +4,10 @@ import { fail, inputText } from './accounts.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
 import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
-import { renderToStaticMarkup } from 'react-dom/server'
-import { I18nProvider } from './i18n-context.jsx'
-import { RabbitDirectoryPage, RabbitNext, RabbitStartPage } from './rabbit-views.jsx'
+import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
-export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt }) {
+export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext }) {
   const keyFor = draft => {
     const key = inputText(draft?.submissionKey)
     return uuidPattern.test(key) ? key : randomUUID()
@@ -54,7 +52,7 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
   app.get('/rabbit-holes/:id/next', async (req, res) => {
     const fact = await rabbitFact(db, res.locals.actor, req.params.id)
     if (!fact) throw fail(404, 'Fact not found.')
-    return res.type('html').send(renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><RabbitNext fact={fact} keyValue={randomUUID()} /></I18nProvider>))
+    return renderRabbitNext(res, fact)
   })
 
   app.post('/rabbit-holes/:id/extend', member, async (req, res) => {

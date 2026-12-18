@@ -1,5 +1,6 @@
 // Rabbit Holes: click a fact card to read the facts after it, inside the card. "Take it further" adds the next fact.
-const panelOf = card => card.querySelector(':scope > .rabbit-next-panel')
+// The panel that holds a card's follow-up facts sits right after the card.
+const panelOf = card => card.nextElementSibling?.matches('.rabbit-next-panel') ? card.nextElementSibling : null
 
 async function load(panel) {
   const response = await fetch(panel.dataset.rabbitNextUrl, { headers: { Accept: 'text/html' }, redirect: 'error' })
@@ -22,10 +23,8 @@ function close(card) {
 }
 
 function showForm(root) {
-  const button = root.querySelector('[data-rabbit-add]:not([hidden])')
-  if (!button) return
-  button.hidden = true
-  const form = button.closest('.rabbit-add').querySelector('.rabbit-add-form')
+  const form = root.querySelector(':scope > .rabbit-next > .rabbit-add > .rabbit-add-form')
+  if (!form) return
   form.hidden = false
   form.querySelector('[name=submissionKey]').value ||= crypto.randomUUID()
   form.querySelector('[name=connection]').focus()
@@ -38,7 +37,6 @@ document.addEventListener('click', async event => {
   if (!plain) return
   const jump = event.target.closest('[data-rabbit-jump]')
   const take = event.target.closest('[data-rabbit-take]')
-  const add = event.target.closest('[data-rabbit-add]')
   const cancel = event.target.closest('[data-rabbit-extend-cancel]')
   if (jump) {
     // On the fact's own page the follow-ups are already below: go there and open the form.
@@ -50,15 +48,11 @@ document.addEventListener('click', async event => {
     event.preventDefault()
     const card = take.closest('[data-rabbit-card]')
     try { showForm(await open(card)) } catch { location.href = take.href }
-  } else if (add) {
-    showForm(add.closest('.rabbit-add'))
   } else if (cancel) {
-    const box = cancel.closest('.rabbit-add')
-    box.querySelector('.rabbit-add-form').hidden = true
-    box.querySelector('[data-rabbit-add]').hidden = false
+    cancel.closest('.rabbit-add-form').hidden = true
   } else {
     const card = event.target.closest('[data-rabbit-card]')
-    if (!card || event.target.closest(interactive) || panelOf(card)?.contains(event.target)) return
+    if (!card || event.target.closest(interactive)) return
     if (!getSelection().isCollapsed) return
     if (card.hasAttribute('data-open')) close(card)
     else try { await open(card) } catch { /* the card stays closed */ }

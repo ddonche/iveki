@@ -50,7 +50,7 @@ import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
-import { RabbitFactPage, RabbitMap, RabbitTree } from './rabbit-views.jsx'
+import { RabbitFactPage, RabbitMap, RabbitNext, RabbitTree } from './rabbit-views.jsx'
 import { randomUUID } from 'node:crypto'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
@@ -372,6 +372,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.replyActions = { activity, canReply }
     res.locals.sharing = sharing
     res.locals.forumEditor = replyTargets.length > 0
+  }
+
+  // The facts after one fact, drawn as ordinary fact cards so each has its own Share, notebook and flag controls.
+  async function renderRabbitNext(res, fact) {
+    const items = await rabbitItems(db, fact.children.map(child => child.id))
+    await preparePostList(res, [], { rabbits: items })
+    if (res.locals.actor) res.locals.flagDialogOptions = rabbitFlagOptions(res.locals.actor)
+    return renderContentFragment(res, <RabbitNext fact={fact} items={items} keyValue={randomUUID()} />)
   }
 
   async function homeProgress(actor) {
@@ -986,15 +994,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       for (const ancestor of row.trail ?? []) if (ancestor) nodes.add(ancestor)
     }
     const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
+    const nextFacts = kind === 'rabbit' ? await rabbitItems(db, root.fact.children.map(child => child.id)) : []
     const question = item.designation === 'question'
     const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || kind === 'article' || kind === 'rabbit' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
       question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
       question && can(db, actor, 'answer.mark'),
       !fragment && item.designation === 'issue' && hasOwnershipAccess(actor, item.account_id) && can(db, actor, 'issue.resolve'),
       !fragment && question && can(db, actor, 'question.duplicate'),
-      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item], replies } : { posts: [item], replies }),
+      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item, ...nextFacts], replies } : { posts: [item], replies }),
       prepareContentBodies(db, kind === 'article' ? replies : kind === 'rabbit' ? replies : [item, ...replies], origin.origin),
-      prepareInteractions(res, [item, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
+      prepareInteractions(res, [item, ...nextFacts, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }
     const duplicateLocked = item.duplicate?.status === 'locked'
@@ -1021,7 +1030,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.locals.flagDialogOptions = rabbitFlagOptions(actor)
       res.locals.forumEditor = true
       res.locals.canonicalUrl = new URL(path, origin).href
-      return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} item={item} view={view} flagStates={res.locals.flagStates}
+      return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} item={item} items={nextFacts} view={view} flagStates={res.locals.flagStates}
         draft={form.draft} error={form.error} keyValue={form.keyValue ?? randomUUID()} discussion={discussion}
         tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />,
       form.status ?? (draft ? 400 : 200))
@@ -1785,7 +1794,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   registerGrowthRoutes(app, { db, member, siteAdmin, origin })
   registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })
   registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions })
-  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt })
+  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)
