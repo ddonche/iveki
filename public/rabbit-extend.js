@@ -1,5 +1,5 @@
-// Rabbit Holes: read the facts after a fact, and add the next one, inside the card or page you are on.
-const panelFor = control => control.closest('.ui-game-card')?.querySelector(':scope > .rabbit-next-panel') ?? control.closest('.rabbit-next-panel')
+// Rabbit Holes: click a fact card to read the facts after it, inside the card. "Take it further" adds the next fact.
+const panelOf = card => card.querySelector(':scope > .rabbit-next-panel')
 
 async function load(panel) {
   const response = await fetch(panel.dataset.rabbitNextUrl, { headers: { Accept: 'text/html' }, redirect: 'error' })
@@ -8,42 +8,60 @@ async function load(panel) {
   panel.dataset.loaded = ''
 }
 
+async function open(card) {
+  const panel = panelOf(card)
+  if (!('loaded' in panel.dataset)) await load(panel)
+  panel.hidden = false
+  card.dataset.open = ''
+  return panel
+}
+
+function close(card) {
+  panelOf(card).hidden = true
+  delete card.dataset.open
+}
+
+function showForm(root) {
+  const button = root.querySelector('[data-rabbit-add]:not([hidden])')
+  if (!button) return
+  button.hidden = true
+  const form = button.closest('.rabbit-add').querySelector('.rabbit-add-form')
+  form.hidden = false
+  form.querySelector('[name=submissionKey]').value ||= crypto.randomUUID()
+  form.querySelector('[name=connection]').focus()
+}
+
+const interactive = 'a, button, input, textarea, select, label, summary, details, .ui-help-button'
+
 document.addEventListener('click', async event => {
-  const more = event.target.closest('[data-rabbit-more]')
-  const add = event.target.closest('[data-rabbit-add]')
-  const jump = event.target.closest('[data-rabbit-jump]')
-  const cancel = event.target.closest('[data-rabbit-extend-cancel]')
   const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-  if (jump && plain) {
+  if (!plain) return
+  const jump = event.target.closest('[data-rabbit-jump]')
+  const take = event.target.closest('[data-rabbit-take]')
+  const add = event.target.closest('[data-rabbit-add]')
+  const cancel = event.target.closest('[data-rabbit-extend-cancel]')
+  if (jump) {
     // On the fact's own page the follow-ups are already below: go there and open the form.
     event.preventDefault()
     const panel = document.getElementById('next')
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    panel.querySelector('[data-rabbit-add]:not([hidden])')?.click()
-  } else if (more && plain) {
+    showForm(panel)
+  } else if (take) {
     event.preventDefault()
-    const panel = panelFor(more)
-    const opening = panel.hidden
-    if (opening && !('loaded' in panel.dataset)) {
-      try { await load(panel) } catch { location.href = more.href; return }
-    }
-    panel.hidden = !opening
-    more.setAttribute('aria-expanded', String(opening))
+    const card = take.closest('[data-rabbit-card]')
+    try { showForm(await open(card)) } catch { location.href = take.href }
   } else if (add) {
-    const box = add.closest('.rabbit-add')
-    const form = box.querySelector('.rabbit-add-form')
-    add.hidden = true
-    add.setAttribute('aria-expanded', 'true')
-    form.hidden = false
-    const key = form.querySelector('[name=submissionKey]')
-    key.value ||= crypto.randomUUID()
-    form.querySelector('[name=connection]').focus()
+    showForm(add.closest('.rabbit-add'))
   } else if (cancel) {
     const box = cancel.closest('.rabbit-add')
     box.querySelector('.rabbit-add-form').hidden = true
-    const button = box.querySelector('[data-rabbit-add]')
-    button.hidden = false
-    button.setAttribute('aria-expanded', 'false')
+    box.querySelector('[data-rabbit-add]').hidden = false
+  } else {
+    const card = event.target.closest('[data-rabbit-card]')
+    if (!card || event.target.closest(interactive) || panelOf(card)?.contains(event.target)) return
+    if (!getSelection().isCollapsed) return
+    if (card.hasAttribute('data-open')) close(card)
+    else try { await open(card) } catch { /* the card stays closed */ }
   }
 })
 

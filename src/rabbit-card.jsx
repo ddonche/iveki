@@ -51,7 +51,7 @@ export function RabbitCardBody({ card, text, standalone = false }) {
   const steps = card.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step.id), label: index === 0 ? t('rabbit.start') : step.connection }))
   let host = ''
   try { host = new URL(card.source_url).hostname.replace(/^www\./, '') } catch { host = '' }
-  return <GameCard className="rabbit-feed-card">
+  return <GameCard className="rabbit-feed-card" data-rabbit-card={standalone ? undefined : ''}>
     <div className="ui-game-top"><a className="ui-game-kicker" href={rabbitPath(card.hole_id)}><Icon name="rabbit" size={14} /> {card.hole_title}</a>
       <RabbitHelp id={`rabbit-help-${card.id}`} /></div>
     <PathTrail steps={steps} currentId={card.id} nextLabel={t('rabbit.yourFact')} label={t('rabbit.pathSoFar')} />
@@ -63,7 +63,7 @@ export function RabbitCardBody({ card, text, standalone = false }) {
     <div className="ui-game-foot">
       <span className="ui-game-stats">{card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
       <Action href={standalone ? '#next' : rabbitPath(card.id)} tone="primary" icon="chevronRight"
-        {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-more': '', 'aria-expanded': 'false' })}>
+        {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-take': '' })}>
         {card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
     </div>
     {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card.id) + '/next'} hidden />}

@@ -34,7 +34,7 @@ function RabbitChild({ child }) {
   const { t } = useI18n()
   let host = ''
   try { host = new URL(child.source_url).hostname.replace(/^www\./, '') } catch { host = '' }
-  return <GameCard className="rabbit-child">
+  return <GameCard className="rabbit-child" data-rabbit-card="">
     <p className="ui-game-via"><Icon name="link" size={13} /> {t('rabbit.via')} <strong>{child.connection}</strong></p>
     <p className="ui-game-fact">{child.body}</p>
     {child.source_url
@@ -43,7 +43,7 @@ function RabbitChild({ child }) {
     <p className="rabbit-child-by"><Avatar user={child} size="small" /> <a href={`/u/${child.username}`}>{child.display_name}</a></p>
     <div className="ui-game-foot">
       <span className="ui-game-stats">{child.below > 0 ? t('rabbit.furtherCount', { count: child.below }) : t('rabbit.endpoint')}</span>
-      <Action href={rabbitPath(child.id)} tone="primary" icon="chevronRight" data-rabbit-more="" aria-expanded="false">
+      <Action href={rabbitPath(child.id)} tone="primary" icon="chevronRight" data-rabbit-take="">
         {child.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
     </div>
     <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(child.id) + '/next'} hidden />

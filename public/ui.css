@@ -4053,3 +4053,6 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .ui-game-card .field, .ui-game-card .rabbit-checkbox, .ui-game-card .ui-panel-heading { color: var(--ui-header-ink); }
 .ui-game-card .field-message { color: var(--ui-header-ink); opacity: .75; }
 .rabbit-next-panel.is-page { padding-top: 1rem; }
+.ui-game-card[data-rabbit-card] { cursor: pointer; }
+.ui-game-card[data-rabbit-card] :is(a, button, input, textarea, label, .rabbit-next-panel) { cursor: auto; }
+.ui-game-card[data-rabbit-card] :is(a, button):not([disabled]) { cursor: pointer; }
