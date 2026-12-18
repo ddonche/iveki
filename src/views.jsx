@@ -2168,7 +2168,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
   const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
     : ({ opinion: 'There are no public opinions yet.', quote: 'There are no public quotes yet.',
       questions: 'There are no public questions yet.', unanswered: 'No unanswered questions.',
-      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.', rabbit: 'There are no Rabbit Hole facts yet.',
+      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.', rabbit: t('rabbit.emptyFeed'),
       latest: 'There are no public posts yet.' })[filter] ?? 'No discussions have recent engagement yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label={t('home.exploreIveki')}>
