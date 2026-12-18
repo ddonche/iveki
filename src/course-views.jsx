@@ -376,7 +376,7 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
 
   const aside = <div className="course-aside">
     <Panel as="section" className="ui-panel-inset course-enroll-panel" aria-label={course.title}>
-      <div className={`course-enroll-cover ${accentClass}`.trim()} data-portal-accent={dataAccent}>
+      <div className={`course-enroll-cover banner-ratio ${accentClass}`.trim()} data-portal-accent={dataAccent}>
         {coverSrc && <img alt="" src={coverSrc} />}
         {previewLesson && !course.enrolled && (
           <a className="course-enroll-preview" href={courseLessonPath(course.slug, previewLesson.slug)}>

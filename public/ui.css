@@ -3695,7 +3695,7 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
 .course-page .course-instructor p:not(.course-instructor-stats) { color: var(--ui-body-text); font-size: .9rem; line-height: 1.6; }
 
 .course-page .course-enroll-panel { padding: 0; box-shadow: 0 4px 12px var(--ui-shadow-color); }
-.course-page .course-enroll-cover { min-height: 0; aspect-ratio: 5 / 2; overflow: hidden; }
+.course-page .course-enroll-cover { min-height: 0; overflow: hidden; }
 .course-page .course-enroll-cover img { max-height: none; }
 .course-page .course-enroll-body { padding: 1.25rem; }
 .course-page .course-enroll-price { font-size: 2rem; font-weight: 700; }
