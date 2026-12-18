@@ -1573,7 +1573,7 @@
   "rabbit.differentAngle": "Pick a different angle.",
   "rabbit.connection": "How does it connect?",
   "rabbit.connectionHelp": "A few words, such as a shared person, place or year.",
-  "rabbit.fact": "Your fact",
+  "rabbit.fact": "fact",
   "rabbit.factPlaceholder": "Did you know…",
   "rabbit.factHelp": "One fact, up to 280 characters.",
   "rabbit.noSourceCheck": "I can't find a source. Post it anyway and let others add one.",
@@ -1625,5 +1625,12 @@
   "rabbit.emptyMine": "You haven't added to a Rabbit Hole yet.",
   "rabbit.emptySearch": "No Rabbit Holes match that search.",
   "flags.memberNoteBadge": "Member flag",
-  "flags.classAccuracyRabbitNote": "No penalty. Your note is shown on the fact"
+  "flags.classAccuracyRabbitNote": "No penalty. Your note is shown on the fact",
+  "rabbit.badge": "Rabbit Hole",
+  "rabbit.takeFurther": "Take it further",
+  "rabbit.beFirst": "Be the first to go further",
+  "rabbit.furtherCount": "{count} more further down",
+  "rabbit.explorer": "explorer",
+  "composer.mode.rabbit": "Rabbit Hole",
+  "composer.placeholder.rabbit": "Did you know…"
 }

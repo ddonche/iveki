@@ -48,7 +48,7 @@ function SourceLine({ fact, error }) {
       <a href={fact.source_url} rel="noopener noreferrer nofollow ugc" target="_blank">{fact.source_label || host}</a>
       {fact.source_label && fact.source_label !== host && <span className="muted">{host}</span>}</p>
   }
-  return <div className="rabbit-nosource" data-rabbit-nosource>
+  return <div className="rabbit-nosource" id="source" data-rabbit-nosource>
     <p><strong>{t('rabbit.noSource')}</strong> {t('rabbit.noSourceInvite')}</p>
     {fact.viewer.canAddSource ? <form method="post" action={rabbitPath(fact.id) + '/source'} className="rabbit-source-form">
       <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" required maxLength={rabbitLimits.url} placeholder="https://" />
@@ -83,10 +83,10 @@ export function RabbitComposer({ fact, draft = {}, keyValue, error }) {
 
 function Choices({ fact }) {
   const { t } = useI18n()
+  if (fact.children.length === 0) return null
   return <section className="rabbit-next" aria-labelledby="rabbit-next-heading">
-    <h2 id="rabbit-next-heading">{fact.children.length ? t('rabbit.whereNext') : t('rabbit.endOfLine')}
-      {fact.children.length > 0 && <span className="muted"> {fact.children.length} {t('rabbit.waysToGo')}</span>}</h2>
-    {fact.children.length === 0 && <Notice tone="info">{t('rabbit.endHint')}</Notice>}
+    <h2 id="rabbit-next-heading">{t('rabbit.whereNext')}
+      <span className="muted"> {fact.children.length} {t('rabbit.waysToGo')}</span></h2>
     <ul className="rabbit-choices">
       {fact.children.map(child => <li key={child.id}><a className="rabbit-choice" href={rabbitPath(child.id)}>
         <span className="rabbit-choice-label">{child.connection}</span>
@@ -98,8 +98,6 @@ function Choices({ fact }) {
           {child.below > 0 ? <span className="rabbit-below">{number.format(child.below)} {t('rabbit.below')} <Icon name="chevronRight" size={13} /></span>
             : <span className="rabbit-below is-end"><Icon name="check" size={12} /> {t('rabbit.endpoint')}</span>}
         </span></a></li>)}
-      {fact.viewer.canExtend && <li><a className="rabbit-choice is-add" href="#extend"><Icon name="plus" size={18} />
-        <span><strong>{t('rabbit.addYourOwn')}</strong> <span className="muted">{t('rabbit.addYourOwnHint', { connection: fact.connection ?? t('rabbit.start') })}</span></span></a></li>}
     </ul>
   </section>
 }
@@ -117,7 +115,7 @@ export function RabbitFactHeader({ fact, view }) {
   const { hole } = fact
   return <>
     <Breadcrumbs items={[{ label: t('rabbit.title'), href: rabbitDirectoryPath }, { label: hole.title, href: view ? rabbitPath(hole.id) : undefined }]} />
-    <PageHeading title={hole.title} meta={<span>{number.format(hole.facts)} {t('rabbit.facts')} · {number.format(hole.people)} {t('rabbit.explorers')} · {t('rabbit.longest')} {hole.longest}</span>} />
+    <PageHeading title={hole.title} meta={<span>{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.fact') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorer') : t('rabbit.explorers')} · {t('rabbit.longest')} {hole.longest}</span>} />
   </>
 }
 
@@ -187,7 +185,7 @@ export function RabbitDirectoryPage({ holes, canStart, signedIn, view = 'active'
           <a className="ui-game-title" href={rabbitPath(hole.id)}>{hole.title}</a></div>
         <p className="ui-game-fact">{hole.body}</p>
         <div className="ui-game-foot">
-          <span className="ui-game-stats">{number.format(hole.facts)} {t('rabbit.facts')} · {number.format(hole.people)} {t('rabbit.explorers')}</span>
+          <span className="ui-game-stats">{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.fact') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorer') : t('rabbit.explorers')}</span>
           <Action href={rabbitPath(hole.id)} tone="primary" icon="chevronRight">{t('rabbit.explore')}</Action>
         </div></GameCard></li>)}
     </ul>}

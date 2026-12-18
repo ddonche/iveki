@@ -49,6 +49,7 @@ import { ensureDefaultBookmarksNotebook, listNotebooks, notebookCountsForTargets
 import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
+import { rabbitCards } from './rabbit-holes.js'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
 import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
@@ -65,6 +66,7 @@ function discoveryView({ type, filter, view, before }) {
   if (type === 'opinion') return 'opinion'
   if (type === 'quote') return 'quote'
   if (type === 'wiki') return 'wiki'
+  if (type === 'rabbit') return 'rabbit'
   if (filter === 'needs-reply') return 'needs-reply'
   if (view === 'latest' || readActivityCursor(before) || (typeof before === 'string' && uuidPattern.test(before))) return 'latest'
   return undefined
@@ -182,11 +184,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.siteOrigin = origin.origin
     if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !(req.path.endsWith('/flags') && req.query.partial === '1') && !/^\/(forum-images|audio-recordings|video-recordings)\//.test(req.path) && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions' && req.path !== '/notifications/recent' && req.path !== '/portals/sidebar') {
-      const [unread, post, portal, trivia, flagOptions, modQueueCount] = await Promise.all([
-        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'), can(db, actor, 'trivia.create'), allowedFlagOptions(db, actor), countModerationQueue(db, actor),
+      const [unread, post, portal, trivia, rabbit, flagOptions, modQueueCount] = await Promise.all([
+        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'), can(db, actor, 'trivia.create'), can(db, actor, 'rabbit.create'), allowedFlagOptions(db, actor), countModerationQueue(db, actor),
       ])
       res.locals.unreadNotifications = unread
-      res.locals.headerCreation = { post, portal, trivia }
+      res.locals.headerCreation = { post, portal, trivia, rabbit }
       res.locals.flagDialogOptions = flagOptions
       res.locals.moderationQueueCount = modQueueCount
     }
@@ -323,6 +325,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (flagStates?.options) res.locals.flagDialogOptions = flagStates.options
   }
 
+  async function prepareRabbit(res, items) {
+    const cards = await rabbitCards(db, items.map(item => item.id))
+    if (cards.size) res.locals.rabbitCards = cards
+  }
+
   async function prepareTrivia(res, items) {
     const actor = res.locals.actor
     const cards = await triviaCards(db, actor?.id, items.map(item => item.id))
@@ -364,6 +371,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       prepareContentBodies(db, [...discussions, ...replyEvents], origin.origin),
       prepareInteractions(res, [...discussions, ...replyEvents, ...articles]),
       prepareTrivia(res, discussions),
+      prepareRabbit(res, discussions),
     ])
     res.locals.replyActions = { activity, canReply }
     res.locals.sharing = sharing
@@ -981,7 +989,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       !fragment && question && can(db, actor, 'question.duplicate'),
       prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : { posts: [item], replies }),
       prepareContentBodies(db, kind === 'article' ? replies : [item, ...replies], origin.origin),
-      prepareInteractions(res, [item, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
+      prepareInteractions(res, [item, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item]), !fragment && kind === 'post' && prepareRabbit(res, [item])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }
     const duplicateLocked = item.duplicate?.status === 'locked'

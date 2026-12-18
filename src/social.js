@@ -469,9 +469,11 @@ async function getTimeline(db, accountId, before, mode, filter) {
 
 export async function getFeed(db, mode, accountId = null, before = null, filter) {
   if (filter === 'wiki') return listRecentWikiArticles(db, before)
-  if (filter !== 'opinion' && filter !== 'quote') return getTimeline(db, accountId, before, mode, filter)
-  const values = [filter]
-  let sql = `${postSelect} AND c.parent_article_id IS NULL AND p.designation = $1`
+  if (filter !== 'opinion' && filter !== 'quote' && filter !== 'rabbit') return getTimeline(db, accountId, before, mode, filter)
+  const rabbit = filter === 'rabbit'
+  const values = rabbit ? [] : [filter]
+  let sql = `${postSelect} AND c.parent_article_id IS NULL AND ${rabbit
+    ? 'EXISTS (SELECT 1 FROM iveki.rabbit_facts rf WHERE rf.content_id = c.id)' : 'p.designation = $1'}`
   if (typeof before === 'string' && uuidPattern.test(before)) {
     values.push(before)
     sql += ` AND (c.created_at, c.id) < (

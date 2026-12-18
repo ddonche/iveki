@@ -39,6 +39,8 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     if (!replyId) {
       const trivia = await client.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [id])
       if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
+      const rabbit = await client.query('SELECT 1 FROM iveki.rabbit_facts WHERE content_id = $1', [id])
+      if (rabbit.rowCount) throw fail(400, 'Rabbit Hole facts cannot be edited once posted. Flag a mistake or add a corrected fact instead.')
     }
     let writing
     let result

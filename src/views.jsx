@@ -15,13 +15,15 @@ import { citationDraft, citationFields, citationKinds, citationStyles, citationT
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
+import { RabbitBadge, RabbitCardBody } from './rabbit-card.jsx'
+import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
 import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
 import { AchievementsWorkspace, ProfileBadgeSummary } from './growth-views.jsx'
 import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs } from './ui.jsx'
+import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -197,6 +199,7 @@ function Header({ actor, path, returnTo, searchQuery, unread, modQueue = null, c
               {creation.post && <a href="/notebooks/new">{t('notebooks.newNotebook')}</a>}
               {creation.post && <a href="/courses/new">{t('courses.createCourse')}</a>}
               {creation.post && creation.trivia && <a href={triviaCreatePath()}>{t('header.writeTrivia')}</a>}
+              {creation.post && creation.rabbit && <a href={rabbitNewPath}>{t('rabbit.startAction')}</a>}
               {creation.portal && <a href="/portals/new">{t('header.createPortal')}</a>}
             </div>
           </details>}
@@ -806,9 +809,9 @@ export function TopicTags({ tags, path, filter, label = "Topic tags", linkFor })
 
 function ContentActions({ item, kind, href }) {
   const { t } = useI18n()
-  const { actor, contentActions, triviaCards, flagStates } = useContext(InlineActions)
+  const { actor, contentActions, triviaCards, rabbitCards, flagStates } = useContext(InlineActions)
   const ownsContent = hasOwnershipAccess(actor, item.owner_id)
-  const edit = ownsContent && !triviaCards?.has(item.id) && contentActions?.has(`${kind}.edit`)
+  const edit = ownsContent && !triviaCards?.has(item.id) && !rabbitCards?.has(item.id) && contentActions?.has(`${kind}.edit`)
   const remove = ownsContent && contentActions?.has(`${kind}.delete`)
   const canFlag = Boolean(actor && item?.id && (actor.isSiteAdmin || (!ownsContent && item.account_id !== actor.id)))
   const summary = flagStates?.summaries?.get(item.id)
@@ -1139,8 +1142,9 @@ const designationTones = { quote: 'info', question: 'question', issue: 'attentio
 
 function DiscussionBadges({ item, href }) {
   const { t } = useI18n()
-  const { triviaCards } = useContext(InlineActions)
+  const { triviaCards, rabbitCards } = useContext(InlineActions)
   if (triviaCards?.has(item.id)) return <TriviaBadge />
+  if (rabbitCards?.has(item.id)) return <RabbitBadge />
   const { designation, resolution } = item
   if (!designation || designation === 'post') return null
   const labelKey = `badge.${designation}`
@@ -1337,8 +1341,9 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const { t } = useI18n()
   const href = discussionPath(item)
   const topic = kind === 'topic' || Boolean(item.wiki_article)
-  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
+  const { actor, replyActions, sharing, triviaCards, rabbitCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
   const trivia = triviaCards?.get(item.id)
+  const rabbit = rabbitCards?.get(item.id)
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
   const citations = discussionCitations(item)
@@ -1401,7 +1406,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
-      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : item.designation === 'quote' && !topic ? (
+      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
@@ -1413,14 +1418,14 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       ) : (
         <DiscussionBody item={item} listOnly={!topic} annotationMarker={citations.marker} />
       )}
-      {!trivia && <DiscussionSources item={item} citations={citations} />}
+      {!trivia && !rabbit && <DiscussionSources item={item} citations={citations} />}
       {topic && <TopicTags tags={item.tags} path={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
         : forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
       {standalone && <IssueResolution item={item} href={href} />}
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </>}
-    actions={<>
+    actions={rabbit && !standalone ? null : <>
       <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </>}
@@ -1430,8 +1435,8 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       <ThreadFocusLabel root />
     </> : null}
     footerRight={participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
-    latestReply={!standalone && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
-    quickReply={!standalone && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
+    latestReply={!standalone && !rabbit && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
+    quickReply={!standalone && !rabbit && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
     afterCard={!standalone && <RepliesPanel postId={item.id} collapsed />}
   />
 }
@@ -1852,15 +1857,16 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
   const { headerCreation } = useContext(InlineActions)
   const question = ['questions', 'unanswered'].includes(filter)
   const quote = filter === 'quote'
-  const initialMode = question ? 'question' : quote ? 'quote' : 'post'
+  const initialMode = question ? 'question' : quote ? 'quote' : filter === 'rabbit' && headerCreation?.rabbit ? 'rabbit' : 'post'
   const localizedModes = [
     { value: 'post', label: t('composer.mode.post'), icon: 'edit', placeholder: t('composer.placeholder') },
     { value: 'question', label: t('composer.mode.question'), icon: 'question', placeholder: t('composer.placeholder.question') },
     { value: 'quote', label: t('composer.mode.quote'), icon: 'blockquote', placeholder: t('composer.placeholder.quote') },
     { value: 'trivia', label: t('composer.mode.trivia'), icon: 'question', placeholder: t('composer.placeholder.trivia') },
+    { value: 'rabbit', label: t('composer.mode.rabbit'), icon: 'rabbit', placeholder: t('composer.placeholder.rabbit') },
   ]
   const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
-  const modes = localizedModes.filter(({ value }) => value !== 'trivia' || headerCreation?.trivia)
+  const modes = localizedModes.filter(({ value }) => (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
   const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
   return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
@@ -1874,8 +1880,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           </span>)}
           <select name="designation" defaultValue={initialMode} data-composer-designation aria-label="Post type">
             {modes.map(({ value, label, placeholder }) => <option key={value} value={value} data-composer-mode={value}
-              data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : postBodyLimit}
-              disabled={value === 'trivia'}>{label}</option>)}
+              data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : value === 'rabbit' ? rabbitLimits.fact : postBodyLimit}
+              disabled={value === 'trivia' || value === 'rabbit'}>{label}</option>)}
           </select>
         </div>
         <label className="visually-hidden" htmlFor="body" data-composer-body-label>{t('header.writePost')}</label>
@@ -1889,6 +1895,12 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
           <TriviaFields />
           <p className="form-error" data-trivia-compose-error role="alert" hidden />
+        </fieldset>}
+        {headerCreation?.rabbit && <fieldset className="composer-rabbit-fields" data-rabbit-fields data-rabbit-action={rabbitNewPath} hidden disabled aria-label={t('rabbit.title')}>
+          <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
+          <TextInputField label={t('rabbit.holeTitle')} name="title" required minLength={3} maxLength={rabbitLimits.title} help={t('rabbit.holeTitleHelp')} />
+          <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" />
+          <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
         <MediaComposer mode="post" compactTools submit={<Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>} />
       </div>
@@ -2153,7 +2165,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
   const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
     : ({ opinion: 'There are no public opinions yet.', quote: 'There are no public quotes yet.',
       questions: 'There are no public questions yet.', unanswered: 'No unanswered questions.',
-      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.',
+      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.', rabbit: 'There are no Rabbit Hole facts yet.',
       latest: 'There are no public posts yet.' })[filter] ?? 'No discussions have recent engagement yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label={t('home.exploreIveki')}>
@@ -2172,6 +2184,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
             <a href={discoverPath('questions')} aria-current={filter === 'questions' ? 'page' : undefined}>{t('home.questions')}</a>
             <a href={discoverPath('quote')} aria-current={filter === 'quote' ? 'page' : undefined}>{t('home.quotes')}</a>
             <a href={discoverPath('unanswered')} aria-current={filter === 'unanswered' ? 'page' : undefined}>{t('home.unanswered')}</a>
+            <a href={discoverPath('rabbit')} aria-current={filter === 'rabbit' ? 'page' : undefined}>{t('nav.rabbitHoles')}</a>
             <a href={discoverPath('wiki')} aria-current={filter === 'wiki' ? 'page' : undefined}>{t('home.wiki')}</a>
           </Tabs>
           <nav className="home-feed-picks" aria-label={t('home.quickPicks')}>

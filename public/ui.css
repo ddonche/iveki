@@ -4027,3 +4027,14 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .rabbit-node.is-here circle { stroke: var(--ink); stroke-width: 3.5; }
 
 .rabbit-form-actions { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }
+
+.ui-game-via { display: flex; align-items: center; gap: .375rem; margin: 0; font-size: .85rem; opacity: .8; }
+.ui-game-source { display: flex; align-items: center; gap: .375rem; margin: 0; font-size: .85rem; }
+.ui-game-nosource { margin: 0; padding: .5rem .75rem; font-size: .85rem; border: 1px dashed var(--ui-accent); border-radius: var(--ui-panel-radius); }
+.ui-game-nosource a { color: var(--ui-accent); font-weight: 700; text-decoration: underline; }
+.rabbit-feed-card .ui-game-fact { font-size: 1.05rem; }
+.ui-game-card .ui-path-label { color: var(--ui-header-ink); opacity: .7; }
+.ui-game-card .ui-path-step.is-here .ui-path-label { color: var(--ui-header-ink); opacity: 1; }
+.composer-rabbit-fields { display: grid; gap: .55rem; min-width: 0; padding: 0; border: 0; }
+.composer-rabbit-fields[hidden] { display: none; }
+[data-rabbit-mode] .composer-toolbar .media-tools { display: none; }

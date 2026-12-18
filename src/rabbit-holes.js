@@ -258,3 +258,24 @@ export async function rabbitHoleNodes(db, holeId) {
   for (const node of byId.values()) node.below = count(node)
   return { root: nodes.find(node => node.parent_id === null) ? byId.get(nodes.find(node => node.parent_id === null).id) : null, total: byId.size }
 }
+
+// What a feed or post page needs to draw a fact as a Rabbit Hole card: its hole, path, source and how far it goes on.
+export async function rabbitCards(db, ids) {
+  const wanted = [...new Set((ids ?? []).filter(id => uuidPattern.test(String(id ?? ''))))]
+  if (!wanted.length) return new Map()
+  const { rows } = await db.query(`SELECT f.content_id AS id, f.hole_id, f.depth, f.connection, f.source_url, f.source_label, h.title AS hole_title
+    FROM iveki.rabbit_facts f
+    JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
+    JOIN iveki.rabbit_holes h ON h.content_id = f.hole_id
+    WHERE f.content_id = ANY($1::uuid[])`, [wanted])
+  if (!rows.length) return new Map()
+  const found = rows.map(row => row.id)
+  const [{ rows: trail }, counts] = await Promise.all([db.query(`WITH RECURSIVE up AS (
+      SELECT f.content_id AS origin, f.content_id AS id, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = ANY($1::uuid[])
+      UNION ALL
+      SELECT up.origin, f.content_id, f.parent_id, f.depth, f.connection FROM up JOIN iveki.rabbit_facts f ON f.content_id = up.parent_id
+    ) SELECT origin, id, depth, connection FROM up ORDER BY origin, depth`, [found]), belowCounts(db, found)])
+  const steps = new Map()
+  for (const row of trail) steps.set(row.origin, [...(steps.get(row.origin) ?? []), { id: row.id, depth: row.depth, connection: row.connection }])
+  return new Map(rows.map(row => [row.id, { ...row, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0 }]))
+}

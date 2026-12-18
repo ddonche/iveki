@@ -349,6 +349,8 @@ function initComposerModes(form, syncBodyRequired) {
   const bodyLabel = form.querySelector('[data-composer-body-label]')
   const submit = form.querySelector('[data-composer-submit]')
   const triviaFields = form.querySelector('[data-trivia-fields]')
+  const rabbitFields = form.querySelector('[data-rabbit-fields]')
+  const postAction = form.getAttribute('action')
 
   function syncAttribution(value) {
     if (!attributionRow || !attributionInput) return
@@ -360,6 +362,8 @@ function initComposerModes(form, syncBodyRequired) {
   if (designation) {
     const triviaOption = designation.querySelector('option[value="trivia"]')
     if (triviaOption) triviaOption.disabled = false
+    const rabbitOption = designation.querySelector('option[value="rabbit"]')
+    if (rabbitOption) rabbitOption.disabled = false
     let current = designation.value
     function syncMode() {
       const option = designation.selectedOptions[0]
@@ -368,8 +372,16 @@ function initComposerModes(form, syncBodyRequired) {
       for (const icon of typeIcons) icon.hidden = icon.dataset.composerTypeIcon !== current
       body.placeholder = option.dataset.composerPlaceholder
       body.maxLength = Number(option.dataset.composerLimit)
-      bodyLabel.textContent = isTrivia ? 'Trivia question' : 'Create a post'
-      submit.textContent = isTrivia ? 'Post trivia' : 'Post'
+      const isRabbit = current === 'rabbit'
+      bodyLabel.textContent = isTrivia ? 'Trivia question' : isRabbit ? 'First fact' : 'Create a post'
+      submit.textContent = isTrivia ? 'Post trivia' : isRabbit ? 'Start Rabbit Hole' : 'Post'
+      if (rabbitFields) {
+        // A Rabbit Hole is started on its own page's form, so the composer sends its fields there.
+        rabbitFields.hidden = rabbitFields.disabled = !isRabbit
+        form.setAttribute('action', isRabbit ? rabbitFields.dataset.rabbitAction : postAction)
+        // Facts are plain text, so the attachment tools are hidden rather than silently dropped.
+        form.toggleAttribute('data-rabbit-mode', isRabbit)
+      }
       if (triviaFields) {
         form.toggleAttribute('data-trivia-mode', isTrivia)
         triviaFields.hidden = triviaFields.disabled = !isTrivia
