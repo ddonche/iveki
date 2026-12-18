@@ -174,6 +174,22 @@ export const flagCatalog = [
     guidance: 'Link to the existing thread and clarify what is new or different about your angle, or consolidate your point there. Fix within 7 days to avoid a -1 rep deduction.',
   },
 
+  // Rabbit Hole facts — open to every member, never a reputation penalty. The flagger's note is shown
+  // publicly on the fact as a community note until a moderator or the author clears it.
+  {
+    code: 'rabbit.no_connection',
+    flagClass: 'accuracy',
+    permission: 'flag.accuracy',
+    scope: 'rabbit',
+    tier: 0,
+    repPenalty: 0,
+    graceDays: null,
+    requiresQuote: false,
+    name: 'Doesn’t connect to its parent',
+    summary: 'This fact has no real link to the fact it was added to.',
+    guidance: 'Explain how this fact relates to the one before it, or replace it with one that does.',
+  },
+
   // Tier 4 — Argument & Reasoning Fallacies (50 rep, quote-anchored, -1 rep per unresolved instance after 7 days)
   {
     code: 'argument.ad_hominem',
@@ -268,7 +284,13 @@ export async function allowedFlagOptions(db, actor) {
   if (housekeeping) allowed.add('flag.housekeeping')
   if (accuracy) allowed.add('flag.accuracy')
   if (argument) allowed.add('flag.argument')
-  return flagCatalog.filter(item => allowed.has(item.permission))
+  return flagCatalog.filter(item => item.scope !== 'rabbit' && allowed.has(item.permission))
+}
+
+// Rabbit Hole facts take harm, housekeeping and accuracy flags from any signed-in member.
+export function rabbitFlagOptions(actor) {
+  if (!actor?.id) return []
+  return flagCatalog.filter(item => item.flagClass !== 'argument').map(item => ({ ...item, rabbit: true }))
 }
 
 export async function isFlagModerator(db, actor) {
@@ -329,7 +351,7 @@ export async function flagSummariesForContent(db, contentIds, actor = null) {
       `SELECT id, content_id, flag_code, flag_class, status, public_note, conceded_at, resolved_at
        FROM iveki.content_flags
        WHERE content_id = ANY($1::uuid[])
-         AND status IN ('conceded', 'actioned')
+         AND (status IN ('conceded', 'actioned') OR status = 'open')
          AND btrim(public_note) <> ''
        ORDER BY COALESCE(conceded_at, resolved_at, created_at) ASC`,
       [ids],
@@ -438,19 +460,28 @@ export async function fileContentFlag(db, actor, contentId, input = {}) {
   const note = inputText(input.note).slice(0, 1500)
 
   return transaction(db, async client => {
-    const allowed = await can(client, actor, def.permission)
-    if (!allowed) {
-      throw fail(403, `This flag type requires Tier ${def.tier} (${def.name}) training.`)
-    }
-
     const { rows: [content] } = await client.query(
-      `SELECT id, author_id, owner_id, kind
+      `SELECT id, author_id, owner_id, kind,
+              EXISTS (SELECT 1 FROM iveki.rabbit_facts rf WHERE rf.content_id = iveki.content.id) AS rabbit
        FROM iveki.content
        WHERE id = $1::uuid AND publication = 'published' AND visibility = 'public' AND moderation = 'visible'
        LIMIT 1`,
       [contentId],
     )
     if (!content) throw fail(404, 'That content is unavailable.')
+    // Rabbit Hole facts are low-risk, so every member may flag them for free. Argument flags do not apply.
+    const rabbit = content.rabbit
+    if (def.scope === 'rabbit' && !rabbit) throw fail(400, 'That flag only applies to Rabbit Hole facts.', 'flagCode')
+    if (rabbit && def.flagClass === 'argument') throw fail(400, 'That flag does not apply to Rabbit Hole facts.', 'flagCode')
+    const allowed = rabbit || await can(client, actor, def.permission)
+    if (!allowed) {
+      throw fail(403, `This flag type requires Tier ${def.tier} (${def.name}) training.`)
+    }
+    // A Rabbit Hole accuracy flag is shown as a community note, so it needs the words to show.
+    const publicNote = rabbit && def.flagClass === 'accuracy' ? note : ''
+    if (rabbit && def.flagClass === 'accuracy' && note.length < 10) {
+      throw fail(400, 'Say what is wrong (at least 10 characters). Your note is shown on the fact.', 'note')
+    }
     if (!actor.isSiteAdmin && (content.author_id === actor.id || content.owner_id === actor.id)) {
       throw fail(400, 'You cannot flag your own content.')
     }
@@ -479,13 +510,14 @@ export async function fileContentFlag(db, actor, contentId, input = {}) {
       return { duplicate: true, flagId: existing.id, message: 'This issue is already flagged on this content (duplicates do not count).' }
     }
 
-    const dueAt = def.graceDays ? new Date(Date.now() + def.graceDays * 86400 * 1000) : null
+    const penalty = rabbit ? 0 : def.repPenalty
+    const dueAt = def.graceDays && !rabbit ? new Date(Date.now() + def.graceDays * 86400 * 1000) : null
     const { rows: [created] } = await client.query(
       `INSERT INTO iveki.content_flags
-         (content_id, flagger_id, flag_class, flag_code, quote_text, quote_key, note, rep_penalty, due_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (content_id, flagger_id, flag_class, flag_code, quote_text, quote_key, note, public_note, rep_penalty, due_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
-      [content.id, actor.id, def.flagClass, def.code, quoteText, quoteKey, note, def.repPenalty, dueAt],
+      [content.id, actor.id, def.flagClass, def.code, quoteText, quoteKey, note, publicNote, penalty, dueAt],
     )
 
     const autoBody = buildAutoEducationalNote(def, { quoteText, note, dueAt })

@@ -2,6 +2,7 @@ import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { uuidPattern } from './links.js'
+import { flagSummariesForContent, rabbitFlagOptions } from './flags.js'
 import { can } from './policy.js'
 import { addRabbitSource, extendRabbitFact, rabbitDirectoryPath, rabbitFact, rabbitHoleDirectory, rabbitHoleNodes, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
 import { RabbitDirectoryPage, RabbitFactPage, RabbitMap, RabbitStartPage, RabbitTree } from './rabbit-views.jsx'
@@ -19,7 +20,9 @@ export function registerRabbitRoutes(app, { db, member, origin }) {
     if (!fact) throw fail(404, 'That fact is unavailable.')
     const view = ['tree', 'map'].includes(req.query.view) ? req.query.view : 'read'
     const nodes = view === 'read' ? null : await rabbitHoleNodes(db, fact.hole_id)
-    return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} view={view} draft={draft} error={error} keyValue={keyFor(draft)}
+    const flagStates = await flagSummariesForContent(db, [fact.id], actor)
+    res.locals.flagDialogOptions = rabbitFlagOptions(actor)
+    return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} view={view} flagStates={flagStates} draft={draft} error={error} keyValue={keyFor(draft)}
       tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />, status)
   }
 

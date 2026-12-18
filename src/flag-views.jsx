@@ -55,7 +55,7 @@ export function ContentFlagStrip({ item, actor, flagStates }) {
           <strong>{t('flags.communityNoteTitle')}</strong>
         </span>
         <Badge tone={note.status === 'conceded' ? 'success' : 'attention'}>
-          {note.status === 'conceded' ? t('flags.authorConcededBadge') : t('flags.moderatorNoteBadge')}
+          {note.status === 'conceded' ? t('flags.authorConcededBadge') : note.status === 'open' ? t('flags.memberNoteBadge') : t('flags.moderatorNoteBadge')}
         </Badge>
         <span className="muted content-community-note-kind">{note.flagName}</span>
       </div>
@@ -101,7 +101,7 @@ export function FlagContentDialog({ options = [] }) {
   const groups = [
     { id: 'harm', label: t('flags.classHarm'), note: t('flags.classHarmNote'), items: options.filter(o => o.flagClass === 'harm') },
     { id: 'housekeeping', label: t('flags.classHousekeeping'), note: t('flags.classHousekeepingNote'), items: options.filter(o => o.flagClass === 'housekeeping') },
-    { id: 'accuracy', label: t('flags.classAccuracy'), note: t('flags.classAccuracyNote'), items: options.filter(o => o.flagClass === 'accuracy') },
+    { id: 'accuracy', label: t('flags.classAccuracy'), note: options.some(o => o.rabbit) ? t('flags.classAccuracyRabbitNote') : t('flags.classAccuracyNote'), items: options.filter(o => o.flagClass === 'accuracy') },
     { id: 'argument', label: t('flags.classArgument'), note: t('flags.classArgumentNote'), items: options.filter(o => o.flagClass === 'argument') },
   ].filter(g => g.items.length > 0)
 

@@ -211,7 +211,7 @@ export async function rabbitFact(db, actor, id) {
     ...(counts.get(id) ?? { below: 0, deep: 0 }),
     hole: { id: fact.hole_id, title: fact.hole_title, tags: fact.hole_tags,
       facts: Number(totals.facts), people: Number(totals.people), longest: Number(totals.longest) },
-    viewer: { canExtend, own, signedIn: Boolean(actor?.id),
+    viewer: { actor: actor?.id ? actor : null, canExtend, own, signedIn: Boolean(actor?.id),
       // Anyone may source their own fact. Sourcing someone else's needs the privilege.
       canAddSource: !fact.source_url && Boolean(actor?.id) && (own ? canExtend : canSource) },
   }

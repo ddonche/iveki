@@ -4,6 +4,7 @@ import { useI18n } from './i18n-context.jsx'
 import { postPath, profilePath } from './links.js'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
 import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, PathTrail, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { ContentFlagStrip } from './flag-views.jsx'
 import { Avatar } from './views.jsx'
 
 
@@ -120,7 +121,7 @@ export function RabbitFactHeader({ fact, view }) {
   </>
 }
 
-export function RabbitFactPage({ fact, view = 'read', draft, keyValue, error, tree, map }) {
+export function RabbitFactPage({ fact, view = 'read', flagStates, draft, keyValue, error, tree, map }) {
   const { t } = useI18n()
   const root = fact.depth === 1
   const steps = fact.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step.id), label: index === 0 ? t('rabbit.start') : step.connection }))
@@ -137,7 +138,9 @@ export function RabbitFactPage({ fact, view = 'read', draft, keyValue, error, tr
         <div className="rabbit-fact-links">
           {fact.parent_id && <Action href={rabbitPath(fact.parent_id)} size="small" icon="arrowLeft">{t('rabbit.back')}</Action>}
           <Action href={postPath(fact.id)} size="small" icon="replies">{t('rabbit.discuss')}</Action>
+          {fact.viewer.signedIn && !fact.viewer.own && <Action type="button" size="small" icon="flag" data-flag-trigger={fact.id} data-flag-kind="post">{t('flags.flagAction')}</Action>}
         </div>
+        <ContentFlagStrip item={{ id: fact.id, owner_id: fact.owner_id, account_id: fact.author_id }} actor={fact.viewer.actor} flagStates={flagStates} />
       </Panel>
       <Choices fact={fact} />
       {fact.viewer.canExtend

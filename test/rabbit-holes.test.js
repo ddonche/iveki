@@ -162,3 +162,36 @@ test('Rabbit Holes: directory search and tabs', async t => {
   assert.deepEqual(titles(await rabbitHoleDirectory(db, { view: 'mine', actorId: bob.id })), ['Octopuses', 'Volcanoes'])
   assert.deepEqual(titles(await rabbitHoleDirectory(db, { view: 'mine', actorId: alice.id })), ['Octopuses'])
 })
+
+test('Rabbit Holes: any member can flag a fact for free and accuracy flags show as a community note', async t => {
+  const { db, member } = await setup(t)
+  const { fileContentFlag, flagSummariesForContent, allowedFlagOptions, rabbitFlagOptions } = await import('../src/flags.js')
+  const alice = await member('alice'), bob = await member('bob')
+  const root = await startRabbitHole(db, alice, { title: 'Octopuses', body: 'Three hearts.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const child = await extendRabbitFact(db, alice, root, { connection: 'Blood', body: 'Blue blood.', noSource: 'on' }, { siteOrigin: 'http://x' })
+  const { publishPost } = await import('../src/social.js')
+  const plain = (await publishPost(db, alice, { body: 'Just a regular post.' }, 'http://x')).id ?? (await publishPost(db, alice, { body: 'Another regular post.' }, 'http://x'))
+
+  // Bob has no reputation and no training. The general flag list gives him harm flags only.
+  assert.deepEqual([...new Set((await allowedFlagOptions(db, bob)).map(o => o.flagClass))], ['harm'])
+  assert.ok(rabbitFlagOptions(bob).some(o => o.code === 'rabbit.no_connection'))
+  assert.ok(!rabbitFlagOptions(bob).some(o => o.flagClass === 'argument'))
+
+  await assert.rejects(fileContentFlag(db, bob, child, { flagCode: 'rabbit.no_connection' }), /at least 10/)
+  const made = await fileContentFlag(db, bob, child, { flagCode: 'rabbit.no_connection', note: 'Blood has nothing to do with the heart count.' })
+  assert.equal(made.duplicate, false)
+  assert.equal(made.flag.rep_penalty, 0)
+  assert.equal(made.flag.due_at, null)
+  const { summaries } = await flagSummariesForContent(db, [child], alice)
+  assert.match(summaries.get(child).communityNotes[0].publicNote, /nothing to do with the heart/)
+  const inaccurate = await fileContentFlag(db, bob, root, { flagCode: 'accuracy.inaccurate', note: 'Octopuses have three hearts only in some species.' })
+  assert.equal(inaccurate.flag.rep_penalty, 0)
+  assert.equal(inaccurate.flag.due_at, null)
+  await fileContentFlag(db, bob, root, { flagCode: 'housekeeping.formatting' })
+
+  await assert.rejects(fileContentFlag(db, bob, root, { flagCode: 'argument.ad_hominem', quoteText: 'Three hearts, obviously.' }), /does not apply/)
+  assert.ok(plain)
+  await assert.rejects(fileContentFlag(db, bob, plain, { flagCode: 'rabbit.no_connection', note: 'Does not connect to anything.' }), /only applies to Rabbit Hole/)
+  await assert.rejects(fileContentFlag(db, bob, plain, { flagCode: 'accuracy.inaccurate', note: 'Not accurate at all.' }), /training/)
+  await assert.rejects(fileContentFlag(db, alice, child, { flagCode: 'rabbit.no_connection', note: 'Flagging my own fact.' }), /own content/)
+})

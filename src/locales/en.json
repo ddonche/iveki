@@ -1623,5 +1623,7 @@
   "rabbit.tabMine": "My holes",
   "rabbit.searchPlaceholder": "Search Rabbit Holes…",
   "rabbit.emptyMine": "You haven't added to a Rabbit Hole yet.",
-  "rabbit.emptySearch": "No Rabbit Holes match that search."
+  "rabbit.emptySearch": "No Rabbit Holes match that search.",
+  "flags.memberNoteBadge": "Member flag",
+  "flags.classAccuracyRabbitNote": "No penalty. Your note is shown on the fact"
 }
