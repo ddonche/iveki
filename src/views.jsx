@@ -1340,7 +1340,7 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
 // A fact is not a post: its card has no reply or action row. Everything you can do to it lives in the gear menu.
 function RabbitMenu({ item, href }) {
   const { t } = useI18n()
-  const { actor, replyActions, notebookCounts, flagStates } = useContext(InlineActions)
+  const { actor, notebookCounts, flagStates } = useContext(InlineActions)
   const nbCount = notebookCounts?.get(item.id) ?? 0
   const own = Boolean(actor && item.account_id === actor.id)
   const canFlag = Boolean(actor && !own)
@@ -1350,18 +1350,10 @@ function RabbitMenu({ item, href }) {
     <details className="content-options content-options-header rabbit-menu">
       <summary aria-label={t('discussion.moreOptions')} title={t('discussion.moreOptions')}><Icon name="settings" size={15} /></summary>
       <div className="content-options-panel">
-        <div className="rabbit-menu-row">
-          <Interaction item={item} kind="rabbit" type="like" />
-          <ReputationAward item={item} kind="rabbit" />
-          {actor ? <Action type="button" className="engagement-button notebook-save-trigger" icon="notebook"
-            data-save-to-notebook={href} data-save-title={saveTitle} data-save-target-id={item.id}
-            aria-label={`${t('notebooks.saveToNotebook')} (${nbCount})`} title={t('notebooks.saveToNotebook')}>
-            <span data-notebook-count={item.id} aria-hidden="true">{nbCount}</span>
-          </Action> : null}
-        </div>
-        {replyActions?.canReply && <a href={`${href}?compose=1#replies`}><Icon name="reply" />{t('discussion.reply')}</a>}
-        <Action type="button" icon="link" data-copy-link={href}>{t('discussion.copyLink')}</Action>
         <Action type="button" icon="share" data-share-link={href}>{t('discussion.share')}</Action>
+        {actor && <Action type="button" icon="notebook" className="notebook-save-trigger"
+          data-save-to-notebook={href} data-save-title={saveTitle} data-save-target-id={item.id}
+          aria-label={`${t('notebooks.saveToNotebook')} (${nbCount})`}>{t('notebooks.saveToNotebook')}</Action>}
         {canFlag && <Action type="button" icon="flag" className={`content-flag-trigger${flagged ? ' is-flagged' : ''}`}
           data-flag-trigger={item.id} data-flag-kind="rabbit">{t('flags.flagAction')}</Action>}
       </div>

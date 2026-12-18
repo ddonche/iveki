@@ -3,7 +3,7 @@ import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
 import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
-import { Avatar, Post, RepliesPanel, ReplyThread } from './views.jsx'
+import { Avatar, Post } from './views.jsx'
 
 
 const number = new Intl.NumberFormat('en')
@@ -119,7 +119,6 @@ export function RabbitFactPage({ fact, item, view = 'read', flagStates, draft, k
       {fact.viewer.canExtend
         ? <RabbitComposer fact={fact} draft={draft} keyValue={keyValue} error={draft ? error : null} />
         : <Notice tone="info"><a href="/login">{t('rabbit.signInToExtend')}</a></Notice>}
-      {discussion && <RepliesPanel postId={item.id} path={discussion.path}><ReplyThread {...discussion} /></RepliesPanel>}
     </>}
     {view === 'tree' && tree}
     {view === 'map' && map}
