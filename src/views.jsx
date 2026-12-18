@@ -138,7 +138,7 @@ function HeaderNavigation({ path }) {
       <NavLink href="/notebooks" current={inNotebooks}><Icon name="notebook" size={19} />{t('nav.notebooks')}</NavLink>
       <NavLink href="/courses" current={/^\/courses(?:\/|$)/i.test(path)}><Icon name="courses" size={19} />{t('nav.courses')}</NavLink>
       <NavLink href="/trivia" current={/^\/trivia(?:\/|$)/i.test(path)}><Icon name="question" size={19} />{t('nav.trivia')}</NavLink>
-      <NavLink href="/rabbit-holes" current={/^\/rabbit-holes(?:\/|$)/i.test(path)}><Icon name="fork" size={19} />{t('nav.rabbitHoles')}</NavLink>
+      <NavLink href="/rabbit-holes" current={/^\/rabbit-holes(?:\/|$)/i.test(path)}><Icon name="rabbit" size={19} />{t('nav.rabbitHoles')}</NavLink>
       <NavLink href={wikiContributePath()} current={inQuests}><Icon name="compass" size={19} />{t('nav.quests')}</NavLink>
       <NavLink href="/people" current={/^\/(?:people|u)(?:\/|$)/i.test(path) && !inNotebooks}><Icon name="members" size={19} />{t('nav.members')}</NavLink>
     </div>

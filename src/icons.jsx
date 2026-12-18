@@ -24,6 +24,7 @@ import FileText from 'lucide-react/icons/file-text'
 import Flag from 'lucide-react/icons/flag'
 import Folder from 'lucide-react/icons/folder'
 import GitFork from 'lucide-react/icons/git-fork'
+import Rabbit from 'lucide-react/icons/rabbit'
 import Globe from 'lucide-react/icons/globe'
 import GraduationCap from 'lucide-react/icons/graduation-cap'
 import Heading from 'lucide-react/icons/heading'
@@ -95,7 +96,7 @@ const icons = {
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, microphone: Mic, camera: Video, switchCamera: SwitchCamera, stop: Square, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, pause: Pause, palette: Palette, star: Star, members: Users,
-  fork: GitFork, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
+  fork: GitFork, rabbit: Rabbit, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
   notebook: BookMarked, folder: Folder, lock: Lock, trash: Trash2, flag: Flag, scale: Scale, courses: GraduationCap,
 }
 

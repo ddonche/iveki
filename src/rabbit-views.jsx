@@ -158,7 +158,7 @@ export function RabbitDirectoryPage({ holes, canStart }) {
     {holes.length === 0 && <Notice tone="info">{t('rabbit.empty')}</Notice>}
     <ul className="rabbit-directory">
       {holes.map(hole => <li key={hole.id}><GameCard>
-        <div className="ui-game-top"><span className="ui-game-kicker"><Icon name="fork" size={14} /> {t('rabbit.title')}</span>
+        <div className="ui-game-top"><span className="ui-game-kicker"><Icon name="rabbit" size={14} /> {t('rabbit.title')}</span>
           <a className="ui-game-title" href={rabbitPath(hole.id)}>{hole.title}</a></div>
         <p className="ui-game-fact">{hole.body}</p>
         <div className="ui-game-foot">
