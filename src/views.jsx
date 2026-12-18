@@ -1435,7 +1435,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       <time dateTime={created.toISOString()}>{date.format(created)}</time>
       <ThreadFocusLabel root />
     </> : null}
-    footerRight={participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
+    footerRight={!rabbit && participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
     latestReply={!standalone && !rabbit && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
     quickReply={!standalone && !rabbit && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
     afterCard={!standalone && <RepliesPanel postId={item.id} collapsed />}

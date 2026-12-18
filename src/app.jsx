@@ -898,7 +898,6 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   const postRoute = '/post/:id'
   const topicRoute = `${forum}/:category/topic/:id`
   const articleRoute = '/article/:id'
-  const rabbitRoute = '/rabbit-holes/:id'
 
   async function discussionAt(req) {
     const { id, slug, category } = req.params
@@ -1100,9 +1099,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return showDiscussion(req, res, { root, duplicateError: { kind: 'dispute', message: error.message, values: req.body } })
     }
   })
-  app.get([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`, `${rabbitRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
-  app.get([`${postRoute}/reply/:replyId`, `${rabbitRoute}/reply/:replyId`], (req, res) => showDiscussion(req, res))
-  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`, `${articleRoute}/replies/read`, `${rabbitRoute}/replies/read`], member, async (req, res) => {
+  app.get([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
+  app.get(`${postRoute}/reply/:replyId`, (req, res) => showDiscussion(req, res))
+  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`, `${articleRoute}/replies/read`], member, async (req, res) => {
     const { item } = await discussionAt(req)
     await markRepliesRead(db, item.id, res.locals.actor.id, req.body?.reply)
     return res.sendStatus(204)
@@ -1139,7 +1138,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (req.body.source === 'profile') return res.redirect(303, profilePath(res.locals.actor.username ?? res.locals.actor.id))
     return res.redirect(303, postPath(req.params.id.toLowerCase()))
   })
-  app.post([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`, `${rabbitRoute}/replies`], member, async (req, res) => {
+  app.post([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`], member, async (req, res) => {
     const root = await discussionAt(req)
     const input = req.body ?? {}
     const order = replyOrder(input.order)
@@ -1203,7 +1202,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   for (const operation of ['edit', 'delete']) {
     const paths = [
       ...[postRoute, topicRoute].flatMap(route => [`${route}/${operation}`, `${route}/reply/:replyId/${operation}`]),
-      `${articleRoute}/reply/:replyId/${operation}`, `${rabbitRoute}/reply/:replyId/${operation}`,
+      `${articleRoute}/reply/:replyId/${operation}`,
     ]
     app.get(paths, member, (req, res) => showContentAction(req, res, operation))
     app.post(paths, member, async (req, res) => {

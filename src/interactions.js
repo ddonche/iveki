@@ -34,10 +34,10 @@ export async function changeInteraction(db, actor, id, type, active) {
       LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, c.id)
       LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
       LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
-      WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article', 'rabbit') AND ${publicContent('c')}`, [id])
+      WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article') AND ${publicContent('c')}`, [id])
     if (!content) throw fail(404, 'Content unavailable.')
     const root = await client.query(`SELECT c.id FROM iveki.content c
-      WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article', 'rabbit') AND ${publicContent('c')} FOR SHARE`, [content.discussion_id ?? content.id])
+      WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article') AND ${publicContent('c')} FOR SHARE`, [content.discussion_id ?? content.id])
     if (!root.rowCount) throw fail(404, 'Content unavailable.')
     if (content.kind === 'reply') await lockReplyParent(client, content.discussion_id, content.id)
 
