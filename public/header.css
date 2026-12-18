@@ -196,6 +196,7 @@
   pointer-events: none;
 }
 .header-nav-scroll[hidden] { display: none; }
+.header-navigation .header-nav-scroll { color: var(--ui-header-ink); }
 .header-nav-scroll.is-prev {
   inset-inline-start: 0;
   background: var(--ui-header-nav-bg);
