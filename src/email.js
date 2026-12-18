@@ -274,6 +274,7 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
   } else if (targetId) {
     const base = discussionPath({
       id: row.discussion_id ?? targetId,
+      root_kind: row.root_kind,
       portal_slug: row.portal_slug,
       category_slug: row.category_slug,
     })
@@ -283,7 +284,7 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
   }
   const targetUrl = `${siteUrl}${relativePath}`
 
-  const rootLabel = row.root_kind === 'topic' ? 'topic' : 'post'
+  const rootLabel = row.root_kind === 'topic' ? 'topic' : row.root_kind === 'rabbit' ? 'fact' : 'post'
   const actionLine = kind === 'invite_joined'
     ? 'joined Iveki using your invitation'
     : kind === 'invite_activated'

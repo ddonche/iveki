@@ -199,7 +199,7 @@ function Header({ actor, path, returnTo, searchQuery, unread, modQueue = null, c
               {creation.post && <a href="/notebooks/new">{t('notebooks.newNotebook')}</a>}
               {creation.post && <a href="/courses/new">{t('courses.createCourse')}</a>}
               {creation.post && creation.trivia && <a href={triviaCreatePath()}>{t('header.writeTrivia')}</a>}
-              {creation.post && creation.rabbit && <a href={rabbitNewPath}>{t('rabbit.startAction')}</a>}
+              {creation.rabbit && <a href={rabbitNewPath}>{t('rabbit.startAction')}</a>}
               {creation.portal && <a href="/portals/new">{t('header.createPortal')}</a>}
             </div>
           </details>}
@@ -809,9 +809,9 @@ export function TopicTags({ tags, path, filter, label = "Topic tags", linkFor })
 
 function ContentActions({ item, kind, href }) {
   const { t } = useI18n()
-  const { actor, contentActions, triviaCards, rabbitCards, flagStates } = useContext(InlineActions)
+  const { actor, contentActions, triviaCards, flagStates } = useContext(InlineActions)
   const ownsContent = hasOwnershipAccess(actor, item.owner_id)
-  const edit = ownsContent && !triviaCards?.has(item.id) && !rabbitCards?.has(item.id) && contentActions?.has(`${kind}.edit`)
+  const edit = ownsContent && !triviaCards?.has(item.id) && item.kind !== 'rabbit' && contentActions?.has(`${kind}.edit`)
   const remove = ownsContent && contentActions?.has(`${kind}.delete`)
   const canFlag = Boolean(actor && item?.id && (actor.isSiteAdmin || (!ownsContent && item.account_id !== actor.id)))
   const summary = flagStates?.summaries?.get(item.id)
@@ -1142,9 +1142,9 @@ const designationTones = { quote: 'info', question: 'question', issue: 'attentio
 
 function DiscussionBadges({ item, href }) {
   const { t } = useI18n()
-  const { triviaCards, rabbitCards } = useContext(InlineActions)
+  const { triviaCards } = useContext(InlineActions)
   if (triviaCards?.has(item.id)) return <TriviaBadge />
-  if (rabbitCards?.has(item.id)) return <RabbitBadge />
+  if (item.kind === 'rabbit') return <RabbitBadge />
   const { designation, resolution } = item
   if (!designation || designation === 'post') return null
   const labelKey = `badge.${designation}`
@@ -1319,7 +1319,7 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
         <Interaction item={item} kind={kind} type="like" />
         <ReputationAward item={item} kind={kind} standalone={standalone} />
         <DiscussionShareMenu {...{ item, kind, href }} />
-        {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply') && (actor ? (
+        {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply' || kind === 'rabbit') && (actor ? (
           <Action type="button" className="engagement-button notebook-save-trigger" icon="notebook"
             data-save-to-notebook={href} data-save-title={saveTitle} data-save-target-id={item.id}
             aria-label={`${t('notebooks.saveToNotebook')} (${nbCount})`} title={t('notebooks.saveToNotebook')}>
@@ -1341,9 +1341,9 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const { t } = useI18n()
   const href = discussionPath(item)
   const topic = kind === 'topic' || Boolean(item.wiki_article)
-  const { actor, replyActions, sharing, triviaCards, rabbitCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
+  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
   const trivia = triviaCards?.get(item.id)
-  const rabbit = rabbitCards?.get(item.id)
+  const rabbit = kind === 'rabbit' ? item.rabbit : null
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
   const citations = discussionCitations(item)
@@ -1425,7 +1425,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       {standalone && <IssueResolution item={item} href={href} />}
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </>}
-    actions={rabbit && !standalone ? null : <>
+    actions={<>
       <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </>}
@@ -1534,6 +1534,7 @@ function ActivityList({ feed, empty, path, showCreator = true, moreLabel = 'Olde
   return <>
     <div className="activity-list" data-activity-list>
       {items.map(item => {
+        if (item.kind === 'rabbit') return <Post key={item.id} item={item} kind="rabbit" />
         if (item.kind) return <PortalActivityCard key={item.feed_cursor} item={item} showPortal />
         if (item.topic_id || item.wiki_article) return <ForumTopicCard key={item.id} item={item} showPortal />
         if (!item.id && item.portal_id) return <PortalCreation key={`portal-${item.portal_id}`} item={item} showCreator={showCreator} />

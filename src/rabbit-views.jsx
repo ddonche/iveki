@@ -1,14 +1,11 @@
 import React from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
-import { postPath, profilePath } from './links.js'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
-import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, PathTrail, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
-import { ContentFlagStrip } from './flag-views.jsx'
-import { Avatar } from './views.jsx'
+import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, HelpTooltip, NavLink, Notice, PageHeading, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Avatar, Post, RepliesPanel, ReplyThread } from './views.jsx'
 
 
-const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 const number = new Intl.NumberFormat('en')
 
 export function RabbitEarns({ rates }) {
@@ -27,16 +24,6 @@ function RabbitHelp() {
     </ol>
     <p>{t('rabbit.helpEarn')}</p>
   </HelpTooltip>
-}
-
-function Byline({ fact, root }) {
-  const { t } = useI18n()
-  const created = new Date(fact.created_at)
-  return <p className="rabbit-byline">
-    <a href={profilePath(fact.username ?? fact.author_id)} data-profile-preview={fact.author_id}><Avatar user={fact} /></a>
-    <a className="person" href={profilePath(fact.username ?? fact.author_id)} data-profile-preview={fact.author_id}>{fact.display_name}</a>
-    <span className="muted">{root ? t('rabbit.startedThis') : t('rabbit.added')} · <time dateTime={created.toISOString()}>{date.format(created)}</time></span>
-  </p>
 }
 
 function SourceLine({ fact, error }) {
@@ -119,31 +106,20 @@ export function RabbitFactHeader({ fact, view }) {
   </>
 }
 
-export function RabbitFactPage({ fact, view = 'read', flagStates, draft, keyValue, error, tree, map }) {
+export function RabbitFactPage({ fact, item, view = 'read', flagStates, draft, keyValue, error, tree, map, discussion }) {
   const { t } = useI18n()
-  const root = fact.depth === 1
-  const steps = fact.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step.id), label: index === 0 ? t('rabbit.start') : step.connection }))
   return <div className="container rabbit-page">
     <RabbitFactHeader fact={fact} view={view} />
     <div className="rabbit-toolbar"><RabbitViewTabs fact={fact} view={view} /><RabbitHelp /></div>
     {view === 'read' && <>
-      <PathTrail steps={steps} currentId={fact.id} nextLabel={t('rabbit.yourFact')} label={t('rabbit.pathSoFar')} />
-      <Panel className="rabbit-fact">
-        <Byline fact={fact} root={root} />
-        {!root && <p className="rabbit-via"><Icon name="link" size={13} /> {t('rabbit.via')} <strong>{fact.connection}</strong></p>}
-        <p className={root ? 'rabbit-text is-start' : 'rabbit-text'}>{fact.body}</p>
-        <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />
-        <div className="rabbit-fact-links">
-          {fact.parent_id && <Action href={rabbitPath(fact.parent_id)} size="small" icon="arrowLeft">{t('rabbit.back')}</Action>}
-          <Action href={postPath(fact.id)} size="small" icon="replies">{t('rabbit.discuss')}</Action>
-          {fact.viewer.signedIn && !fact.viewer.own && <Action type="button" size="small" icon="flag" data-flag-trigger={fact.id} data-flag-kind="post">{t('flags.flagAction')}</Action>}
-        </div>
-        <ContentFlagStrip item={{ id: fact.id, owner_id: fact.owner_id, account_id: fact.author_id }} actor={fact.viewer.actor} flagStates={flagStates} />
-      </Panel>
+      <Post item={item} kind="rabbit" standalone />
+      {!fact.source_url && fact.viewer.canAddSource && <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />}
+      {fact.parent_id && <p className="rabbit-fact-links"><Action href={rabbitPath(fact.parent_id)} size="small" icon="arrowLeft">{t('rabbit.back')}</Action></p>}
       <Choices fact={fact} />
       {fact.viewer.canExtend
         ? <RabbitComposer fact={fact} draft={draft} keyValue={keyValue} error={draft ? error : null} />
         : <Notice tone="info"><a href="/login">{t('rabbit.signInToExtend')}</a></Notice>}
+      {discussion && <RepliesPanel postId={item.id} path={discussion.path}><ReplyThread {...discussion} /></RepliesPanel>}
     </>}
     {view === 'tree' && tree}
     {view === 'map' && map}

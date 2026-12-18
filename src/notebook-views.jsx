@@ -242,7 +242,7 @@ export function NotebooksDirectoryPage({
                   </div>
                 </div>
                 {item.hydratedPost ? (
-                  <Post item={item.hydratedPost} />
+                  <Post item={item.hydratedPost} kind={item.hydratedPost.kind === 'rabbit' ? 'rabbit' : 'post'} />
                 ) : item.hydratedTopic ? (
                   <ForumTopicCard item={item.hydratedTopic} showPortal />
                 ) : item.hydratedWiki ? (
@@ -601,7 +601,7 @@ export function NotebookDetailPage({
                 )}
 
                 {item.hydratedPost ? (
-                  <Post item={item.hydratedPost} />
+                  <Post item={item.hydratedPost} kind={item.hydratedPost.kind === 'rabbit' ? 'rabbit' : 'post'} />
                 ) : item.hydratedTopic ? (
                   <ForumTopicCard item={item.hydratedTopic} showPortal />
                 ) : item.hydratedWiki ? (

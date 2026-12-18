@@ -112,10 +112,10 @@ export async function changeReputationAward(db, actor, contentId, active, target
         LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, c.id)
         LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
         LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
-        WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article') AND ${publicContent('c')}`, [contentId])
+        WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article', 'rabbit') AND ${publicContent('c')}`, [contentId])
       if (!discussion) throw fail(404, 'Content unavailable.')
       const root = await client.query(`SELECT c.id FROM iveki.content c
-        WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article') AND ${publicContent('c')} FOR SHARE`,
+        WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article', 'rabbit') AND ${publicContent('c')} FOR SHARE`,
       [discussion.discussion_id ?? discussion.id])
       if (!root.rowCount) throw fail(404, 'Content unavailable.')
       if (discussion.kind === 'reply') await lockReplyParent(client, discussion.discussion_id, discussion.id)

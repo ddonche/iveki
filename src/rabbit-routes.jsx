@@ -2,42 +2,34 @@ import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { uuidPattern } from './links.js'
-import { flagSummariesForContent, rabbitFlagOptions } from './flags.js'
 import { can } from './policy.js'
-import { addRabbitSource, extendRabbitFact, rabbitDirectoryPath, rabbitFact, rabbitHoleDirectory, rabbitHoleNodes, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
-import { RabbitDirectoryPage, RabbitFactPage, RabbitMap, RabbitStartPage, RabbitTree } from './rabbit-views.jsx'
+import { addRabbitSource, extendRabbitFact, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
+import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
-export function registerRabbitRoutes(app, { db, member, origin }) {
+export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt }) {
   const keyFor = draft => {
     const key = inputText(draft?.submissionKey)
     return uuidPattern.test(key) ? key : randomUUID()
   }
 
-  async function factPage(req, res, { draft, error, status } = {}) {
-    const actor = res.locals.actor
-    const fact = await rabbitFact(db, actor, req.params.id)
-    if (!fact) throw fail(404, 'That fact is unavailable.')
-    const view = ['tree', 'map'].includes(req.query.view) ? req.query.view : 'read'
-    const nodes = view === 'read' ? null : await rabbitHoleNodes(db, fact.hole_id)
-    const flagStates = await flagSummariesForContent(db, [fact.id], actor)
-    res.locals.flagDialogOptions = rabbitFlagOptions(actor)
-    return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} view={view} flagStates={flagStates} draft={draft} error={error} keyValue={keyFor(draft)}
-      tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />, status)
+  async function factPage(req, res, form) {
+    const root = await discussionAt(req)
+    return showDiscussion(req, res, { root: { ...root, form: form && { ...form, keyValue: keyFor(form.draft) } } })
   }
 
   app.get(rabbitDirectoryPath, async (req, res) => {
     const actor = res.locals.actor
     const q = inputText(req.query.q).slice(0, 100)
     const view = ['new', 'deep', 'mine'].includes(req.query.view) && (req.query.view !== 'mine' || actor) ? req.query.view : 'active'
-    const [holes, canCreate, canPost] = await Promise.all([rabbitHoleDirectory(db, { q, view, actorId: actor?.id ?? null }), can(db, actor, 'rabbit.create'), can(db, actor, 'post.create')])
-    return page(res, 'Rabbit Holes', actor, <RabbitDirectoryPage holes={holes} canStart={canCreate && canPost} signedIn={Boolean(actor)} view={view} q={q} />)
+    const [holes, canCreate] = await Promise.all([rabbitHoleDirectory(db, { q, view, actorId: actor?.id ?? null }), can(db, actor, 'rabbit.create')])
+    return page(res, 'Rabbit Holes', actor, <RabbitDirectoryPage holes={holes} canStart={canCreate} signedIn={Boolean(actor)} view={view} q={q} />)
   })
 
   async function start(req, res) {
     const actor = res.locals.actor
-    const [allowed, allowedPost] = await Promise.all([can(db, actor, 'rabbit.create'), can(db, actor, 'post.create')])
-    if (!allowed || !allowedPost) throw fail(403, 'You do not have permission to start a Rabbit Hole.')
+    const allowed = await can(db, actor, 'rabbit.create')
+    if (!allowed) throw fail(403, 'You do not have permission to start a Rabbit Hole.')
     const draft = req.body ?? {}
     let error
     if (req.method === 'POST') {

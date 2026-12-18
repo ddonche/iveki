@@ -84,9 +84,11 @@ export const discussionReplyPath = (path, replyId) => `${path}/reply/${replyId}`
 export const focusedReplyPath = (path, id, order = 'oldest') =>
   `${path}?reply=${id}${order === 'oldest' ? '' : `&order=${order}`}#reply-${id}`
 export const replyPath = (postId, replyId) => discussionReplyPath(postPath(postId), replyId)
+export const rabbitPath = id => `/rabbit-holes/${id}`
 export const discussionPath = item => item.portal_slug
   ? forumTopicPath(item.portal_slug, item.category_slug, item.discussion_id ?? item.id)
-  : postPath(item.discussion_id ?? item.id)
+  : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item.id)
+    : postPath(item.discussion_id ?? item.id)
 
 export function externalUrl(value) {
   if (typeof value !== 'string' || value.length > 2048 || !/^https?:\/\//i.test(value)) return null

@@ -49,7 +49,7 @@ const inbox = (filter = '') => `WITH RECURSIVE candidates AS (
         SELECT 1 FROM iveki.content_profile_links l
         WHERE l.content_id = n.mention_id AND l.account_id = n.recipient_id AND l.mentioned
       ) AND (n.mention_id IN (SELECT reply_id FROM reachable_replies) OR EXISTS (
-        SELECT 1 FROM iveki.content c WHERE c.id = n.mention_id AND c.kind IN ('post', 'topic') AND ${publicContent('c')}
+        SELECT 1 FROM iveki.content c WHERE c.id = n.mention_id AND c.kind IN ('post', 'topic', 'rabbit') AND ${publicContent('c')}
       )))
   )`
 
@@ -99,10 +99,11 @@ export async function openNotification(db, actorId, value) {
     UPDATE iveki.notifications n SET read_at = COALESCE(n.read_at, now())
     FROM visible v WHERE n.id = v.id AND n.recipient_id = $1 AND n.dismissed_at IS NULL
     RETURNING n.actor_id, n.reply_id, n.mention_id, n.invitation_id, n.invitation_event, n.flag_id, n.flag_content_id, n.flag_event
-  ) SELECT n.*, r.discussion_id, portal.slug AS portal_slug, cat.slug AS category_slug,
+  ) SELECT n.*, r.discussion_id, root.kind AS root_kind, portal.slug AS portal_slug, cat.slug AS category_slug,
            cr.slug AS course_slug, cl.slug AS lesson_slug
     FROM opened n
     LEFT JOIN iveki.replies r ON r.content_id = COALESCE(n.reply_id, n.mention_id)
+    LEFT JOIN iveki.content root ON root.id = COALESCE(r.discussion_id, n.mention_id)
     LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, n.mention_id)
     LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
     LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id

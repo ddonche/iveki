@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { syncAccountAchievements } from './achievements.js'
 import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
 import { payCivicWork } from './economy.js'
 import { forumTag } from './forum-document.js'
-import { externalUrl, postPath, uuidPattern } from './links.js'
+import { externalUrl, rabbitPath, uuidPattern } from './links.js'
 import { authorizeWrite, can, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 
@@ -14,7 +13,7 @@ export const rabbitPoints = { fact: 1, source: 1 }
 export const rabbitSourceReputation = 15
 export const rabbitDirectoryPath = '/rabbit-holes'
 export const rabbitNewPath = '/rabbit-holes/new'
-export const rabbitPath = id => '/rabbit-holes/' + id
+export { rabbitPath }
 
 const text = (value, max, field, label) => {
   const clean = inputText(value).replace(/\s+/g, ' ').trim()
@@ -55,13 +54,11 @@ const submissionKey = input => {
 
 async function writeFact(client, actor, fact, { holeId, parentId, depth, key, siteOrigin }) {
   const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, participation_points)
-    VALUES ('post', $1, $1, $2) RETURNING id`, [actor.id, rabbitPoints.fact])
-  await client.query("INSERT INTO iveki.posts (content_id, body, designation, tags) VALUES ($1, $2, 'post', '{}')",
-    [content.id, fact.body])
+    VALUES ('rabbit', $1, $1, $2) RETURNING id`, [actor.id, rabbitPoints.fact])
   await client.query(`INSERT INTO iveki.rabbit_facts
-    (content_id, hole_id, parent_id, depth, connection, source_url, source_label, source_added_by, source_added_at, source_points, submission_key)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ${fact.source ? 'now()' : 'NULL'}, $9, $10)`,
-  [content.id, holeId, parentId, depth, fact.connection, fact.source?.url ?? null, fact.source?.label ?? null,
+    (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ${fact.source ? 'now()' : 'NULL'}, $10, $11)`,
+  [content.id, holeId, parentId, depth, fact.connection, fact.body, fact.source?.url ?? null, fact.source?.label ?? null,
     fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
   await captureProfileLinks(client, content.id, fact.body, siteOrigin, { actorId: actor.id })
   return content.id
@@ -75,7 +72,6 @@ async function payFact(client, actor, id, fact) {
       memo: 'Rabbit Hole source (own fact)', metadata: { factId: id } })
   }
   await activateInvitationIfEligible(client, actor.id)
-  await syncAccountAchievements(client, actor.id, { triggers: ['post'] })
 }
 
 export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
@@ -87,7 +83,6 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
   const key = submissionKey(input)
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'rabbit.create')
-    await authorizeWrite(client, actor, 'post.create')
     if (key) {
       const { rows: [existing] } = await client.query(`SELECT f.content_id FROM iveki.rabbit_facts f
         JOIN iveki.content c ON c.id = f.content_id WHERE f.submission_key = $1 AND c.author_id = $2`, [key, actor.id])
@@ -96,13 +91,12 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
     const id = randomUUID()
     // The hole and its first fact share one id, so the first fact's address is the hole's address.
     const { rows: [content] } = await client.query(`INSERT INTO iveki.content (id, kind, author_id, owner_id, participation_points)
-      VALUES ($1, 'post', $2, $2, $3) RETURNING id`, [id, actor.id, rabbitPoints.fact])
-    await client.query("INSERT INTO iveki.posts (content_id, body, designation, tags) VALUES ($1, $2, 'post', '{}')", [content.id, fact.body])
+      VALUES ($1, 'rabbit', $2, $2, $3) RETURNING id`, [id, actor.id, rabbitPoints.fact])
     await client.query('INSERT INTO iveki.rabbit_holes (content_id, title, tags) VALUES ($1, $2, $3)', [content.id, title, tags])
     await client.query(`INSERT INTO iveki.rabbit_facts
-      (content_id, hole_id, parent_id, depth, connection, source_url, source_label, source_added_by, source_added_at, source_points, submission_key)
-      VALUES ($1, $1, NULL, 1, NULL, $2, $3, $4, ${fact.source ? 'now()' : 'NULL'}, $5, $6)`,
-    [content.id, fact.source?.url ?? null, fact.source?.label ?? null, fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
+      (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key)
+      VALUES ($1, $1, NULL, 1, NULL, $2, $3, $4, $5, ${fact.source ? 'now()' : 'NULL'}, $6, $7)`,
+    [content.id, fact.body, fact.source?.url ?? null, fact.source?.label ?? null, fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
     await captureProfileLinks(client, content.id, fact.body, siteOrigin, { actorId: actor.id })
     await payFact(client, actor, content.id, fact)
     return content.id
@@ -116,7 +110,6 @@ export async function extendRabbitFact(db, actor, parentId, input, { siteOrigin 
   const key = submissionKey(input)
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'rabbit.extend')
-    await authorizeWrite(client, actor, 'post.create')
     const { rows: [parent] } = await client.query(`SELECT f.content_id, f.hole_id, f.depth
       FROM iveki.rabbit_facts f JOIN iveki.content c ON c.id = f.content_id
       WHERE f.content_id = $1 AND ${publicContent('c')} FOR SHARE OF f`, [parentId])
@@ -157,11 +150,10 @@ export async function addRabbitSource(db, actor, factId, input) {
 }
 
 const factSelect = `SELECT f.content_id AS id, f.hole_id, f.parent_id, f.depth, f.connection, f.source_url, f.source_label,
-    f.source_added_by, post.body, c.author_id, c.owner_id, c.created_at, u.username, p.display_name, p.default_avatar,
+    f.source_added_by, f.body, c.author_id, c.owner_id, c.created_at, u.username, p.display_name, p.default_avatar,
     avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags
   FROM iveki.rabbit_facts f
   JOIN iveki.content c ON c.id = f.content_id
-  JOIN iveki.posts post ON post.content_id = c.id
   JOIN iveki.rabbit_holes h ON h.content_id = f.hole_id
   JOIN iveki.profiles p ON p.account_id = c.author_id
   LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
@@ -205,7 +197,7 @@ export async function rabbitFact(db, actor, id) {
   const own = actor?.id === fact.author_id
   return {
     ...fact,
-    path: postPath(fact.id),
+    path: rabbitPath(fact.id),
     trail: trailRows.map(row => ({ id: row.id, depth: row.depth, connection: row.connection })),
     children: children.map(child => ({ ...child, ...(counts.get(child.id) ?? { below: 0, deep: 0 }) })),
     ...(counts.get(id) ?? { below: 0, deep: 0 }),
@@ -220,7 +212,7 @@ export async function rabbitFact(db, actor, id) {
 export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'active', actorId = null } = {}) {
   const term = String(q ?? '').trim().slice(0, 100)
   const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`
-  const { rows } = await db.query(`SELECT h.content_id AS id, h.title, h.tags, post.body, c.created_at,
+  const { rows } = await db.query(`SELECT h.content_id AS id, h.title, h.tags, root.body, c.created_at,
       p.display_name, u.username, c.author_id,
       (SELECT count(*) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
         WHERE f.hole_id = h.content_id) AS facts,
@@ -228,10 +220,10 @@ export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'acti
         WHERE f.hole_id = h.content_id) AS people
     FROM iveki.rabbit_holes h
     JOIN iveki.content c ON c.id = h.content_id AND ${publicContent('c')}
-    JOIN iveki.posts post ON post.content_id = c.id
+    JOIN iveki.rabbit_facts root ON root.content_id = c.id
     JOIN iveki.profiles p ON p.account_id = c.author_id
     LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
-    WHERE ($2 = '' OR h.title ILIKE $3 OR post.body ILIKE $3 OR EXISTS (SELECT 1 FROM unnest(h.tags) tag WHERE tag ILIKE $3))
+    WHERE ($2 = '' OR h.title ILIKE $3 OR root.body ILIKE $3 OR EXISTS (SELECT 1 FROM unnest(h.tags) tag WHERE tag ILIKE $3))
       AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM iveki.rabbit_facts mine JOIN iveki.content mc ON mc.id = mine.content_id
         WHERE mine.hole_id = h.content_id AND mc.author_id = $4))
     ORDER BY ${view === 'new' ? 'c.created_at DESC' : view === 'deep' ? 'facts DESC, c.created_at DESC' : '(SELECT max(fc.created_at) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id WHERE f.hole_id = h.content_id) DESC'}, h.content_id DESC
@@ -243,10 +235,9 @@ export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'acti
 export async function rabbitHoleNodes(db, holeId) {
   if (!uuidPattern.test(String(holeId ?? ''))) return []
   const { rows } = await db.query(`SELECT f.content_id AS id, f.parent_id, f.depth, f.connection, f.source_url IS NOT NULL AS sourced,
-      left(post.body, 160) AS excerpt, p.display_name
+      left(f.body, 160) AS excerpt, p.display_name
     FROM iveki.rabbit_facts f
     JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
-    JOIN iveki.posts post ON post.content_id = c.id
     JOIN iveki.profiles p ON p.account_id = c.author_id
     WHERE f.hole_id = $1 ORDER BY c.created_at ASC, f.content_id ASC LIMIT 2000`, [holeId])
   const visible = new Set(rows.map(row => row.id))
@@ -259,16 +250,12 @@ export async function rabbitHoleNodes(db, holeId) {
   return { root: nodes.find(node => node.parent_id === null) ? byId.get(nodes.find(node => node.parent_id === null).id) : null, total: byId.size }
 }
 
-// What a feed or post page needs to draw a fact as a Rabbit Hole card: its hole, path, source and how far it goes on.
-export async function rabbitCards(db, ids) {
+// Facts as feed/page items: shaped like other discussion roots (kind 'rabbit') with the hole card data under `rabbit`.
+export async function rabbitItems(db, ids) {
   const wanted = [...new Set((ids ?? []).filter(id => uuidPattern.test(String(id ?? ''))))]
-  if (!wanted.length) return new Map()
-  const { rows } = await db.query(`SELECT f.content_id AS id, f.hole_id, f.depth, f.connection, f.source_url, f.source_label, h.title AS hole_title
-    FROM iveki.rabbit_facts f
-    JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
-    JOIN iveki.rabbit_holes h ON h.content_id = f.hole_id
-    WHERE f.content_id = ANY($1::uuid[])`, [wanted])
-  if (!rows.length) return new Map()
+  if (!wanted.length) return []
+  const { rows } = await db.query(`${factSelect} AND f.content_id = ANY($1::uuid[])`, [wanted])
+  if (!rows.length) return []
   const found = rows.map(row => row.id)
   const [{ rows: trail }, counts] = await Promise.all([db.query(`WITH RECURSIVE up AS (
       SELECT f.content_id AS origin, f.content_id AS id, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = ANY($1::uuid[])
@@ -277,5 +264,10 @@ export async function rabbitCards(db, ids) {
     ) SELECT origin, id, depth, connection FROM up ORDER BY origin, depth`, [found]), belowCounts(db, found)])
   const steps = new Map()
   for (const row of trail) steps.set(row.origin, [...(steps.get(row.origin) ?? []), { id: row.id, depth: row.depth, connection: row.connection }])
-  return new Map(rows.map(row => [row.id, { ...row, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0 }]))
+  const byId = new Map(rows.map(row => [row.id, {
+    ...row, kind: 'rabbit', account_id: row.author_id, path: rabbitPath(row.id),
+    rabbit: { id: row.id, hole_id: row.hole_id, hole_title: row.hole_title, depth: row.depth, connection: row.connection,
+      source_url: row.source_url, source_label: row.source_label, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0 },
+  }]))
+  return wanted.map(id => byId.get(id)).filter(Boolean)
 }

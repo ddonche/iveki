@@ -51,9 +51,9 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
       res.locals.wikiStyles = true
       const feedItems = await listFollowedNotebooksFeed(db, actor.id)
       const hydrated = await hydrateNotebookItems(db, feedItems, origin.origin)
-      if (preparePostList && (hydrated.posts.length || hydrated.topics.length || hydrated.articles.length)) {
+      if (preparePostList && (hydrated.posts.length || hydrated.topics.length || hydrated.articles.length || hydrated.rabbits.length)) {
         await Promise.all([
-          preparePostList(res, hydrated.posts, { topics: hydrated.topics, articles: hydrated.articles }),
+          preparePostList(res, hydrated.posts, { topics: hydrated.topics, articles: hydrated.articles, rabbits: hydrated.rabbits }),
           preparePortalActions ? preparePortalActions(res, [...hydrated.topics, ...hydrated.articles]) : null,
         ])
       }
@@ -112,9 +112,9 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     )
     if (!workspace) return res.status(404).send('Notebook not found.')
     const hydrated = await hydrateNotebookItems(db, workspace.items, origin.origin)
-    if (preparePostList && (hydrated.posts.length || hydrated.topics.length || hydrated.articles.length)) {
+    if (preparePostList && (hydrated.posts.length || hydrated.topics.length || hydrated.articles.length || hydrated.rabbits.length)) {
       await Promise.all([
-        preparePostList(res, hydrated.posts, { topics: hydrated.topics, articles: hydrated.articles }),
+        preparePostList(res, hydrated.posts, { topics: hydrated.topics, articles: hydrated.articles, rabbits: hydrated.rabbits }),
         preparePortalActions ? preparePortalActions(res, [...hydrated.topics, ...hydrated.articles]) : null,
       ])
     }
