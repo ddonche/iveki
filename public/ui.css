@@ -754,6 +754,9 @@ a.badge-tally:hover { color: var(--ui-accent); }
   cursor: pointer;
 }
 .growth-check input { flex: none; margin-top: .25rem; }
+.ui-guide-editor .growth-policy-checks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.ui-guide-editor .growth-check { align-items: center; }
+.ui-guide-editor .growth-check input { margin-top: 0; }
 
 .header-menu-list .ui-action.locale-menu-item {
   display: flex;
@@ -4097,7 +4100,7 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
   border: 1px solid var(--line);
   border-radius: var(--ui-panel-radius);
   background: var(--surface);
-  overflow: hidden;
+  overflow: clip;
 }
 .ui-guide-details > summary {
   display: flex;

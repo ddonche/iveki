@@ -4,7 +4,7 @@ import { forumDocumentText } from './forum-document.js'
 import { localeMeta } from './i18n.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
-import { Action, SelectField, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, EditorActions, TextAreaField, TextInputField } from './ui.jsx'
 import { ForumEditor, InlineActions, RichDocument } from './views.jsx'
 
 // The banner every page uses to explain itself, with three levels in place:
@@ -41,6 +41,19 @@ export function GuideBanner({ feature, level = 'line', icon = 'info', heading, s
   </section>
 }
 
+// Every icon is shown, so nobody has to guess what a name looks like.
+function IconChoices({ legend, name, value }) {
+  return <fieldset className="portal-options field">
+    <legend>{legend}</legend>
+    <div className="growth-policy-checks">
+      {guideIcons.map(icon => <label key={icon} className="growth-check" title={icon}>
+        <input type="radio" name={name} value={icon} defaultChecked={icon === value} />
+        <Icon name={icon} size={18} /><span className="visually-hidden">{icon}</span>
+      </label>)}
+    </div>
+  </fieldset>
+}
+
 function GuideEditor({ guide, feature, returnTo }) {
   const { t } = useI18n()
   const id = useId()
@@ -54,27 +67,23 @@ function GuideEditor({ guide, feature, returnTo }) {
       maxLength={guideLimits.heading} placeholder={guide.fallback.heading} />
     <TextAreaField label={t('guide.summaryLabel')} name="summary" rows={2} defaultValue={guide.draft.summary}
       maxLength={guideLimits.summary} placeholder={guide.fallback.summary} />
+    <IconChoices legend={t('guide.iconLabel')} name="icon" value={guide.icon} />
     {Array.from({ length: guideLimits.steps }, (_, index) => {
       const n = index + 1
       const step = guide.draft.steps[index]
       return <fieldset key={n} className="field ui-form-stack">
         <legend>{t('guide.stepLegend', { n })}</legend>
-        <SelectField label={t('guide.stepIconLabel')} name={`step${n}Icon`} defaultValue={step?.icon ?? 'info'}>
-          {guideIcons.map(name => <option key={name} value={name}>{name}</option>)}
-        </SelectField>
+        <IconChoices legend={t('guide.stepIconLabel')} name={`step${n}Icon`} value={step?.icon ?? 'info'} />
         <TextInputField label={t('guide.stepTitleLabel')} name={`step${n}Title`} defaultValue={step?.title ?? ''} maxLength={guideLimits.stepTitle} />
         <TextAreaField label={t('guide.stepTextLabel')} name={`step${n}Text`} rows={2} defaultValue={step?.text ?? ''} maxLength={guideLimits.stepText} />
       </fieldset>
     })}
     <ForumEditor mode="guide" id={`${id}-body`} label={t('guide.bodyLabel')} optional recording={false} previewLinks={false}
       body={draftText} document={guide.draft.document ?? undefined} placeholder={t('guide.bodyPlaceholder')} />
-    <SelectField label={t('guide.iconLabel')} name="icon" defaultValue={guide.icon}>
-      {guideIcons.map(name => <option key={name} value={name}>{name}</option>)}
-    </SelectField>
-    <div className="form-actions">
+    <EditorActions>
       <Action tone="primary" type="submit">{t('guide.save')}</Action>
       <Action type="button" data-guide-edit>{t('common.cancel')}</Action>
-    </div>
+    </EditorActions>
   </form>
 }
 
