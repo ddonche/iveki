@@ -453,7 +453,7 @@ export function TriviaPlayRound({ actor, canPlay, question, position, resume, po
 
 export function TriviaPlayPage({ actor, canCreate, options, stats, history, filters, ...round }) {
   const { t } = useI18n()
-  return <div className="container trivia-page trivia-play-page" data-trivia-play data-trivia-round={filters.round}>
+  return <div className="container ui-page-frame trivia-page trivia-play-page" data-trivia-play data-trivia-round={filters.round}>
     <PageHeading title={t('trivia.title')} titleSuffix={<GuideIcon feature="trivia" />} actions={<TriviaPageActions {...{ actor, canCreate }} />} />
     <FeatureGuide feature="trivia" inlineIcon={false} />
     <p className="form-error" data-trivia-play-error role="alert" hidden />

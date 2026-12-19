@@ -250,7 +250,7 @@ select { padding-inline-end: 27px; }
 
 .ui-columns { display: grid; align-items: start; gap: var(--ui-column-gap, 22px); grid-template-columns: minmax(0, 1fr); }
 .ui-columns > * { min-width: 0; }
-.ui-column-rail, .ui-column-aside { display: grid; gap: 1rem; }
+.ui-column-rail, .ui-column-aside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .ui-disclosure-toggle { display: none; }
 .ui-disclosure-content { display: grid; gap: 1rem; }
 .ui-nav-link { display: flex; align-items: center; gap: .6rem; min-width: 0; padding: .5rem .625rem; border-radius: var(--ui-control-radius, 8px); color: var(--ink); font-size: .8125rem; font-weight: 550; }
@@ -791,12 +791,18 @@ a.badge-tally:hover { color: var(--ui-accent); }
 .settings-locale-form { margin-top: .75rem; }
 
 /* Notebooks */
-.notebooks-directory-page,
 .notebook-detail-page {
   display: grid;
   gap: 1rem;
   padding-block: 1rem 2rem;
 }
+/* The one page frame for every directory-style page: Portals, Notebooks, Courses, Trivia, Rabbit Holes. */
+.ui-page-frame {
+  display: grid;
+  gap: 1rem;
+  padding-block: 1.5rem 3rem;
+}
+.ui-page-frame > .ui-page-heading { margin-bottom: 0; }
 .notebooks-following-feed {
   max-width: 720px;
 }

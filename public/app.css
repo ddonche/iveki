@@ -1193,7 +1193,6 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 [data-portal-activity-results] > .more { margin-top: .75rem; }
 .portal-welcome h2 { font-size: 1rem; }
 .portal-welcome p { white-space: pre-wrap; }
-:is(.portal-directory-page, .members-directory-page) { padding-block: 1.5rem 3rem; }
 :is(.portal-directory, .members-directory) {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
   gap: 1rem; margin: .85rem 0 0; padding: 0; list-style: none;
@@ -1290,7 +1289,6 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .portal-topic-tile-meta { font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
 .portal-topic-tile-action { flex: none; }
 .portal-topic-tile-action .button { min-height: 26px; padding: .18rem .5rem; font-size: .72rem; }
-:is(.portal-directory-page, .members-directory-page) .ui-tabs + .empty { margin-top: .85rem; }
 .members-search { display: flex; align-items: stretch; gap: .5rem; margin-block-end: .65rem; }
 .members-search-field { position: relative; flex: 1; min-width: 0; color: var(--muted); }
 .members-search-field .ui-icon { position: absolute; inset-inline-start: .85rem; inset-block-start: 50%; transform: translateY(-50%); pointer-events: none; }

@@ -232,7 +232,7 @@ export function CoursesDirectoryPage({ actor, courses = [], view = 'all', q = ''
   ]
   const tabHref = id => `/courses${id === 'all' ? '' : `?view=${id}`}${q ? `${id === 'all' ? '?' : '&'}q=${encodeURIComponent(q)}` : ''}`
 
-  return <div className="container notebooks-directory-page">
+  return <div className="container ui-page-frame">
     <PageHeading
       title={t('courses.title')}
       titleSuffix={<GuideIcon feature="courses" />}

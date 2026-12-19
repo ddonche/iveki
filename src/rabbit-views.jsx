@@ -109,7 +109,7 @@ export function RabbitDirectoryPage({ holes, canStart, signedIn, view = 'active'
     const query = params.toString()
     return query ? `${rabbitDirectoryPath}?${query}` : rabbitDirectoryPath
   }
-  return <div className="container notebooks-directory-page">
+  return <div className="container ui-page-frame">
     <PageHeading title={t('rabbit.title')} titleSuffix={<GuideIcon feature="rabbit" />}
       actions={<div className="rabbit-toolbar-actions"><RabbitHelp />{canStart && <Action href={rabbitNewPath} tone="primary" icon="plus">{t('rabbit.startAction')}</Action>}</div>} />
     <FeatureGuide feature="rabbit" inlineIcon={false} />

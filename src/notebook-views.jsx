@@ -185,7 +185,7 @@ export function NotebooksDirectoryPage({
     ] : []),
   ]
 
-  return <div className="container notebooks-directory-page">
+  return <div className="container ui-page-frame">
     {isProfile && <Breadcrumbs items={[
       { label: profile.display_name, href: profilePath(profile.username ?? profile.id) },
       { label: t('notebooks.title') },

@@ -492,7 +492,7 @@ export function MembersDirectory({ actor, cards, after, query, view, sort = 'nam
       {sortChoices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </SelectField>
   </form>
-  return <section className="container members-directory-page" data-members-following={view === 'following' ? '' : undefined}>
+  return <section className="container ui-page-frame members-directory-page" data-members-following={view === 'following' ? '' : undefined}>
     <PageHeading title={t('members.title')} />
     <SearchForm action="/people" id="members-search" defaultValue={query} maxLength={81}
       hiddenFields={<>
@@ -3029,7 +3029,7 @@ export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
     new: 'No public portals yet.', joined: 'You haven’t joined any portals yet.', created: 'You haven’t created any portals yet.' }
   const directoryPath = selected => selected === 'all' ? '/portals' : `/portals?view=${selected}`
   const next = new URLSearchParams({ ...(view !== 'all' && { view }), after: portals.after })
-  return <section className="container portal-directory-page">
+  return <section className="container ui-page-frame">
     <PageHeading title={t('portals.title')} titleSuffix={<GuideIcon feature="portals" />} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
       : !actor && <Action href="/portals/new">{t('portals.signInToCreate')}</Action>} />
     <FeatureGuide feature="portals" inlineIcon={false} />
