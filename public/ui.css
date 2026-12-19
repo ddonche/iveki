@@ -4134,7 +4134,7 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .ui-guide-step .ui-icon { color: var(--ui-accent); flex: none; margin-top: .12rem; }
 .ui-guide-step strong { display: block; font-size: .86rem; color: var(--ink); }
 .ui-guide-step p { margin: .15rem 0 0; font-size: .8rem; line-height: 1.4; }
-.ui-guide-more { padding: .55rem .95rem; border-top: 1px solid var(--line); }
+.ui-guide-actions { display: flex; flex: none; align-items: center; gap: .4rem; }
 .ui-guide-full, .ui-guide-editor { padding: .8rem .95rem .9rem; border-top: 1px solid var(--line); }
 .ui-guide [hidden] { display: none !important; }
 .ui-guide:not([data-guide-level="steps"]) [data-guide-show="steps"] { display: none; }

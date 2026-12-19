@@ -20,7 +20,13 @@ export function GuideBanner({ feature, level = 'line', icon = 'info', heading, s
           <strong>{heading}</strong>
           {summary && <span className="muted">{summary}</span>}
         </span>
-        {editControl}
+        {((body && steps.length > 0) || editControl) && <span className="ui-guide-actions">
+          {body && steps.length > 0 && <>
+            <Action type="button" size="small" icon="chevronDown" data-guide-set="full" data-guide-show="steps">{t('guide.readMore')}</Action>
+            <Action type="button" size="small" icon="chevronUp" data-guide-set="steps" data-guide-show="full">{t('guide.showLess')}</Action>
+          </>}
+          {editControl}
+        </span>}
       </summary>
       {steps.length > 0 && <div className="ui-guide-steps">
         {steps.map((step, index) => <div key={index} className="ui-guide-step">
@@ -30,10 +36,6 @@ export function GuideBanner({ feature, level = 'line', icon = 'info', heading, s
             {step.text && <p className="muted">{step.text}</p>}
           </div>
         </div>)}
-      </div>}
-      {body && steps.length > 0 && <div className="ui-guide-more">
-        <Action type="button" size="small" icon="chevronDown" data-guide-set="full" data-guide-show="steps">{t('guide.readMore')}</Action>
-        <Action type="button" size="small" icon="chevronUp" data-guide-set="steps" data-guide-show="full">{t('guide.showLess')}</Action>
       </div>}
       {body && <div className="ui-guide-full" data-guide-show="full">{body}</div>}
       {editor}
