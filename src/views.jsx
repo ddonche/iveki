@@ -17,7 +17,7 @@ import { recordingPath } from './media.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitCardBody } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
-import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
+import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaDiscussion, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
 import { AchievementsWorkspace, ProfileBadgeSummary } from './growth-views.jsx'
 import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
@@ -1354,6 +1354,9 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const authorHref = profilePath(item.username ?? item.account_id)
   const created = new Date(item.created_at)
   const isPortalTrivia = Boolean(trivia?.portal_id)
+  // Trivia keeps its reply bar hidden until the viewer has answered (the author can always see it).
+  const triviaLocked = Boolean(trivia) && trivia.selected === null && actor?.id !== trivia.author_id
+  const triviaBar = trivia && !standalone
   const triviaPortal = isPortalTrivia ? {
     id: trivia.portal_id,
     slug: trivia.portal_slug,
@@ -1410,7 +1413,8 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
-      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
+      {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} />
+        {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
@@ -1429,7 +1433,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       {standalone && <IssueResolution item={item} href={href} />}
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </>}
-    actions={<>
+    actions={triviaBar || triviaLocked ? null : <>
       <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </>}
@@ -1439,9 +1443,9 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       <ThreadFocusLabel root />
     </> : null}
     footerRight={!rabbit && participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
-    latestReply={!standalone && !rabbit && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
-    quickReply={!standalone && !rabbit && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
-    afterCard={!standalone && <RepliesPanel postId={item.id} collapsed />}
+    latestReply={!standalone && !rabbit && !trivia && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
+    quickReply={!standalone && !rabbit && !trivia && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
+    afterCard={!standalone && !trivia && <RepliesPanel postId={item.id} collapsed />}
   />
 }
 
