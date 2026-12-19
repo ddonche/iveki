@@ -900,16 +900,6 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
   text-decoration: none;
 }
 .profile-card-nav-label { flex: 1; min-width: 0; }
-.profile-card-count {
-  padding: .08rem .45rem;
-  border-radius: 999px;
-  background: var(--ui-surface-raised);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  font-size: .74rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
 .profile-widget { padding: 0; overflow: hidden; }
 .home-portal-link .portal-mark {
   display: grid;

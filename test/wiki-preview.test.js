@@ -71,3 +71,18 @@ test('Wiki previews: links to existing articles offer a preview, links to missin
   assert.equal(known.wikiArticleId, id)
   assert.equal(missing.wikiArticleId, undefined)
 })
+
+test('Forked articles know their original: revision forked at and how far the original has moved on', async t => {
+  const { db, member, categoryId } = await setup(t)
+  const alice = await member('alice')
+  const base = { title: 'Original', body: 'Original body.', categoryId, subcategoryId: '' }
+  const original = await publishArticle(db, alice, null, base, origin)
+  const fork = await publishArticle(db, alice, null, { ...base, title: 'Fork', forkSourceId: original.id, forkSourceRevision: '1' }, origin)
+  let parent = await findArticle(db, original.id)
+  await editArticle(db, alice, parent, { ...base, body: 'Changed.', revision: String(parent.current_revision) }, origin)
+  const child = await findArticle(db, fork.id)
+  assert.equal(child.forked_from_revision, 1)
+  assert.equal(child.fork_parent_current_revision, 2)
+  parent = await findArticle(db, original.id)
+  assert.equal(parent.fork_count, 1)
+})

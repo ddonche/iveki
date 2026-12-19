@@ -519,6 +519,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         !historyPage && prepareContentBodies(db, [item], origin.origin),
         actionable && preparePostList ? preparePostList(res, [], { articles: [item] }) : null,
       ])
+      const forkPreview = !historyPage && !revisionView && item.fork_count > 0 ? await listArticleForks(db, item.id) : null
       const redirectedFrom = actionable ? inputText(req.query.redirectedFrom).slice(0, 150) : ''
       const earned = actionable ? readEarnedCookie(req, item.id) : null
       if (earned) {
@@ -529,7 +530,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       const articleReplyTotal = res.locals.replyActions?.activity?.get(item.id)?.total ?? 0
       const canReplyArticle = Boolean(res.locals.replyActions?.canReply)
       return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
-        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, discussionCount, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu }} />)
+        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, discussionCount, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu }} />)
     }
   }
 

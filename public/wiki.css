@@ -372,7 +372,7 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-contents a { display: block; padding-block: .2rem; }
 .wiki-contents-subheading { padding-inline-start: 1rem; }
 .wiki-backlinks { scroll-margin-top: var(--page-header-clearance, var(--header-clearance)); }
-.wiki-backlink-count, .wiki-backlinks small, .wiki-backlinks p { color: var(--muted); }
+.wiki-backlinks small, .wiki-backlinks p { color: var(--muted); }
 .wiki-backlinks ul { list-style: none; margin: 0; padding: 0; }
 .wiki-backlinks li + li { border-top: 1px solid var(--line); }
 .wiki-backlinks li span { overflow-wrap: anywhere; }
@@ -635,7 +635,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-subject-card-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem; }
 .wiki-subject-card-title strong { font-size: .98rem; color: var(--ink); }
 .wiki-subject-card-main p { margin: 0; color: var(--muted); font-size: .85rem; }
-.wiki-subject-card-count { flex: none; color: var(--muted); font-size: .8rem; font-weight: 600; white-space: nowrap; }
 
 .wiki-subject-page { display: grid; gap: 1rem; }
 .wiki-subject-meta-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.25rem; font-size: .88rem; color: var(--muted); }
@@ -677,11 +676,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-subject-assign-form { display: grid; gap: .55rem; margin-block-start: .55rem; }
 
 /* Cross-portal Sharing & Deliberate Forking */
-.wiki-fork-origin {
-  display: inline-flex; align-items: center; gap: .38rem;
-  margin: -.35rem 0 .4rem; font-size: .84rem; color: var(--muted);
-}
-.wiki-fork-origin a { color: var(--link); font-weight: 600; }
 .wiki-card-fork-origin { display: inline-flex; align-items: center; gap: .25rem; color: var(--muted); }
 .wiki-card-fork-origin a { color: var(--link); }
 .wiki-share-banner, .wiki-fork-banner {
@@ -1959,21 +1953,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wiki-rail-cat-count {
-  flex: none;
-  padding: .05rem .42rem;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--ui-surface-inset);
-  color: var(--muted);
-  font-size: .72rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.wiki-rail-cat-link[aria-current="page"] .wiki-rail-cat-count {
-  border-color: color-mix(in srgb, var(--ui-accent) 40%, var(--line));
-  color: var(--ui-accent);
-}
 
 /* Top builders rail */
 .wiki-builders-list {
@@ -2235,10 +2214,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-shelf-section {
   display: grid;
   gap: .75rem;
-}
-.wiki-tab-count {
-  font-size: .78em;
-  opacity: .75;
 }
 .wiki-mosaic-grid {
   display: grid;

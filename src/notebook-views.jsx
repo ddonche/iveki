@@ -6,7 +6,7 @@ import { profilePath } from './links.js'
 import { notebookPath, userNotebooksPath } from './notebooks.js'
 import { customPortalAccent, portalAccents } from './portals.js'
 import {
-  Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference,
+  Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, Count,
   DirectoryLayoutToggle, DirectoryToolbar, EditorActions, EntityCard, NavLink, PageHeading, Panel, SearchForm, SelectField, Tabs,
 } from './ui.jsx'
 import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
@@ -442,7 +442,7 @@ export function NotebookDetailPage({
                 <NavLink href={`${baseHref}?folder=${folder.id}`} current={active}>
                   <Icon name={folder.sort_mode === 'manual' ? 'orderedList' : 'folder'} size={16} />
                   <span className="notebook-folder-name">{folder.title}</span>
-                  <span className="profile-card-count">{count.format(folder.item_count ?? 0)}</span>
+                  <Count value={folder.item_count ?? 0} />
                 </NavLink>
                 {isOwner && folders.length > 1 && (
                   <div className="notebook-folder-order">

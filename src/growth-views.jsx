@@ -3,7 +3,7 @@ import { formatMarks } from './economy.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { profilePath } from './links.js'
-import { Action, Badge, Breadcrumbs, EditorActions, PageHeading, Panel, SelectField, StatGrid } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, SelectField, StatGrid } from './ui.jsx'
 import { Field } from './views.jsx'
 import { registrationModes } from './invitations.js'
 
@@ -211,7 +211,7 @@ export function AchievementsWorkspace({ actor, data, notice = null, canManage = 
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="growth-badges-heading">
       <div className="growth-section-head">
-        <h2 id="growth-badges-heading" className="ui-panel-heading">{t('badges.earnedHeading', { count: count.format(badges.length) })}</h2>
+        <h2 id="growth-badges-heading" className="ui-panel-heading">{t('badges.earnedHeading')}<Count value={badges.length} /></h2>
         <BadgeTally counts={counts} />
       </div>
       {badges.length > 0 ? <div className="achievement-badge-wall">
@@ -362,7 +362,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
     </Panel>
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="sent-invites-heading">
-      <h2 id="sent-invites-heading" className="ui-panel-heading">{t('invites.sentTitle', { count: count.format(invitations.length) })}</h2>
+      <h2 id="sent-invites-heading" className="ui-panel-heading">{t('invites.sentTitle')}<Count value={invitations.length} /></h2>
       {invitations.length ? <ul className="invite-list">
         {invitations.map(invite => {
           const invitePath = `/register?invite=${encodeURIComponent(invite.code)}`
@@ -508,7 +508,7 @@ export function GrowthAdminPage({ data, notice = null, error = null }) {
     </Panel>
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="access-requests-heading">
-      <h2 id="access-requests-heading" className="ui-panel-heading">{t('growth.accessRequests', { count: count.format(requests.length) })}</h2>
+      <h2 id="access-requests-heading" className="ui-panel-heading">{t('growth.accessRequests')}<Count value={requests.length} /></h2>
       {requests.length ? <ul className="invite-list">
         {requests.map(req => <li key={req.id} className="invite-row">
           <div className="invite-main">

@@ -1098,7 +1098,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(fragment, /^<section class="reply-thread"/)
     assert.match(fragment, /data-root-composer="" hidden=""/)
     assert.match(fragment, /placeholder="Add a reply…"/)
-    assert.match(fragment, /Replies \(5\)/)
+    assert.match(fragment, /Replies<span class="ui-count">5<\/span>/)
     assert.doesNotMatch(fragment, /<html|Reply to post<\/summary>/)
     assert.doesNotMatch(fragment, /data-follow-account=/)
     const openComposer = await (await request(`${url}?compose=1`, actor)).text()
@@ -1131,7 +1131,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await reply('Wrong discussion', { parentId: child }, actor, other)).status, 404)
 
     const thread = await (await request(`${url}?order=replies`)).text()
-    assert.match(thread, /Replies \(5\)/)
+    assert.match(thread, /Replies<span class="ui-count">5<\/span>/)
     assert.ok(thread.indexOf(`id="reply-${parent}"`) < thread.indexOf(`id="reply-${first}"`))
     assert.ok(thread.includes(`id="reply-${deep}" data-tier="0"`))
     assert.ok(thread.includes(`id="continue-${deep}" data-reply-continuation="reply-${deep}" hidden=""`))
@@ -1163,7 +1163,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [parent])
     const hidden = await (await request(url, actor)).text()
-    assert.match(hidden, /Replies \(1\)/)
+    assert.match(hidden, /Replies<span class="ui-count">1<\/span>/)
     assert.ok((await (await request('/', actor)).text()).includes(`${countLink}>1 reply</a>`))
     assert.doesNotMatch(hidden, /Second branch|Nested reply|Returned to the margin/)
     assert.ok(!hidden.includes(`id="continue-${deep}"`))
@@ -1473,7 +1473,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(thread, /Reply deleted/)
     assert.match(thread, /Child reply survives/)
     assert.match(thread, /More after the deleted ancestor/)
-    assert.match(thread, /Replies \(2\)/)
+    assert.match(thread, /Replies<span class="ui-count">2<\/span>/)
     assert.doesNotMatch(thread, /Updated reply|Original reply to delete|Deleted leaf/)
     assert.ok(!(await inbox(owner)).includes(notification))
     assert.match(await inbox(reader), /replied to your reply/)
@@ -1833,7 +1833,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(landing, /A public place for field notes/)
     assert.match(landing, /accent-teal/)
     assert.match(landing, /href="\/u\/portal-creator"[^>]*>Portal Creator/)
-    assert.match(landing, /href="\/p\/field-notes\/members"[^>]*>.*?Members<\/span><span class="profile-card-count">1<\/span>/)
+    assert.match(landing, /href="\/p\/field-notes\/members"[^>]*>.*?Members<\/span><span class="ui-count">1<\/span>/)
     assert.match(landing, /aria-label="Portal Creator, portal creator"/)
     assert.doesNotMatch(landing, /All portals/)
     assert.doesNotMatch(landing, /aria-label="Portal Reader"/)
@@ -2127,7 +2127,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.equal((await change(gardenPath, true, { form: { returnTo: '//elsewhere.example/' } })).headers.get('location'), gardenPath)
     assert.match(await readerPage(forumPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
     assert.match(await readerPage(gardenPath), /aria-pressed="true" aria-label="Leave p\/garden-club"[^>]*>.*Joined<\/button>/)
-    assert.match(await readerPage(gardenPath), /Members<\/span><span class="profile-card-count">2<\/span>/)
+    assert.match(await readerPage(gardenPath), /Members<\/span><span class="ui-count">2<\/span>/)
     assert.match(await readerPage('/'), /<a href="\/portals\?view=joined" data-joined-portal-count="">1 joined<\/a>/)
     assert.match(await readerPage('/portals?view=joined'), /p\/garden-club/)
     const joined = await readerPage('/portals/sidebar?view=joined')
@@ -2204,7 +2204,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const unfollowed = await change(gardenPath, false, { accept: 'application/json' })
     assert.equal(unfollowed.status, 200)
     assert.deepEqual(await unfollowed.json(), { following: false, allowed: true, followsCreator: true, members: 1, joinedPortals: 1 })
-    assert.match(await readerPage(gardenPath), /Members<\/span><span class="profile-card-count">1<\/span>/)
+    assert.match(await readerPage(gardenPath), /Members<\/span><span class="ui-count">1<\/span>/)
     assert.doesNotMatch(await readerPage(`${gardenPath}/members`), /class="person" href="\/u\/activity-reader"/)
     assert.match(await readerPage(previewPath), /data-follow-label="true">Join<\/span>/)
     assert.doesNotMatch(await readerFeed(portalsFeed), /p\/garden-club/)
@@ -3498,7 +3498,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const target = await publish(portalEditor, { title, body: 'Self-reference [[Backlink Subject]].' })
     const targetId = await wikiId(target)
     const siteTarget = await publish('/wiki/new', { title, body: 'Separate article on this subject.' })
-    assert.match(await panel(siteTarget), /What links here <span[^>]+>\(0\)/)
+    assert.match(await panel(siteTarget), /What links here<span class="ui-count">0<\/span>/)
     const document = JSON.stringify({ type: 'doc', content: [
       { type: 'paragraph', content: [
         { type: 'text', text: 'Picked article', marks: [{ type: 'link', attrs: { href: `/article/${targetId}` } }] },
@@ -3516,7 +3516,7 @@ test('local account, authorization, profile and social workflows', async t => {
     await db.query("UPDATE iveki.content SET visibility = 'private' WHERE id = $1", [await wikiId(hidden)])
     const initial = await panel(target)
     assert.match(initial, /<details[^>]*\bopen=""/)
-    assert.match(initial, /What links here <span[^>]+>\(3\)/)
+    assert.match(initial, /What links here<span class="ui-count">3<\/span>/)
     for (const source of [localSource, siteSource, factSource]) assert.ok(initial.includes(`href="${source}"`))
     assert.match(initial, /<small>p\/backlink-workshop<\/small>/)
     assert.match(initial, /<small>Site-wide Wiki<\/small>/)
@@ -3525,20 +3525,20 @@ test('local account, authorization, profile and social workflows', async t => {
       await publish('/wiki/new', { title: 'Backlink Page ' + index, body: target.slice(1) })
     }
     const collapsed = await panel(target)
-    assert.match(collapsed, /What links here <span[^>]+>\(11\)/)
+    assert.match(collapsed, /What links here<span class="ui-count">11<\/span>/)
     assert.doesNotMatch(collapsed, /<details[^>]*\bopen=""/)
     assert.equal((collapsed.match(/<li>/g) ?? []).length, 10)
     const next = collapsed.match(/href="([^"]*linkedBefore=[^"]+)"/)[1]
     const expanded = await panel(next)
     assert.match(expanded, /<details[^>]*\bopen=""/)
-    assert.match(expanded, /What links here <span[^>]+>\(11\)/)
+    assert.match(expanded, /What links here<span class="ui-count">11<\/span>/)
     assert.equal((expanded.match(/<li>/g) ?? []).length, 1)
     assert.ok(expanded.includes(`href="${localSource}"`))
     assert.match(await panel(`${target}?linkedBefore=first`), /<details[^>]*\bopen=""/)
     assert.equal((await send(`/wiki/${await wikiId(localSource)}/edit`, {
       revision: '1', title: 'Portal Reference', body: 'This revision removes the link.',
     })).status, 303)
-    assert.match(await panel(target), /What links here <span[^>]+>\(10\)/)
+    assert.match(await panel(target), /What links here<span class="ui-count">10<\/span>/)
     assert.doesNotMatch(await panel(target), /Portal Reference/)
   })
 
@@ -3975,7 +3975,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(siteWiki, /Wiki Feed Portal/)
     assert.match(siteWiki, /Recent updates/)
     assert.match(await html('/wiki?q=uniquezebra', null), /Zebra Portal Guide/)
-    assert.match(await html('/wiki', author), /My drafts \(1\)/)
+    assert.match(await html('/wiki', author), /My drafts<span class="ui-count">1<\/span>/)
 
     // Reader joins portal (not yet following author): Portals shows portal article, Following stays people-only
     assert.equal((await send(portal + '/follow', {}, reader)).status, 303)
@@ -4002,10 +4002,10 @@ test('local account, authorization, profile and social workflows', async t => {
 
     // Tabbed Global Search ranks title matches ahead of body-only matches and hides drafts
     const searchAll = await html('/search?q=uniquezebra', reader)
-    assert.match(searchAll, /All \(3\)/)
-    assert.match(searchAll, /Wiki \(2\)/)
-    assert.match(searchAll, /Posts \(1\)/)
-    assert.match(searchAll, /People \(0\)/)
+    assert.match(searchAll, /All<span class="ui-count">3<\/span>/)
+    assert.match(searchAll, /Wiki<span class="ui-count">2<\/span>/)
+    assert.match(searchAll, /Posts<span class="ui-count">1<\/span>/)
+    assert.match(searchAll, /People<span class="ui-count">0<\/span>/)
     assert.doesNotMatch(searchAll, /Secret uniquezebra draft/)
     assert.match(searchAll, /<h2 id="search-wiki">Wiki articles<\/h2>/)
     assert.match(searchAll, /<h2 id="search-posts">Posts<\/h2>/)
@@ -4288,7 +4288,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const canonicalHtml = await htmlAs(bob, articlePath)
     assert.match(canonicalHtml, new RegExp(`href="${articlePath}/shares"[^>]*>2<`))
     const sharesHtml = await htmlAs(null, `${articlePath}/shares`)
-    assert.match(sharesHtml, /Shared in \(2\)/)
+    assert.match(sharesHtml, /Shared in<span class="ui-count">2<\/span>/)
     assert.match(sharesHtml, /Bob Archive/)
     assert.match(sharesHtml, /Pinned Rev 1/)
     assert.match(sharesHtml, /Carol Live/)
@@ -4297,7 +4297,7 @@ test('local account, authorization, profile and social workflows', async t => {
     // Carol unshares -> count drops to 1 and article leaves Carol's wiki
     assert.equal((await sendAs(carol, `/wiki/${articleId}/unshare`, { portalId: carolPortal.id })).status, 303)
     assert.doesNotMatch(await htmlAs(null, `${carolPortalPath}/wiki`), /Distributed Consensus/)
-    assert.match(await htmlAs(null, `${articlePath}/shares`), /Shared in \(1\)/)
+    assert.match(await htmlAs(null, `${articlePath}/shares`), /Shared in<span class="ui-count">1<\/span>/)
 
     // Deliberate editor-first fork by Bob from Rev 2 -> auto-creates Subject from original title & links both
     const forkPickerHtml = await htmlAs(bob, `/wiki/${articleId}/fork`)
@@ -4344,7 +4344,7 @@ test('local account, authorization, profile and social workflows', async t => {
     })).headers.get('location')
     assert.ok(fork2Path)
     const forksHtml = await htmlAs(null, `${articlePath}/forks`)
-    assert.match(forksHtml, /Forks \(2\)/)
+    assert.match(forksHtml, /Forks<span class="ui-count">2<\/span>/)
     assert.match(forksHtml, /Consensus Protocols in Practice/)
     assert.match(forksHtml, /Consensus Study Guide/)
     assert.match(await htmlAs(null, articlePath), new RegExp(`href="${articlePath}/forks"[^>]*>1<`))
@@ -4418,7 +4418,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(wantedListHtml, /Actix Web/)
     assert.match(wantedListHtml, /FastAPI/)
     assert.match(wantedListHtml, /Rust/)
-    assert.match(wantedListHtml, /Wanted pages \(3\)/)
+    assert.match(wantedListHtml, /Wanted pages<span class="ui-count">3<\/span>/)
     const letterFHtml = await htmlAs(null, `${portalPath}/wiki/wanted?letter=F`)
     assert.match(letterFHtml, /FastAPI/)
     assert.doesNotMatch(letterFHtml, /Actix Web/)
@@ -4483,7 +4483,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(writtenHtml, /This is a wanted page\./)
     assert.match(writtenHtml, /high-performance Python web framework/)
     assert.match(await htmlAs(null, `${portalPath}/wiki`), /FastAPI/)
-    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages \(242\)/)
+    assert.match(await htmlAs(null, `${portalPath}/wiki/wanted`), /Wanted pages<span class="ui-count">242<\/span>/)
 
     // 6. Create a pattern inline via JSON during seeding, attach it blank to seeded wanted pages,
     //    verify Wanted notice + editor pre-load + filling in values on publish
@@ -5153,7 +5153,7 @@ test('local account, authorization, profile and social workflows', async t => {
     const philosophyHome = await htmlAs(member, '/p/philosophy')
     assert.doesNotMatch(philosophyHome, /class="portal-bar"/)
     assert.match(philosophyHome, /Official Iveki topic portal/)
-    assert.match(philosophyHome, /Members<\/span><span class="profile-card-count">0<\/span>/)
+    assert.match(philosophyHome, /Members<\/span><span class="ui-count">0<\/span>/)
     const philosophyForum = await htmlAs(member, '/p/philosophy/forum')
     assert.match(philosophyForum, /General Discussion/)
     assert.match(philosophyForum, /Questions &amp; Help/)
@@ -5164,7 +5164,7 @@ test('local account, authorization, profile and social workflows', async t => {
 
     // Joining an official portal increments human member count to 1 (excluding system steward account)
     assert.equal((await request('/p/philosophy/follow', { cookie: member.cookie, form: {} })).status, 303)
-    assert.match(await htmlAs(member, '/p/philosophy'), /Members<\/span><span class="profile-card-count">1<\/span>/)
+    assert.match(await htmlAs(member, '/p/philosophy'), /Members<\/span><span class="ui-count">1<\/span>/)
 
     // System steward account is excluded from human people search and @mention suggestions
     assert.doesNotMatch(await htmlAs(null, '/people?q=iveki'), /href="\/u\/iveki"/)
@@ -5319,7 +5319,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(ownPostHtml, /\/assets\/forum-editor\.js/)
     assert.match(ownPostHtml, /data-forum-editor="reply"/)
     assert.match(ownPostHtml, new RegExp(`<details class="content-sources" data-content-sources="${postId}">`))
-    assert.match(ownPostHtml, /Sources \(1\)/)
+    assert.match(ownPostHtml, /Sources<span class="ui-count">1<\/span>/)
     assert.match(ownPostHtml, /Foundational Paper/)
     assert.match(ownPostHtml, /Ada Lovelace/)
     assert.match(ownPostHtml, /p\. 12/)
@@ -5408,7 +5408,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.match(topicHtml, new RegExp(`<details class="content-sources" data-content-sources="${topicId}">`))
     assert.match(topicHtml, /href="https:\/\/example\.org\/study" class="ui-citation-link"/)
     assert.doesNotMatch(topicHtml, /class="post-link-preview"/)
-    assert.match(topicHtml, /Sources &amp; notes \(2\)/)
+    assert.match(topicHtml, /Sources &amp; notes<span class="ui-count">2<\/span>/)
     assert.match(topicHtml, /Lab Study 2026/)
     assert.match(topicHtml, /Measured under controlled lab conditions\./)
     // Forum topic editor page also exposes citation & footnote dialogs
@@ -5531,7 +5531,7 @@ test('local account, authorization, profile and social workflows', async t => {
     // Current article page links to View diff & History, and History lists all 3 revisions with per-revision Trophy controls
     const currentHtml = await htmlAs(reviewer, articlePath)
     assert.match(currentHtml, /View diff/)
-    assert.match(currentHtml, /History \(3\)/)
+    assert.match(currentHtml, /History<span class="ui-count">3<\/span>/)
     const historyHtml = await htmlAs(reviewer, `${articlePath}/history`)
     assert.match(historyHtml, /Revision 3/)
     assert.match(historyHtml, /Revision 2/)
@@ -5720,7 +5720,7 @@ test('local account, authorization, profile and social workflows', async t => {
         const html = await read(page, author)
         const row = html.match(/<a[^>]+href="\/p\/trivia-sports\/trivia"[^>]*>([^]*?)<\/a>/)
         if (count === null) assert.equal(row, null, page)
-        else assert.ok(row?.[1].includes('>Trivia</span><span class="profile-card-count">' + count + '</span>'), page)
+        else assert.ok(row?.[1].includes('>Trivia</span><span class="ui-count">' + count + '</span>'), page)
       }
     }
     await assertPortalTriviaCount(0)
@@ -6006,7 +6006,7 @@ test('local account, authorization, profile and social workflows', async t => {
     assert.doesNotMatch(playerQuestions, /Newest math question/)
     await db.query("UPDATE iveki.content SET publication = 'withdrawn' WHERE id = $1", [current])
     const mathPage = await read(math, player)
-    assert.match(mathPage, /href="\/p\/round-math\/trivia">[^]*?>Trivia<\/span><span class="profile-card-count">1<\/span>/)
+    assert.match(mathPage, /href="\/p\/round-math\/trivia">[^]*?>Trivia<\/span><span class="ui-count">1<\/span>/)
     assert.doesNotMatch(await read('/trivia/mine', writer), /Newest math question/)
 
     const archive = await question(math + '/trivia/new', writer, 'An older question in a busy portal?', 'upload-burst')

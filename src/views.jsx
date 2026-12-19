@@ -23,7 +23,7 @@ import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
 import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -313,7 +313,7 @@ export function PortalCard({ portal, section, isHome = false }) {
         const link = <NavLink key={id} href={href} aria-current={currentFor(id, href)}>
           <Icon name={icon} size={16} />
           <span className="profile-card-nav-label">{label}</span>
-          {total !== undefined && <span className="profile-card-count">{total.toLocaleString('en-US')}</span>}
+          {total !== undefined && <Count value={total} />}
         </NavLink>
         if (!settingsHref) return link
         return <div key={id} className="profile-card-nav-row">
@@ -980,14 +980,14 @@ export function DiscussionSources({ item, citations, defaultOpen = false }) {
   const refCount = citations.references.length
   const noteCount = citations.notes.length
   const summaryLabel = refCount && noteCount
-    ? t('discussion.sourcesAndNotesCount', { count: refCount + noteCount })
+    ? t('discussion.sourcesAndNotesCount')
     : refCount
-      ? t('discussion.sourcesCount', { count: refCount })
-      : t('discussion.notesCount', { count: noteCount })
+      ? t('discussion.sourcesCount')
+      : t('discussion.notesCount')
   return <details className="content-sources" data-content-sources={item.id} open={defaultOpen || undefined}>
     <summary>
       <Icon name="citation" size={14} />
-      <span>{summaryLabel}</span>
+      <span>{summaryLabel}<Count value={refCount + noteCount} /></span>
       <Icon name="chevronDown" size={14} className="content-sources-chevron" />
     </summary>
     <div className="content-sources-body">
@@ -1479,10 +1479,10 @@ export function SearchResults({ query, tab = 'all', articles = [], posts = [], p
       <p>{query ? t('search.resultsFor', { query }) : t('search.enterTerm')}</p>
     </div>
     {query && <Tabs aria-label={t('search.title')} scrollable>
-      <a href={searchHref('all')} aria-current={tab === 'all' ? 'page' : undefined}>{t('search.all', { count: total })}</a>
-      <a href={searchHref('wiki')} aria-current={tab === 'wiki' ? 'page' : undefined}>{t('search.wiki', { count: articles.length })}</a>
-      <a href={searchHref('posts')} aria-current={tab === 'posts' ? 'page' : undefined}>{t('search.posts', { count: posts.length })}</a>
-      <a href={searchHref('people')} aria-current={tab === 'people' ? 'page' : undefined}>{t('search.people', { count: people.length })}</a>
+      <a href={searchHref('all')} aria-current={tab === 'all' ? 'page' : undefined}>{t('search.all')}<Count value={total} /></a>
+      <a href={searchHref('wiki')} aria-current={tab === 'wiki' ? 'page' : undefined}>{t('search.wiki')}<Count value={articles.length} /></a>
+      <a href={searchHref('posts')} aria-current={tab === 'posts' ? 'page' : undefined}>{t('search.posts')}<Count value={posts.length} /></a>
+      <a href={searchHref('people')} aria-current={tab === 'people' ? 'page' : undefined}>{t('search.people')}<Count value={people.length} /></a>
     </Tabs>}
     {query && !hasVisible && <div className="card empty">{emptyMessage}</div>}
     {showWiki && <section className="search-section" aria-labelledby="search-wiki">
@@ -2705,7 +2705,7 @@ export function ReplyThread({ postId, path, kind, question, actor, windows, part
     {canReply && <ReplyComposer postId={postId} action={action} order={order} compose={compose} kind={kind} draft={draft?.parentId === null ? draft : undefined} />}
     {!actor && !duplicateLocked && <p className="muted"><a href="/login">{t('header.signIn')}</a> {t('discussion.signInToReply')}</p>}
     <header className="reply-thread-header">
-      <h2 id={titleId} className="visually-hidden">{t('discussion.reply')}{total ? ` (${total})` : ''}</h2>
+      <h2 id={titleId} className="visually-hidden">{t('discussion.reply')}{total > 0 && <Count value={total} />}</h2>
       <button className="reply-action" type="button" data-clear-thread-focus hidden>{t('discussion.clearFocus')}</button>
       {unreadCount > 0 && <a className="reply-action" data-jump-unread=""
         href={`${path}?unread=1${order === 'oldest' ? '' : `&order=${order}`}`}>{t('discussion.jumpUnread')}</a>}
@@ -3414,14 +3414,14 @@ function PortalQuestsPanel({ portal, portalQuests }) {
         <NavLink href={`${wikiPath(portal.slug)}/wanted`}>
           <Icon name="footnote" size={15} />
           <span className="profile-card-nav-label">{t('wiki.wantedPages')}</span>
-          <span className="profile-card-count">{maintenance.wanted.toLocaleString('en-US')}</span>
+          <Count value={maintenance.wanted} />
         </NavLink>
       )}
       {portal.wiki_enabled && (maintenance?.stubs ?? 0) > 0 && (
         <NavLink href={`${wikiPath(portal.slug)}/stubs`}>
           <Icon name="edit" size={15} />
           <span className="profile-card-nav-label">{t('wiki.stubs')}</span>
-          <span className="profile-card-count">{maintenance.stubs.toLocaleString('en-US')}</span>
+          <Count value={maintenance.stubs} />
         </NavLink>
       )}
       {portal.trivia_enabled && (

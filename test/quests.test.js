@@ -116,7 +116,7 @@ test('Quests v2: visual quest cards, plain-English onboarding, daily goal/streak
   assert.match(secQueueHtml, /Alpha Centauri/)
   assert.match(secQueueHtml, /Write the “Observation History” section/)
   assert.match(secQueueHtml, /data-forum-editor="post"/)
-  assert.match(secQueueHtml, /Physical Characteristics \(2\)/)
+  assert.match(secQueueHtml, /Physical Characteristics<span class="ui-count">2<\/span>/)
   assert.doesNotMatch(secQueueHtml, /<option[^>]*>Introduction/)
   assert.doesNotMatch(secQueueHtml, /<option[^>]*>References/)
 

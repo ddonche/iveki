@@ -1,5 +1,5 @@
 import React from 'react'
-import { Action, Badge, CompactMessageForm, PageHeading, Panel, Tabs, TextAreaField } from './ui.jsx'
+import { Action, Badge, Count, CompactMessageForm, PageHeading, Panel, Tabs, TextAreaField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { hasOwnershipAccess } from './policy.js'
@@ -93,7 +93,7 @@ export function ContentFlagStrip({ item, actor, flagStates }) {
           data-flag-discussion-url={`/content/${item.id}/flags?partial=1`}
           aria-expanded="false"
           aria-controls={`flag-discussion-${item.id}`}>
-          {t('flags.modDiscussion')} ({summary.messageCount})
+          {t('flags.modDiscussion')}<Count value={summary.messageCount} />
         </Action>
       </div>}
     </div>}

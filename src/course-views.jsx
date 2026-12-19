@@ -1,5 +1,5 @@
 import React, { useContext } from 'react'
-import { Action, Badge, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, Notice, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, Notice, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
@@ -908,7 +908,7 @@ export function CourseLessonPage({ actor, data, discussion = null, lessonItem = 
         {!lesson.repLocked && discussion && (
           <Panel as="section" className="ui-panel-inset course-discussion-panel" aria-labelledby="course-discussion-heading">
             <h2 id="course-discussion-heading" className="ui-panel-heading">
-              {t('courses.lessonDiscussionHeading')} ({discussion.total})
+              {t('courses.lessonDiscussionHeading')}<Count value={discussion.total} />
             </h2>
             <RepliesPanel postId={lesson.content_id} path={lessonHref}>
               <ReplyThread {...discussion} />

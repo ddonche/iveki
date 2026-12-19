@@ -619,6 +619,7 @@ const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_a
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,
   fork_parent_rev.title AS fork_parent_title,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.current_revision END AS fork_parent_current_revision,
   ${articleNetworkCounts},
   p.display_name, u.username, cat.id AS category_id, cat.name AS category_name, cat.slug AS category_slug,
   a.origin_portal_id, origin.slug AS portal_slug, origin.name AS portal_name, origin.wiki_enabled AS portal_wiki_enabled`
@@ -915,6 +916,7 @@ const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'arti
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,
   fork_parent_rev.title AS fork_parent_title,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.current_revision END AS fork_parent_current_revision,
   ${articleNetworkCounts},
   cat.slug AS category_slug, cat.name AS category_name,
   local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,

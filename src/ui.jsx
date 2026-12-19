@@ -341,6 +341,10 @@ export function Pill({ href, children, ...props }) {
   return <a className="ui-pill" href={href} {...props}>{children}</a>
 }
 
+export function Count({ value, className, ...props }) {
+  return <span className={className ? `ui-count ${className}` : 'ui-count'} {...props}>{Number(value).toLocaleString('en-US')}</span>
+}
+
 export function Badge({ href, tone, className, ...props }) {
   const Element = href ? 'a' : 'span'
   return <Element className={className ? `ui-badge ${className}` : 'ui-badge'} data-tone={tone} href={href} {...props} />
