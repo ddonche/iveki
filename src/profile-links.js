@@ -25,18 +25,23 @@ async function markMissingWikiLinks(db, links) {
   if (!links.size) return
   const addresses = [...links.values()].map(entry => entry.article)
   const { rows } = await db.query(`
-    SELECT a.address_scope, a.slug
+    SELECT a.address_scope, a.slug, a.content_id AS id
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_articles a USING (address_scope, slug)
     JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
     UNION
-    SELECT al.address_scope, al.alias_slug AS slug
+    SELECT al.address_scope, al.alias_slug AS slug, al.content_id AS id
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_article_aliases al
       ON al.address_scope = target.address_scope AND al.alias_slug = target.slug
     JOIN iveki.content c ON c.id = al.content_id AND ${publicContent('c')}`,
   [addresses.map(a => a.address_scope), addresses.map(a => a.slug)])
-  for (const row of rows) links.delete(wikiArticlePath(row))
+  for (const row of rows) {
+    const key = wikiArticlePath(row)
+    // Remember which article each link reaches so it can offer a quick preview.
+    for (const part of links.get(key)?.parts ?? []) part.wikiArticleId = row.id
+    links.delete(key)
+  }
   for (const { parts } of links.values()) {
     for (const part of parts) {
       part.missingWiki = true
@@ -69,8 +74,10 @@ async function resolveArticleIdLinks(db, articleIdLinks) {
   for (const [id, entries] of articleIdLinks.entries()) {
     const target = canonical.get(id)
     for (const { part, suffix } of entries) {
-      if (target) part.href = `${target}${suffix}`
-      else part.missingWiki = true
+      if (target) {
+        part.href = `${target}${suffix}`
+        part.wikiArticleId = id
+      } else part.missingWiki = true
     }
   }
 }

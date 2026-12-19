@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { documentLimits, forumDocumentText, parseForumDocument } from './forum-document.js'
+import { documentLimits, forumDocumentText, parseForumDocument, plainParagraphsDocument } from './forum-document.js'
 import { defaultLocale, normalizeLocale } from './i18n.js'
 import { authorizeWrite } from './policy.js'
 
@@ -77,11 +77,7 @@ export async function saveGuide(db, actor, feature, locale, input) {
   let document = null
   let bodyText = ''
   // Without the editor script, the plain text box arrives as `body`. Keep its paragraphs.
-  const plainBody = inputText(input.body)
-  const richBody = input.richBody !== undefined && input.richBody !== '' ? input.richBody : plainBody
-    ? JSON.stringify({ type: 'doc', content: plainBody.split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
-      .map(part => ({ type: 'paragraph', content: [{ type: 'text', text: part.replace(/\s*\n\s*/g, ' ') }] })) })
-    : ''
+  const richBody = input.richBody !== undefined && input.richBody !== '' ? input.richBody : plainParagraphsDocument(inputText(input.body))
   if (richBody !== '') {
     const limits = documentLimits('guide')
     const rich = parseForumDocument(richBody, limits)

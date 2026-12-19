@@ -1711,5 +1711,9 @@
   "guide.relatedLabel": "Guías relacionadas",
   "guide.relatedHeading": "Relacionado",
   "guide.editingLanguage": "Estás editando la versión en {language}. Lo que dejes vacío muestra el texto en inglés.",
-  "guide.emptyAdmin": "Todavía no se ha escrito una guía para esta página."
+  "guide.emptyAdmin": "Todavía no se ha escrito una guía para esta página.",
+  "wiki.previewLabel": "Vista rápida",
+  "wiki.previewHelp": "Una explicación breve que se muestra al pasar el cursor o tocar un enlace a este artículo. Déjala vacía para usar el inicio del artículo.",
+  "wiki.previewPlaceholder": "Explícalo en pocas frases sencillas.",
+  "wiki.readFullArticle": "Leer el artículo completo"
 }

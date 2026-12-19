@@ -1711,5 +1711,9 @@
   "guide.relatedLabel": "関連ガイド",
   "guide.relatedHeading": "関連",
   "guide.editingLanguage": "{language}版を編集しています。空欄のままにすると英語の文章が表示されます。",
-  "guide.emptyAdmin": "このページのガイドはまだありません。"
+  "guide.emptyAdmin": "このページのガイドはまだありません。",
+  "wiki.previewLabel": "クイックプレビュー",
+  "wiki.previewHelp": "この記事へのリンクにカーソルを合わせたりタップしたりしたときに表示される短い説明です。空欄の場合は記事の冒頭が使われます。",
+  "wiki.previewPlaceholder": "やさしい文で数行にまとめてください。",
+  "wiki.readFullArticle": "記事全文を読む"
 }

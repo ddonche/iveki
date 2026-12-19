@@ -2,7 +2,7 @@ import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { articlePath, articlePatterns, portalCategorySettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
-import { forumTag } from './forum-document.js'
+import { forumDocumentText, forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal, savePortalWikiGuidelines } from './portals.js'
 import { prepareContentBodies } from './profile-links.js'
@@ -1178,6 +1178,13 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const rev = revisionNumber(req.query.rev)
     const item = await findArticle(db, req.params.id, rev)
     if (!item) return res.sendStatus(404)
+    if (item.preview) {
+      // Links inside the preview get their own quick previews.
+      const pseudo = { id: item.id, body: forumDocumentText(item.preview), rich_body: item.preview, address_scope: item.address_scope }
+      await prepareContentBodies(db, [pseudo], origin.origin)
+      item.previewParts = pseudo.richParts
+      item.previewLinks = pseudo.richLinks
+    }
     return renderWikiArticlePreview(res, item)
   })
   app.get([wikiWantedPath(), '/p/:slug/wiki/wanted'], maintenanceList('wanted'))

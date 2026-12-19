@@ -526,7 +526,7 @@ export function ContentLink({ href, rel, ...props }) {
 
 export function ReferenceText({ parts }) {
   return parts.map((part, index) => part.href
-    ? <ContentLink key={index} href={part.href}
+    ? <ContentLink key={index} href={part.href} data-wiki-preview={part.wikiArticleId}
       className={part.missingWiki ? 'wiki-missing-link' : undefined}>{part.text}</ContentLink>
     : part.text)
 }
@@ -546,7 +546,7 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
       if (mark.type === 'link') {
         const href = mark.attrs.href
         const resolved = links?.get(href)
-        text = <ContentLink href={resolved?.href ?? href} rel="ugc"
+        text = <ContentLink href={resolved?.href ?? href} rel="ugc" data-wiki-preview={resolved?.wikiArticleId}
           className={resolved?.missingWiki ? 'wiki-missing-link' : undefined}>{text}</ContentLink>
       } else {
         const Tag = forumMarkTags[mark.type]
@@ -581,9 +581,9 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
   </Tag> : null
 }
 
-export function RichDocument({ document }) {
+export function RichDocument({ document, parts, links }) {
   return <div className="forum-rich-body">
-    {document.content.map((node, index) => <ForumNode key={index} node={node} />)}
+    {document.content.map((node, index) => <ForumNode key={index} node={node} parts={parts} links={links} />)}
   </div>
 }
 

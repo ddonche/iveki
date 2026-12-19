@@ -1711,5 +1711,9 @@
   "guide.relatedLabel": "Relaterade guider",
   "guide.relatedHeading": "Relaterat",
   "guide.editingLanguage": "Du redigerar versionen på {language}. Det du lämnar tomt visas på engelska.",
-  "guide.emptyAdmin": "Ingen guide har skrivits för den här sidan än."
+  "guide.emptyAdmin": "Ingen guide har skrivits för den här sidan än.",
+  "wiki.previewLabel": "Snabbförhandsvisning",
+  "wiki.previewHelp": "En kort förklaring som visas när någon pekar på eller trycker på en länk till den här artikeln. Lämna tomt för att använda artikelns början.",
+  "wiki.previewPlaceholder": "Förklara med några enkla meningar.",
+  "wiki.readFullArticle": "Läs hela artikeln"
 }

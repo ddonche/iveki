@@ -1711,5 +1711,9 @@
   "guide.relatedLabel": "Verwandte Anleitungen",
   "guide.relatedHeading": "Verwandt",
   "guide.editingLanguage": "Du bearbeitest die Version auf {language}. Was du leer lässt, erscheint auf Englisch.",
-  "guide.emptyAdmin": "Für diese Seite wurde noch keine Anleitung geschrieben."
+  "guide.emptyAdmin": "Für diese Seite wurde noch keine Anleitung geschrieben.",
+  "wiki.previewLabel": "Kurzvorschau",
+  "wiki.previewHelp": "Eine kurze Erklärung, die erscheint, wenn jemand mit der Maus über einen Link zu diesem Artikel fährt oder ihn antippt. Leer lassen, um den Anfang des Artikels zu verwenden.",
+  "wiki.previewPlaceholder": "Erkläre es in ein paar einfachen Sätzen.",
+  "wiki.readFullArticle": "Ganzen Artikel lesen"
 }

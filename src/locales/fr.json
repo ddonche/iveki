@@ -1711,5 +1711,9 @@
   "guide.relatedLabel": "Guides associés",
   "guide.relatedHeading": "Voir aussi",
   "guide.editingLanguage": "Vous modifiez la version en {language}. Ce que vous laissez vide s’affiche en anglais.",
-  "guide.emptyAdmin": "Aucun guide n’a encore été écrit pour cette page."
+  "guide.emptyAdmin": "Aucun guide n’a encore été écrit pour cette page.",
+  "wiki.previewLabel": "Aperçu rapide",
+  "wiki.previewHelp": "Une courte explication affichée quand on survole ou touche un lien vers cet article. Laissez vide pour utiliser le début de l’article.",
+  "wiki.previewPlaceholder": "Expliquez en quelques phrases simples.",
+  "wiki.readFullArticle": "Lire l’article complet"
 }

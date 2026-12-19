@@ -33,6 +33,7 @@ const plainMarks = new Set(['bold', 'italic', 'underline', 'code'])
 const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6, citations: true }
 const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citations: false }
 const guideLimits = { text: 6000, json: 40000, nodes: 600, images: 0, citations: false }
+const previewLimits = { text: 1200, json: 12000, nodes: 300, images: 0, citations: false }
 const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true }
 const articleInline = [...inline, 'citation', 'footnote']
 
@@ -40,7 +41,15 @@ export function documentLimits(mode) {
   if (mode === 'article' || mode === 'edit-article') return articleLimits
   if (mode === 'course') return courseLimits
   if (mode === 'guide') return guideLimits
+  if (mode === 'preview') return previewLimits
   return discussionLimits
+}
+
+// A plain-text box (no editor script) becomes one paragraph per blank-line-separated block.
+export function plainParagraphsDocument(text) {
+  const parts = String(text ?? '').split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
+  return parts.length ? JSON.stringify({ type: 'doc', content: parts.map(part =>
+    ({ type: 'paragraph', content: [{ type: 'text', text: part.replace(/\s*\n\s*/g, ' ') }] })) }) : ''
 }
 
 export function parseForumDocument(value, limits = discussionLimits) {

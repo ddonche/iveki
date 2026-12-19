@@ -6,7 +6,7 @@ import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs } from './ui.jsx'
-import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, InlineActions, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
+import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { formatMarks } from './economy.js'
@@ -267,26 +267,33 @@ export function renderWikiArticlePreview(res, item) {
     : item.article_status === 'stub'
       ? <Badge tone="neutral">{t('badge.stub')}</Badge>
       : null
-  const markup = renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><PreviewCard id="wiki-preview" className="wiki-preview"
-    aria-label={item.title}
-    name={item.title} href={href} subtitle={subtitle} action={statusBadge}>
-    {thumb && <a className="wiki-preview-thumb" href={href} tabIndex={-1} aria-hidden="true">
-      <img src={thumb.href} alt={thumb.alt} />
-    </a>}
-    <p className="profile-preview-bio">{excerpt}</p>
-    {facts.length > 0 && <dl className="wiki-preview-facts">
-      {facts.map((fact, idx) => (
-        <div key={idx}>
-          <dt>{fact.label}</dt>
-          <dd>{fact.value}</dd>
-        </div>
-      ))}
-    </dl>}
-    <p className="profile-preview-counts muted">
-      <span>Rev {item.revision ?? item.current_revision}</span>
-      {item.revised_at && <span>{date.format(new Date(item.revised_at))}</span>}
-    </p>
-  </PreviewCard></I18nProvider>)
+  // A separately written quick preview replaces the automatic excerpt and facts.
+  const authored = !isWanted && item.preview ? item.preview : null
+  const markup = renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><InlineActions.Provider value={{ siteOrigin: res.locals.siteOrigin }}>
+    <PreviewCard id="wiki-preview" className="wiki-preview"
+      aria-label={item.title}
+      name={item.title} href={href} subtitle={subtitle} action={statusBadge}>
+      {authored ? <RichDocument document={authored} parts={item.previewParts} links={item.previewLinks} /> : <>
+        {thumb && <a className="wiki-preview-thumb" href={href} tabIndex={-1} aria-hidden="true">
+          <img src={thumb.href} alt={thumb.alt} />
+        </a>}
+        <p className="profile-preview-bio">{excerpt}</p>
+        {facts.length > 0 && <dl className="wiki-preview-facts">
+          {facts.map((fact, idx) => (
+            <div key={idx}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>}
+        <p className="profile-preview-counts muted">
+          <span>Rev {item.revision ?? item.current_revision}</span>
+          {item.revised_at && <span>{date.format(new Date(item.revised_at))}</span>}
+        </p>
+      </>}
+      <Action href={href} tone="primary" size="small">{t('wiki.readFullArticle')}</Action>
+    </PreviewCard>
+  </InlineActions.Provider></I18nProvider>)
   return res.type('html').send(markup)
 }
 
@@ -1372,6 +1379,11 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
           <ForumEditor id="article-body" label={t('forum.article')} mode={mode} previewLinks={false} placeholder={t('wiki.writeArticlePlaceholder')}
             body={draft?.body ?? sourceItem?.body} document={sourceItem?.rich_body} richDraft={draft?.richBody}
             invalid={error?.field === 'body'} citationControls={<CitationControls initial={citations} />} />
+          <ForumEditor id="article-preview" field="preview" mode="preview" optional recording={false} previewLinks={false}
+            label={t('wiki.previewLabel')} placeholder={t('wiki.previewPlaceholder')} describedBy="article-preview-help"
+            body={draft?.preview} document={sourceItem?.preview ?? undefined} richDraft={draft?.previewRich}
+            invalid={error?.field === 'preview'} />
+          <p className="field-message" id="article-preview-help">{t('wiki.previewHelp')}</p>
         </Panel>
       </PageColumns>
       <SheriffImportDialog />

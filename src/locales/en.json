@@ -1711,5 +1711,9 @@
   "guide.relatedLabel": "Related guides",
   "guide.relatedHeading": "Related",
   "guide.editingLanguage": "You are editing the {language} version. Anything you leave empty shows the English text.",
-  "guide.emptyAdmin": "No guide has been written for this page yet."
+  "guide.emptyAdmin": "No guide has been written for this page yet.",
+  "wiki.previewLabel": "Quick preview",
+  "wiki.previewHelp": "A short explanation shown when someone hovers or taps a link to this article. Leave it empty to use the start of the article.",
+  "wiki.previewPlaceholder": "Explain it in a few plain sentences.",
+  "wiki.readFullArticle": "Read full article"
 }
