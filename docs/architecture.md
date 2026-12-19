@@ -210,3 +210,12 @@ Every count beside a label (tabs, buttons, panel headings, rail links, directory
 ### Guide banner (three levels, in place)
 
 Every feature page and the Quests page use the shared `GuideBanner` (`src/feature-guide.jsx`, styles `.ui-guide*` in `public/ui.css`). The banner is one line (icon, "What is X?" and one sentence), opens to up to three steps (icon, title, sentence), and "Read more" shows the full rich text below the steps. Nothing links the reader away; links belong in the text the admin writes. The level is remembered in the `iveki_guides` cookie (`portals:s,wiki:f`). Steps are stored per language in `feature_guide_translations.steps` (migration 095) and fall back to English as a set. Editors with `guides.edit` edit the banner in place.
+
+## Long posts (blog)
+
+A long post is `iveki.content` kind `blog` with a row in `iveki.blog_posts`: title, optional summary, rich body, optional cover image, and an optional `portal_id`. There is no stored article/audio/video type. The author is the member; a portal manager (`portal.update`) may post as the portal. Drafts are `publication = 'draft'`, visible only to the author; publishing makes them public, and a published post stays published when edited. Permissions: `blog.create`, `blog.edit`, `blog.delete` (edit and delete are owner-only).
+
+- Replies reuse the shared reply engine through `/blog/:id`; `/post/:id` links redirect to blog posts.
+- The editor is `ForumEditor mode="blog"` with the shared cover picker and sticky `EditorActions`. The home and profile composer has a "Write a long post" button that opens it with the typed text carried over.
+- Lists: `/u/:address/blog`, `/p/:slug/blog`, own drafts at `/blog/drafts`. RSS 2.0 at `…/blog.rss`; posts emit OpenGraph and Twitter card tags.
+- Not built yet: podcasts, lead audio/video, discovery.

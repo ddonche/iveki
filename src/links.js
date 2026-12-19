@@ -85,6 +85,7 @@ export const focusedReplyPath = (path, id, order = 'oldest') =>
   `${path}?reply=${id}${order === 'oldest' ? '' : `&order=${order}`}#reply-${id}`
 export const replyPath = (postId, replyId) => discussionReplyPath(postPath(postId), replyId)
 export const rabbitPath = id => `/rabbit-holes/${id}`
+export const blogPath = id => `/blog/${id}`
 export const discussionPath = item => item.portal_slug
   ? forumTopicPath(item.portal_slug, item.category_slug, item.discussion_id ?? item.id)
   : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item.id)

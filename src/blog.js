@@ -1,0 +1,138 @@
+import { fail, inputText } from './accounts.js'
+import { transaction } from './db.js'
+import { forumWriting } from './forum-writing.js'
+import { blogPath, uuidPattern } from './links.js'
+import { attachForumImages } from './media.js'
+import { authorizeWrite, can, publicContent } from './policy.js'
+import { captureProfileLinks } from './profile-links.js'
+
+export const blogLimits = { title: 150, summary: 280 }
+export const blogNewPath = '/blog/new'
+export const blogDraftsPath = '/blog/drafts'
+export { blogPath }
+
+const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
+  b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.published_at, b.updated_at,
+  portal.name AS portal_name, portal.slug AS portal_slug, portal.image_id AS portal_image_id, portal.accent AS portal_accent,
+  portal.owner_id AS portal_owner_id,
+  u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
+
+const relations = `iveki.blog_posts b
+  JOIN iveki.content c ON c.id = b.content_id
+  JOIN iveki.profiles p ON p.account_id = c.author_id
+  LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
+  LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
+  LEFT JOIN iveki.portals portal ON portal.id = b.portal_id`
+
+// Readers see published posts. Authors also see their own drafts.
+const visible = `(${publicContent('c')} OR (c.publication = 'draft' AND c.author_id = $2 AND c.deleted_at IS NULL))`
+
+export async function getBlogPost(db, id, viewerId = null) {
+  if (!uuidPattern.test(String(id ?? ''))) return null
+  const { rows: [post] } = await db.query(`SELECT ${columns} FROM ${relations}
+    WHERE b.content_id = $1 AND ${visible}`, [id.toLowerCase(), viewerId])
+  return post ? decorate(post) : null
+}
+
+export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20 } = {}) {
+  // Drafts belong to the viewer alone. Everything else is published content.
+  const { rows } = await db.query(`SELECT ${columns} FROM ${relations}
+    WHERE ${drafts ? "c.publication = 'draft' AND c.author_id = $1 AND c.deleted_at IS NULL" : `${publicContent('c')} AND $1::uuid IS NULL`}
+      AND ($2::uuid IS NULL OR (c.author_id = $2 AND b.portal_id IS NULL))
+      AND ($3::uuid IS NULL OR b.portal_id = $3)
+      AND ($4::timestamptz IS NULL OR COALESCE(b.published_at, b.updated_at) < $4)
+    ORDER BY COALESCE(b.published_at, b.updated_at) DESC, c.id DESC LIMIT ${Number(limit) + 1}`,
+  [drafts ? viewerId : null, authorId, portalId, before])
+  return { items: rows.slice(0, limit).map(decorate), more: rows.length > limit }
+}
+
+function decorate(row) {
+  return { ...row, kind: 'blog', path: blogPath(row.id), draft: row.publication === 'draft' }
+}
+
+export function blogExcerpt(post, length = 240) {
+  const text = (post.summary || post.body || '').replace(/\s+/g, ' ').trim()
+  return text.length > length ? text.slice(0, length - 1).trimEnd() + '…' : text
+}
+
+function readInput(input) {
+  const title = inputText(input.title).replace(/\s+/g, ' ').trim()
+  if (title.length > blogLimits.title) throw fail(400, `Use up to ${blogLimits.title} characters for the title.`, 'title')
+  const summary = inputText(input.summary).replace(/\s+/g, ' ').trim()
+  if (summary.length > blogLimits.summary) throw fail(400, `Use up to ${blogLimits.summary} characters for the summary.`, 'summary')
+  const cover = inputText(input.coverImageId)
+  if (cover && !uuidPattern.test(cover)) throw fail(400, 'Choose the picture again.', 'coverImageId')
+  const writing = forumWriting(input, 'blog', { allowEmpty: true })
+  return { title, summary, coverImageId: cover ? cover.toLowerCase() : null, writing }
+}
+
+// Saves a draft or publishes. A published post stays published when it is edited.
+export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) {
+  const wanted = input.intent === 'publish' ? 'publish' : 'draft'
+  const { title, summary, coverImageId, writing } = readInput(input)
+  const portalId = inputText(input.portalId)
+  return transaction(db, async client => {
+    let postId = id
+    let published = false
+    if (id) {
+      const { rows: [current] } = await client.query(`SELECT c.id, c.owner_id, c.publication, b.portal_id
+        FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
+        WHERE b.content_id = $1 AND c.deleted_at IS NULL AND c.publication IN ('draft', 'published') FOR UPDATE OF c`, [id])
+      if (!current) throw fail(404, 'That post could not be found.')
+      await authorizeWrite(client, actor, 'blog.edit', { accountId: current.owner_id })
+      published = current.publication === 'published'
+    } else {
+      await authorizeWrite(client, actor, 'blog.create', {})
+    }
+    const publishing = published || wanted === 'publish'
+    if (publishing && !title) throw fail(400, 'Add a title before publishing.', 'title')
+    if (publishing && !writing.body) throw fail(400, 'Write something before publishing.', 'body')
+
+    let portal = null
+    if (!id && portalId) {
+      if (!uuidPattern.test(portalId)) throw fail(400, 'Choose a portal you manage.', 'portalId')
+      const { rows: [found] } = await client.query('SELECT id, owner_id FROM iveki.portals WHERE id = $1', [portalId.toLowerCase()])
+      if (!found || !(await can(client, actor, 'portal.update', { accountId: found.owner_id }))) {
+        throw fail(403, 'Only people who manage a portal can post as it.', 'portalId')
+      }
+      portal = found
+    }
+    if (!id) {
+      const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, publication)
+        VALUES ('blog', $1, $1, $2) RETURNING id`, [actor.id, publishing ? 'published' : 'draft'])
+      postId = content.id
+      await client.query(`INSERT INTO iveki.blog_posts (content_id, portal_id, title, summary, body, rich_body, cover_image_id, published_at)
+        VALUES ($1, $2, $3, $4, $5, $6, NULL, $7)`,
+      [postId, portal?.id ?? null, title || 'Untitled draft', summary, writing.body, writing.document && JSON.stringify(writing.document), publishing ? new Date() : null])
+    } else {
+      await client.query(`UPDATE iveki.blog_posts SET title = $2, summary = $3, body = $4, rich_body = $5, updated_at = now(),
+          published_at = CASE WHEN $6 AND published_at IS NULL THEN now() ELSE published_at END
+        WHERE content_id = $1`,
+      [postId, title || 'Untitled draft', summary, writing.body, writing.document && JSON.stringify(writing.document), publishing])
+      if (publishing && !published) await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [postId])
+      else if (published) await client.query('UPDATE iveki.content SET edited_at = now() WHERE id = $1', [postId])
+    }
+    const images = [...new Set([...writing.imageIds, ...(coverImageId ? [coverImageId] : [])])]
+    await attachForumImages(client, actor.id, postId, images)
+    await client.query('UPDATE iveki.blog_posts SET cover_image_id = $2 WHERE content_id = $1', [postId, coverImageId])
+    if (publishing) await captureProfileLinks(client, postId, writing.linkText ?? writing.body, siteOrigin, { editing: Boolean(id), actorId: actor.id })
+    return { id: postId, published: publishing }
+  })
+}
+
+export async function deleteBlogPost(db, actor, id) {
+  return transaction(db, async client => {
+    const { rows: [current] } = await client.query(`SELECT c.id, c.owner_id FROM iveki.blog_posts b
+      JOIN iveki.content c ON c.id = b.content_id WHERE b.content_id = $1 AND c.deleted_at IS NULL FOR UPDATE OF c`, [id])
+    if (!current) throw fail(404, 'That post could not be found.')
+    await authorizeWrite(client, actor, 'blog.delete', { accountId: current.owner_id })
+    await client.query("UPDATE iveki.content SET deleted_at = now(), publication = 'withdrawn' WHERE id = $1", [id])
+  })
+}
+
+export async function blogPortalsFor(db, actor) {
+  if (!actor) return []
+  const { rows } = await db.query(`SELECT id, slug, name FROM iveki.portals WHERE $2 OR owner_id = $1 ORDER BY name LIMIT 200`,
+    [actor.id, Boolean(actor.isSiteAdmin)])
+  return rows
+}

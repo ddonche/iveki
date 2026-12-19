@@ -1,0 +1,158 @@
+import React from 'react'
+import { fail, findProfile, inputText } from './accounts.js'
+import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, getBlogPost, listBlogPosts, saveBlogPost } from './blog.js'
+import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
+import { feedXml } from './blog-feed.js'
+import { plainParagraphsDocument } from './forum-document.js'
+import { portalPath, profilePath, uuidPattern } from './links.js'
+import { can } from './policy.js'
+import { findPortal } from './portals.js'
+import { replyActivity } from './replies.js'
+import { page } from './views.jsx'
+
+export function registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader }) {
+  const pageSize = 20
+
+  function editor(res, view, status) {
+    res.locals.forumEditor = true
+    res.locals.wikiStyles = true
+    return page(res, view.title, res.locals.actor, view.element, status)
+  }
+
+  // Lists need reply counts, the shared actions, and like and bookmark state for each card.
+  async function prepareList(res, items) {
+    const activity = await replyActivity(db, items.filter(item => !item.draft).map(item => item.id))
+    res.locals.replyActions = { activity, canReply: false }
+    await Promise.all([prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
+  }
+
+  async function writePage(req, res, { post = null, draft = null, error = null, saved = false } = {}) {
+    const actor = res.locals.actor
+    if (!(await can(db, actor, 'blog.create'))) throw fail(403, 'You do not have permission to write posts.')
+    const portals = post ? [] : await blogPortalsFor(db, actor)
+    const element = <BlogEditorPage {...{ post, draft, error, portals, saved }} />
+    return editor(res, { title: post ? 'Edit post' : 'Write a post', element }, error?.status ?? 200)
+  }
+
+  app.get(blogNewPath, member, (req, res) => writePage(req, res, {
+    draft: req.query.portal ? { portalId: inputText(req.query.portal) } : null,
+  }))
+
+  // The composer's "Write a long post" button carries what was typed into the full editor.
+  app.post(blogNewPath, member, (req, res) => {
+    const body = inputText(req.body?.body)
+    return writePage(req, res, { draft: { title: '', summary: '', body, richBody: body ? plainParagraphsDocument(body) : undefined, portalId: inputText(req.body?.portalId) } })
+  })
+
+  app.post('/blog', member, async (req, res) => {
+    try {
+      const saved = await saveBlogPost(db, res.locals.actor, { input: req.body ?? {}, siteOrigin: origin.origin })
+      return res.redirect(303, saved.published ? blogPath(saved.id) : `${blogPath(saved.id)}/edit?saved=1`)
+    } catch (error) {
+      if (!error.field) throw error
+      return writePage(req, res, { draft: req.body ?? {}, error })
+    }
+  })
+
+  app.get(blogDraftsPath, member, async (req, res) => {
+    const actor = res.locals.actor
+    const { items, more } = await listBlogPosts(db, { drafts: true, viewerId: actor.id })
+    await prepareList(res, items)
+    const owner = { name: actor.display_name ?? actor.username ?? 'Me', address: actor.username ?? actor.id }
+    return page(res, 'My drafts', actor, <BlogListPage owner={owner} items={items} more={more} view="drafts" own canWrite
+      listHref={`${profilePath(owner.address)}/blog`} />)
+  })
+
+  async function ownPost(req, res) {
+    const id = req.params.id
+    if (!uuidPattern.test(id)) throw fail(404, 'That post could not be found.')
+    const post = await getBlogPost(db, id, res.locals.actor.id)
+    if (!post) throw fail(404, 'That post could not be found.')
+    if (!(await can(db, res.locals.actor, 'blog.edit', { accountId: post.owner_id }))) throw fail(403, 'You can only change your own posts.')
+    return post
+  }
+
+  app.get('/blog/:id/edit', member, async (req, res) => {
+    const post = await ownPost(req, res)
+    return writePage(req, res, { post, saved: req.query.saved === '1' })
+  })
+  app.post('/blog/:id/edit', member, async (req, res) => {
+    const post = await ownPost(req, res)
+    try {
+      const saved = await saveBlogPost(db, res.locals.actor, { id: post.id, input: req.body ?? {}, siteOrigin: origin.origin })
+      return res.redirect(303, saved.published ? blogPath(post.id) : `${blogPath(post.id)}/edit?saved=1`)
+    } catch (error) {
+      if (!error.field) throw error
+      return writePage(req, res, { post, draft: req.body ?? {}, error })
+    }
+  })
+
+  app.get('/blog/:id/delete', member, async (req, res) => {
+    const post = await ownPost(req, res)
+    return page(res, 'Delete post', res.locals.actor, <BlogDeletePage post={post} />)
+  })
+  app.post('/blog/:id/delete', member, async (req, res) => {
+    const post = await ownPost(req, res)
+    await deleteBlogPost(db, res.locals.actor, post.id)
+    return res.redirect(303, post.draft ? blogDraftsPath : `${profilePath(res.locals.actor.username ?? res.locals.actor.id)}/blog`)
+  })
+
+  // Each person's and each portal's posts, with a feed.
+  app.get('/u/:address/blog', async (req, res) => {
+    const profile = await findProfile(db, req.params.address)
+    if (!profile) throw fail(404, 'Profile not found.')
+    const actor = res.locals.actor
+    const before = Date.parse(req.query.before) ? new Date(req.query.before).toISOString() : null
+    const { items, more } = await listBlogPosts(db, { authorId: profile.id, before, limit: pageSize })
+    await prepareList(res, items)
+    const address = profile.username ?? profile.id
+    res.locals.feeds = [{ title: `${profile.display_name} · Blog`, href: `${profilePath(address)}/blog.rss` }]
+    const own = actor?.id === profile.id
+    return page(res, `${profile.display_name} · Blog`, actor, <BlogListPage owner={{ name: profile.display_name, address }} items={items} more={more}
+      own={own} canWrite={own && await can(db, actor, 'blog.create')} listHref={`${profilePath(address)}/blog`}
+      nextHref={more ? `${profilePath(address)}/blog?before=${encodeURIComponent(new Date(items.at(-1).published_at).toISOString())}` : null} />)
+  })
+
+  app.get('/u/:address/blog.rss', async (req, res) => {
+    const profile = await findProfile(db, req.params.address)
+    if (!profile) throw fail(404, 'Profile not found.')
+    const { items } = await listBlogPosts(db, { authorId: profile.id, limit: pageSize })
+    const address = profile.username ?? profile.id
+    return res.type('application/rss+xml').send(feedXml({
+      title: `${profile.display_name} · Iveki blog`, link: new URL(`${profilePath(address)}/blog`, origin).href,
+      self: new URL(`${profilePath(address)}/blog.rss`, origin).href, description: `Posts by ${profile.display_name} on Iveki.`, items, origin,
+    }))
+  })
+
+  async function portalBlog(req) {
+    const portal = await findPortal(db, req.params.slug)
+    if (!portal) throw fail(404, 'That portal could not be found.')
+    return portal
+  }
+
+  app.get('/p/:slug/blog', async (req, res) => {
+    const portal = await portalBlog(req)
+    const actor = res.locals.actor
+    const before = Date.parse(req.query.before) ? new Date(req.query.before).toISOString() : null
+    const { items, more } = await listBlogPosts(db, { portalId: portal.id, before, limit: pageSize })
+    await prepareList(res, items)
+    if (!res.locals.portalHeader) await preparePortalHeader(res, portal)
+    res.locals.portal = portal
+    res.locals.portalSection = 'blog'
+    res.locals.feeds = [{ title: `${portal.name} · Blog`, href: `${portalPath(portal.slug)}/blog.rss` }]
+    const manages = Boolean(actor) && await can(db, actor, 'portal.update', { accountId: portal.owner_id })
+    return page(res, `${portal.name} · Blog`, actor, <BlogListPage owner={{ name: portal.name, portal }} items={items} more={more}
+      canWrite={manages} newHref={`${blogNewPath}?portal=${portal.id}`} listHref={`${portalPath(portal.slug)}/blog`}
+      nextHref={more ? `${portalPath(portal.slug)}/blog?before=${encodeURIComponent(new Date(items.at(-1).published_at).toISOString())}` : null} />)
+  })
+
+  app.get('/p/:slug/blog.rss', async (req, res) => {
+    const portal = await portalBlog(req)
+    const { items } = await listBlogPosts(db, { portalId: portal.id, limit: pageSize })
+    return res.type('application/rss+xml').send(feedXml({
+      title: `${portal.name} · Iveki blog`, link: new URL(`${portalPath(portal.slug)}/blog`, origin).href,
+      self: new URL(`${portalPath(portal.slug)}/blog.rss`, origin).href, description: portal.description || `Posts from ${portal.name} on Iveki.`, items, origin,
+    }))
+  })
+
+}

@@ -176,7 +176,11 @@ export async function countPortalMembers(db, portal) {
 export async function portalSectionCounts(db, portal) {
   const { rows: [counts] } = await db.query(`SELECT ${portalDirectoryStats}
     FROM iveki.portals p WHERE p.id = $1`, [portal.id])
+  const { rows: [blogs] } = await db.query(`SELECT count(*)::int AS total FROM iveki.blog_posts b
+    JOIN iveki.content c ON c.id = b.content_id
+    WHERE b.portal_id = $1 AND c.publication = 'published' AND c.deleted_at IS NULL`, [portal.id])
   return {
+    blogCount: blogs?.total ?? 0,
     memberCount: counts?.members ?? 0,
     topicCount: counts?.topic_count ?? 0,
     articleCount: counts?.article_count ?? 0,

@@ -375,6 +375,21 @@ export function page(res, title, actor, content, status = 200) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title ? `${title} · Iveki` : 'Iveki'}</title>
         {res.locals.canonicalUrl && <link rel="canonical" href={res.locals.canonicalUrl} />}
+        {res.locals.feeds?.map(feed => <link key={feed.href} rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />)}
+        {res.locals.openGraph && <>
+          <meta property="og:site_name" content="Iveki" />
+          <meta property="og:type" content={res.locals.openGraph.type} />
+          <meta property="og:title" content={res.locals.openGraph.title} />
+          <meta property="og:url" content={res.locals.openGraph.url} />
+          {res.locals.openGraph.description && <meta property="og:description" content={res.locals.openGraph.description} />}
+          {res.locals.openGraph.description && <meta name="description" content={res.locals.openGraph.description} />}
+          {res.locals.openGraph.image && <meta property="og:image" content={res.locals.openGraph.image} />}
+          {res.locals.openGraph.published && <meta property="article:published_time" content={res.locals.openGraph.published} />}
+          {res.locals.openGraph.authorUrl && <meta property="article:author" content={res.locals.openGraph.authorUrl} />}
+          <meta name="twitter:card" content={res.locals.openGraph.image ? 'summary_large_image' : 'summary'} />
+          <meta name="twitter:title" content={res.locals.openGraph.title} />
+          {res.locals.openGraph.image && <meta name="twitter:image" content={res.locals.openGraph.image} />}
+        </>}
         <link rel="icon" type="image/svg+xml" href="/assets/iveki-favicon.svg" />
         <script src="/assets/appearance.js" />
         <link rel="stylesheet" href="/assets/theme-light.css" />
@@ -818,7 +833,7 @@ export function TopicTags({ tags, path, filter, label = "Topic tags", linkFor })
   </ul>
 }
 
-function ContentActions({ item, kind, href }) {
+export function ContentActions({ item, kind, href }) {
   const { t } = useI18n()
   const { actor, contentActions, triviaCards, flagStates } = useContext(InlineActions)
   const ownsContent = hasOwnershipAccess(actor, item.owner_id)
@@ -839,8 +854,8 @@ function ContentActions({ item, kind, href }) {
     {(edit || remove) && <details className="content-options content-options-header">
       <summary aria-label={t('discussion.moreOptions')} title={t('discussion.moreOptions')}><Icon name="settings" size={15} /></summary>
       <div className="content-options-panel">
-        {edit && <a href={`${href}/edit`} data-content-action-link>{editLabel}</a>}
-        {remove && <a href={`${href}/delete`} data-content-action-link>{deleteLabel}</a>}
+        {edit && <a href={`${href}/edit`} data-content-action-link={kind === 'blog' ? undefined : ''}>{editLabel}</a>}
+        {remove && <a href={`${href}/delete`} data-content-action-link={kind === 'blog' ? undefined : ''}>{deleteLabel}</a>}
         <p className="engagement-status" role="status" data-content-action-load-status />
       </div>
     </details>}
@@ -1919,7 +1934,10 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" />
           <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
-        <MediaComposer mode="post" compactTools submit={<Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>} />
+        <MediaComposer mode="post" compactTools submit={<>
+          {actor && (mode === 'discover' || mode === 'profile') && <Action type="submit" formAction="/blog/new" formNoValidate icon="write" data-composer-long-post>{t('blog.longPost')}</Action>}
+          <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
+        </>} />
       </div>
     </div>
   </Panel>
@@ -2480,6 +2498,10 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
           <span><strong>{postCount}</strong> {t('profile.posts')}</span>
         </NavLink>
       </div>
+      <NavLink href={`${path}/blog`}>
+        <Icon name="write" size={16} />
+        <span className="profile-card-nav-label">{t('blog.title')}</span>
+      </NavLink>
       <NavLink href={`${path}/notebooks`}>
         <Icon name="notebook" size={16} />
         <span className="profile-card-nav-label">{t('nav.notebooks')}</span>
@@ -2966,6 +2988,7 @@ function portalFeatureMetrics(portal, {
   topicCount = portal.topic_count ?? 0,
   triviaCount = portal.trivia_count ?? 0,
   articleCount = portal.article_count ?? 0,
+  blogCount = 0,
 } = {}, t = null) {
   const path = portalPath(portal.slug)
   const label = (key, fallback) => t ? t(key) : fallback
@@ -2974,6 +2997,7 @@ function portalFeatureMetrics(portal, {
     { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topicCount, label: label('portals.forum', 'Forum') },
     ...(portal.trivia_enabled ? [{ id: 'trivia', icon: 'trophy', href: portalTriviaPath(portal.slug), count: triviaCount, label: label('portals.trivia', 'Trivia') }] : []),
     ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articleCount, label: label('portals.wiki', 'Wiki') }] : []),
+    ...(blogCount > 0 ? [{ id: 'blog', icon: 'write', href: `${path}/blog`, count: blogCount, label: label('blog.title', 'Blog') }] : []),
   ]
 }
 

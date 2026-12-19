@@ -4141,3 +4141,7 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .ui-guide:not([data-guide-level="steps"]) [data-guide-show="steps"] { display: none; }
 .ui-guide:not([data-guide-level="full"]) [data-guide-show="full"] { display: none; }
 @media (max-width: 720px) { .ui-guide-steps { grid-template-columns: minmax(0, 1fr); gap: .6rem; } }
+
+/* Long posts: the title and cover sit inside the shared feed card. */
+.blog-title { margin: .25rem 0 .75rem; font-size: 1.6rem; line-height: 1.25; overflow-wrap: anywhere; }
+.blog-cover { display: block; width: 100%; max-height: 22rem; object-fit: cover; border-radius: var(--ui-panel-radius); margin-block: 0 1rem; }

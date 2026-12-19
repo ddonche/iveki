@@ -35,11 +35,13 @@ const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citat
 const guideLimits = { text: 6000, json: 40000, nodes: 600, images: 0, citations: false }
 const previewLimits = { text: 1200, json: 12000, nodes: 300, images: 0, citations: false }
 const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true }
+const blogLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: false }
 const articleInline = [...inline, 'citation', 'footnote']
 
 export function documentLimits(mode) {
   if (mode === 'article' || mode === 'edit-article') return articleLimits
   if (mode === 'course') return courseLimits
+  if (mode === 'blog') return blogLimits
   if (mode === 'guide') return guideLimits
   if (mode === 'preview') return previewLimits
   return discussionLimits
