@@ -1698,8 +1698,6 @@
   "composer.placeholder.rabbit": "¿Sabías que…?",
   "guide.readMore": "Leer más",
   "guide.showLess": "Mostrar menos",
-  "guide.hide": "Ocultar esta guía",
-  "guide.show": "Mostrar la guía: {heading}",
   "guide.edit": "Editar",
   "guide.write": "Escribir la guía",
   "guide.save": "Guardar guía",
@@ -1708,8 +1706,6 @@
   "guide.bodyLabel": "Todo lo que una persona nueva necesita saber",
   "guide.bodyPlaceholder": "Explícalo con palabras sencillas.",
   "guide.iconLabel": "Icono",
-  "guide.relatedLabel": "Guías relacionadas",
-  "guide.relatedHeading": "Relacionado",
   "guide.editingLanguage": "Estás editando la versión en {language}. Lo que dejes vacío muestra el texto en inglés.",
   "guide.emptyAdmin": "Todavía no se ha escrito una guía para esta página.",
   "wiki.previewLabel": "Vista rápida",
@@ -1722,5 +1718,9 @@
   "wiki.forkExplain": "Un fork es una copia independiente: las ediciones aquí no cambian el original.",
   "wiki.viewOriginal": "Ver original",
   "wiki.seeAllForks": "Ver todos los forks",
-  "wiki.subjectArticles": "Artículos"
+  "wiki.subjectArticles": "Artículos",
+  "guide.stepLegend": "Paso {n}",
+  "guide.stepIconLabel": "Icono",
+  "guide.stepTitleLabel": "Título",
+  "guide.stepTextLabel": "Texto"
 }

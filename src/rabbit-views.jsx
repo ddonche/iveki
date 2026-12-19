@@ -5,7 +5,7 @@ import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSou
 import { Action, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, NavLink, Notice, PageHeading, Panel, SearchForm, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Avatar, Post } from './views.jsx'
 import { RabbitEarns, RabbitExtendForm, RabbitHelp } from './rabbit-card.jsx'
-import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 
 
 const number = new Intl.NumberFormat('en')
@@ -110,9 +110,9 @@ export function RabbitDirectoryPage({ holes, canStart, signedIn, view = 'active'
     return query ? `${rabbitDirectoryPath}?${query}` : rabbitDirectoryPath
   }
   return <div className="container ui-page-frame">
-    <PageHeading title={t('rabbit.title')} titleSuffix={<GuideIcon feature="rabbit" />}
+    <PageHeading title={t('rabbit.title')}
       actions={<div className="rabbit-toolbar-actions"><RabbitHelp />{canStart && <Action href={rabbitNewPath} tone="primary" icon="plus">{t('rabbit.startAction')}</Action>}</div>} />
-    <FeatureGuide feature="rabbit" inlineIcon={false} />
+    <FeatureGuide feature="rabbit" />
     <SearchForm action={rabbitDirectoryPath} id="rabbit-search" defaultValue={q} placeholder={t('rabbit.searchPlaceholder')}
       hiddenFields={view !== 'active' ? <input type="hidden" name="view" value={view} /> : null} />
     <DirectoryToolbar>

@@ -9,7 +9,7 @@ import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
 import { myTriviaPortals, readImageFrame, triviaCreatePath, triviaLimits, triviaMinePath, triviaPath, triviaPlayPath, triviaPoints } from './trivia.js'
 import { hasOwnershipAccess } from './policy.js'
-import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 
 const publicationDate = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric' })
 const statNumber = new Intl.NumberFormat('en')
@@ -454,8 +454,8 @@ export function TriviaPlayRound({ actor, canPlay, question, position, resume, po
 export function TriviaPlayPage({ actor, canCreate, options, stats, history, filters, ...round }) {
   const { t } = useI18n()
   return <div className="container ui-page-frame trivia-page trivia-play-page" data-trivia-play data-trivia-round={filters.round}>
-    <PageHeading title={t('trivia.title')} titleSuffix={<GuideIcon feature="trivia" />} actions={<TriviaPageActions {...{ actor, canCreate }} />} />
-    <FeatureGuide feature="trivia" inlineIcon={false} />
+    <PageHeading title={t('trivia.title')} actions={<TriviaPageActions {...{ actor, canCreate }} />} />
+    <FeatureGuide feature="trivia" />
     <p className="form-error" data-trivia-play-error role="alert" hidden />
     <PageColumns aside={<>
       <TriviaTagCloud filters={filters} availableTags={options.tags} />

@@ -1698,8 +1698,6 @@
   "rabbit.explorerOne": "explorer",
   "guide.readMore": "Read more",
   "guide.showLess": "Show less",
-  "guide.hide": "Hide this guide",
-  "guide.show": "Show the guide: {heading}",
   "guide.edit": "Edit",
   "guide.write": "Write the guide",
   "guide.save": "Save guide",
@@ -1708,8 +1706,6 @@
   "guide.bodyLabel": "Everything a newcomer needs to know",
   "guide.bodyPlaceholder": "Explain it in plain words.",
   "guide.iconLabel": "Icon",
-  "guide.relatedLabel": "Related guides",
-  "guide.relatedHeading": "Related",
   "guide.editingLanguage": "You are editing the {language} version. Anything you leave empty shows the English text.",
   "guide.emptyAdmin": "No guide has been written for this page yet.",
   "wiki.previewLabel": "Quick preview",
@@ -1722,5 +1718,9 @@
   "wiki.forkExplain": "A fork is an independent copy: edits here don't change the original.",
   "wiki.viewOriginal": "View original",
   "wiki.seeAllForks": "See all forks",
-  "wiki.subjectArticles": "Articles"
+  "wiki.subjectArticles": "Articles",
+  "guide.stepLegend": "Step {n}",
+  "guide.stepIconLabel": "Icon",
+  "guide.stepTitleLabel": "Title",
+  "guide.stepTextLabel": "Text"
 }

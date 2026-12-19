@@ -2,6 +2,7 @@ import React from 'react'
 import { portalPath, portalReference, wikiContributePath, wikiPath, wikiWantedPath } from './links.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
+import { GuideBanner } from './feature-guide.jsx'
 import { Action, Badge, Count, Breadcrumbs, HelpTooltip, Panel, Pill } from './ui.jsx'
 import { CitationControls, Field, ForumEditor, SourcesButton, SourcesDrawer } from './views.jsx'
 import { formatMarks, formatMarksRange } from './economy.js'
@@ -132,38 +133,12 @@ export function WikiContributePage({
       </div>
     </header>
 
-    <details className="wiki-contrib-guide" open={isNewcomer ? true : undefined}>
-      <summary>
-        <span className="wiki-contrib-guide-summary">
-          <Icon name="info" size={16} />
-          <strong>{t('quests.howItWorks')}</strong>
-          <span className="muted">{t('quests.howItWorksSub')}</span>
-        </span>
-      </summary>
-      <div className="wiki-contrib-guide-steps">
-        <div className="wiki-contrib-guide-step">
-          <Icon name="compass" size={18} />
-          <div>
-            <strong>{t('quests.step1Title')}</strong>
-            <p className="muted">{t('quests.step1Body')}</p>
-          </div>
-        </div>
-        <div className="wiki-contrib-guide-step">
-          <Icon name="search" size={18} />
-          <div>
-            <strong>{t('quests.step2Title')}</strong>
-            <p className="muted">{t('quests.step2Body')}</p>
-          </div>
-        </div>
-        <div className="wiki-contrib-guide-step">
-          <Icon name="trophy" size={18} />
-          <div>
-            <strong>{t('quests.step3Title')}</strong>
-            <p className="muted">{t('quests.step3Body')}</p>
-          </div>
-        </div>
-      </div>
-    </details>
+    <GuideBanner feature="quests" level={isNewcomer ? 'steps' : 'line'} heading={t('quests.howItWorks')} summary={t('quests.howItWorksSub')}
+      steps={[
+        { icon: 'compass', title: t('quests.step1Title'), text: t('quests.step1Body') },
+        { icon: 'search', title: t('quests.step2Title'), text: t('quests.step2Body') },
+        { icon: 'trophy', title: t('quests.step3Title'), text: t('quests.step3Body') },
+      ]} />
 
     <div className="wiki-contrib-workspace">
       <Panel as="section" className="wiki-contrib-controls" aria-label="Quest selector and filters">

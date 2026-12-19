@@ -1,32 +1,44 @@
 import React, { useContext, useId } from 'react'
-import { guideFeatures, guideIcons, guideLimits } from './feature-guides.js'
-import { forumDocumentText, documentLimits } from './forum-document.js'
+import { guideIcons, guideLimits } from './feature-guides.js'
+import { forumDocumentText } from './forum-document.js'
 import { localeMeta } from './i18n.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
-import { Action, FeedCard, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, SelectField, TextAreaField, TextInputField } from './ui.jsx'
 import { ForumEditor, InlineActions, RichDocument } from './views.jsx'
 
-const featureLabels = {
-  home: 'nav.home', portals: 'nav.portals', wiki: 'nav.wiki', notebooks: 'nav.notebooks',
-  courses: 'nav.courses', trivia: 'nav.trivia', rabbit: 'nav.rabbitHoles',
-}
-
-function useGuide(feature) {
-  const { guide, guideStates } = useContext(InlineActions)
-  if (!guide || guide.feature !== feature) return {}
-  return { guide, level: guideStates?.get(feature) ?? 'summary' }
-}
-
-// The "?" that brings a hidden guide back. Put it beside the page title; it appears only while the guide is hidden.
-export function GuideIcon({ feature }) {
+// The banner every page uses to explain itself, with three levels in place:
+// one line (closed), the steps (open), and the full text (Read more). Nothing in it leaves the page.
+export function GuideBanner({ feature, level = 'line', icon = 'info', heading, summary, steps = [], body = null, editControl = null, editor = null }) {
   const { t } = useI18n()
-  const { guide, level } = useGuide(feature)
-  const { canEditGuides } = useContext(InlineActions)
-  if (!guide || (guide.empty && !canEditGuides)) return null
-  const label = t('guide.show', { heading: guide.heading || t('guide.emptyAdmin') })
-  return <Action type="button" size="small" icon={guide.icon} className="feature-guide-icon" data-guide-icon={feature}
-    data-guide-set="summary" data-guide-feature={feature} aria-label={label} title={label} hidden={level !== 'icon'} />
+  const shown = steps.length || level === 'line' ? level : 'full'
+  return <section className="ui-guide" id={`guide-${feature}`} data-feature-guide={feature} data-guide-level={shown} aria-label={heading}>
+    <details className="ui-guide-details" open={shown !== 'line'}>
+      <summary>
+        <span className="ui-guide-summary">
+          <Icon name={icon} size={16} />
+          <strong>{heading}</strong>
+          {summary && <span className="muted">{summary}</span>}
+        </span>
+        {editControl}
+      </summary>
+      {steps.length > 0 && <div className="ui-guide-steps">
+        {steps.map((step, index) => <div key={index} className="ui-guide-step">
+          <Icon name={step.icon} size={18} />
+          <div>
+            <strong>{step.title}</strong>
+            {step.text && <p className="muted">{step.text}</p>}
+          </div>
+        </div>)}
+      </div>}
+      {body && steps.length > 0 && <div className="ui-guide-more">
+        <Action type="button" size="small" icon="chevronDown" data-guide-set="full" data-guide-show="steps">{t('guide.readMore')}</Action>
+        <Action type="button" size="small" icon="chevronUp" data-guide-set="steps" data-guide-show="full">{t('guide.showLess')}</Action>
+      </div>}
+      {body && <div className="ui-guide-full" data-guide-show="full">{body}</div>}
+      {editor}
+    </details>
+  </section>
 }
 
 function GuideEditor({ guide, feature, returnTo }) {
@@ -34,7 +46,7 @@ function GuideEditor({ guide, feature, returnTo }) {
   const id = useId()
   const language = localeMeta(guide.locale)
   const draftText = guide.draft.document ? forumDocumentText(guide.draft.document) : ''
-  return <form method="post" action={`/guides/${feature}`} className="ui-form-stack" data-guide-editor hidden>
+  return <form method="post" action={`/guides/${feature}`} className="ui-form-stack ui-guide-editor" data-guide-editor hidden>
     <input type="hidden" name="locale" value={guide.locale} />
     <input type="hidden" name="returnTo" value={returnTo ?? '/'} />
     <p className="field-message">{t('guide.editingLanguage', { language: language.englishName })}</p>
@@ -42,27 +54,23 @@ function GuideEditor({ guide, feature, returnTo }) {
       maxLength={guideLimits.heading} placeholder={guide.fallback.heading} />
     <TextAreaField label={t('guide.summaryLabel')} name="summary" rows={2} defaultValue={guide.draft.summary}
       maxLength={guideLimits.summary} placeholder={guide.fallback.summary} />
+    {Array.from({ length: guideLimits.steps }, (_, index) => {
+      const n = index + 1
+      const step = guide.draft.steps[index]
+      return <fieldset key={n} className="field ui-form-stack">
+        <legend>{t('guide.stepLegend', { n })}</legend>
+        <SelectField label={t('guide.stepIconLabel')} name={`step${n}Icon`} defaultValue={step?.icon ?? 'info'}>
+          {guideIcons.map(name => <option key={name} value={name}>{name}</option>)}
+        </SelectField>
+        <TextInputField label={t('guide.stepTitleLabel')} name={`step${n}Title`} defaultValue={step?.title ?? ''} maxLength={guideLimits.stepTitle} />
+        <TextAreaField label={t('guide.stepTextLabel')} name={`step${n}Text`} rows={2} defaultValue={step?.text ?? ''} maxLength={guideLimits.stepText} />
+      </fieldset>
+    })}
     <ForumEditor mode="guide" id={`${id}-body`} label={t('guide.bodyLabel')} optional recording={false} previewLinks={false}
       body={draftText} document={guide.draft.document ?? undefined} placeholder={t('guide.bodyPlaceholder')} />
-    <fieldset className="portal-options field">
-      <legend>{t('guide.iconLabel')}</legend>
-      <div className="growth-policy-checks">
-        {guideIcons.map(name => <label key={name} className="growth-check">
-          <input type="radio" name="icon" value={name} defaultChecked={name === guide.icon} />
-          <Icon name={name} size={18} />{name}
-        </label>)}
-      </div>
-    </fieldset>
-    <fieldset className="portal-options field">
-      <legend>{t('guide.relatedLabel')}</legend>
-      <input type="hidden" name="related" value="" />
-      <div className="growth-policy-checks">
-        {Object.keys(guideFeatures).filter(other => other !== feature).map(other => <label key={other} className="growth-check">
-          <input type="checkbox" name="related" value={other} defaultChecked={guide.relatedFeatures.includes(other)} />
-          {t(featureLabels[other])}
-        </label>)}
-      </div>
-    </fieldset>
+    <SelectField label={t('guide.iconLabel')} name="icon" defaultValue={guide.icon}>
+      {guideIcons.map(name => <option key={name} value={name}>{name}</option>)}
+    </SelectField>
     <div className="form-actions">
       <Action tone="primary" type="submit">{t('guide.save')}</Action>
       <Action type="button" data-guide-edit>{t('common.cancel')}</Action>
@@ -70,40 +78,13 @@ function GuideEditor({ guide, feature, returnTo }) {
   </form>
 }
 
-export function FeatureGuide({ feature, inlineIcon = true }) {
+export function FeatureGuide({ feature }) {
   const { t } = useI18n()
-  const { canEditGuides, returnTo } = useContext(InlineActions)
-  const { guide, level } = useGuide(feature)
-  if (!guide || (guide.empty && !canEditGuides)) return null
-  const hasBody = Boolean(guide.document)
-  const heading = guide.heading || t('guide.emptyAdmin')
-  return <FeedCard
-    wrapperClass="feature-guide"
-    wrapperProps={{ id: `guide-${feature}`, 'data-feature-guide': feature, 'data-guide-level': level, role: 'region', 'aria-label': heading }}
-    cardClass="feature-guide-card"
-    primaryMark={<span className="feed-card-wiki-mark" aria-hidden="true"><Icon name={guide.icon} size={20} /></span>}
-    primaryTitle={<strong>{heading}</strong>}
-    headerRight={<>
-      {canEditGuides && <Action type="button" size="small" icon="edit" data-guide-edit>{guide.empty ? t('guide.write') : t('guide.edit')}</Action>}
-      {hasBody && <>
-        <Action type="button" size="small" icon="chevronDown" data-guide-show="summary" data-guide-set="open">{t('guide.readMore')}</Action>
-        <Action type="button" size="small" icon="chevronUp" data-guide-show="open" data-guide-set="summary">{t('guide.showLess')}</Action>
-      </>}
-      <Action type="button" size="small" icon="close" data-guide-set="icon" aria-label={t('guide.hide')} title={t('guide.hide')} />
-    </>}
-    body={<>
-      {guide.summary && <p>{guide.summary}</p>}
-      {hasBody && <div data-guide-show="open">
-        <RichDocument document={guide.document} parts={guide.parts} links={guide.links} />
-        {guide.related.length > 0 && <p className="muted">
-          <strong>{t('guide.relatedHeading')}</strong>{' '}
-          {guide.related.map((other, index) => <React.Fragment key={other.feature}>
-            {index > 0 && ' · '}<a href={other.href}>{other.heading}</a>
-          </React.Fragment>)}
-        </p>}
-      </div>}
-      {canEditGuides && <GuideEditor guide={guide} feature={feature} returnTo={returnTo} />}
-    </>}
-    afterCard={inlineIcon ? <GuideIcon feature={feature} /> : null}
-  />
+  const { canEditGuides, returnTo, guide, guideStates } = useContext(InlineActions)
+  if (!guide || guide.feature !== feature || (guide.empty && !canEditGuides)) return null
+  return <GuideBanner feature={feature} level={guideStates?.get(feature) ?? 'line'} icon={guide.icon}
+    heading={guide.heading || t('guide.emptyAdmin')} summary={guide.summary} steps={guide.steps}
+    body={guide.document ? <RichDocument document={guide.document} parts={guide.parts} links={guide.links} /> : null}
+    editControl={canEditGuides ? <Action type="button" size="small" icon="edit" data-guide-edit>{guide.empty ? t('guide.write') : t('guide.edit')}</Action> : null}
+    editor={canEditGuides ? <GuideEditor guide={guide} feature={feature} returnTo={returnTo} /> : null} />
 }

@@ -24,7 +24,7 @@ import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
 import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
-import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -3030,9 +3030,9 @@ export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
   const directoryPath = selected => selected === 'all' ? '/portals' : `/portals?view=${selected}`
   const next = new URLSearchParams({ ...(view !== 'all' && { view }), after: portals.after })
   return <section className="container ui-page-frame">
-    <PageHeading title={t('portals.title')} titleSuffix={<GuideIcon feature="portals" />} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
+    <PageHeading title={t('portals.title')} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
       : !actor && <Action href="/portals/new">{t('portals.signInToCreate')}</Action>} />
-    <FeatureGuide feature="portals" inlineIcon={false} />
+    <FeatureGuide feature="portals" />
     <DirectoryToolbar>
       <Tabs panel scrollable aria-label="Portal filters">
         {Object.entries(names).map(([key, label]) => <a key={key} href={directoryPath(key)} aria-current={key === view ? 'page' : undefined}>

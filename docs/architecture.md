@@ -206,3 +206,7 @@ A wiki article can carry a separately written **quick preview**: a short rich-te
 ## Counts and fork relationships
 
 Every count beside a label (tabs, buttons, panel headings, rail links, directory rows) uses the shared `Count` pill from `src/ui.jsx` (`.ui-count` in `public/ui.css`). Do not put counts in parentheses or add per-feature count styles. Locale strings carry the label only. A forked article shows a banner naming the original, the revision it was forked at, whether the original has changed since, and a one-line explanation of what a fork is. An article that has been forked shows the forks beside a link to all of them. The Subject card shows article and portal counts with labels and is hidden when the subject has only one article (curators still see it).
+
+### Guide banner (three levels, in place)
+
+Every feature page and the Quests page use the shared `GuideBanner` (`src/feature-guide.jsx`, styles `.ui-guide*` in `public/ui.css`). The banner is one line (icon, "What is X?" and one sentence), opens to up to three steps (icon, title, sentence), and "Read more" shows the full rich text below the steps. Nothing links the reader away; links belong in the text the admin writes. The level is remembered in the `iveki_guides` cookie (`portals:s,wiki:f`). Steps are stored per language in `feature_guide_translations.steps` (migration 095) and fall back to English as a set. Editors with `guides.edit` edit the banner in place.

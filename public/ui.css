@@ -243,7 +243,6 @@ select { padding-inline-end: 27px; }
 .ui-page-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; margin-bottom: 1rem; }
 .ui-page-title { display: flex; align-items: center; gap: 1rem; min-width: 0; }
 .ui-page-title > div { min-width: 0; }
-.ui-page-title-row { display: flex; align-items: center; gap: .6rem; }
 .ui-page-title h1 { font-size: clamp(1.375rem, 3.5vw, 1.625rem); line-height: 1.24; font-weight: 780; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .ui-page-title p, .ui-page-meta { margin-top: .3rem; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .ui-page-meta { font-size: .8rem; }
@@ -4092,12 +4091,43 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 @keyframes rabbit-slide-left { from { opacity: 0; transform: translateX(-2rem); } }
 @media (prefers-reduced-motion: reduce) { .post-with-replies[data-slide-from] { animation: none; } }
 
-/* Feature guides: the shared feed card with three levels (open, summary, icon). */
-.feature-guide { margin-bottom: 1rem; }
-.feature-guide [hidden] { display: none !important; }
-.feature-guide[data-guide-level="icon"] > .feed-card { display: none; }
-.feature-guide:not([data-guide-level="summary"]) [data-guide-show="summary"] { display: none; }
-.feature-guide:not([data-guide-level="open"]) [data-guide-show="open"] { display: none; }
-.feature-guide[data-guide-editing] [data-guide-show] { display: none; }
-.feature-guide-icon[hidden] { display: none; }
-.feature-guide[data-guide-level]:not([data-guide-level="icon"]) > .feature-guide-icon { display: none; }
+/* The guide banner: one line, then the steps, then the full text, all in place. */
+.ui-guide { margin-bottom: 1rem; }
+.ui-guide-details {
+  border: 1px solid var(--line);
+  border-radius: var(--ui-panel-radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ui-guide-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .55rem .95rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: .86rem;
+}
+.ui-guide-details > summary::-webkit-details-marker { display: none; }
+.ui-guide-details > summary:hover { background: var(--ui-surface-hover); }
+.ui-guide-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; min-width: 0; }
+.ui-guide-summary .ui-icon { color: var(--ui-accent); flex: none; }
+.ui-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .85rem;
+  padding: .8rem .95rem .9rem;
+  border-top: 1px solid var(--line);
+  background: var(--ui-surface-inset);
+}
+.ui-guide-step { display: flex; align-items: flex-start; gap: .55rem; }
+.ui-guide-step .ui-icon { color: var(--ui-accent); flex: none; margin-top: .12rem; }
+.ui-guide-step strong { display: block; font-size: .86rem; color: var(--ink); }
+.ui-guide-step p { margin: .15rem 0 0; font-size: .8rem; line-height: 1.4; }
+.ui-guide-more { padding: .55rem .95rem; border-top: 1px solid var(--line); }
+.ui-guide-full, .ui-guide-editor { padding: .8rem .95rem .9rem; border-top: 1px solid var(--line); }
+.ui-guide [hidden] { display: none !important; }
+.ui-guide:not([data-guide-level="steps"]) [data-guide-show="steps"] { display: none; }
+.ui-guide:not([data-guide-level="full"]) [data-guide-show="full"] { display: none; }
+@media (max-width: 720px) { .ui-guide-steps { grid-template-columns: minmax(0, 1fr); gap: .6rem; } }

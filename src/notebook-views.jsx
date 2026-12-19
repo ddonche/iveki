@@ -9,7 +9,7 @@ import {
   Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, Count,
   DirectoryLayoutToggle, DirectoryToolbar, EditorActions, EntityCard, NavLink, PageHeading, Panel, SearchForm, SelectField, Tabs,
 } from './ui.jsx'
-import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 import {
   Avatar, Composer, DiscussionBody, Field, ForumTopicCard,
   Post, PortalColorField, WikiPublicationCard,
@@ -192,7 +192,6 @@ export function NotebooksDirectoryPage({
     ]} />}
 
     <PageHeading
-      titleSuffix={<GuideIcon feature="notebooks" />}
       title={isProfile ? t('notebooks.profileHeading', { name: profile.display_name }) : t('notebooks.title')}
       description={isProfile ? t('notebooks.profileSubtitle') : undefined}
       actions={<div className="wiki-actions">
@@ -202,7 +201,7 @@ export function NotebooksDirectoryPage({
         )}
       </div>}
     />
-    <FeatureGuide feature="notebooks" inlineIcon={false} />
+    <FeatureGuide feature="notebooks" />
 
     {notice && <Panel className="ui-panel-inset notebook-notice" role="status">{notice}</Panel>}
 

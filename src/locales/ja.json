@@ -1698,8 +1698,6 @@
   "composer.placeholder.rabbit": "知っていましたか？",
   "guide.readMore": "続きを読む",
   "guide.showLess": "閉じる",
-  "guide.hide": "このガイドを隠す",
-  "guide.show": "ガイドを表示: {heading}",
   "guide.edit": "編集",
   "guide.write": "ガイドを書く",
   "guide.save": "ガイドを保存",
@@ -1708,8 +1706,6 @@
   "guide.bodyLabel": "初めての人が知っておくべきこと",
   "guide.bodyPlaceholder": "やさしい言葉で説明してください。",
   "guide.iconLabel": "アイコン",
-  "guide.relatedLabel": "関連ガイド",
-  "guide.relatedHeading": "関連",
   "guide.editingLanguage": "{language}版を編集しています。空欄のままにすると英語の文章が表示されます。",
   "guide.emptyAdmin": "このページのガイドはまだありません。",
   "wiki.previewLabel": "クイックプレビュー",
@@ -1722,5 +1718,9 @@
   "wiki.forkExplain": "フォークは独立したコピーです。ここでの編集は元の記事に影響しません。",
   "wiki.viewOriginal": "元の記事を見る",
   "wiki.seeAllForks": "すべてのフォークを見る",
-  "wiki.subjectArticles": "記事"
+  "wiki.subjectArticles": "記事",
+  "guide.stepLegend": "ステップ {n}",
+  "guide.stepIconLabel": "アイコン",
+  "guide.stepTitleLabel": "タイトル",
+  "guide.stepTextLabel": "テキスト"
 }

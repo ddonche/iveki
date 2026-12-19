@@ -985,44 +985,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-contrib-subtitle { font-size: .84rem; font-weight: 500; }
 .wiki-contrib-top-links { display: flex; flex-wrap: wrap; gap: .4rem; }
 
-.wiki-contrib-guide {
-  border: 1px solid var(--line);
-  border-radius: var(--ui-panel-radius);
-  background: var(--surface);
-  overflow: hidden;
-}
-.wiki-contrib-guide > summary {
-  padding: .55rem .95rem;
-  cursor: pointer;
-  list-style: none;
-  font-size: .86rem;
-}
-.wiki-contrib-guide > summary::-webkit-details-marker { display: none; }
-.wiki-contrib-guide > summary:hover { background: var(--ui-surface-hover); }
-.wiki-contrib-guide-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .35rem .5rem;
-}
-.wiki-contrib-guide-summary .ui-icon { color: var(--ui-accent); flex: none; }
-.wiki-contrib-guide-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .85rem;
-  padding: .8rem .95rem .9rem;
-  border-top: 1px solid var(--line);
-  background: var(--ui-surface-inset);
-}
-.wiki-contrib-guide-step {
-  display: flex;
-  align-items: flex-start;
-  gap: .55rem;
-}
-.wiki-contrib-guide-step .ui-icon { color: var(--ui-accent); flex: none; margin-top: .12rem; }
-.wiki-contrib-guide-step strong { display: block; font-size: .86rem; color: var(--ink); }
-.wiki-contrib-guide-step p { margin: .15rem 0 0; font-size: .8rem; line-height: 1.4; }
-
 .wiki-contrib-help-anchor {
   position: relative;
   display: inline-flex;
@@ -1606,7 +1568,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
   }
 }
 @media (max-width: 859px) {
-  .wiki-contrib-guide-steps { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
   .wiki-contrib-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;

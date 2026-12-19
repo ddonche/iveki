@@ -9,7 +9,7 @@ import { customPortalAccent, portalAccents } from './portals.js'
 import { portalPath, profilePath, socialPlayerUrl, youtubeVideo } from './links.js'
 import { courseLessonPath, courseLevels, coursePath, coursePricing, requiredQuizScore } from './courses.js'
 import { contentLanguages } from './i18n.js'
-import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 
 const countFmt = new Intl.NumberFormat('en-US')
 const priceFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
@@ -235,10 +235,9 @@ export function CoursesDirectoryPage({ actor, courses = [], view = 'all', q = ''
   return <div className="container ui-page-frame">
     <PageHeading
       title={t('courses.title')}
-      titleSuffix={<GuideIcon feature="courses" />}
       actions={actor ? <Action tone="primary" href="/courses/new" icon="plus">{t('courses.createCourse')}</Action> : null}
     />
-    <FeatureGuide feature="courses" inlineIcon={false} />
+    <FeatureGuide feature="courses" />
 
     <SearchForm
       action="/courses"
