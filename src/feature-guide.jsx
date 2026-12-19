@@ -41,17 +41,23 @@ export function GuideBanner({ feature, level = 'line', icon = 'info', heading, s
   </section>
 }
 
-// Every icon is shown, so nobody has to guess what a name looks like.
+// One button shows the current icon; it opens the full set in the site's menu panel.
 function IconChoices({ legend, name, value }) {
-  return <fieldset className="portal-options field">
-    <legend>{legend}</legend>
-    <div className="growth-policy-checks">
-      {guideIcons.map(icon => <label key={icon} className="growth-check" title={icon}>
-        <input type="radio" name={name} value={icon} defaultChecked={icon === value} />
-        <Icon name={icon} size={18} /><span className="visually-hidden">{icon}</span>
-      </label>)}
-    </div>
-  </fieldset>
+  return <div className="field ui-icon-picker-field">
+    <span>{legend}</span>
+    <details className="header-menu ui-icon-picker" data-icon-picker>
+      <summary className="button ui-icon-picker-button" aria-label={legend}>
+        <span data-icon-current><Icon name={value} size={20} /></span>
+        <Icon name="chevronDown" size={14} />
+      </summary>
+      <div className="header-menu-panel ui-icon-picker-panel">
+        {guideIcons.map(icon => <label key={icon} className="ui-icon-picker-choice" title={icon}>
+          <input className="visually-hidden" type="radio" name={name} value={icon} defaultChecked={icon === value} />
+          <Icon name={icon} size={20} /><span className="visually-hidden">{icon}</span>
+        </label>)}
+      </div>
+    </details>
+  </div>
 }
 
 function GuideEditor({ guide, feature, returnTo }) {

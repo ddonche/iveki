@@ -754,9 +754,14 @@ a.badge-tally:hover { color: var(--ui-accent); }
   cursor: pointer;
 }
 .growth-check input { flex: none; margin-top: .25rem; }
-.ui-guide-editor .growth-policy-checks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
-.ui-guide-editor .growth-check { align-items: center; }
-.ui-guide-editor .growth-check input { margin-top: 0; }
+.ui-icon-picker-field { display: grid; gap: .35rem; justify-items: start; }
+.ui-icon-picker-button { gap: .4rem; cursor: pointer; list-style: none; }
+.ui-icon-picker-button::-webkit-details-marker { display: none; }
+.ui-icon-picker .ui-icon-picker-panel { inset-inline: 0 auto; width: min(21rem, calc(100vw - 3rem)); display: grid; grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr)); gap: .25rem; }
+.ui-icon-picker-choice { display: grid; place-items: center; height: 2.5rem; border-radius: var(--radius); cursor: pointer; color: var(--ink); }
+.ui-icon-picker-choice:hover { background: var(--ui-accent-soft); }
+.ui-icon-picker-choice:has(input:checked) { background: var(--ui-accent-soft); outline: 2px solid var(--ui-focus); }
+.ui-icon-picker-choice:has(input:focus-visible) { outline: 2px solid var(--ui-focus); }
 
 .header-menu-list .ui-action.locale-menu-item {
   display: flex;

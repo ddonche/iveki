@@ -61,3 +61,11 @@ document.addEventListener('click', event => {
     editor.querySelector('input[name=heading]')?.focus()
   } else editor.reset()
 })
+
+// Choosing an icon shows it on the picker's button and closes the panel.
+document.addEventListener('change', event => {
+  const picker = event.target.closest?.('[data-icon-picker]')
+  if (!picker || event.target.type !== 'radio') return
+  picker.querySelector('[data-icon-current]').innerHTML = event.target.closest('label').querySelector('svg').outerHTML
+  picker.open = false
+})
