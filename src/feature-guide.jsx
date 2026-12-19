@@ -4,7 +4,7 @@ import { forumDocumentText, documentLimits } from './forum-document.js'
 import { localeMeta } from './i18n.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
-import { Action, Panel, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, FeedCard, TextAreaField, TextInputField } from './ui.jsx'
 import { ForumEditor, InlineActions, RichDocument } from './views.jsx'
 
 const featureLabels = {
@@ -34,7 +34,7 @@ function GuideEditor({ guide, feature, returnTo }) {
   const id = useId()
   const language = localeMeta(guide.locale)
   const draftText = guide.draft.document ? forumDocumentText(guide.draft.document) : ''
-  return <form method="post" action={`/guides/${feature}`} className="feature-guide-editor" data-guide-editor hidden>
+  return <form method="post" action={`/guides/${feature}`} className="ui-form-stack" data-guide-editor hidden>
     <input type="hidden" name="locale" value={guide.locale} />
     <input type="hidden" name="returnTo" value={returnTo ?? '/'} />
     <p className="field-message">{t('guide.editingLanguage', { language: language.englishName })}</p>
@@ -77,25 +77,23 @@ export function FeatureGuide({ feature, inlineIcon = true }) {
   if (!guide || (guide.empty && !canEditGuides)) return null
   const hasBody = Boolean(guide.document)
   const heading = guide.heading || t('guide.emptyAdmin')
-  return <section className="feature-guide" id={`guide-${feature}`} data-feature-guide={feature} data-guide-level={level} aria-label={heading}>
-    {inlineIcon && <GuideIcon feature={feature} />}
-    <Panel className="ui-panel-inset feature-guide-card">
-      <header className="feature-guide-head">
-        <span className="feature-guide-mark" aria-hidden="true"><Icon name={guide.icon} size={20} /></span>
-        <div className="feature-guide-title">
-          <h2>{heading}</h2>
-          {guide.summary && <p>{guide.summary}</p>}
-        </div>
-        <div className="feature-guide-tools">
-          {canEditGuides && <Action type="button" size="small" icon="edit" data-guide-edit>{guide.empty ? t('guide.write') : t('guide.edit')}</Action>}
-          {hasBody && <>
-            <Action type="button" size="small" icon="chevronDown" data-guide-show="summary" data-guide-set="open">{t('guide.readMore')}</Action>
-            <Action type="button" size="small" icon="chevronUp" data-guide-show="open" data-guide-set="summary">{t('guide.showLess')}</Action>
-          </>}
-          <Action type="button" size="small" icon="close" data-guide-set="icon" aria-label={t('guide.hide')} title={t('guide.hide')} />
-        </div>
-      </header>
-      {hasBody && <div className="feature-guide-more" data-guide-show="open">
+  return <FeedCard
+    wrapperClass="feature-guide"
+    wrapperProps={{ id: `guide-${feature}`, 'data-feature-guide': feature, 'data-guide-level': level, role: 'region', 'aria-label': heading }}
+    cardClass="feature-guide-card"
+    primaryMark={<span className="feed-card-wiki-mark" aria-hidden="true"><Icon name={guide.icon} size={20} /></span>}
+    primaryTitle={<strong>{heading}</strong>}
+    headerRight={<>
+      {canEditGuides && <Action type="button" size="small" icon="edit" data-guide-edit>{guide.empty ? t('guide.write') : t('guide.edit')}</Action>}
+      {hasBody && <>
+        <Action type="button" size="small" icon="chevronDown" data-guide-show="summary" data-guide-set="open">{t('guide.readMore')}</Action>
+        <Action type="button" size="small" icon="chevronUp" data-guide-show="open" data-guide-set="summary">{t('guide.showLess')}</Action>
+      </>}
+      <Action type="button" size="small" icon="close" data-guide-set="icon" aria-label={t('guide.hide')} title={t('guide.hide')} />
+    </>}
+    body={<>
+      {guide.summary && <p>{guide.summary}</p>}
+      {hasBody && <div data-guide-show="open">
         <RichDocument document={guide.document} />
         {guide.related.length > 0 && <p className="muted">
           <strong>{t('guide.relatedHeading')}</strong>{' '}
@@ -105,6 +103,7 @@ export function FeatureGuide({ feature, inlineIcon = true }) {
         </p>}
       </div>}
       {canEditGuides && <GuideEditor guide={guide} feature={feature} returnTo={returnTo} />}
-    </Panel>
-  </section>
+    </>}
+    afterCard={inlineIcon ? <GuideIcon feature={feature} /> : null}
+  />
 }

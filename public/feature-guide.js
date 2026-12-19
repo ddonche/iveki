@@ -38,7 +38,11 @@ document.addEventListener('click', event => {
     setLevel(feature, level)
     const guide = document.querySelector(`[data-feature-guide="${CSS.escape(feature)}"]`)
     if (level === 'icon') document.querySelector(`[data-guide-icon="${CSS.escape(feature)}"]`)?.focus()
-    else guide?.querySelector('h2')?.setAttribute('tabindex', '-1'), guide?.querySelector('h2')?.focus({ preventScroll: true })
+    else {
+      const title = guide?.querySelector('.feed-card-title-row strong')
+      title?.setAttribute('tabindex', '-1')
+      title?.focus({ preventScroll: true })
+    }
     return
   }
   const edit = event.target.closest('[data-guide-edit]')
