@@ -1695,5 +1695,21 @@
   "flags.memberNoteBadge": "Signalement de membre",
   "flags.classAccuracyRabbitNote": "Sans pénalité. Votre note s’affiche sur le fait",
   "composer.mode.rabbit": "Terrier de lapin",
-  "composer.placeholder.rabbit": "Saviez-vous que…"
+  "composer.placeholder.rabbit": "Saviez-vous que…",
+  "guide.readMore": "Lire la suite",
+  "guide.showLess": "Afficher moins",
+  "guide.hide": "Masquer ce guide",
+  "guide.show": "Afficher le guide : {heading}",
+  "guide.edit": "Modifier",
+  "guide.write": "Écrire le guide",
+  "guide.save": "Enregistrer le guide",
+  "guide.headingLabel": "Titre",
+  "guide.summaryLabel": "Une phrase",
+  "guide.bodyLabel": "Tout ce qu’un nouveau venu doit savoir",
+  "guide.bodyPlaceholder": "Expliquez-le avec des mots simples.",
+  "guide.iconLabel": "Icône",
+  "guide.relatedLabel": "Guides associés",
+  "guide.relatedHeading": "Voir aussi",
+  "guide.editingLanguage": "Vous modifiez la version en {language}. Ce que vous laissez vide s’affiche en anglais.",
+  "guide.emptyAdmin": "Aucun guide n’a encore été écrit pour cette page."
 }

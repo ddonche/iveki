@@ -1695,5 +1695,21 @@
   "flags.memberNoteBadge": "Sinalização de membro",
   "flags.classAccuracyRabbitNote": "Sem penalidade. Sua nota aparece no fato",
   "composer.mode.rabbit": "Toca do coelho",
-  "composer.placeholder.rabbit": "Você sabia que…"
+  "composer.placeholder.rabbit": "Você sabia que…",
+  "guide.readMore": "Ler mais",
+  "guide.showLess": "Mostrar menos",
+  "guide.hide": "Ocultar este guia",
+  "guide.show": "Mostrar o guia: {heading}",
+  "guide.edit": "Editar",
+  "guide.write": "Escrever o guia",
+  "guide.save": "Salvar guia",
+  "guide.headingLabel": "Título",
+  "guide.summaryLabel": "Uma frase",
+  "guide.bodyLabel": "Tudo o que um iniciante precisa saber",
+  "guide.bodyPlaceholder": "Explique com palavras simples.",
+  "guide.iconLabel": "Ícone",
+  "guide.relatedLabel": "Guias relacionados",
+  "guide.relatedHeading": "Relacionado",
+  "guide.editingLanguage": "Você está editando a versão em {language}. O que ficar vazio mostra o texto em inglês.",
+  "guide.emptyAdmin": "Ainda não há um guia para esta página."
 }

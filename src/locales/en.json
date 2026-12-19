@@ -1695,5 +1695,21 @@
   "composer.mode.rabbit": "Rabbit Hole",
   "composer.placeholder.rabbit": "Did you know…",
   "rabbit.factOne": "fact",
-  "rabbit.explorerOne": "explorer"
+  "rabbit.explorerOne": "explorer",
+  "guide.readMore": "Read more",
+  "guide.showLess": "Show less",
+  "guide.hide": "Hide this guide",
+  "guide.show": "Show the guide: {heading}",
+  "guide.edit": "Edit",
+  "guide.write": "Write the guide",
+  "guide.save": "Save guide",
+  "guide.headingLabel": "Heading",
+  "guide.summaryLabel": "One sentence",
+  "guide.bodyLabel": "Everything a newcomer needs to know",
+  "guide.bodyPlaceholder": "Explain it in plain words.",
+  "guide.iconLabel": "Icon",
+  "guide.relatedLabel": "Related guides",
+  "guide.relatedHeading": "Related",
+  "guide.editingLanguage": "You are editing the {language} version. Anything you leave empty shows the English text.",
+  "guide.emptyAdmin": "No guide has been written for this page yet."
 }

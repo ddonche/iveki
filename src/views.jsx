@@ -24,6 +24,7 @@ import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
 import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
+import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -425,6 +426,7 @@ export function page(res, title, actor, content, status = 200) {
         <script type="module" src="/assets/post-media.js" />
         {res.locals.triviaStyles && <script type="module" src="/assets/trivia.js" />}
         <script type="module" src="/assets/help.js" />
+        <script src="/assets/feature-guide.js" defer />
         <script type="module" src="/assets/rabbit-extend.js" />
         <script type="module" src="/assets/post-expansion.js" />
         {actor && <script type="module" src="/assets/reply-reading.js" />}
@@ -577,6 +579,12 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
     {node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
       annotationMarker={annotationMarker} />)}
   </Tag> : null
+}
+
+export function RichDocument({ document }) {
+  return <div className="rich-document">
+    {document.content.map((node, index) => <ForumNode key={index} node={node} />)}
+  </div>
 }
 
 export function EnlargeableImage({ href, alt, ...props }) {
@@ -1792,7 +1800,7 @@ export function ForumEditor({ field = 'body', optional, recording = true, id, la
       <div className="forum-editor-toolbar" data-editor-tools role="group" aria-label="Formatting">
         {forumToolbar.map(([command, name]) => <ForumTool key={command} command={command} label={name} />)}
         {!replyFooter && <>
-          <ForumTool command="image" label={t('editor.uploadImage')} />
+          {limits.images > 0 && <ForumTool command="image" label={t('editor.uploadImage')} />}
           {canRecord && <RecordingTools />}
           <EmojiButton />
           {limits.wikiImages && <ForumTool command="editImage" label={t('editor.editImage')} />}
@@ -2187,6 +2195,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
     </Panel>}>
       <section aria-labelledby="feed-title" className="feed">
         <h1 className="visually-hidden" id="feed-title">{title}</h1>
+        <FeatureGuide feature="home" />
         <Panel className="home-feed-filters">
           <Tabs aria-label="Feed filters">
             <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.recommended')}</a>
@@ -3021,8 +3030,9 @@ export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
   const directoryPath = selected => selected === 'all' ? '/portals' : `/portals?view=${selected}`
   const next = new URLSearchParams({ ...(view !== 'all' && { view }), after: portals.after })
   return <section className="container portal-directory-page">
-    <PageHeading title={t('portals.title')} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
+    <PageHeading title={t('portals.title')} titleAside={<GuideIcon feature="portals" />} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
       : !actor && <Action href="/portals/new">{t('portals.signInToCreate')}</Action>} />
+    <FeatureGuide feature="portals" inlineIcon={false} />
     <DirectoryToolbar>
       <Tabs panel scrollable aria-label="Portal filters">
         {Object.entries(names).map(([key, label]) => <a key={key} href={directoryPath(key)} aria-current={key === view ? 'page' : undefined}>

@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
+import { register } from '../src/accounts.js'
+import { guideFeatureForPath, guideStates, loadGuide, saveGuide } from '../src/feature-guides.js'
+import { migrate } from '../src/migrations.js'
+
+async function setup(t) {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) {
+      const result = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1)
+      return { ...result, rowCount: result.affectedRows || result.rows.length }
+    },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const member = async name => ({ id: await register(db, { username: name, displayName: name, password: 'local test passphrase' }) })
+  return { db, member }
+}
+
+const doc = text => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+
+test('Feature guides: editing needs the guides.edit permission and every change is recorded', async t => {
+  const { db, member } = await setup(t)
+  const admin = { ...(await member('admin')), isSiteAdmin: true }
+  const bob = await member('bob')
+
+  assert.equal((await loadGuide(db, 'portals', 'en')).empty, true)
+  await assert.rejects(saveGuide(db, bob, 'portals', 'en', { heading: 'What is a portal?', summary: 'A club.' }), error => error.status === 403)
+  assert.equal((await loadGuide(db, 'portals', 'en')).empty, true)
+
+  await saveGuide(db, admin, 'portals', 'en', { heading: 'What is a portal?', summary: 'A portal is a club for one topic.', richBody: doc('Join one to read and post.'), icon: 'compass', related: ['wiki', 'portals', 'nope'] })
+  const english = await loadGuide(db, 'portals', 'en')
+  assert.equal(english.empty, false)
+  assert.equal(english.heading, 'What is a portal?')
+  assert.equal(english.icon, 'compass')
+  assert.deepEqual(english.relatedFeatures, ['wiki'])
+  assert.equal(english.document.content[0].content[0].text, 'Join one to read and post.')
+
+  // Other languages fall back to English until they have their own text.
+  const spanishFallback = await loadGuide(db, 'portals', 'es')
+  assert.equal(spanishFallback.heading, 'What is a portal?')
+  assert.equal(spanishFallback.draft.heading, '')
+  await saveGuide(db, admin, 'portals', 'es', { heading: '¿Qué es un portal?', summary: 'Un club.' })
+  const spanish = await loadGuide(db, 'portals', 'es')
+  assert.equal(spanish.heading, '¿Qué es un portal?')
+  assert.equal(spanish.document.content[0].content[0].text, 'Join one to read and post.')
+
+  // Related guides only list features that have a written heading.
+  assert.deepEqual((await loadGuide(db, 'portals', 'en')).related, [])
+  await saveGuide(db, admin, 'wiki', 'en', { heading: 'What is the wiki?', summary: 'Shared articles.' })
+  assert.deepEqual((await loadGuide(db, 'portals', 'en')).related.map(item => item.heading), ['What is the wiki?'])
+
+  const { rows } = await db.query('SELECT feature, locale, account_id FROM iveki.feature_guide_edits ORDER BY id')
+  assert.deepEqual(rows.map(row => `${row.feature}:${row.locale}`), ['portals:en', 'portals:es', 'wiki:en'])
+  assert.ok(rows.every(row => row.account_id === admin.id))
+})
+
+test('Feature guides: input is validated', async t => {
+  const { db, member } = await setup(t)
+  const admin = { ...(await member('admin')), isSiteAdmin: true }
+  await assert.rejects(saveGuide(db, admin, 'nowhere', 'en', { heading: 'x' }), error => error.status === 404)
+  await assert.rejects(saveGuide(db, admin, 'portals', 'xx', { heading: 'x' }), error => error.status === 400)
+  await assert.rejects(saveGuide(db, admin, 'portals', 'en', { heading: 'x'.repeat(81) }), error => error.field === 'heading')
+  await assert.rejects(saveGuide(db, admin, 'portals', 'en', { summary: 'A sentence with no heading.' }), error => error.field === 'heading')
+  // Guides carry no images or script-like markup.
+  await assert.rejects(saveGuide(db, admin, 'portals', 'en', { heading: 'x', richBody: JSON.stringify({ type: 'doc', content: [{ type: 'image', attrs: { src: '/forum-images/6f1c1e2e-8f6a-4a43-9a0e-2d6b0d2e8b11' } }] }) }), error => error.field === 'body')
+  // The plain text box works without the editor script.
+  await saveGuide(db, admin, 'portals', 'en', { heading: 'x', body: 'First paragraph.\n\nSecond paragraph.' })
+  assert.equal((await loadGuide(db, 'portals', 'en')).document.content.length, 2)
+})
+
+test('Feature guides: pages and the remembered level', () => {
+  assert.equal(guideFeatureForPath('/portals'), 'portals')
+  assert.equal(guideFeatureForPath('/'), 'home')
+  assert.equal(guideFeatureForPath('/portals/new'), null)
+  const states = guideStates('portals:i,wiki:o,bogus:i,trivia:x')
+  assert.equal(states.get('portals'), 'icon')
+  assert.equal(states.get('wiki'), 'open')
+  assert.equal(states.size, 2)
+})

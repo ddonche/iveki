@@ -13,6 +13,7 @@ import { formatMarks } from './economy.js'
 import { articleCitations, citationDraft, emptyCitations } from './wiki-citations.js'
 import { defaultSidebarMenuExample, formatSidebarMenuChoice, sidebarMenuLimits, sidebarMenuPlacements } from './wiki-menus.js'
 import { articlePatternLimit, infoboxLimits, listFields, patternPlacement } from './wiki-patterns.js'
+import { FeatureGuide, GuideIcon } from './feature-guide.jsx'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 const count = new Intl.NumberFormat('en')
@@ -882,6 +883,7 @@ export function ArticleDirectory({
         </div>
       </section>
       <div className="container wiki-layout wiki-home-body">
+        <FeatureGuide feature="wiki" />
         {!query && <CategoryBrowser base={base} categories={rootCategories} label={t('wiki.browseBySubject')}
           counts={categoryCounts} icons open />}
         <PageColumns aside={rail}>

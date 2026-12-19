@@ -1695,5 +1695,21 @@
   "flags.memberNoteBadge": "Mitgliedsmeldung",
   "flags.classAccuracyRabbitNote": "Keine Strafe. Deine Notiz wird am Fakt angezeigt",
   "composer.mode.rabbit": "Kaninchenbau",
-  "composer.placeholder.rabbit": "Wusstest du, dass …"
+  "composer.placeholder.rabbit": "Wusstest du, dass …",
+  "guide.readMore": "Mehr lesen",
+  "guide.showLess": "Weniger anzeigen",
+  "guide.hide": "Diese Anleitung ausblenden",
+  "guide.show": "Anleitung anzeigen: {heading}",
+  "guide.edit": "Bearbeiten",
+  "guide.write": "Anleitung schreiben",
+  "guide.save": "Anleitung speichern",
+  "guide.headingLabel": "Überschrift",
+  "guide.summaryLabel": "Ein Satz",
+  "guide.bodyLabel": "Alles, was Neue wissen müssen",
+  "guide.bodyPlaceholder": "Erkläre es in einfachen Worten.",
+  "guide.iconLabel": "Symbol",
+  "guide.relatedLabel": "Verwandte Anleitungen",
+  "guide.relatedHeading": "Verwandt",
+  "guide.editingLanguage": "Du bearbeitest die Version auf {language}. Was du leer lässt, erscheint auf Englisch.",
+  "guide.emptyAdmin": "Für diese Seite wurde noch keine Anleitung geschrieben."
 }

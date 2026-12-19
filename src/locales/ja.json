@@ -1695,5 +1695,21 @@
   "flags.memberNoteBadge": "メンバーの指摘",
   "flags.classAccuracyRabbitNote": "ペナルティはありません。あなたのメモは豆知識に表示されます",
   "composer.mode.rabbit": "ウサギの穴",
-  "composer.placeholder.rabbit": "知っていましたか？"
+  "composer.placeholder.rabbit": "知っていましたか？",
+  "guide.readMore": "続きを読む",
+  "guide.showLess": "閉じる",
+  "guide.hide": "このガイドを隠す",
+  "guide.show": "ガイドを表示: {heading}",
+  "guide.edit": "編集",
+  "guide.write": "ガイドを書く",
+  "guide.save": "ガイドを保存",
+  "guide.headingLabel": "見出し",
+  "guide.summaryLabel": "ひと言で",
+  "guide.bodyLabel": "初めての人が知っておくべきこと",
+  "guide.bodyPlaceholder": "やさしい言葉で説明してください。",
+  "guide.iconLabel": "アイコン",
+  "guide.relatedLabel": "関連ガイド",
+  "guide.relatedHeading": "関連",
+  "guide.editingLanguage": "{language}版を編集しています。空欄のままにすると英語の文章が表示されます。",
+  "guide.emptyAdmin": "このページのガイドはまだありません。"
 }

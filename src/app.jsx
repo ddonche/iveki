@@ -48,6 +48,7 @@ import { registerGrowthRoutes } from './growth-routes.jsx'
 import { ensureDefaultBookmarksNotebook, listNotebooks, notebookCountsForTargets, notebookPath } from './notebooks.js'
 import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
+import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
 import { RabbitFactPage, RabbitMap, RabbitNext, RabbitTree } from './rabbit-views.jsx'
@@ -173,6 +174,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   app.use(['/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/trivia/seed', express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/courses', express.urlencoded({ extended: false, limit: '600kb' }))
+  app.use('/guides', express.urlencoded({ extended: false, limit: '224kb' }))
   app.use(express.urlencoded({ extended: false, limit: '48kb' }))
   app.use(async (req, res, next) => {
     req.sessionToken = cookie(req, sessionName)
@@ -194,7 +196,20 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.locals.flagDialogOptions = flagOptions
       res.locals.moderationQueueCount = modQueueCount
     }
+    const guideFeature = req.method === 'GET' ? guideFeatureForPath(req.path) : null
+    if (guideFeature) {
+      res.locals.guide = await loadGuide(db, guideFeature, res.locals.locale)
+      res.locals.guideStates = guideStates(cookie(req, guideCookie))
+      res.locals.canEditGuides = Boolean(actor) && await can(db, actor, 'guides.edit')
+      if (res.locals.canEditGuides) res.locals.forumEditor = true
+    }
     next()
+  })
+
+  app.post('/guides/:feature', member, async (req, res) => {
+    await saveGuide(db, res.locals.actor, req.params.feature, req.body?.locale, req.body)
+    const back = inputText(req.body?.returnTo)
+    return res.redirect(303, /^\/(?!\/)/.test(back) && !/[\r\n\\]/.test(back) ? back : guideFeatures[req.params.feature]?.path ?? '/')
   })
 
   function member(req, res, next) {

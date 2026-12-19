@@ -1695,5 +1695,21 @@
   "flags.memberNoteBadge": "Medlemsflagga",
   "flags.classAccuracyRabbitNote": "Ingen påföljd. Din anteckning visas på faktumet",
   "composer.mode.rabbit": "Kaninhål",
-  "composer.placeholder.rabbit": "Visste du att…"
+  "composer.placeholder.rabbit": "Visste du att…",
+  "guide.readMore": "Läs mer",
+  "guide.showLess": "Visa mindre",
+  "guide.hide": "Dölj den här guiden",
+  "guide.show": "Visa guiden: {heading}",
+  "guide.edit": "Redigera",
+  "guide.write": "Skriv guiden",
+  "guide.save": "Spara guiden",
+  "guide.headingLabel": "Rubrik",
+  "guide.summaryLabel": "En mening",
+  "guide.bodyLabel": "Allt en nykomling behöver veta",
+  "guide.bodyPlaceholder": "Förklara med enkla ord.",
+  "guide.iconLabel": "Ikon",
+  "guide.relatedLabel": "Relaterade guider",
+  "guide.relatedHeading": "Relaterat",
+  "guide.editingLanguage": "Du redigerar versionen på {language}. Det du lämnar tomt visas på engelska.",
+  "guide.emptyAdmin": "Ingen guide har skrivits för den här sidan än."
 }
