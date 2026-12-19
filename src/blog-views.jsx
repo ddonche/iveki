@@ -133,12 +133,13 @@ export function BlogCard({ item, heading: Title = 'h2' }) {
 // A person's or a portal's posts. People see their own drafts on a second tab.
 export function BlogListPage({ owner, items, more, view = 'published', canWrite, own, newHref = blogNewPath, listHref, nextHref }) {
   const { t } = useI18n()
-  return <div className="container narrow ui-page-frame">
-    <PageHeading title={`${owner.name} · ${t('blog.title')}`}
-      actions={<>
-        <Action href={blogRssPath(owner)} icon="feed" size="small">{t('blog.rss')}</Action>
+  return <div className="container ui-page-frame">
+    <Breadcrumbs items={[{ label: owner.name, href: owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address) }, { label: t('blog.title') }]} />
+    <PageHeading title={t('blog.title')}
+      actions={<div className="wiki-actions">
+        <Action href={blogRssPath(owner)} icon="rss">{t('blog.rss')}</Action>
         {canWrite && <Action href={newHref} tone="primary" icon="plus">{t('blog.newTitle')}</Action>}
-      </>} />
+      </div>} />
     {own && <Tabs panel aria-label={t('blog.title')}>
       <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
       <a href={blogDraftsPath} aria-current={view === 'drafts' ? 'page' : undefined}>{t('blog.myDrafts')}</a>
@@ -147,7 +148,9 @@ export function BlogListPage({ owner, items, more, view = 'published', canWrite,
       <Icon name="write" size={28} />
       <p className="muted">{view === 'drafts' ? t('blog.emptyDrafts') : t('blog.empty')}</p>
       {canWrite && <Action tone="primary" size="small" href={newHref}>{t('blog.newTitle')}</Action>}
-    </Panel> : items.map(item => <BlogCard key={item.id} item={item} />)}
+    </Panel> : <div className="notebooks-following-feed">
+      {items.map(item => <BlogCard key={item.id} item={item} />)}
+    </div>}
     {more && nextHref && <p><Action href={nextHref}>{t('home.olderPosts')}</Action></p>}
   </div>
 }

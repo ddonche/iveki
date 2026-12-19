@@ -3,6 +3,7 @@ import ArrowDown from 'lucide-react/icons/arrow-down'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowUp from 'lucide-react/icons/arrow-up'
 import Bell from 'lucide-react/icons/bell'
+import Rss from 'lucide-react/icons/rss'
 import Bold from 'lucide-react/icons/bold'
 import BookMarked from 'lucide-react/icons/book-marked'
 import BookOpenText from 'lucide-react/icons/book-open-text'
@@ -124,7 +125,7 @@ function QuestionCircle({ size, className, strokeWidth = 1.8 }) {
 }
 
 const icons = {
-  search: Search, feed: House, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
+  search: Search, feed: House, rss: Rss, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
   options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck, check: Check,
   follow: UserPlus, following: UserCheck,
   join: (props) => <PortalGrid {...props} marker={Plus} />,

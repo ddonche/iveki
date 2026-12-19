@@ -59,6 +59,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const { items, more } = await listBlogPosts(db, { drafts: true, viewerId: actor.id })
     await prepareList(res, items)
     const owner = { name: actor.display_name ?? actor.username ?? 'Me', address: actor.username ?? actor.id }
+    res.locals.wikiStyles = true
     return page(res, 'My drafts', actor, <BlogListPage owner={owner} items={items} more={more} view="drafts" own canWrite
       listHref={`${profilePath(owner.address)}/blog`} />)
   })
@@ -108,6 +109,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const address = profile.username ?? profile.id
     res.locals.feeds = [{ title: `${profile.display_name} · Blog`, href: `${profilePath(address)}/blog.rss` }]
     const own = actor?.id === profile.id
+    res.locals.wikiStyles = true
     return page(res, `${profile.display_name} · Blog`, actor, <BlogListPage owner={{ name: profile.display_name, address }} items={items} more={more}
       own={own} canWrite={own && await can(db, actor, 'blog.create')} listHref={`${profilePath(address)}/blog`}
       nextHref={more ? `${profilePath(address)}/blog?before=${encodeURIComponent(new Date(items.at(-1).published_at).toISOString())}` : null} />)
@@ -141,6 +143,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     res.locals.portalSection = 'blog'
     res.locals.feeds = [{ title: `${portal.name} · Blog`, href: `${portalPath(portal.slug)}/blog.rss` }]
     const manages = Boolean(actor) && await can(db, actor, 'portal.update', { accountId: portal.owner_id })
+    res.locals.wikiStyles = true
     return page(res, `${portal.name} · Blog`, actor, <BlogListPage owner={{ name: portal.name, portal }} items={items} more={more}
       canWrite={manages} newHref={`${blogNewPath}?portal=${portal.id}`} listHref={`${portalPath(portal.slug)}/blog`}
       nextHref={more ? `${portalPath(portal.slug)}/blog?before=${encodeURIComponent(new Date(items.at(-1).published_at).toISOString())}` : null} />)
