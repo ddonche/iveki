@@ -1300,9 +1300,6 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .member-card .profile-card-about { border-block-end: 0; }
 .member-card .profile-card-actions { justify-content: flex-end; }
 .members-directory-page > .more { margin-block-start: .85rem; }
-.portal-wiki-publication { display: grid; gap: .45rem; padding: .85rem .95rem; overflow-wrap: anywhere; }
-.portal-wiki-publication :is(h2, h3) { margin: 0; font-size: 1.02rem; line-height: 1.3; }
-.portal-wiki-publication .ui-card-title { color: var(--ink); }
 .wiki-publication-header { display: flex; align-items: flex-start; gap: .7rem; }
 .wiki-publication-avatar { flex: none; display: block; border-radius: 6px; }
 .wiki-publication-avatar .portal-mark {

@@ -283,6 +283,21 @@ export function CompactMessageForm({ action, placeholder, submitLabel, formProps
   </form>
 }
 
+// The one body for list cards of titled content (wiki articles, long posts, and anything else with a title,
+// an excerpt and an optional thumbnail). Cards differ only in the data they pass in.
+export function FeedCardBody({ title, href, as: Title = 'h2', id, excerpt, thumb = null, kicker = null }) {
+  return <div className="feed-card-summary">
+    <div className="feed-card-summary-copy">
+      {kicker && <span className="feed-card-kicker">{kicker}</span>}
+      <Title id={id} className="feed-card-topic-title"><CardTitleLink href={href}>{title}</CardTitleLink></Title>
+      {excerpt && <p className="feed-card-excerpt">{excerpt}</p>}
+    </div>
+    {thumb && <a className="feed-card-thumb" href={href} aria-labelledby={id}>
+      <img src={thumb.src} alt={thumb.alt ?? ''} loading="lazy" />
+    </a>}
+  </div>
+}
+
 export function FeedCard({
   wrapperClass = 'post-with-replies',
   wrapperProps = {},

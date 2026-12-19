@@ -23,7 +23,7 @@ import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -3220,7 +3220,7 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
   return <FeedCard
     wrapperClass="post-with-replies"
     id={`discussion-${item.id}`}
-    cardClass="portal-wiki-publication"
+    cardClass="forum-topic-card"
     cardProps={{ 'data-wiki-activity': item.kind }}
     primaryMark={portal ? (
       <a href={wikiPath(portal.slug)} data-portal-preview={portal.slug} aria-label={`${portalReference(portal.slug)} Wiki`}>
@@ -3259,23 +3259,14 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
     </>}
     headerRight={<>{extra}<ContentActions item={item} kind="article" href={canonicalHref} /></>}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
-    body={<div className="feed-card-wiki-box">
-      <div className="feed-card-wiki-copy">
-        <span className="feed-card-wiki-kicker">
-          <Icon name="citation" size={13} />
-          <span>{t('editor.wikiArticle')}</span>
-          {shares > 0 && <> · <a href={wikiSharesPath(item)}>{t('wiki.sharedIn')} {shares}</a></>}
-          {forks > 0 && <> · <a href={wikiForksPath(item)}>{forks} {t('wiki.forks').toLowerCase()}</a></>}
-        </span>
-        <Title id={titleId} className="feed-card-wiki-title">
-          <CardTitleLink href={href}>{item.title}</CardTitleLink>
-        </Title>
-        {preview && <p className="feed-card-wiki-excerpt">{preview}</p>}
-      </div>
-      {image && <a className="feed-card-wiki-thumb" href={href} aria-labelledby={titleId}>
-        <img src={image.href} alt={image.alt ?? ''} loading="lazy" />
-      </a>}
-    </div>}
+    body={<FeedCardBody id={titleId} as={Title} title={item.title} href={href} excerpt={preview}
+      thumb={image ? { src: image.href, alt: image.alt } : null}
+      kicker={<>
+        <Icon name="citation" size={13} />
+        <span>{t('editor.wikiArticle')}</span>
+        {shares > 0 && <> · <a href={wikiSharesPath(item)}>{t('wiki.sharedIn')} {shares}</a></>}
+        {forks > 0 && <> · <a href={wikiForksPath(item)}>{forks} {t('wiki.forks').toLowerCase()}</a></>}
+      </>} />}
     actions={<DiscussionActions item={item} kind="article" href={canonicalHref} repliesHref={articleRepliesBase} total={total} panelId={panelId} />}
     footerLeft={<>
       <a className="forum-topic-author-link" href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>

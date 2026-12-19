@@ -5,7 +5,7 @@ import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
 import {
-  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, EditorActions, FeedCard, Notice, PageHeading, Panel,
+  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, EditorActions, FeedCard, FeedCardBody, Notice, PageHeading, Panel,
   SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
@@ -109,23 +109,16 @@ export function BlogCard({ item, heading: Title = 'h2' }) {
   const excerpt = blogExcerpt(item)
   return <FeedCard
     id={`discussion-${item.id}`}
-    cardClass="portal-wiki-publication"
+    cardClass="forum-topic-card"
     primaryMark={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
       : <a href={profilePath(item.username ?? item.account_id)} aria-label={item.display_name}><Avatar user={item} /></a>}
     primaryTitle={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>
       : <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>{item.display_name}</a>}
     primaryMeta={<time dateTime={created.toISOString()}>{date.format(created)}</time>}
     headerRight={<>{item.draft && <Badge tone="neutral">{t('blog.draftBadge')}</Badge>}<ContentActions item={item} kind="blog" href={href} /></>}
-    body={<div className="feed-card-wiki-box">
-      <div className="feed-card-wiki-copy">
-        <span className="feed-card-wiki-kicker"><Icon name="write" size={13} /><span>{t('blog.title')}</span></span>
-        <Title id={titleId} className="feed-card-wiki-title"><CardTitleLink href={item.draft ? `${href}/edit` : href}>{item.title}</CardTitleLink></Title>
-        {excerpt && <p className="feed-card-wiki-excerpt">{excerpt}</p>}
-      </div>
-      {item.cover_image_id && <a className="feed-card-wiki-thumb" href={href} aria-labelledby={titleId}>
-        <img src={forumImagePath(item.cover_image_id)} alt="" loading="lazy" />
-      </a>}
-    </div>}
+    body={<FeedCardBody id={titleId} as={Title} title={item.title} href={item.draft ? `${href}/edit` : href} excerpt={excerpt}
+      thumb={item.cover_image_id ? { src: forumImagePath(item.cover_image_id) } : null}
+      kicker={<><Icon name="write" size={13} /><span>{t('blog.title')}</span></>} />}
     actions={item.draft ? null : <DiscussionActions item={item} kind="blog" href={href} repliesHref={href} total={total} />}
   />
 }
