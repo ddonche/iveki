@@ -13,6 +13,7 @@ export const guideFeatures = {
   courses: { path: '/courses', icon: 'courses' },
   trivia: { path: '/trivia', icon: 'question' },
   rabbit: { path: '/rabbit-holes', icon: 'rabbit' },
+  quests: { path: '/quests', icon: 'info' },
 }
 export const guideIcons = ['question', 'info', 'compass', 'search', 'feed', 'grid', 'citation', 'notebook', 'courses', 'trophy', 'rabbit', 'members', 'star']
 export const guideLimits = { heading: 80, summary: 280, stepTitle: 60, stepText: 220, steps: 3 }
@@ -20,7 +21,10 @@ export const guideLimits = { heading: 80, summary: 280, stepTitle: 60, stepText:
 export const guideLevels = new Set(['line', 'steps', 'full'])
 export const guideCookie = 'iveki_guides'
 
-export const guideFeatureForPath = path => Object.entries(guideFeatures).find(([, { path: value }]) => value === path)?.[0] ?? null
+// Quests also lives under the wiki and under each portal; they all show the one Quests guide.
+const questPaths = /^(\/wiki\/contribute|\/p\/[^/]+\/quests|\/p\/[^/]+\/wiki\/contribute)$/
+export const guideFeatureForPath = path => questPaths.test(path) ? 'quests'
+  : Object.entries(guideFeatures).find(([, { path: value }]) => value === path)?.[0] ?? null
 
 // Cookie format: "portals:s,wiki:f" (steps, full). Missing means the default, the single line.
 export function guideStates(header) {

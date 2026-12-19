@@ -25,7 +25,7 @@ img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .skip:focus { transform: translateY(0); }
 
 .container { max-width: var(--ui-page-width); margin: 0 auto; padding-inline: 24px; }
-.container:is(.feed-layout, .profile-page, .portal-page) { --ui-wide-rail-width: 340px; max-width: 1400px; }
+.container:is(.feed-layout, .profile-page, .portal-page) { --ui-wide-rail-width: 340px; }
 .feed-layout { padding-block: 24px 54px; }
 @media (min-width: 701px) {
   .feed-layout > .ui-columns[data-layout] {
@@ -1099,7 +1099,7 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .forum-settings-group-heading h2 { min-width: 0; margin: 0; font-size: .95rem; overflow-wrap: anywhere; }
 .forum-settings-empty, .forum-remove-link { font-size: .825rem; }
 .forum-remove-link { flex: none; color: var(--ui-danger-ink); }
-.container.portal-settings-page { max-width: 1380px; padding-block: 1.375rem 4rem; }
+.container.portal-settings-page { padding-block: 1.375rem 4rem; }
 @media (min-width: 781px) {
   .container.portal-settings-page > .ui-columns[data-layout="two-columns"] {
     grid-template-columns: 230px minmax(0, 1fr);

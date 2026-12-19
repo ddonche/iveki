@@ -78,11 +78,11 @@ function GuideEditor({ guide, feature, returnTo }) {
   </form>
 }
 
-export function FeatureGuide({ feature }) {
+export function FeatureGuide({ feature, defaultLevel = 'line' }) {
   const { t } = useI18n()
   const { canEditGuides, returnTo, guide, guideStates } = useContext(InlineActions)
   if (!guide || guide.feature !== feature || (guide.empty && !canEditGuides)) return null
-  return <GuideBanner feature={feature} level={guideStates?.get(feature) ?? 'line'} icon={guide.icon}
+  return <GuideBanner feature={feature} level={guideStates?.get(feature) ?? defaultLevel} icon={guide.icon}
     heading={guide.heading || t('guide.emptyAdmin')} summary={guide.summary} steps={guide.steps}
     body={guide.document ? <RichDocument document={guide.document} parts={guide.parts} links={guide.links} /> : null}
     editControl={canEditGuides ? <Action type="button" size="small" icon="edit" data-guide-edit>{guide.empty ? t('guide.write') : t('guide.edit')}</Action> : null}

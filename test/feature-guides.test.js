@@ -80,6 +80,8 @@ test('Feature guides: pages and the remembered level', () => {
   assert.equal(guideFeatureForPath('/portals'), 'portals')
   assert.equal(guideFeatureForPath('/'), 'home')
   assert.equal(guideFeatureForPath('/portals/new'), null)
+  assert.equal(guideFeatureForPath('/quests'), 'quests')
+  assert.equal(guideFeatureForPath('/p/iveki-beta-testers/quests'), 'quests')
   const states = guideStates('portals:s,wiki:f,bogus:s,trivia:x')
   assert.equal(states.get('portals'), 'steps')
   assert.equal(states.get('wiki'), 'full')

@@ -962,11 +962,6 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 .wiki-backfill-scope-option small { display: block; margin-top: .1rem; }
 
 /* Wiki Contributions (3-column desktop studio matching Home layout) */
-.wiki-contrib-page {
-  max-width: 1400px;
-  display: grid;
-  gap: .75rem;
-}
 .wiki-contrib-topbar {
   display: flex;
   flex-wrap: wrap;

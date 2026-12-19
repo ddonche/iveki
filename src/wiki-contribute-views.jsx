@@ -2,7 +2,7 @@ import React from 'react'
 import { portalPath, portalReference, wikiContributePath, wikiPath, wikiWantedPath } from './links.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
-import { GuideBanner } from './feature-guide.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 import { Action, Badge, Count, Breadcrumbs, HelpTooltip, Panel, Pill } from './ui.jsx'
 import { CitationControls, Field, ForumEditor, SourcesButton, SourcesDrawer } from './views.jsx'
 import { formatMarks, formatMarksRange } from './economy.js'
@@ -119,7 +119,7 @@ export function WikiContributePage({
   const dailyGoalMet = todayDone >= dailyGoal
   const activeModeMeta = contributionModes[mode] ?? contributionModes.infobox
 
-  return <div className="container wiki-layout wiki-contrib-page">
+  return <div className="container ui-page-frame wiki-contrib-page">
     <header className="wiki-contrib-topbar">
       <div className="wiki-contrib-topbar-left">
         <Breadcrumbs items={crumbs} />
@@ -133,12 +133,7 @@ export function WikiContributePage({
       </div>
     </header>
 
-    <GuideBanner feature="quests" level={isNewcomer ? 'steps' : 'line'} heading={t('quests.howItWorks')} summary={t('quests.howItWorksSub')}
-      steps={[
-        { icon: 'compass', title: t('quests.step1Title'), text: t('quests.step1Body') },
-        { icon: 'search', title: t('quests.step2Title'), text: t('quests.step2Body') },
-        { icon: 'trophy', title: t('quests.step3Title'), text: t('quests.step3Body') },
-      ]} />
+    <FeatureGuide feature="quests" defaultLevel={isNewcomer ? 'steps' : 'line'} />
 
     <div className="wiki-contrib-workspace">
       <Panel as="section" className="wiki-contrib-controls" aria-label="Quest selector and filters">

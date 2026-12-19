@@ -1,9 +1,4 @@
 /* Bank of Inora & National Treasury (Inoran Digital Economy) */
-.economy-page {
-  max-width: 1180px;
-  display: grid;
-  gap: 1rem;
-}
 .economy-topbar {
   display: flex;
   flex-wrap: wrap;
