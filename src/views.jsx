@@ -582,7 +582,7 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
 }
 
 export function RichDocument({ document }) {
-  return <div className="rich-document">
+  return <div className="forum-rich-body">
     {document.content.map((node, index) => <ForumNode key={index} node={node} />)}
   </div>
 }

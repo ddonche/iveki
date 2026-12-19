@@ -4076,7 +4076,6 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .feature-guide-title p { margin: .2rem 0 0; color: var(--ui-body-text); }
 .feature-guide-tools { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; justify-content: flex-end; }
 .feature-guide-more { display: grid; gap: .75rem; padding-inline-start: 3.375rem; max-width: 66ch; color: var(--ui-body-text); }
-.feature-guide-more > .rich-document, .feature-guide-more .rich-document { display: grid; gap: .75rem; }
 .feature-guide-more p, .feature-guide-more ul, .feature-guide-more ol, .feature-guide-more h2, .feature-guide-more h3 { margin: 0; }
 .feature-guide-more ul, .feature-guide-more ol { padding-inline-start: 1.25rem; }
 .feature-guide-related { color: var(--muted); }
