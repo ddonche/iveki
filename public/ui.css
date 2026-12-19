@@ -966,6 +966,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
   height: 100%;
   object-fit: cover;
 }
+.notebook-cover-preview.has-cover-image { cursor: pointer; }
 .notebook-cover-glyph {
   opacity: .85;
   display: grid;

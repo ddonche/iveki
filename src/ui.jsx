@@ -448,9 +448,6 @@ export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '
         <Action type="button" size="small" icon="image" data-notebook-cover-pick="">
           {src ? t('wiki.replaceImage') : t('notebooks.chooseCoverImage')}
         </Action>
-        <Action type="button" size="small" icon="crop" data-notebook-cover-adjust="" hidden={!src}>
-          {t('editor.adjustCrop')}
-        </Action>
         <Action type="button" size="small" data-notebook-cover-remove="" hidden={!src}>
           {t('trivia.removeImage')}
         </Action>

@@ -195,7 +195,8 @@ if (coverField) {
   }
 
   pickBtn?.addEventListener('click', () => { if (!busy) fileInput?.click() })
-  adjustBtn?.addEventListener('click', () => { void cropAndUpload(cropSource, cropSelection) })
+  // Clicking the chosen image reopens the corner-handle cropper on it.
+  previewBox.addEventListener('click', () => { if (!busy && previewBox.classList.contains('has-cover-image')) void cropAndUpload(cropSource, cropSelection) })
   removeBtn?.addEventListener('click', () => {
     if (busy) return
     hiddenInput.value = ''
