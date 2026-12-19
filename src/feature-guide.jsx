@@ -44,20 +44,24 @@ function GuideEditor({ guide, feature, returnTo }) {
       maxLength={guideLimits.summary} placeholder={guide.fallback.summary} />
     <ForumEditor mode="guide" id={`${id}-body`} label={t('guide.bodyLabel')} optional recording={false} previewLinks={false}
       body={draftText} document={guide.draft.document ?? undefined} placeholder={t('guide.bodyPlaceholder')} />
-    <fieldset className="feature-guide-choices">
+    <fieldset className="portal-options field">
       <legend>{t('guide.iconLabel')}</legend>
-      {guideIcons.map(name => <label key={name} className="feature-guide-choice" title={name}>
-        <input className="visually-hidden" type="radio" name="icon" value={name} defaultChecked={name === guide.icon} />
-        <Icon name={name} size={18} /><span className="visually-hidden">{name}</span>
-      </label>)}
+      <div className="growth-policy-checks">
+        {guideIcons.map(name => <label key={name} className="growth-check">
+          <input type="radio" name="icon" value={name} defaultChecked={name === guide.icon} />
+          <Icon name={name} size={18} />{name}
+        </label>)}
+      </div>
     </fieldset>
-    <fieldset className="feature-guide-choices">
+    <fieldset className="portal-options field">
       <legend>{t('guide.relatedLabel')}</legend>
       <input type="hidden" name="related" value="" />
-      {Object.keys(guideFeatures).filter(other => other !== feature).map(other => <label key={other} className="feature-guide-check">
-        <input type="checkbox" name="related" value={other} defaultChecked={guide.relatedFeatures.includes(other)} />
-        <span>{t(featureLabels[other])}</span>
-      </label>)}
+      <div className="growth-policy-checks">
+        {Object.keys(guideFeatures).filter(other => other !== feature).map(other => <label key={other} className="growth-check">
+          <input type="checkbox" name="related" value={other} defaultChecked={guide.relatedFeatures.includes(other)} />
+          {t(featureLabels[other])}
+        </label>)}
+      </div>
     </fieldset>
     <div className="form-actions">
       <Action tone="primary" type="submit">{t('guide.save')}</Action>
@@ -93,7 +97,7 @@ export function FeatureGuide({ feature, inlineIcon = true }) {
       </header>
       {hasBody && <div className="feature-guide-more" data-guide-show="open">
         <RichDocument document={guide.document} />
-        {guide.related.length > 0 && <p className="feature-guide-related">
+        {guide.related.length > 0 && <p className="muted">
           <strong>{t('guide.relatedHeading')}</strong>{' '}
           {guide.related.map((other, index) => <React.Fragment key={other.feature}>
             {index > 0 && ' · '}<a href={other.href}>{other.heading}</a>

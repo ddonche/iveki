@@ -4075,24 +4075,15 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .feature-guide-title h2 { margin: 0; font-size: 1.0625rem; line-height: 1.3; }
 .feature-guide-title p { margin: .2rem 0 0; color: var(--ui-body-text); }
 .feature-guide-tools { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; justify-content: flex-end; }
-.feature-guide-more { display: grid; gap: .75rem; padding-inline-start: 3.375rem; max-width: 66ch; color: var(--ui-body-text); }
-.feature-guide-more p, .feature-guide-more ul, .feature-guide-more ol, .feature-guide-more h2, .feature-guide-more h3 { margin: 0; }
-.feature-guide-more ul, .feature-guide-more ol { padding-inline-start: 1.25rem; }
-.feature-guide-related { color: var(--muted); }
+.feature-guide-more { display: grid; gap: .75rem; }
 .feature-guide[data-guide-level="icon"] .feature-guide-card { display: none; }
 .feature-guide:not([data-guide-level="icon"]) .feature-guide-icon { display: none; }
 .feature-guide:not([data-guide-level="summary"]) [data-guide-show="summary"] { display: none; }
 .feature-guide:not([data-guide-level="open"]) [data-guide-show="open"] { display: none; }
 .feature-guide[data-guide-editing] [data-guide-show] { display: none; }
 .feature-guide-editor { display: grid; gap: .875rem; }
-.feature-guide-choices { display: flex; flex-wrap: wrap; gap: .375rem .75rem; margin: 0; padding: 0; border: 0; }
-.feature-guide-choices legend { margin-bottom: .375rem; font-weight: 650; }
-.feature-guide-choice, .feature-guide-check { display: inline-flex; align-items: center; gap: .375rem; }
-.feature-guide-choice { padding: .25rem .5rem; border: 1px solid var(--line); border-radius: var(--radius); }
-.feature-guide-choice:has(input:checked), .feature-guide-choice:focus-within { background: var(--ui-accent-soft); border-color: var(--ui-accent); }
 @media (max-width: 520px) {
   .feature-guide-head { grid-template-columns: auto minmax(0, 1fr); }
   .feature-guide-tools { grid-column: 1 / -1; justify-content: flex-start; }
-  .feature-guide-more { padding-inline-start: 0; }
 }
 .feature-guide-icon[hidden] { display: none; }
