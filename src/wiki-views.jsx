@@ -876,6 +876,7 @@ export function ArticleDirectory({
             <img className="wiki-masthead-mark wiki-masthead-mark-default" src="/assets/iveki-rocket-orange.png" alt="" width={44} height={44} decoding="async" />
             <img className="wiki-masthead-mark wiki-masthead-mark-red" src="/assets/iveki-rocket-red.png" alt="" width={44} height={44} decoding="async" />
             <h1 id="wiki-masthead-title">Iveki Wiki</h1>
+            <GuideIcon feature="wiki" />
           </div>
           <p className="wiki-masthead-tagline">{t('wiki.mastheadTagline')}</p>
           <div className="wiki-masthead-search">{search}</div>
@@ -888,7 +889,7 @@ export function ArticleDirectory({
         </div>
       </section>
       <div className="container wiki-layout wiki-home-body">
-        <FeatureGuide feature="wiki" />
+        <FeatureGuide feature="wiki" inlineIcon={false} />
         {!query && <CategoryBrowser base={base} categories={rootCategories} label={t('wiki.browseBySubject')}
           counts={categoryCounts} icons open />}
         <PageColumns aside={rail}>

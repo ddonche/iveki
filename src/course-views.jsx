@@ -235,8 +235,7 @@ export function CoursesDirectoryPage({ actor, courses = [], view = 'all', q = ''
   return <div className="container notebooks-directory-page">
     <PageHeading
       title={t('courses.title')}
-      titleAside={<GuideIcon feature="courses" />}
-      description={t('courses.subtitle')}
+      titleSuffix={<GuideIcon feature="courses" />}
       actions={actor ? <Action tone="primary" href="/courses/new" icon="plus">{t('courses.createCourse')}</Action> : null}
     />
     <FeatureGuide feature="courses" inlineIcon={false} />

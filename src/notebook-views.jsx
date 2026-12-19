@@ -192,9 +192,9 @@ export function NotebooksDirectoryPage({
     ]} />}
 
     <PageHeading
-      titleAside={<GuideIcon feature="notebooks" />}
+      titleSuffix={<GuideIcon feature="notebooks" />}
       title={isProfile ? t('notebooks.profileHeading', { name: profile.display_name }) : t('notebooks.title')}
-      description={isProfile ? t('notebooks.profileSubtitle') : t('notebooks.subtitle')}
+      description={isProfile ? t('notebooks.profileSubtitle') : undefined}
       actions={<div className="wiki-actions">
         {isProfile && notebooks.length > 0 && <DirectoryLayoutToggle />}
         {actor && (!isProfile || isOwnProfile) && (

@@ -359,12 +359,13 @@ export function Breadcrumbs({ items, label = 'Breadcrumb' }) {
   </nav>
 }
 
-export function PageHeading({ id, title, titleClass, description, meta, mark, titleAside, actions, className }) {
+export function PageHeading({ id, title, titleClass, description, meta, mark, titleSuffix, titleAside, actions, className }) {
   return <header className={className ? `ui-page-heading ${className}` : 'ui-page-heading'}>
     <div className="ui-page-title">
       {mark}
       <div>
-        <h1 id={id} className={titleClass}>{title}</h1>
+        {titleSuffix ? <div className="ui-page-title-row"><h1 id={id} className={titleClass}>{title}</h1>{titleSuffix}</div>
+          : <h1 id={id} className={titleClass}>{title}</h1>}
         {description && <p>{description}</p>}
         {meta && <div className="ui-page-meta">{meta}</div>}
       </div>

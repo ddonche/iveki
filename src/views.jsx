@@ -3030,7 +3030,7 @@ export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
   const directoryPath = selected => selected === 'all' ? '/portals' : `/portals?view=${selected}`
   const next = new URLSearchParams({ ...(view !== 'all' && { view }), after: portals.after })
   return <section className="container portal-directory-page">
-    <PageHeading title={t('portals.title')} titleAside={<GuideIcon feature="portals" />} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
+    <PageHeading title={t('portals.title')} titleSuffix={<GuideIcon feature="portals" />} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
       : !actor && <Action href="/portals/new">{t('portals.signInToCreate')}</Action>} />
     <FeatureGuide feature="portals" inlineIcon={false} />
     <DirectoryToolbar>

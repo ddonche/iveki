@@ -1,5 +1,4 @@
 .trivia-page { padding-block-end: 2.5rem; }
-.trivia-play-page { max-width: 70rem; padding-block-start: 1.5rem; }
 .trivia-play-page .ui-column-main { display: grid; gap: 1rem; min-inline-size: 0; }
 .trivia-play-page .ui-column-aside { min-inline-size: 0; }
 .trivia-play-filters { display: grid; gap: .55rem; }
