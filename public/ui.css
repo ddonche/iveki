@@ -756,6 +756,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
 .growth-check input { flex: none; margin-top: .25rem; }
 .ui-icon-picker-field { display: grid; gap: .35rem; justify-items: start; }
 .ui-icon-picker { z-index: 3; }
+.ui-icon-picker[open] { z-index: 4; }
 .ui-icon-picker-button { gap: .4rem; cursor: pointer; list-style: none; }
 .ui-icon-picker-button::-webkit-details-marker { display: none; }
 .ui-icon-picker .ui-icon-picker-panel { inset-inline: 0 auto; width: min(21rem, calc(100vw - 3rem)); display: grid; grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr)); gap: .25rem; }
