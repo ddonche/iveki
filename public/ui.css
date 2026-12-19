@@ -808,6 +808,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
 /* The one page frame for every directory-style page: Portals, Notebooks, Courses, Trivia, Rabbit Holes. */
 .ui-page-frame {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding-block: 1.5rem 3rem;
 }
