@@ -994,6 +994,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
   gap: .45rem;
   margin-top: .2rem;
 }
+.notebook-cover-buttons [hidden] { display: none; }
 .ui-panel-heading-row {
   display: flex;
   align-items: center;
