@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
-import { deleteBlogPost, getBlogPost, listBlogPosts, saveBlogPost } from '../src/blog.js'
+import { deleteBlogPost, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from '../src/blog.js'
 import { migrate } from '../src/migrations.js'
 
 async function setup(t) {
@@ -42,12 +42,17 @@ test('Long posts: drafts stay private to the author until published', async t =>
   await assert.rejects(saveBlogPost(db, ann, { id: draft.id, input: { title: 'T', richBody: '', intent: 'publish' }, siteOrigin: origin }),
     error => error.status === 400 && error.field === 'body')
 
-  await saveBlogPost(db, ann, { id: draft.id, input: { title: 'Notes on tides', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
+  await saveBlogPost(db, ann, { id: draft.id, input: { title: 'Notes on tides', tags: 'Tides, ocean', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
   const post = await getBlogPost(db, draft.id, bob.id)
   assert.equal(post.title, 'Notes on tides')
   assert.equal(post.draft, false)
   assert.ok(post.published_at)
   assert.equal((await listBlogPosts(db, { authorId: ann.id })).items.length, 1)
+  assert.deepEqual((await getBlogPost(db, draft.id)).tags, ['tides', 'ocean'])
+  assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'ocean' })).items.length, 1)
+  assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'moon' })).items.length, 0)
+  assert.deepEqual((await listBlogTags(db, { authorId: ann.id })).map(row => row.tag).sort(), ['ocean', 'tides'])
+  await assert.rejects(saveBlogPost(db, ann, { id: draft.id, input: { title: 'T', tags: 'a,b,c,d,e,f,g', richBody: doc('x'), intent: 'publish' }, siteOrigin: origin }), { status: 400 })
   assert.equal((await listBlogPosts(db, { drafts: true, viewerId: ann.id })).items.length, 0)
 
   // Saving a draft of a published post keeps it published.

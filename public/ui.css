@@ -3468,7 +3468,7 @@ html[data-directory-layout="list"] [data-directory-switchable] {
   grid-template-columns: minmax(0, 1fr);
   gap: .45rem;
 }
-html[data-directory-layout="list"] [data-directory-switchable] > li.ui-card {
+html[data-directory-layout="list"] [data-directory-switchable] > li.ui-content-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas:
@@ -3492,7 +3492,8 @@ html[data-directory-layout="list"] [data-directory-switchable] .profile-card-her
 html[data-directory-layout="list"] [data-directory-switchable] .profile-card-hero::after,
 html[data-directory-layout="list"] [data-directory-switchable] .portal-profile-hero::before,
 html[data-directory-layout="list"] [data-directory-switchable] .portal-profile-hero::after,
-html[data-directory-layout="list"] [data-directory-switchable] .profile-card-hero-image {
+html[data-directory-layout="list"] [data-directory-switchable] .profile-card-hero-image,
+html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card-scrim, .profile-card-banner) {
   display: none;
 }
 html[data-directory-layout="list"] [data-directory-switchable] .profile-card-identity {
@@ -3599,7 +3600,7 @@ html[data-directory-layout="list"] [data-directory-switchable] :is(.profile-card
     flex: 1 1 auto;
     min-width: 0;
   }
-  html[data-directory-layout="list"] [data-directory-switchable] > li.ui-card {
+  html[data-directory-layout="list"] [data-directory-switchable] > li.ui-content-card {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "identity actions"

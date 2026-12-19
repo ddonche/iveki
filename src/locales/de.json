@@ -1747,5 +1747,11 @@
   "blog.rss": "RSS",
   "blog.edited": "bearbeitet",
   "blog.longPost": "Langen Beitrag schreiben",
-  "blog.coverHelp": "Optionales Vorschaubild für Karten und beim Teilen des Links. PNG, JPEG, WebP oder GIF bis 4 MB."
+  "blog.coverHelp": "Optionales Vorschaubild für Karten und beim Teilen des Links. PNG, JPEG, WebP oder GIF bis 4 MB.",
+  "blog.minRead": "Min. Lesezeit",
+  "blog.replies": "Antworten",
+  "blog.tags": "Tags des Beitrags",
+  "blog.filterByTag": "Nach Tag filtern",
+  "blog.allTags": "Alle",
+  "blog.emptyTag": "Keine Beiträge mit diesem Tag."
 }

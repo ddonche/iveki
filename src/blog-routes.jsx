@@ -1,12 +1,13 @@
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
-import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, getBlogPost, listBlogPosts, saveBlogPost } from './blog.js'
+import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
 import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
 import { plainParagraphsDocument } from './forum-document.js'
 import { portalPath, profilePath, uuidPattern } from './links.js'
 import { can } from './policy.js'
 import { findPortal } from './portals.js'
+import { forumTag } from './forum-document.js'
 import { replyActivity } from './replies.js'
 import { page } from './views.jsx'
 
@@ -24,6 +25,19 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const activity = await replyActivity(db, items.filter(item => !item.draft).map(item => item.id))
     res.locals.replyActions = { activity, canReply: false }
     await Promise.all([prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
+  }
+
+  // The list query: paging by date, plus an optional tag. The link to the next page keeps the tag.
+  function listQuery(req) {
+    const before = Date.parse(req.query.before) ? new Date(req.query.before).toISOString() : null
+    const tag = forumTag(inputText(req.query.tag)) || null
+    return { before, tag }
+  }
+  function nextLink(href, items, more, tag) {
+    if (!more) return null
+    const query = new URLSearchParams({ before: new Date(items.at(-1).published_at).toISOString() })
+    if (tag) query.set('tag', tag)
+    return `${href}?${query}`
   }
 
   async function writePage(req, res, { post = null, draft = null, error = null, saved = false } = {}) {
@@ -103,8 +117,9 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const profile = await findProfile(db, req.params.address)
     if (!profile) throw fail(404, 'Profile not found.')
     const actor = res.locals.actor
-    const before = Date.parse(req.query.before) ? new Date(req.query.before).toISOString() : null
-    const { items, more } = await listBlogPosts(db, { authorId: profile.id, before, limit: pageSize })
+    const { before, tag } = listQuery(req)
+    const { items, more } = await listBlogPosts(db, { authorId: profile.id, before, tag, limit: pageSize })
+    const tags = await listBlogTags(db, { authorId: profile.id })
     await prepareList(res, items)
     const address = profile.username ?? profile.id
     res.locals.feeds = [{ title: `${profile.display_name} · Blog`, href: `${profilePath(address)}/blog.rss` }]
@@ -112,7 +127,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     res.locals.wikiStyles = true
     return page(res, `${profile.display_name} · Blog`, actor, <BlogListPage owner={{ name: profile.display_name, address }} items={items} more={more}
       own={own} canWrite={own && await can(db, actor, 'blog.create')} listHref={`${profilePath(address)}/blog`}
-      nextHref={more ? `${profilePath(address)}/blog?before=${encodeURIComponent(new Date(items.at(-1).published_at).toISOString())}` : null} />)
+      tag={tag} tags={tags} nextHref={nextLink(`${profilePath(address)}/blog`, items, more, tag)} />)
   })
 
   app.get('/u/:address/blog.rss', async (req, res) => {
@@ -135,8 +150,9 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   app.get('/p/:slug/blog', async (req, res) => {
     const portal = await portalBlog(req)
     const actor = res.locals.actor
-    const before = Date.parse(req.query.before) ? new Date(req.query.before).toISOString() : null
-    const { items, more } = await listBlogPosts(db, { portalId: portal.id, before, limit: pageSize })
+    const { before, tag } = listQuery(req)
+    const { items, more } = await listBlogPosts(db, { portalId: portal.id, before, tag, limit: pageSize })
+    const tags = await listBlogTags(db, { portalId: portal.id })
     await prepareList(res, items)
     if (!res.locals.portalHeader) await preparePortalHeader(res, portal)
     res.locals.portal = portal
@@ -146,7 +162,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     res.locals.wikiStyles = true
     return page(res, `${portal.name} · Blog`, actor, <BlogListPage owner={{ name: portal.name, portal }} items={items} more={more}
       canWrite={manages} newHref={`${blogNewPath}?portal=${portal.id}`} listHref={`${portalPath(portal.slug)}/blog`}
-      nextHref={more ? `${portalPath(portal.slug)}/blog?before=${encodeURIComponent(new Date(items.at(-1).published_at).toISOString())}` : null} />)
+      tag={tag} tags={tags} nextHref={nextLink(`${portalPath(portal.slug)}/blog`, items, more, tag)} />)
   })
 
   app.get('/p/:slug/blog.rss', async (req, res) => {

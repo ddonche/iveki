@@ -1747,5 +1747,11 @@
   "blog.rss": "RSS",
   "blog.edited": "edited",
   "blog.longPost": "Write a long post",
-  "blog.coverHelp": "Optional thumbnail shown on cards and when the link is shared. PNG, JPEG, WebP, or GIF up to 4 MB."
+  "blog.coverHelp": "Optional thumbnail shown on cards and when the link is shared. PNG, JPEG, WebP, or GIF up to 4 MB.",
+  "blog.minRead": "min read",
+  "blog.replies": "Replies",
+  "blog.tags": "Post tags",
+  "blog.filterByTag": "Filter by tag",
+  "blog.allTags": "All",
+  "blog.emptyTag": "No posts with this tag."
 }

@@ -1747,5 +1747,11 @@
   "blog.rss": "RSS",
   "blog.edited": "redigerad",
   "blog.longPost": "Skriv ett långt inlägg",
-  "blog.coverHelp": "Valfri miniatyr som visas på kort och när länken delas. PNG, JPEG, WebP eller GIF upp till 4 MB."
+  "blog.coverHelp": "Valfri miniatyr som visas på kort och när länken delas. PNG, JPEG, WebP eller GIF upp till 4 MB.",
+  "blog.minRead": "min läsning",
+  "blog.replies": "Svar",
+  "blog.tags": "Inläggets taggar",
+  "blog.filterByTag": "Filtrera på tagg",
+  "blog.allTags": "Alla",
+  "blog.emptyTag": "Inga inlägg med den här taggen."
 }

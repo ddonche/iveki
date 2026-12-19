@@ -1,15 +1,15 @@
 import React, { useId } from 'react'
-import { blogExcerpt, blogDraftsPath, blogNewPath, blogPath } from './blog.js'
+import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogNewPath, blogPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
 import {
-  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, EditorActions, FeedCard, FeedCardBody, Notice, PageHeading, Panel,
-  SelectField, Tabs, TextAreaField, TextInputField,
+  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, EntityCard, FeedCard, Notice, PageHeading, Panel,
+  Pill, SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
-  Avatar, ContentActions, DiscussionActions, ForumEditor, InlineActions, PortalMark, RepliesPanel, ReplyThread, RichDocument,
+  Avatar, ContentActions, DiscussionActions, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, RichDocument, TopicTags,
 } from './views.jsx'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -39,6 +39,7 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
         <TextInputField label={t('blog.titleLabel')} name="title" maxLength={150} defaultValue={values.title}
           placeholder={t('blog.titlePlaceholder')} aria-invalid={error?.field === 'title' || undefined} />
         <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} defaultValue={values.summary} help={t('blog.summaryHelp')} />
+        <ForumTagsField value={draft ? draft.tags : (post?.tags ?? []).join(',')} />
         {!post && portals.length > 0 && <SelectField label={t('blog.postAs')} name="portalId" defaultValue={values.portalId}>
           <option value="">{t('blog.postAsYou')}</option>
           {portals.map(portal => <option key={portal.id} value={portal.id}>{portal.name}</option>)}
@@ -97,53 +98,70 @@ export function BlogPostPage({ item, ...discussion }) {
   </div>
 }
 
-// One post in a list, laid out like a Wiki publication card.
-export function BlogCard({ item, heading: Title = 'h2' }) {
+// One post in a directory: the same card Notebooks, Courses and Portals use, so the grid and list views come with it.
+export function BlogCard({ item, tagHref }) {
   const { t } = useI18n()
   const { replyActions } = React.useContext(InlineActions)
   const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
   const created = when(item)
-  const href = blogPath(item.id)
-  const titleId = `blog-${item.id}`
+  const href = item.draft ? `${blogPath(item.id)}/edit` : blogPath(item.id)
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
-  const excerpt = blogExcerpt(item)
-  return <FeedCard
-    id={`discussion-${item.id}`}
-    cardClass="forum-topic-card"
-    primaryMark={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
-      : <a href={profilePath(item.username ?? item.account_id)} aria-label={item.display_name}><Avatar user={item} /></a>}
-    primaryTitle={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>
-      : <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>{item.display_name}</a>}
-    primaryMeta={<time dateTime={created.toISOString()}>{date.format(created)}</time>}
-    headerRight={<>{item.draft && <Badge tone="neutral">{t('blog.draftBadge')}</Badge>}<ContentActions item={item} kind="blog" href={href} /></>}
-    body={<FeedCardBody id={titleId} as={Title} title={item.title} href={item.draft ? `${href}/edit` : href} excerpt={excerpt}
-      thumb={item.cover_image_id ? { src: forumImagePath(item.cover_image_id) } : null}
-      kicker={<><Icon name="write" size={13} /><span>{t('blog.title')}</span></>} />}
-    actions={item.draft ? null : <DiscussionActions item={item} kind="blog" href={href} repliesHref={href} total={total} />}
+  const author = item.username ?? item.account_id
+  const excerpt = blogExcerpt(item, 180)
+  return <EntityCard
+    as="li"
+    className="portal-directory-card blog-directory-card member-card"
+    ariaLabel={item.title}
+    bannerSrc={item.cover_image_id ? forumImagePath(item.cover_image_id) : null}
+    heroClass={`portal-profile-hero accent-${portal?.accent && /^[a-z]+$/.test(portal.accent) ? portal.accent : 'indigo'}`}
+    avatar={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
+      : <a href={profilePath(author)} data-profile-preview={item.account_id} aria-label={item.display_name}><Avatar user={item} size="large" /></a>}
+    title={<h2><CardTitleLink href={href}>{item.title}</CardTitleLink>{item.draft && <> <Badge tone="neutral">{t('blog.draftBadge')}</Badge></>}</h2>}
+    handle={<span className="profile-card-handle">
+      {portal ? portal.name : item.display_name} · <time dateTime={created.toISOString()}>{date.format(created)}</time>
+    </span>}
+    stats={[
+      { id: 'read', icon: 'clock', value: blogReadMinutes(item), label: t('blog.minRead') },
+      { id: 'replies', icon: 'replies', value: total, label: t('blog.replies') },
+    ]}
+    description={excerpt}
+    clampDescription
+    meta={item.tags?.length > 0 ? <TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${tagHref}?tag=${encodeURIComponent(tag)}` })} /> : null}
   />
 }
 
-// A person's or a portal's posts. People see their own drafts on a second tab.
-export function BlogListPage({ owner, items, more, view = 'published', canWrite, own, newHref = blogNewPath, listHref, nextHref }) {
+// A person's or a portal's posts, in a grid or a list. People see their own drafts on a second tab.
+export function BlogListPage({ owner, items, more, view = 'published', canWrite, own, newHref = blogNewPath, listHref, nextHref, tag = '', tags = [] }) {
   const { t } = useI18n()
+  const home = owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address)
   return <div className="container ui-page-frame">
-    <Breadcrumbs items={[{ label: owner.name, href: owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address) }, { label: t('blog.title') }]} />
+    <Breadcrumbs items={[{ label: owner.name, href: home }, { label: t('blog.title') }]} />
     <PageHeading title={t('blog.title')}
       actions={<div className="wiki-actions">
         <Action href={blogRssPath(owner)} icon="rss">{t('blog.rss')}</Action>
         {canWrite && <Action href={newHref} tone="primary" icon="plus">{t('blog.newTitle')}</Action>}
       </div>} />
-    {own && <Tabs panel aria-label={t('blog.title')}>
-      <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
-      <a href={blogDraftsPath} aria-current={view === 'drafts' ? 'page' : undefined}>{t('blog.myDrafts')}</a>
-    </Tabs>}
+    <DirectoryToolbar>
+      {own ? <Tabs panel scrollable aria-label={t('blog.title')}>
+        <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
+        <a href={blogDraftsPath} aria-current={view === 'drafts' ? 'page' : undefined}>{t('blog.myDrafts')}</a>
+      </Tabs> : <span />}
+    </DirectoryToolbar>
+    {view === 'published' && (tags.length > 0 || tag) && <nav className="blog-tag-filter" aria-label={t('blog.filterByTag')}>
+      <ul className="forum-topic-tags">
+        <li><Pill href={listHref} aria-current={tag ? undefined : 'true'}>{t('blog.allTags')}</Pill></li>
+        {tags.map(entry => <li key={entry.tag}>
+          <Pill href={`${listHref}?tag=${encodeURIComponent(entry.tag)}`} aria-current={entry.tag === tag ? 'true' : undefined}>#{entry.tag}</Pill>
+        </li>)}
+      </ul>
+    </nav>}
     {items.length === 0 ? <Panel className="notebook-empty-state">
       <Icon name="write" size={28} />
-      <p className="muted">{view === 'drafts' ? t('blog.emptyDrafts') : t('blog.empty')}</p>
-      {canWrite && <Action tone="primary" size="small" href={newHref}>{t('blog.newTitle')}</Action>}
-    </Panel> : <div className="notebooks-following-feed">
-      {items.map(item => <BlogCard key={item.id} item={item} />)}
-    </div>}
+      <p className="muted">{view === 'drafts' ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
+      {canWrite && !tag && <Action tone="primary" size="small" href={newHref}>{t('blog.newTitle')}</Action>}
+    </Panel> : <ul className="portal-directory" data-directory-switchable="">
+      {items.map(item => <BlogCard key={item.id} item={item} tagHref={listHref} />)}
+    </ul>}
     {more && nextHref && <p><Action href={nextHref}>{t('home.olderPosts')}</Action></p>}
   </div>
 }

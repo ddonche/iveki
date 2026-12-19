@@ -1747,5 +1747,11 @@
   "blog.rss": "RSS",
   "blog.edited": "modifié",
   "blog.longPost": "Écrire un long article",
-  "blog.coverHelp": "Miniature facultative affichée sur les cartes et lors du partage du lien. PNG, JPEG, WebP ou GIF jusqu’à 4 Mo."
+  "blog.coverHelp": "Miniature facultative affichée sur les cartes et lors du partage du lien. PNG, JPEG, WebP ou GIF jusqu’à 4 Mo.",
+  "blog.minRead": "min de lecture",
+  "blog.replies": "Réponses",
+  "blog.tags": "Étiquettes de l’article",
+  "blog.filterByTag": "Filtrer par étiquette",
+  "blog.allTags": "Tous",
+  "blog.emptyTag": "Aucun article avec cette étiquette."
 }

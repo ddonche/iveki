@@ -1747,5 +1747,11 @@
   "blog.rss": "RSS",
   "blog.edited": "editado",
   "blog.longPost": "Escribir una publicación larga",
-  "blog.coverHelp": "Miniatura opcional que se muestra en las tarjetas y al compartir el enlace. PNG, JPEG, WebP o GIF de hasta 4 MB."
+  "blog.coverHelp": "Miniatura opcional que se muestra en las tarjetas y al compartir el enlace. PNG, JPEG, WebP o GIF de hasta 4 MB.",
+  "blog.minRead": "min de lectura",
+  "blog.replies": "Respuestas",
+  "blog.tags": "Etiquetas de la publicación",
+  "blog.filterByTag": "Filtrar por etiqueta",
+  "blog.allTags": "Todas",
+  "blog.emptyTag": "No hay publicaciones con esta etiqueta."
 }

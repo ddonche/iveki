@@ -1747,5 +1747,11 @@
   "blog.rss": "RSS",
   "blog.edited": "編集済み",
   "blog.longPost": "長い投稿を書く",
-  "blog.coverHelp": "カードやリンク共有時に表示される任意のサムネイル。PNG、JPEG、WebP、GIF（4 MBまで）。"
+  "blog.coverHelp": "カードやリンク共有時に表示される任意のサムネイル。PNG、JPEG、WebP、GIF（4 MBまで）。",
+  "blog.minRead": "分で読めます",
+  "blog.replies": "返信",
+  "blog.tags": "投稿のタグ",
+  "blog.filterByTag": "タグで絞り込む",
+  "blog.allTags": "すべて",
+  "blog.emptyTag": "このタグの投稿はありません。"
 }
