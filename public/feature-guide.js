@@ -28,13 +28,18 @@ function setLevel(guide, level) {
   remember(guide.dataset.featureGuide, level)
 }
 
+// A guide with no steps opens straight to its full text.
+function firstOpenLevel(guide) {
+  return guide.querySelector('.ui-guide-steps') ? 'steps' : 'full'
+}
+
 // Opening or closing the banner moves between the line and the steps.
 document.addEventListener('toggle', event => {
   const details = event.target
   const guide = details instanceof HTMLDetailsElement && details.parentElement?.matches('[data-feature-guide]') ? details.parentElement : null
   if (!guide) return
   const level = guide.dataset.guideLevel
-  if (details.open && level === 'line') setLevel(guide, 'steps')
+  if (details.open && level === 'line') setLevel(guide, firstOpenLevel(guide))
   else if (!details.open && level !== 'line') setLevel(guide, 'line')
 }, true)
 
@@ -52,7 +57,7 @@ document.addEventListener('click', event => {
   const opening = editor.hidden
   editor.hidden = !opening
   if (opening) {
-    if (editing.dataset.guideLevel === 'line') setLevel(editing, 'steps')
+    if (editing.dataset.guideLevel === 'line') setLevel(editing, firstOpenLevel(editing))
     editor.querySelector('input[name=heading]')?.focus()
   } else editor.reset()
 })
