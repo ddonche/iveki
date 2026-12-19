@@ -15,7 +15,8 @@ export const guideFeatures = {
   rabbit: { path: '/rabbit-holes', icon: 'rabbit' },
   quests: { path: '/quests', icon: 'info' },
 }
-export const guideIcons = ['question', 'info', 'compass', 'search', 'feed', 'grid', 'citation', 'notebook', 'courses', 'trophy', 'rabbit', 'members', 'star']
+export const guideIcons = ['question', 'info', 'compass', 'search', 'feed', 'grid', 'citation', 'notebook', 'courses', 'trophy', 'rabbit', 'members', 'star',
+  'lightbulb', 'rocket', 'shield', 'chat', 'handshake', 'megaphone', 'map', 'place', 'calendar', 'clock', 'gift', 'coins', 'wallet', 'bolt', 'target', 'award', 'medal', 'crown', 'sparkles', 'puzzle', 'tag', 'mail', 'music', 'gamepad', 'brain', 'science', 'leaf', 'sun', 'eye', 'key', 'kindness', 'celebrate', 'library', 'news', 'tools', 'verified', 'layers', 'checklist', 'write']
 export const guideLimits = { heading: 80, summary: 280, stepTitle: 60, stepText: 220, steps: 3 }
 // line: one sentence. steps: the first expansion. full: the whole text, in place.
 export const guideLevels = new Set(['line', 'steps', 'full'])
