@@ -19,7 +19,7 @@ import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
 import { discardImage, getRecording, getForumImage, getImage, maxImage, maxRecordingBytes, recordingPath,
   removePortalBanner, removePortalImage, removeProfileImage, saveRecording, saveRecordingPoster, saveForumImage, savePortalBanner,
   savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
-import { forumImagePath, forumTag } from './forum-document.js'
+import { forumDocumentText, forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail, loadSocialVideoPreview } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { choosePreview, externalUrl, discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
@@ -198,7 +198,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     const guideFeature = req.method === 'GET' ? guideFeatureForPath(req.path) : null
     if (guideFeature) {
-      res.locals.guide = await loadGuide(db, guideFeature, res.locals.locale)
+      const guide = res.locals.guide = await loadGuide(db, guideFeature, res.locals.locale)
+      if (guide?.document) {
+        // Guide text gets the same link resolution as every other rich body.
+        const pseudo = { id: null, body: forumDocumentText(guide.document), rich_body: guide.document }
+        await prepareContentBodies(db, [pseudo], origin.origin)
+        guide.parts = pseudo.richParts
+        guide.links = pseudo.richLinks
+      }
       res.locals.guideStates = guideStates(cookie(req, guideCookie))
       res.locals.canEditGuides = Boolean(actor) && await can(db, actor, 'guides.edit')
       if (res.locals.canEditGuides) res.locals.forumEditor = true

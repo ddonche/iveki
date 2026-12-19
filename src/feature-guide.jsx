@@ -94,7 +94,7 @@ export function FeatureGuide({ feature, inlineIcon = true }) {
     body={<>
       {guide.summary && <p>{guide.summary}</p>}
       {hasBody && <div data-guide-show="open">
-        <RichDocument document={guide.document} />
+        <RichDocument document={guide.document} parts={guide.parts} links={guide.links} />
         {guide.related.length > 0 && <p className="muted">
           <strong>{t('guide.relatedHeading')}</strong>{' '}
           {guide.related.map((other, index) => <React.Fragment key={other.feature}>
