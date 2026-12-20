@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
-import { deleteBlogPost, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from '../src/blog.js'
+import { deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from '../src/blog.js'
 import { migrate } from '../src/migrations.js'
 
 async function setup(t) {
@@ -48,6 +48,16 @@ test('Long posts: drafts stay private to the author until published', async t =>
   assert.equal(post.draft, false)
   assert.ok(post.published_at)
   assert.equal((await listBlogPosts(db, { authorId: ann.id })).items.length, 1)
+  // Published posts get a readable address that survives a new title, and repeats get a suffix.
+  const published = await getBlogPost(db, draft.id)
+  assert.equal(published.slug, 'notes-on-tides')
+  assert.match(published.path, /\/blog\/notes-on-tides$/)
+  const again = await saveBlogPost(db, ann, { input: { title: 'Notes on tides', richBody: doc('Again.'), intent: 'publish' }, siteOrigin: origin })
+  assert.equal((await getBlogPost(db, again.id)).slug, 'notes-on-tides-2')
+  await saveBlogPost(db, ann, { id: draft.id, input: { title: 'A different title', tags: 'Tides, ocean', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
+  assert.equal((await getBlogPost(db, draft.id)).slug, 'notes-on-tides')
+  assert.equal(await findBlogPostBySlug(db, { authorId: ann.id, slug: 'notes-on-tides' }), draft.id)
+  assert.equal(await findBlogPostBySlug(db, { authorId: bob.id, slug: 'notes-on-tides' }), null)
   assert.deepEqual((await getBlogPost(db, draft.id)).tags, ['tides', 'ocean'])
   assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'ocean' })).items.length, 1)
   assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'moon' })).items.length, 0)

@@ -27,7 +27,7 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
     title: post?.draft && post.title === 'Untitled draft' ? '' : post?.title ?? '', summary: post?.summary ?? '', coverImageId: post?.cover_image_id ?? '', portalId: post?.portal_id ?? '',
   }
   const published = post && !post.draft
-  const back = post ? blogPath(post.id) : '/'
+  const back = post ? (post.draft ? `${blogPath(post.id)}/edit` : post.path) : '/'
   return <div className="container narrow">
     <Breadcrumbs items={[{ label: t('blog.title'), href: blogDraftsPath }, { label: post ? t('blog.editTitle') : t('blog.newTitle') }]} />
     <Panel className="form-card">
@@ -83,7 +83,7 @@ export function BlogPostPage({ item, ...discussion }) {
       primaryTitle={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>
         : <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>{item.display_name}</a>}
       primaryMeta={<><time dateTime={created.toISOString()}>{date.format(created)}</time>{item.edited_at && !item.draft && <span> · {t('blog.edited')}</span>}</>}
-      headerRight={<ContentActions item={item} kind="blog" href={blogPath(item.id)} />}
+      headerRight={<ContentActions item={item} kind="blog" href={item.path} />}
       body={<article className="blog-article">
         <h1 className="blog-title">{item.title}</h1>
         {item.cover_image_id && <img className="blog-cover" src={forumImagePath(item.cover_image_id)} alt="" />}
@@ -91,7 +91,7 @@ export function BlogPostPage({ item, ...discussion }) {
           {item.rich_body ? <RichDocument document={item.rich_body} parts={item.richParts} links={item.richLinks} inlineImages /> : <p>{item.body}</p>}
         </div>
       </article>}
-      actions={item.draft ? null : <DiscussionActions item={item} kind="blog" href={blogPath(item.id)} total={total} panelId="replies" standalone />}
+      actions={item.draft ? null : <DiscussionActions item={item} kind="blog" href={item.path} total={total} panelId="replies" standalone />}
     />
     {item.draft ? <p><Action href={`${blogPath(item.id)}/edit`} tone="primary" icon="edit">{t('blog.editTitle')}</Action></p>
       : <RepliesPanel postId={item.id} path={discussion.path}><ReplyThread {...discussion} /></RepliesPanel>}
@@ -107,7 +107,7 @@ export function BlogCard({ item, tagHref }) {
   const likes = interactions?.states.get(item.id)?.count ?? 0
   const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
   const created = when(item)
-  const href = item.draft ? `${blogPath(item.id)}/edit` : blogPath(item.id)
+  const href = item.draft ? `${blogPath(item.id)}/edit` : item.path
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
   const author = item.username ?? item.account_id
   const accent = portal?.accent && /^[a-z]+$/.test(portal.accent) ? portal.accent : 'indigo'
@@ -181,7 +181,7 @@ export function BlogDeletePage({ post }) {
       <p>{t('contentAction.deleteDiscussionConfirm')}</p>
       <form method="post" action={`${blogPath(post.id)}/delete`}>
         <div className="content-action-buttons">
-          <Action href={post.draft ? blogDraftsPath : blogPath(post.id)}>{t('common.cancel')}</Action>
+          <Action href={post.draft ? blogDraftsPath : post.path}>{t('common.cancel')}</Action>
           <Action tone="danger" type="submit">{t('contentAction.deletePost')}</Action>
         </div>
       </form>

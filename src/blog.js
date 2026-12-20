@@ -1,7 +1,7 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { forumTags, forumWriting } from './forum-writing.js'
-import { blogPath, uuidPattern } from './links.js'
+import { blogPath, portalPath, profilePath, slugifyWikiTitle, uuidPattern } from './links.js'
 import { attachForumImages } from './media.js'
 import { authorizeWrite, can, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
@@ -12,7 +12,7 @@ export const blogDraftsPath = '/blog/drafts'
 export { blogPath }
 
 const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
-  b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.published_at, b.updated_at,
+  b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
   portal.name AS portal_name, portal.slug AS portal_slug, portal.image_id AS portal_image_id, portal.accent AS portal_accent,
   portal.owner_id AS portal_owner_id,
   u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
@@ -62,8 +62,35 @@ export function blogReadMinutes(post) {
   return Math.max(1, Math.round(words / 200))
 }
 
+// Published posts live at a readable address under their member or portal. Drafts keep the private editing address.
+export function blogAddress(row) {
+  if (row.publication !== 'published' || !row.slug) return blogPath(row.id)
+  return `${row.portal_slug ? portalPath(row.portal_slug) : profilePath(row.username ?? row.account_id)}/blog/${row.slug}`
+}
+
 function decorate(row) {
-  return { ...row, kind: 'blog', path: blogPath(row.id), draft: row.publication === 'draft' }
+  return { ...row, kind: 'blog', path: blogAddress(row), draft: row.publication === 'draft' }
+}
+
+const reservedSlugs = new Set(['new', 'drafts'])
+
+// A slug nobody in that scope has used yet, with a numeric suffix when the title repeats.
+async function uniqueSlug(client, scopeId, title) {
+  const stem = slugifyWikiTitle(title) || 'post'
+  const base = reservedSlugs.has(stem) ? `${stem}-post` : stem
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? '' : `-${n}`
+    const slug = base.slice(0, 80 - suffix.length).replace(/-$/, '') + suffix
+    const { rowCount } = await client.query('SELECT 1 FROM iveki.blog_posts WHERE scope_id = $1 AND slug = $2', [scopeId, slug])
+    if (!rowCount) return slug
+  }
+}
+
+// Finds a published post from the address it is read at.
+export async function findBlogPostBySlug(db, { authorId = null, portalId = null, slug }) {
+  const { rows: [row] } = await db.query(`SELECT c.id FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
+    WHERE b.scope_id = $1 AND b.slug = $2 AND ${publicContent('c')}`, [portalId ?? authorId, slug])
+  return row?.id ?? null
 }
 
 export function blogExcerpt(post, length = 240) {
@@ -117,22 +144,28 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
       const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, publication)
         VALUES ('blog', $1, $1, $2) RETURNING id`, [actor.id, publishing ? 'published' : 'draft'])
       postId = content.id
-      await client.query(`INSERT INTO iveki.blog_posts (content_id, portal_id, title, summary, body, rich_body, cover_image_id, published_at, tags)
-        VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8)`,
-      [postId, portal?.id ?? null, title || 'Untitled draft', summary, writing.body, writing.document && JSON.stringify(writing.document), publishing ? new Date() : null, tags])
+      await client.query(`INSERT INTO iveki.blog_posts (content_id, portal_id, scope_id, slug, title, summary, body, rich_body, cover_image_id, published_at, tags)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10)`,
+      [postId, portal?.id ?? null, portal?.id ?? actor.id, publishing ? await uniqueSlug(client, portal?.id ?? actor.id, title) : null,
+        title || 'Untitled draft', summary, writing.body, writing.document && JSON.stringify(writing.document), publishing ? new Date() : null, tags])
     } else {
       await client.query(`UPDATE iveki.blog_posts SET title = $2, summary = $3, body = $4, rich_body = $5, updated_at = now(), tags = $7,
           published_at = CASE WHEN $6 AND published_at IS NULL THEN now() ELSE published_at END
         WHERE content_id = $1`,
       [postId, title || 'Untitled draft', summary, writing.body, writing.document && JSON.stringify(writing.document), publishing, tags])
-      if (publishing && !published) await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [postId])
+      if (publishing && !published) {
+        const { rows: [own] } = await client.query('SELECT scope_id FROM iveki.blog_posts WHERE content_id = $1', [postId])
+        await client.query('UPDATE iveki.blog_posts SET slug = $2 WHERE content_id = $1', [postId, await uniqueSlug(client, own.scope_id, title)])
+        await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [postId])
+      }
       else if (published) await client.query('UPDATE iveki.content SET edited_at = now() WHERE id = $1', [postId])
     }
     const images = [...new Set([...writing.imageIds, ...(coverImageId ? [coverImageId] : [])])]
     await attachForumImages(client, actor.id, postId, images)
     await client.query('UPDATE iveki.blog_posts SET cover_image_id = $2 WHERE content_id = $1', [postId, coverImageId])
     if (publishing) await captureProfileLinks(client, postId, writing.linkText ?? writing.body, siteOrigin, { editing: Boolean(id), actorId: actor.id })
-    return { id: postId, published: publishing }
+    const saved = await getBlogPost(client, postId, actor.id)
+    return { id: postId, published: publishing, path: saved.path }
   })
 }
 

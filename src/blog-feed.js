@@ -1,6 +1,6 @@
 import { blogExcerpt } from './blog.js'
 import { forumImagePath } from './forum-document.js'
-import { blogPath, profilePath } from './links.js'
+import { profilePath } from './links.js'
 
 const escape = value => String(value ?? '').replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char])
 // Control characters are not allowed in XML at all.
@@ -11,7 +11,7 @@ const cdata = value => `<![CDATA[${clean(value).replaceAll(']]>', ']]]]><![CDATA
 export function feedXml({ title, link, self, description, items, origin }) {
   const base = new URL(origin).origin
   const entries = items.map(item => {
-    const href = new URL(blogPath(item.id), base).href
+    const href = new URL(item.path, base).href
     const published = new Date(item.published_at ?? item.created_at).toUTCString()
     const author = item.portal_name ?? item.display_name
     const cover = item.cover_image_id ? `<p><img src="${escape(new URL(forumImagePath(item.cover_image_id), base).href)}" alt="" /></p>` : ''
@@ -49,7 +49,7 @@ export function openGraphFor(item, origin) {
     type: 'article',
     title: item.title,
     description: blogExcerpt(item, 200),
-    url: new URL(blogPath(item.id), base).href,
+    url: new URL(item.path, base).href,
     image: item.cover_image_id ? new URL(forumImagePath(item.cover_image_id), base).href : null,
     author: item.display_name,
     published: item.published_at ? new Date(item.published_at).toISOString() : null,

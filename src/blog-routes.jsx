@@ -1,6 +1,6 @@
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
-import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
+import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
 import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
 import { plainParagraphsDocument } from './forum-document.js'
@@ -13,6 +13,24 @@ import { page } from './views.jsx'
 
 export function registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader }) {
   const pageSize = 20
+
+  // A post is read at /u/<member>/blog/<slug> or /p/<portal>/blog/<slug>. Every other route (replies, editing,
+  // likes) works on the post's id, so those addresses are rewritten to the id form before routing.
+  app.use(async (req, res, next) => {
+    const match = req.path.match(/^\/(u|p)\/([^/]+)\/blog\/([a-z0-9][a-z0-9-]*)(\/.*)?$/)
+    if (!match || ['new', 'drafts'].includes(match[3])) return next()
+    const [, scope, owner, slug, rest = ''] = match
+    try {
+      const target = scope === 'u' ? await findProfile(db, owner) : await findPortal(db, owner)
+      const id = target && await findBlogPostBySlug(db, scope === 'u' ? { authorId: target.id, slug } : { portalId: target.id, slug })
+      if (!id) throw fail(404, 'That post could not be found.')
+      req.url = `/blog/${id}${rest}${req.url.slice(req.path.length)}`
+      req.blogAddress = true
+      return next()
+    } catch (error) {
+      return next(error)
+    }
+  })
 
   function editor(res, view, status) {
     res.locals.forumEditor = true
@@ -61,7 +79,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   app.post('/blog', member, async (req, res) => {
     try {
       const saved = await saveBlogPost(db, res.locals.actor, { input: req.body ?? {}, siteOrigin: origin.origin })
-      return res.redirect(303, saved.published ? blogPath(saved.id) : `${blogPath(saved.id)}/edit?saved=1`)
+      return res.redirect(303, saved.published ? saved.path : `${blogPath(saved.id)}/edit?saved=1`)
     } catch (error) {
       if (!error.field) throw error
       return writePage(req, res, { draft: req.body ?? {}, error })
@@ -95,7 +113,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const post = await ownPost(req, res)
     try {
       const saved = await saveBlogPost(db, res.locals.actor, { id: post.id, input: req.body ?? {}, siteOrigin: origin.origin })
-      return res.redirect(303, saved.published ? blogPath(post.id) : `${blogPath(post.id)}/edit?saved=1`)
+      return res.redirect(303, saved.published ? saved.path : `${blogPath(post.id)}/edit?saved=1`)
     } catch (error) {
       if (!error.field) throw error
       return writePage(req, res, { post, draft: req.body ?? {}, error })

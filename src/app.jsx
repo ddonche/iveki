@@ -1119,7 +1119,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return res.redirect(302, req.path.replace(/^\/post\//, '/blog/') + query)
   })
   app.get(postRoute, (req, res) => showDiscussion(req, res))
-  app.get(blogRoute, (req, res) => showDiscussion(req, res))
+  // A published post is read at its readable address. The id address only redirects there.
+  app.get(blogRoute, async (req, res) => {
+    if (!req.blogAddress) {
+      const { item } = await discussionAt(req)
+      if (!item.draft && item.path !== req.path) return res.redirect(301, item.path + req.url.slice(req.path.length))
+    }
+    return showDiscussion(req, res)
+  })
   app.get([topicRoute, topicRoute + '/reply/:replyId'], async (req, res) => {
     const { id, replyId } = req.params
     if (uuidPattern.test(id)) {
