@@ -1528,6 +1528,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       : null
     res.locals.triviaStyles = true
     res.locals.triviaPortalColors = true
+    if (canPost && actor) res.locals.forumEditor = true
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
       canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}

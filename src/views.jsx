@@ -360,7 +360,7 @@ function SiteFooter() {
       { label: t('footer.startPortal'), href: '/portals/new' },
       { label: t('footer.writeWiki'), href: '/wiki/new' },
       { label: t('footer.createCourse'), href: '/courses/new' },
-      { label: t('footer.writeLongPost'), href: '/blog/new' },
+      { label: t('footer.writeLongPost'), href: '/#long-post' },
       { label: t('footer.startRabbitHole'), href: '/rabbit-holes/new' },
     ] },
     { id: 'legal', title: t('footer.legal'), links: [
@@ -1951,7 +1951,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
             <input type="hidden" name="intent" value="publish" />
             <CoverImagePicker icon="write" help={t('blog.coverHelp')} aspect="16/9" mode="blog" />
-            <TextInputField label={t('blog.titleLabel')} name="title" maxLength={150} placeholder={t('blog.titlePlaceholder')} />
+            <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} placeholder={t('blog.titlePlaceholder')} />
             <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
             <ForumTagsField />
           </fieldset>

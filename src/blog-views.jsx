@@ -1,5 +1,5 @@
 import React, { useId } from 'react'
-import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogNewPath, blogPath } from './blog.js'
+import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
@@ -138,7 +138,7 @@ export function BlogCard({ item, tagHref }) {
 }
 
 // A person's or a portal's posts, in a grid or a list. People see their own drafts on a second tab.
-export function BlogListPage({ owner, items, more, view = 'published', canWrite, own, newHref = blogNewPath, listHref, nextHref, tag = '', tags = [] }) {
+export function BlogListPage({ owner, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
   const { t } = useI18n()
   const home = owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address)
   return <div className="container ui-page-frame">
@@ -146,7 +146,6 @@ export function BlogListPage({ owner, items, more, view = 'published', canWrite,
     <PageHeading title={t('blog.title')}
       actions={<div className="wiki-actions">
         <Action href={blogRssPath(owner)} icon="rss">{t('blog.rss')}</Action>
-        {canWrite && <Action href={newHref} tone="primary" icon="plus">{t('blog.newTitle')}</Action>}
       </div>} />
     <DirectoryToolbar>
       {own ? <Tabs panel scrollable aria-label={t('blog.title')}>
@@ -165,7 +164,6 @@ export function BlogListPage({ owner, items, more, view = 'published', canWrite,
     {items.length === 0 ? <Panel className="notebook-empty-state">
       <Icon name="write" size={28} />
       <p className="muted">{view === 'drafts' ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
-      {canWrite && !tag && <Action tone="primary" size="small" href={newHref}>{t('blog.newTitle')}</Action>}
     </Panel> : <ul className="blog-directory" data-directory-switchable="">
       {items.map(item => <BlogCard key={item.id} item={item} tagHref={listHref} />)}
     </ul>}

@@ -66,15 +66,8 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     return editor(res, { title: post ? 'Edit post' : 'Write a post', element }, error?.status ?? 200)
   }
 
-  app.get(blogNewPath, member, (req, res) => writePage(req, res, {
-    draft: req.query.portal ? { portalId: inputText(req.query.portal) } : null,
-  }))
-
-  // The composer's "Write a long post" button carries what was typed into the full editor.
-  app.post(blogNewPath, member, (req, res) => {
-    const body = inputText(req.body?.body)
-    return writePage(req, res, { draft: { title: '', summary: '', body, richBody: body ? plainParagraphsDocument(body) : undefined, portalId: inputText(req.body?.portalId) } })
-  })
+  // Writing happens in the home composer, so the old new-post address sends people there.
+  app.get(blogNewPath, member, (_req, res) => res.redirect(303, '/#long-post'))
 
   app.post('/blog', member, async (req, res) => {
     try {
@@ -92,7 +85,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     await prepareList(res, items)
     const owner = { name: actor.display_name ?? actor.username ?? 'Me', address: actor.username ?? actor.id }
     res.locals.wikiStyles = true
-    return page(res, 'My drafts', actor, <BlogListPage owner={owner} items={items} more={more} view="drafts" own canWrite
+    return page(res, 'My drafts', actor, <BlogListPage owner={owner} items={items} more={more} view="drafts" own
       listHref={`${profilePath(owner.address)}/blog`} />)
   })
 
@@ -144,7 +137,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const own = actor?.id === profile.id
     res.locals.wikiStyles = true
     return page(res, `${profile.display_name} · Blog`, actor, <BlogListPage owner={{ name: profile.display_name, address }} items={items} more={more}
-      own={own} canWrite={own && await can(db, actor, 'blog.create')} listHref={`${profilePath(address)}/blog`}
+      own={own} listHref={`${profilePath(address)}/blog`}
       tag={tag} tags={tags} nextHref={nextLink(`${profilePath(address)}/blog`, items, more, tag)} />)
   })
 
@@ -179,7 +172,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const manages = Boolean(actor) && await can(db, actor, 'portal.update', { accountId: portal.owner_id })
     res.locals.wikiStyles = true
     return page(res, `${portal.name} · Blog`, actor, <BlogListPage owner={{ name: portal.name, portal }} items={items} more={more}
-      canWrite={manages} newHref={`${blogNewPath}?portal=${portal.id}`} listHref={`${portalPath(portal.slug)}/blog`}
+      listHref={`${portalPath(portal.slug)}/blog`}
       tag={tag} tags={tags} nextHref={nextLink(`${portalPath(portal.slug)}/blog`, items, more, tag)} />)
   })
 

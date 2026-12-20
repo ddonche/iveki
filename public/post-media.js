@@ -439,6 +439,11 @@ function initComposerLong(form, body, syncBodyRequired) {
       sync()
     })
   }
+  const openFromHash = () => {
+    if (location.hash === '#long-post' && toggle.getAttribute('aria-expanded') !== 'true') toggle.click()
+  }
+  openFromHash()
+  window.addEventListener('hashchange', openFromHash)
   form.addEventListener('reset', () => queueMicrotask(() => {
     toggle.setAttribute('aria-expanded', 'false')
     for (const radio of radios) radio.dataset.wasChecked = 'false'
