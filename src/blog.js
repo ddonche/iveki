@@ -5,6 +5,7 @@ import { blogPath, portalPath, profilePath, slugifyWikiTitle, uuidPattern } from
 import { attachForumImages } from './media.js'
 import { authorizeWrite, can, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
+import { queueTringLinks } from './tring.js'
 
 export const blogLimits = { title: 150, summary: 280 }
 export const blogNewPath = '/blog/new'
@@ -163,7 +164,16 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     const images = [...new Set([...writing.imageIds, ...(coverImageId ? [coverImageId] : [])])]
     await attachForumImages(client, actor.id, postId, images)
     await client.query('UPDATE iveki.blog_posts SET cover_image_id = $2 WHERE content_id = $1', [postId, coverImageId])
-    if (publishing) await captureProfileLinks(client, postId, writing.linkText ?? writing.body, siteOrigin, { editing: Boolean(id), actorId: actor.id })
+    if (publishing) {
+      await captureProfileLinks(client, postId, writing.linkText ?? writing.body, siteOrigin, { editing: Boolean(id), actorId: actor.id })
+      queueTringLinks(client, {
+        body: writing.body,
+        document: writing.document,
+        siteOrigin,
+        contentKind: 'blog_post',
+        externalRef: `iveki:content:${postId}`,
+      })
+    }
     const saved = await getBlogPost(client, postId, actor.id)
     return { id: postId, published: publishing, path: saved.path }
   })

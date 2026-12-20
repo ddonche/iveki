@@ -12,6 +12,7 @@ import { authorizeWrite, hasOwnershipAccess, publicContent } from './policy.js'
 import { joinedPortal } from './portals.js'
 import { captureProfileLinks } from './profile-links.js'
 import { emptyCitations } from './wiki-citations.js'
+import { queueTringLinks } from './tring.js'
 
 export const triviaPoints = 1
 export const triviaLimits = { prompt: 500, choice: 160, imageAlt: 300, seed: 500 }
@@ -130,6 +131,16 @@ async function writeTrivia(client, actor, question, { siteOrigin, portal, submis
     question.imageId, question.imageAlt, question.videoId, question.videoUrl, seed ? 0 : triviaPoints, submissionKey ?? null,
     seed ? question.seedKey : null, portal?.id ?? null, question.imageFrame ? JSON.stringify(question.imageFrame) : null])
   await captureProfileLinks(client, content.id, question.prompt, siteOrigin, { actorId: actor.id })
+  if (!seed) {
+    queueTringLinks(client, {
+      body: question.prompt,
+      citations,
+      extraUrls: question.videoUrl ? [question.videoUrl] : [],
+      siteOrigin,
+      contentKind: 'trivia',
+      externalRef: `iveki:content:${content.id}`,
+    })
+  }
   return content.id
 }
 

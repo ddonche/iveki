@@ -7,6 +7,7 @@ import { forumTag } from './forum-document.js'
 import { externalUrl, rabbitPath, uuidPattern } from './links.js'
 import { authorizeWrite, can, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
+import { queueTringLinks } from './tring.js'
 
 export const rabbitLimits = { title: 120, fact: 280, connection: 40, label: 120, url: 500, depth: 500, tags: 5 }
 export const rabbitPoints = { fact: 1, source: 1 }
@@ -63,6 +64,13 @@ async function writeFact(client, actor, fact, { holeId, parentId, depth, key, si
   [content.id, holeId, parentId, depth, fact.connection, fact.body, fact.source?.url ?? null, fact.source?.label ?? null,
     fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
   await captureProfileLinks(client, content.id, fact.body, siteOrigin, { actorId: actor.id })
+  queueTringLinks(client, {
+    body: fact.body,
+    extraUrls: fact.source?.url ? [fact.source.url] : [],
+    siteOrigin,
+    contentKind: 'rabbit_fact',
+    externalRef: `iveki:content:${content.id}`,
+  })
   return content.id
 }
 
@@ -100,6 +108,13 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
       VALUES ($1, $1, NULL, 1, NULL, $2, $3, $4, $5, ${fact.source ? 'now()' : 'NULL'}, $6, $7)`,
     [content.id, fact.body, fact.source?.url ?? null, fact.source?.label ?? null, fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
     await captureProfileLinks(client, content.id, fact.body, siteOrigin, { actorId: actor.id })
+    queueTringLinks(client, {
+      body: fact.body,
+      extraUrls: fact.source?.url ? [fact.source.url] : [],
+      siteOrigin,
+      contentKind: 'rabbit_fact',
+      externalRef: `iveki:content:${content.id}`,
+    })
     await payFact(client, actor, content.id, fact)
     return content.id
   })
@@ -146,6 +161,12 @@ export async function addRabbitSource(db, actor, factId, input) {
     await client.query(`UPDATE iveki.rabbit_facts
       SET source_url = $2, source_label = $3, source_added_by = $4, source_added_at = now(), source_points = $5
       WHERE content_id = $1`, [factId, source.url, source.label, actor.id, rabbitPoints.source])
+    queueTringLinks(client, {
+      extraUrls: [source.url],
+      siteOrigin: '',
+      contentKind: 'rabbit_source',
+      externalRef: `iveki:content:${factId}`,
+    })
     await payCivicWork(client, { accountId: actor.id, contributionId: factId, mode: own ? 'rabbit_source_own' : 'rabbit_source_other',
       points: rabbitPoints.source, memo: own ? 'Rabbit Hole source (own fact)' : 'Rabbit Hole source (another member\'s fact)', metadata: { factId } })
     return { own }

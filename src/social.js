@@ -21,6 +21,7 @@ import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
 import { rabbitItems } from './rabbit-holes.js'
 import { joinedPortal } from './portals.js'
 import { evaluateSourcedContributionRep } from './reputation.js'
+import { queueTringLinks } from './tring.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
   p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
@@ -608,6 +609,14 @@ export async function publishPost(db, actor, input, siteOrigin, { quoteId, artic
       [...new Set([...imageIds, ...media.images.map(image => image.id)])])
     if (quoteId) await client.query('INSERT INTO iveki.post_quotes (post_id, original_id) VALUES ($1, $2)', [content.id, quoteId])
     await captureProfileLinks(client, content.id, linkText, siteOrigin, { actorId: actor.id })
+    queueTringLinks(client, {
+      body,
+      document,
+      citations,
+      siteOrigin,
+      contentKind: articleId ? 'wiki_discussion' : 'social_post',
+      externalRef: `iveki:content:${content.id}`,
+    })
     await evaluateSourcedContributionRep(client, actor.id, { body, citations })
     await activateInvitationIfEligible(client, actor.id)
     await syncAccountAchievements(client, actor.id, { triggers: ['post'] })

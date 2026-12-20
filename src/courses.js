@@ -9,6 +9,7 @@ import { customPortalAccent, portalAccents, slugFromName } from './portals.js'
 import { loadPostMedia, readPostMedia, savePostMedia } from './post-media.js'
 import { privilegeTiers, trainingPassRatio } from './privileges.js'
 import { replyActivity } from './replies.js'
+import { queueTringLinks } from './tring.js'
 
 export const officialPrivilegeCourseSlug = 'iveki-privileges'
 export const courseAccents = Object.keys(portalAccents)
@@ -1636,6 +1637,15 @@ export function createCourseLesson(db, actor, courseId, input = {}) {
       await savePostMedia(client, actor.id, contentId, media)
     }
     await client.query('UPDATE iveki.courses SET updated_at = now() WHERE id = $1', [course.id])
+    if (course.status === 'published') {
+      queueTringLinks(client, {
+        body,
+        document: written.document,
+        extraUrls: [videoUrl, audioUrl].filter(Boolean),
+        contentKind: 'course_lesson',
+        externalRef: `iveki:lesson:${lesson.id}`,
+      })
+    }
     return { course, lesson }
   })
 }
@@ -1722,6 +1732,15 @@ export function updateCourseLesson(db, actor, courseId, lessonId, input = {}) {
       [existing.id, title, summary, body, richBody, stepKind, videoUrl, audioUrl, isPreview],
     )
     await client.query('UPDATE iveki.courses SET updated_at = now() WHERE id = $1', [course.id])
+    if (course.status === 'published') {
+      queueTringLinks(client, {
+        body,
+        document: richDocObj,
+        extraUrls: [videoUrl, audioUrl].filter(Boolean),
+        contentKind: 'course_lesson',
+        externalRef: `iveki:lesson:${updated.id}`,
+      })
+    }
     return { course, lesson: updated }
   })
 }

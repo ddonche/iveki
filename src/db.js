@@ -1,4 +1,5 @@
 import { Pool } from 'pg'
+import { clearTringQueue, flushTringQueue } from './tring.js'
 
 export function createDatabase(databaseUrl) {
   return new Pool({
@@ -15,8 +16,10 @@ export async function transaction(database, work) {
     await client.query('BEGIN')
     const result = await work(client)
     await client.query('COMMIT')
+    flushTringQueue(client)
     return result
   } catch (error) {
+    clearTringQueue(client)
     await client.query('ROLLBACK')
     throw error
   } finally {

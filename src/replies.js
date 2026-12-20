@@ -9,6 +9,7 @@ import { notify } from './notifications.js'
 import { forumWriting, readPlainCitations, readRichCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
+import { queueTringLinks } from './tring.js'
 
 export const cardParticipantLimit = 6
 
@@ -306,6 +307,14 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
     }
     await notify(client, { recipientId, actorId: actor.id, replyId: content.id })
     await captureProfileLinks(client, content.id, writing.linkText ?? writing.body, siteOrigin, { actorId: actor.id })
+    queueTringLinks(client, {
+      body: writing.body,
+      document: writing.document,
+      citations,
+      siteOrigin,
+      contentKind: 'reply',
+      externalRef: `iveki:content:${content.id}`,
+    })
     await activateInvitationIfEligible(client, actor.id)
     await syncAccountAchievements(client, actor.id, { triggers: ['reply'] })
     return content.id

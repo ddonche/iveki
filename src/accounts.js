@@ -8,6 +8,7 @@ import { applyRegistrationGrowth, claimPendingInvitationForAccount } from './inv
 import { usernamePattern, uuidPattern } from './links.js'
 import { authorizeWrite } from './policy.js'
 import { randomStarterUsername, starterWords } from './starter-names.js'
+import { queueTringLinks } from './tring.js'
 
 const derive = promisify(scrypt)
 const dummySalt = randomBytes(16)
@@ -353,6 +354,13 @@ export async function changeProfile(db, actor, input) {
       UPDATE iveki.profiles SET display_name = $2, bio = $3, website = $4, use_username_as_display_name = $5
       WHERE account_id = $1`,
     [actor.id, profile.displayName ?? profile.username, bio, website || null, profile.displayName === null])
+    queueTringLinks(client, {
+      body: bio,
+      extraUrls: website ? [website] : [],
+      siteOrigin: '',
+      contentKind: 'profile',
+      externalRef: `iveki:account:${actor.id}`,
+    })
   })
   return profile.username
 }

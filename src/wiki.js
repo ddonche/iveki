@@ -19,6 +19,7 @@ import { syncAccountAchievements } from './achievements.js'
 import { activateInvitationIfEligible } from './invitations.js'
 import { validatePortalSidebarMenuChoice } from './wiki-menus.js'
 import { evaluateWikiArticleQualityRep } from './reputation.js'
+import { queueTringLinks } from './tring.js'
 
 const maxArticleAliases = 25
 
@@ -346,7 +347,7 @@ async function articleDraft(client, portalId, input, previous) {
   return { title, ...writing, citations, infobox, preview: articlePreview(input) }
 }
 
-async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin) {
+async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin, { articleStatus = 'published' } = {}) {
   await claimForumImages(client, actor.id, id, writing.imageIds, 'body', { allowPublicArticleImages: true })
   const patterns = articlePatterns(writing.infobox)
   const patternImages = new Set(patterns.map(box => box.imageId).filter(Boolean))
@@ -360,6 +361,17 @@ async function saveRevision(client, actor, { id, address_scope }, revision, writ
     writing.preview?.document ?? null, Boolean(writing.preview?.set)])
   const linkText = [writing.linkText, ...patterns.flatMap(box => box.facts.map(fact => fact.value))].join('\n')
   await captureProfileLinks(client, id, linkText, siteOrigin)
+  if (articleStatus !== 'wanted') {
+    queueTringLinks(client, {
+      body: writing.body,
+      document: writing.document,
+      citations: writing.citations,
+      infobox: writing.infobox,
+      siteOrigin,
+      contentKind: 'wiki_article',
+      externalRef: `iveki:content:${id}:rev:${revision}`,
+    })
+  }
   await saveWikiBacklinks(client, { id, address_scope, body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
 }
 
@@ -426,7 +438,7 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
       const suffix = `-${copy}`
       slug = preferred.slice(0, 80 - suffix.length).replace(/-$/, '') + suffix
     }
-    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin)
+    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin, { articleStatus })
     await setArticleCategory(client, id, categoryId)
     if (portal) await client.query(
       `INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id, sidebar_menu_mode, sidebar_menu_id)
@@ -501,7 +513,7 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     const updatesSubject = input.subjectId !== undefined || input.subjectName !== undefined
     const subjectId = updatesSubject ? await resolveArticleSubject(client, actor, input) : undefined
     const revision = article.current_revision + 1
-    await saveRevision(client, actor, item, revision, writing, siteOrigin)
+    await saveRevision(client, actor, item, revision, writing, siteOrigin, { articleStatus: nextStatus })
     await setArticleCategory(client, item.id, categoryId)
     if (updatesSubject) {
       await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, subject_id = $3, article_status = $4 WHERE content_id = $1',

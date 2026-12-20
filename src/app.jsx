@@ -60,6 +60,7 @@ import { randomUUID } from 'node:crypto'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
 import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
+import { configureTringFromEnv } from './tring.js'
 
 const authAge = 7 * 24 * 60 * 60 * 1000
 
@@ -105,6 +106,7 @@ function rateLimit(limit, interval, keyFor = req => req.ip) {
 
 export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch }) {
   configureMailer({ db, env, origin })
+  configureTringFromEnv(env)
   const app = express()
   const oidc = createOidc(db, env, origin, oidcFetch)
   const superAdminId = env.IVEKI_SUPER_ADMIN_ID?.trim().toLowerCase()
