@@ -50,17 +50,33 @@ CREATE TRIGGER wiki_tag_parent_guard BEFORE INSERT OR UPDATE ON iveki.wiki_tag_p
 -- Copies categories into tags (same id, same parent) and category assignments into article tags.
 -- Safe to run again: it only adds what is missing. Used by this migration and by the move to tags.
 CREATE FUNCTION iveki.sync_wiki_tags_from_categories() RETURNS void LANGUAGE sql AS $$
+  -- Category names only have to differ under one parent, tag names are unique across a whole scope. When two
+  -- categories would share a tag name, the later one gets its parent's name appended ("History (Asia)").
   INSERT INTO iveki.wiki_tags (id, portal_id, slug, name, description)
-    SELECT id, portal_id, slug, name, description FROM iveki.wiki_categories
-    ON CONFLICT DO NOTHING;
+    SELECT id, portal_id, slug,
+      CASE WHEN same_name > 1 OR taken THEN named || CASE WHEN same_named > 1 THEN ' ' || same_named ELSE '' END ELSE name END, description
+    FROM (
+      SELECT c.id, c.portal_id, c.slug, c.name, c.description,
+        left(c.name, 80 - char_length(' (' || COALESCE(p.name, 'tag') || ')')) || ' (' || COALESCE(p.name, 'tag') || ')' AS named,
+        row_number() OVER (PARTITION BY c.scope_id, lower(c.name) ORDER BY c.id) AS same_name,
+        row_number() OVER (PARTITION BY c.scope_id, lower(COALESCE(p.name, 'tag') || c.name) ORDER BY c.id) AS same_named,
+        EXISTS (SELECT 1 FROM iveki.wiki_tags t WHERE t.scope_id = c.scope_id AND lower(t.name) = lower(c.name)) AS taken
+      FROM iveki.wiki_categories c
+      LEFT JOIN iveki.wiki_categories p ON p.id = c.parent_id
+      WHERE NOT EXISTS (SELECT 1 FROM iveki.wiki_tags t WHERE t.id = c.id)
+    ) fresh
+    ORDER BY id
+    ON CONFLICT (scope_id, lower(name)) DO NOTHING;
   INSERT INTO iveki.wiki_tag_parents (tag_id, parent_id, scope_id)
-    SELECT id, parent_id, scope_id FROM iveki.wiki_categories WHERE parent_id IS NOT NULL
+    SELECT c.id, c.parent_id, c.scope_id FROM iveki.wiki_categories c WHERE c.parent_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM iveki.wiki_tags t WHERE t.id = c.id)
+      AND EXISTS (SELECT 1 FROM iveki.wiki_tags t WHERE t.id = c.parent_id)
     ON CONFLICT DO NOTHING;
   INSERT INTO iveki.wiki_article_tags (content_id, tag_id)
-    SELECT content_id, category_id FROM iveki.wiki_article_categories
+    SELECT content_id, category_id FROM iveki.wiki_article_categories WHERE category_id IN (SELECT id FROM iveki.wiki_tags)
     ON CONFLICT DO NOTHING;
   INSERT INTO iveki.wiki_article_tags (content_id, tag_id)
-    SELECT content_id, category_id FROM iveki.wiki_portal_articles WHERE category_id IS NOT NULL
+    SELECT content_id, category_id FROM iveki.wiki_portal_articles WHERE category_id IN (SELECT id FROM iveki.wiki_tags)
     ON CONFLICT DO NOTHING;
 $$;
 SELECT iveki.sync_wiki_tags_from_categories();
