@@ -1753,5 +1753,6 @@
   "blog.tags": "Inläggets taggar",
   "blog.filterByTag": "Filtrera på tagg",
   "blog.allTags": "Alla",
-  "blog.emptyTag": "Inga inlägg med den här taggen."
+  "blog.emptyTag": "Inga inlägg med den här taggen.",
+  "blog.minReadCount": "{count} min läsning"
 }

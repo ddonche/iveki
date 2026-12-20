@@ -444,13 +444,13 @@ export function DirectoryToolbar({ children, controls = null, showLayoutToggle =
 }
 
 // A cover picture with crop and replace controls. public/notebooks.js runs it on any page that renders it.
-export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '', boxProps = {}, help = null }) {
+export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '', boxProps = {}, help = null, aspect = '5/2', mode = 'notebook' }) {
   const { t } = useI18n()
   const src = imageId ? forumImagePath(imageId) : ''
-  return <div className="notebook-cover-picker" data-notebook-cover-field="">
+  return <div className="notebook-cover-picker" data-notebook-cover-field="" data-cover-aspect={aspect} data-cover-mode={mode}>
     <input type="hidden" name="coverImageId" defaultValue={imageId} data-notebook-cover-input="" />
     <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-notebook-cover-file="" />
-    <div className={`notebook-cover-preview${boxClass ? ` ${boxClass}` : ''}${src ? ' has-cover-image' : ''}`} data-notebook-cover-box="" {...boxProps}>
+    <div className={`notebook-cover-preview${aspect === '16/9' ? ' is-wide' : ''}${boxClass ? ` ${boxClass}` : ''}${src ? ' has-cover-image' : ''}`} data-notebook-cover-box="" {...boxProps}>
       <img src={src || undefined} alt="" hidden={!src} data-notebook-cover-img="" />
       <span className="notebook-cover-glyph" hidden={Boolean(src)} data-notebook-cover-placeholder="" aria-hidden="true">
         <Icon name={icon} size={28} />

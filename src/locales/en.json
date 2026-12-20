@@ -1753,5 +1753,6 @@
   "blog.tags": "Post tags",
   "blog.filterByTag": "Filter by tag",
   "blog.allTags": "All",
-  "blog.emptyTag": "No posts with this tag."
+  "blog.emptyTag": "No posts with this tag.",
+  "blog.minReadCount": "{count} min read"
 }

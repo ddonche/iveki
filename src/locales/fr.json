@@ -1753,5 +1753,6 @@
   "blog.tags": "Étiquettes de l’article",
   "blog.filterByTag": "Filtrer par étiquette",
   "blog.allTags": "Tous",
-  "blog.emptyTag": "Aucun article avec cette étiquette."
+  "blog.emptyTag": "Aucun article avec cette étiquette.",
+  "blog.minReadCount": "{count} min de lecture"
 }

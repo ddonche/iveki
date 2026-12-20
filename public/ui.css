@@ -967,6 +967,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
   object-fit: cover;
 }
 .notebook-cover-preview.has-cover-image { cursor: pointer; }
+.notebook-cover-preview.is-wide { aspect-ratio: 16 / 9; }
 .notebook-cover-glyph {
   opacity: .85;
   display: grid;
@@ -4131,3 +4132,72 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 /* Long posts: the title and cover sit inside the shared feed card. */
 .blog-title { margin: .25rem 0 .75rem; font-size: 1.6rem; line-height: 1.25; overflow-wrap: anywhere; }
 .blog-cover { display: block; width: 100%; max-height: 22rem; object-fit: cover; border-radius: var(--ui-panel-radius); margin-block: 0 1rem; }
+
+/* Blog directory. A blog card is a thumbnail card, unlike the profile-style cards other directories use,
+   so it has its own grid and list layout. */
+.blog-directory {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+}
+.blog-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.blog-card-media {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-block-end: 1px solid var(--line);
+  background-image: linear-gradient(135deg,
+    color-mix(in srgb, var(--portal-accent, #6366f1) 78%, #101520),
+    color-mix(in srgb, var(--portal-accent, #6366f1) 40%, #0b0f18));
+}
+.blog-card-media > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.blog-card-placeholder { display: grid; place-items: center; height: 100%; color: rgb(255 255 255 / .85); }
+.blog-card-mark { position: absolute; inset: .6rem auto auto .6rem; }
+.blog-card-mark :is(.avatar, .portal-mark) { width: 34px; height: 34px; border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .35); }
+.blog-card-status { position: absolute; inset: .6rem .6rem auto auto; }
+.blog-card-body { display: grid; gap: .45rem; padding: .85rem 1rem 1rem; align-content: start; flex: 1; }
+.blog-card-title { margin: 0; font-size: 1.1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.blog-card-title .ui-card-title { color: var(--ink); }
+.blog-card-excerpt {
+  margin: 0;
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.blog-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem .75rem;
+  margin-block-start: auto;
+  padding-block-start: .6rem;
+  border-block-start: 1px solid var(--line);
+  font-size: .8rem;
+  color: var(--muted);
+}
+.blog-card-byline { display: inline-flex; flex-wrap: wrap; gap: .1rem .6rem; align-items: center; }
+.blog-card-byline a { color: var(--ink); font-weight: 650; }
+.blog-card-byline > :not(a, :first-child)::before { content: "·"; margin-inline-end: .6rem; }
+.blog-card-counts { display: inline-flex; align-items: center; gap: .25rem; }
+.blog-tag-filter { margin-block: -.25rem; }
+html[data-directory-layout="list"] .blog-directory { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+html[data-directory-layout="list"] .blog-card { flex-direction: row; align-items: stretch; }
+html[data-directory-layout="list"] .blog-card-media { flex: none; width: 260px; aspect-ratio: auto; min-height: 146px; border-block-end: 0; border-inline-end: 1px solid var(--line); }
+@media (max-width: 640px) {
+  html[data-directory-layout="list"] .blog-card { flex-direction: column; }
+  html[data-directory-layout="list"] .blog-card-media { width: auto; aspect-ratio: 16 / 9; min-height: 0; border-inline-end: 0; border-block-end: 1px solid var(--line); }
+}

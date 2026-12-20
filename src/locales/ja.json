@@ -1753,5 +1753,6 @@
   "blog.tags": "投稿のタグ",
   "blog.filterByTag": "タグで絞り込む",
   "blog.allTags": "すべて",
-  "blog.emptyTag": "このタグの投稿はありません。"
+  "blog.emptyTag": "このタグの投稿はありません。",
+  "blog.minReadCount": "{count}分で読めます"
 }

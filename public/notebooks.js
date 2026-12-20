@@ -127,7 +127,9 @@ if (coverField) {
   const removeBtn = coverField.querySelector('[data-notebook-cover-remove]')
   const statusEl = coverField.querySelector('[data-notebook-cover-status]')
   const allowedCoverTypes = ['image/png', 'image/jpeg', 'image/webp']
-  const cropOptions = { aspect: 5 / 2, maxWidth: 1000, maxHeight: 400 }
+  const [aspectWidth, aspectHeight] = (coverField.dataset.coverAspect || '5/2').split('/').map(Number)
+  const coverMode = coverField.dataset.coverMode || 'notebook'
+  const cropOptions = { aspect: aspectWidth / aspectHeight, maxWidth: 1000, maxHeight: Math.round(1000 * aspectHeight / aspectWidth) }
   let cropSource = null
   let cropSelection = undefined
   let busy = false
@@ -166,7 +168,7 @@ if (coverField) {
       })
       if (!cropped) return
       statusEl.textContent = 'Uploading…'
-      const res = await fetch('/forum-images/notebook', {
+      const res = await fetch(`/forum-images/${coverMode}`, {
         method: 'POST',
         headers: { 'Content-Type': cropped.type || 'image/webp' },
         body: cropped,

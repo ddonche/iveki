@@ -1753,5 +1753,6 @@
   "blog.tags": "Tags des Beitrags",
   "blog.filterByTag": "Nach Tag filtern",
   "blog.allTags": "Alle",
-  "blog.emptyTag": "Keine Beiträge mit diesem Tag."
+  "blog.emptyTag": "Keine Beiträge mit diesem Tag.",
+  "blog.minReadCount": "{count} Min. Lesezeit"
 }
