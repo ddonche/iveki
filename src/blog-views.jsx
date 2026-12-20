@@ -103,6 +103,8 @@ export function BlogPostPage({ item, ...discussion }) {
 export function BlogCard({ item, tagHref }) {
   const { t } = useI18n()
   const { replyActions } = React.useContext(InlineActions)
+  const { interactions } = React.useContext(InlineActions)
+  const likes = interactions?.states.get(item.id)?.count ?? 0
   const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
   const created = when(item)
   const href = item.draft ? `${blogPath(item.id)}/edit` : blogPath(item.id)
@@ -113,22 +115,22 @@ export function BlogCard({ item, tagHref }) {
     <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
       {item.cover_image_id ? <img src={forumImagePath(item.cover_image_id)} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name="write" size={34} /></span>}
     </a>
-    <span className="blog-card-mark">
-      {portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
-        : <a href={profilePath(author)} data-profile-preview={item.account_id} aria-label={item.display_name}><Avatar user={item} /></a>}
-    </span>
     {item.draft && <span className="blog-card-status"><Badge tone="neutral">{t('blog.draftBadge')}</Badge></span>}
     <div className="blog-card-body">
-      {item.tags?.length > 0 && <TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${tagHref}?tag=${encodeURIComponent(tag)}` })} />}
+      {item.tags?.length > 0 && <div className="blog-card-tags"><TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${tagHref}?tag=${encodeURIComponent(tag)}` })} /></div>}
       <h2 className="blog-card-title" id={`blog-${item.id}`}><CardTitleLink href={href}>{item.title}</CardTitleLink></h2>
       <p className="blog-card-excerpt">{blogExcerpt(item, 180)}</p>
       <footer className="blog-card-foot">
         <span className="blog-card-byline">
-          <a href={portal ? portalPath(portal.slug) : profilePath(author)}>{portal ? portal.name : item.display_name}</a>
+          {portal ? <a className="blog-card-author" href={portalPath(portal.slug)}><PortalMark portal={portal} showInitial />{portal.name}</a>
+            : <a className="blog-card-author" href={profilePath(author)}><Avatar user={item} />{item.display_name}</a>}
           <time dateTime={created.toISOString()}>{date.format(created)}</time>
           <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>
         </span>
-        <span className="blog-card-counts"><Icon name="replies" size={14} /> {total}<span className="visually-hidden"> {t('blog.replies')}</span></span>
+        <span className="blog-card-counts">
+          <span><Icon name="like" size={14} /> {likes}<span className="visually-hidden"> {t('discussion.like')}</span></span>
+          <span><Icon name="replies" size={14} /> {total}<span className="visually-hidden"> {t('blog.replies')}</span></span>
+        </span>
       </footer>
     </div>
   </Panel>
