@@ -1785,5 +1785,6 @@
   "wiki.tagChildren": "Narrower tags",
   "wiki.articlesWithTag": "Articles with this tag",
   "wiki.noArticlesWithTag": "No published articles have this tag yet.",
-  "rabbit.showEarlier": "Show the fact before this one"
+  "rabbit.showEarlier": "Show the fact before this one",
+  "rabbit.hideFurther": "Hide what follows"
 }

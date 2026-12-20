@@ -31,6 +31,7 @@ async function open(card) {
   }
   panel.hidden = false
   card.dataset.open = ''
+  card.querySelector('[data-rabbit-take]')?.setAttribute('aria-expanded', 'true')
   return panel
 }
 
@@ -38,7 +39,11 @@ function close(card) {
   const panel = panelOf(card)
   if (panel) panel.hidden = true
   delete card.dataset.open
+  card.querySelector('[data-rabbit-take]')?.setAttribute('aria-expanded', 'false')
 }
+
+// Bring what just opened into view, under the sticky header.
+const reveal = element => element.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
 
 // Open the fact before this one above it.
 async function earlier(button) {
@@ -52,6 +57,7 @@ async function earlier(button) {
     previous.dataset.slideFrom = 'left'
     post.before(previous)
     button.hidden = true
+    reveal(previous)
   } catch {
     button.disabled = false
   }
@@ -95,7 +101,12 @@ document.addEventListener('click', async event => {
   const cancel = event.target.closest('[data-rabbit-extend-cancel]')
   const side = event.target.closest('[data-rabbit-sibling]')
   const up = event.target.closest('[data-rabbit-earlier]')
-  if (up) {
+  const add = event.target.closest('[data-rabbit-add]')
+  if (add) {
+    event.preventDefault()
+    showForm(add.closest('.rabbit-next-panel'))
+    add.hidden = true
+  } else if (up) {
     event.preventDefault()
     if (!up.disabled) earlier(up)
   } else if (side) {
@@ -110,7 +121,12 @@ document.addEventListener('click', async event => {
   } else if (take) {
     event.preventDefault()
     const card = take.closest('[data-rabbit-card]')
-    try { showForm(await open(card)) } catch { location.href = take.href }
+    if (card.hasAttribute('data-open')) { close(card); return }
+    try {
+      const panel = await open(card)
+      if (!panel.querySelector(':scope > .rabbit-next > .rabbit-next-list')) showForm(panel)
+      reveal(panel)
+    } catch { location.href = take.href }
   } else if (cancel) {
     cancel.closest('.rabbit-add-form').hidden = true
   } else {
@@ -118,7 +134,7 @@ document.addEventListener('click', async event => {
     if (!card || event.target.closest(interactive)) return
     if (!getSelection().isCollapsed) return
     if (card.hasAttribute('data-open')) close(card)
-    else try { await open(card) } catch { /* the card stays closed */ }
+    else try { reveal(await open(card)) } catch { /* the card stays closed */ }
   }
 })
 

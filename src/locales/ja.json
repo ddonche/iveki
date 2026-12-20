@@ -1785,5 +1785,6 @@
   "wiki.tagChildren": "下位タグ",
   "wiki.articlesWithTag": "このタグの記事",
   "wiki.noArticlesWithTag": "このタグの公開記事はまだありません。",
-  "rabbit.showEarlier": "ひとつ前の事実を表示"
+  "rabbit.showEarlier": "ひとつ前の事実を表示",
+  "rabbit.hideFurther": "続きを隠す"
 }

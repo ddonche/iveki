@@ -1785,5 +1785,6 @@
   "wiki.tagChildren": "Smalare taggar",
   "wiki.articlesWithTag": "Artiklar med den här taggen",
   "wiki.noArticlesWithTag": "Inga publicerade artiklar har den här taggen än.",
-  "rabbit.showEarlier": "Visa faktan före den här"
+  "rabbit.showEarlier": "Visa faktan före den här",
+  "rabbit.hideFurther": "Dölj det som följer"
 }

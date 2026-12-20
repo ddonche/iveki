@@ -75,8 +75,11 @@ export function RabbitCardBody({ card, text, standalone = false }) {
         {card.siblings?.total > 1 && <span className="rabbit-branch">{t('rabbit.branchOf', { place: card.siblings.place, total: card.siblings.total })} · </span>}
         {card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
       <Action href={standalone ? '#next' : rabbitPath(card.id)} tone="primary" icon="chevronRight"
-        {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-take': '' })}>
-        {card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</Action>
+        {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-take': '' })}
+        {...(standalone ? {} : { 'aria-expanded': 'false' })}>
+        {standalone ? (card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')) : <>
+          <span data-when-closed>{card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</span>
+          <span data-when-open>{t('rabbit.hideFurther')}</span></>}</Action>
     </div>
   </GameCard>
     {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card.id) + '/next'} data-rabbit-sibling-url={rabbitPath(card.id) + '/sibling'} data-rabbit-prev-url={rabbitPath(card.id) + '/prev'} hidden />}

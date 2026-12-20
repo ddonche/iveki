@@ -1785,5 +1785,6 @@
   "wiki.tagChildren": "Etiquetas mais específicas",
   "wiki.articlesWithTag": "Artigos com esta etiqueta",
   "wiki.noArticlesWithTag": "Ainda não há artigos publicados com esta etiqueta.",
-  "rabbit.showEarlier": "Mostrar o facto anterior"
+  "rabbit.showEarlier": "Mostrar o facto anterior",
+  "rabbit.hideFurther": "Ocultar o que se segue"
 }

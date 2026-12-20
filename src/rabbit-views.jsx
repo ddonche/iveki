@@ -45,6 +45,7 @@ export function RabbitNext({ fact, items = [], draft, keyValue, error }) {
       : viewer.own ? <p className="rabbit-next-note">{t('rabbit.needsSomeoneElse')}</p>
       : !viewer.canExtend ? null
       : <div className="rabbit-add">
+        {fact.children.length > 0 && !adding && <Action type="button" size="small" icon="plus" data-rabbit-add>{t('rabbit.extendHeading')}</Action>}
         <div className="rabbit-add-form" hidden={!adding}>
           <h3 className="ui-panel-heading">{t('rabbit.extendHeading')}</h3>
           {error && <Notice tone="error">{error.message}</Notice>}
