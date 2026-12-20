@@ -11,7 +11,7 @@ function initComposer(shell) {
   if (composers.has(shell)) return
   composers.add(shell)
   const form = shell.closest('form')
-  const body = form.querySelector('#body')
+  const body = (form.querySelector('#body') ?? form.elements.namedItem('body'))
   const images = form.elements.namedItem('images')
   const hidePreview = form.elements.namedItem('hidePreview')
   const picker = shell.querySelector('[data-media-file]')
@@ -345,7 +345,7 @@ function initComposerModes(form, syncBodyRequired) {
   const typeIcons = form.querySelectorAll('[data-composer-type-icon]')
   const attributionRow = form.querySelector('[data-quote-attribution-row]')
   const attributionInput = attributionRow?.querySelector('input[name="quoteAttribution"]')
-  const body = form.querySelector('#body')
+  const body = (form.querySelector('#body') ?? form.elements.namedItem('body'))
   const bodyLabel = form.querySelector('[data-composer-body-label]')
   const submit = form.querySelector('[data-composer-submit]')
   const triviaFields = form.querySelector('[data-trivia-fields]')
@@ -591,8 +591,10 @@ const previewObserver = new IntersectionObserver(entries => {
 }, { rootMargin: '200px' })
 
 function observe(root) {
-  if (root instanceof Element && root.matches('[data-media-composer]')) initComposer(root)
-  for (const shell of root.querySelectorAll('[data-media-composer]')) initComposer(shell)
+  // One broken composer must not stop the others from starting.
+  const start = shell => { try { initComposer(shell) } catch (error) { console.error(error) } }
+  if (root instanceof Element && root.matches('[data-media-composer]')) start(root)
+  for (const shell of root.querySelectorAll('[data-media-composer]')) start(shell)
   if (root instanceof Element && root.matches('[data-link-preview]')) previewObserver.observe(root)
   for (const link of root.querySelectorAll('[data-link-preview]')) previewObserver.observe(link)
 }
