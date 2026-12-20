@@ -275,3 +275,16 @@ Goal: move an existing wiki into a portal's wiki without losing its history. The
 - Keep authorship and revision history as attributed revisions. Fandom text is CC BY-SA, so attribution must survive.
 - Re-host images in Iveki's media store and rewrite references.
 - Import into a portal the importer controls, as a dry run with a report first.
+
+### Settled plan
+
+- **Categories become tags.** An article carries any number of tags. A tag can have parents (a tag graph, not a single-parent tree), so "People born in 1979" can imply "People", and looking up "People" includes everything beneath it. The same tag system is meant for all content later, not only the wiki. Each imported MediaWiki or Sheriff category becomes a tag, and its parent categories become the tag's parents.
+- **Templates are not run.** Infobox templates map to Iveki's infobox fields. Simple text and formatting templates are converted. Anything else stays in the article as a collapsed, spoiler-style block holding the original wikitext, so the page reads cleanly and nothing is lost.
+- **Result log.** The import ends with a report of everything that was not converted, with each unconverted template counted by how many pages it affects, so the most common ones are written first.
+- **Worklist.** Every affected page goes on a wanted-pages-style list. A moderator, or anyone with the right permission, works through it and replaces each hidden block, then marks the page done. Reuse the existing wanted and stub list.
+- **Order of work.** 1. Tags with parents. 2. MediaWiki import (the owner's Everwind wiki first, then a Fandom export). 3. A Sheriff importer onto the same pipeline, converting Sheriff categories to tags.
+
+### Open: categories are load-bearing today
+
+Wiki categories are not only a taxonomy. Infobox patterns, portal sidebar menus, Wiki Contributions and the primary category of an article are all bound to categories (`wiki_categories` is queried in about a dozen modules). Turning categories into tags therefore has two stages: first add tags with parents beside categories and import into them, then decide what patterns, menus and contributions bind to before retiring categories. The first stage breaks nothing.
+
