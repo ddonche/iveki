@@ -348,15 +348,33 @@ function PortalMembership({ portal, following, canFollow, returnTo, size }) {
 
 function SiteFooter() {
   const { t } = useI18n()
+  // Links that have no page yet render as muted placeholders (listed in docs/architecture.md, "Planned media & UI work").
+  const columns = [
+    { id: 'iveki', title: t('footer.iveki'), links: [
+      { label: t('footer.about') }, { label: t('footer.whatsNew') }, { label: t('footer.contact') },
+    ] },
+    { id: 'community', title: t('footer.community'), links: [
+      { label: t('footer.guidelines') }, { label: t('footer.privileges'), href: '/privileges' }, { label: t('footer.appeals') },
+    ] },
+    { id: 'create', title: t('footer.create'), links: [
+      { label: t('footer.startPortal'), href: '/portals/new' },
+      { label: t('footer.writeWiki'), href: '/wiki/new' },
+      { label: t('footer.createCourse'), href: '/courses/new' },
+      { label: t('footer.writeLongPost'), href: '/blog/new' },
+      { label: t('footer.startRabbitHole'), href: '/rabbit-holes/new' },
+    ] },
+    { id: 'legal', title: t('footer.legal'), links: [
+      { label: t('footer.terms') }, { label: t('footer.privacy') }, { label: t('footer.cookies') }, { label: t('footer.help') },
+    ] },
+  ]
   return <footer className="site-footer">
     <div className="container site-footer-inner">
-      <nav aria-labelledby="footer-learn">
-        <h2 id="footer-learn" className="ui-panel-heading">{t('footer.learn')}</h2>
-        <a href="/portals">{t('footer.portals')}</a>
-        <a href={wikiPath()}>{t('footer.wiki')}</a>
-        <a href="/courses">{t('nav.courses')}</a>
-        <a href="/privileges">{t('footer.privileges')}</a>
-      </nav>
+      {columns.map(column => <nav key={column.id} aria-labelledby={`footer-${column.id}`}>
+        <h2 id={`footer-${column.id}`} className="ui-panel-heading">{column.title}</h2>
+        {column.links.map(link => link.href
+          ? <a key={link.label} href={link.href}>{link.label}</a>
+          : <span key={link.label} className="site-footer-pending" title={t('footer.soon')}>{link.label}</span>)}
+      </nav>)}
       <p>{t('footer.copyright', { year: new Date().getUTCFullYear() })}</p>
     </div>
   </footer>
