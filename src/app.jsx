@@ -1079,6 +1079,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     if (kind === 'blog') {
       res.locals.forumEditor = true
+      res.locals.wikiStyles = true
       res.locals.canonicalUrl = new URL(path, origin).href
       if (!item.draft) {
         res.locals.openGraph = openGraphFor(item, origin.origin)

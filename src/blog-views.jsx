@@ -5,11 +5,11 @@ import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
 import {
-  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, FeedCard, Notice, PageHeading, Panel,
+  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, Notice, PageHeading, Panel,
   Pill, SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
-  Avatar, ContentActions, DiscussionActions, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, RichDocument, TopicTags,
+  Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, TopicTags,
 } from './views.jsx'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -59,40 +59,41 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
   </div>
 }
 
-// The reader page: the post, then the same reply thread every discussion uses.
+// The reader page uses the Wiki article container (a wiki-document panel holding the shared discussion body and the
+// inline discussion bar), then the same reply thread every discussion uses.
 export function BlogPostPage({ item, ...discussion }) {
   const { t } = useI18n()
   const { replyActions } = React.useContext(InlineActions)
   const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
   const created = when(item)
-  const byline = <a className="forum-topic-author-link" href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>
-    <Avatar user={item} /><strong>{item.display_name}</strong>
-  </a>
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
-  return <div className="container narrow">
+  const author = item.username ?? item.account_id
+  const listHref = `${portal ? portalPath(portal.slug) : profilePath(author)}/blog`
+  return <div className="container narrow wiki-layout">
     <Breadcrumbs items={[
-      ...(portal ? [{ label: portal.name, href: portalPath(portal.slug) }, { label: t('blog.title'), href: `${portalPath(portal.slug)}/blog` }]
-        : [{ label: item.display_name, href: profilePath(item.username ?? item.account_id) }, { label: t('blog.title'), href: `${profilePath(item.username ?? item.account_id)}/blog` }]),
+      portal ? { label: portal.name, href: portalPath(portal.slug) } : { label: item.display_name, href: profilePath(author) },
+      { label: t('blog.title'), href: listHref },
       { label: item.title },
     ]} />
+    <PageHeading title={item.title} actions={<ContentActions item={item} kind="blog" href={item.path} />} />
     {item.draft && <Notice tone="info">{t('blog.draftNotice')}</Notice>}
-    <FeedCard
-      id={`discussion-${item.id}`}
-      primaryMark={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
-        : <a href={profilePath(item.username ?? item.account_id)} aria-label={item.display_name}><Avatar user={item} /></a>}
-      primaryTitle={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>
-        : <a href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>{item.display_name}</a>}
-      primaryMeta={<><time dateTime={created.toISOString()}>{date.format(created)}</time>{item.edited_at && !item.draft && <span> · {t('blog.edited')}</span>}</>}
-      headerRight={<ContentActions item={item} kind="blog" href={item.path} />}
-      body={<article className="blog-article">
-        <h1 className="blog-title">{item.title}</h1>
-        {item.cover_image_id && <img className="blog-cover" src={forumImagePath(item.cover_image_id)} alt="" />}
-        <div className="blog-body">
-          {item.rich_body ? <RichDocument document={item.rich_body} parts={item.richParts} links={item.richLinks} inlineImages /> : <p>{item.body}</p>}
+    <Panel as="div" className="ui-panel-inset wiki-document">
+      <div className="feed-card-footer-left">
+        <DiscussionAuthor user={item} />
+        {portal && <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>}
+        <time dateTime={created.toISOString()}>{date.format(created)}</time>
+        {item.edited_at && !item.draft && <span>{t('blog.edited')}</span>}
+        <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>
+      </div>
+      {item.cover_image_id && <div className="forum-rich-body"><EnlargeableImage href={forumImagePath(item.cover_image_id)} alt="" /></div>}
+      <DiscussionBody item={item} previewLinks={false} />
+      <TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${listHref}?tag=${encodeURIComponent(tag)}` })} />
+      {!item.draft && <section className="wiki-inline-discussion post-with-replies">
+        <div className="feed-card-actions">
+          <DiscussionActions item={item} kind="blog" href={item.path} total={total} panelId="replies" standalone />
         </div>
-      </article>}
-      actions={item.draft ? null : <DiscussionActions item={item} kind="blog" href={item.path} total={total} panelId="replies" standalone />}
-    />
+      </section>}
+    </Panel>
     {item.draft ? <p><Action href={`${blogPath(item.id)}/edit`} tone="primary" icon="edit">{t('blog.editTitle')}</Action></p>
       : <RepliesPanel postId={item.id} path={discussion.path}><ReplyThread {...discussion} /></RepliesPanel>}
   </div>
