@@ -72,8 +72,10 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   app.post('/blog', member, async (req, res) => {
     try {
       const saved = await saveBlogPost(db, res.locals.actor, { input: req.body ?? {}, siteOrigin: origin.origin })
+      if (req.accepts(['html', 'json']) === 'json') return res.status(201).json({ id: saved.id, published: saved.published, location: saved.path })
       return res.redirect(303, saved.published ? saved.path : `${blogPath(saved.id)}/edit?saved=1`)
     } catch (error) {
+      if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
       if (!error.field) throw error
       return writePage(req, res, { draft: req.body ?? {}, error })
     }
@@ -106,8 +108,10 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const post = await ownPost(req, res)
     try {
       const saved = await saveBlogPost(db, res.locals.actor, { id: post.id, input: req.body ?? {}, siteOrigin: origin.origin })
+      if (req.accepts(['html', 'json']) === 'json') return res.status(200).json({ id: saved.id, published: saved.published, location: saved.path })
       return res.redirect(303, saved.published ? saved.path : `${blogPath(post.id)}/edit?saved=1`)
     } catch (error) {
+      if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
       if (!error.field) throw error
       return writePage(req, res, { post, draft: req.body ?? {}, error })
     }

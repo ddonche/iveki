@@ -1806,7 +1806,7 @@ function ForumTool({ command, label, compact }) {
     disabled={command === 'editImage' || undefined}><Icon name={command === 'editImage' ? 'edit' : command} /></button>
 }
 
-export function ForumEditor({ field = 'body', optional, recording = true, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
+export function ForumEditor({ field = 'body', hideLabel, optional, recording = true, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
   const { t } = useI18n()
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
@@ -1825,7 +1825,7 @@ export function ForumEditor({ field = 'body', optional, recording = true, id, la
     <EmojiButton className={replyFooter ? 'reply-action' : undefined} />
   </>
   return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode} data-forum-field={field} data-forum-optional={optional ? '' : undefined}>
-    <label className={compact ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
+    <label className={compact || hideLabel ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
     <MentionInput id={id} name={field} rows={compact ? 2 : 7} required={!recordingId && !optional} maxLength={limits.text} defaultValue={body} emoji
       aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder={placeholder ?? (compact ? t('discussion.addReplyPlaceholder') : t('discussion.writeTopicPlaceholder'))} />
     <textarea data-forum-document hidden defaultValue={initial ? JSON.stringify(initial) : ''} />
@@ -1942,21 +1942,24 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
-        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog" hidden disabled aria-label={t('blog.longPost')}>
-          <fieldset className="portal-options field" data-publish-as>
-            <legend>{t('composer.publishAs')}</legend>
-            <label className="portal-type-choice"><input type="radio" name="publishAs" value="blog" /><span>{t('composer.asBlog')}</span></label>
-            <label className="portal-type-choice"><input type="radio" name="publishAs" value="podcast" disabled /><span>{t('composer.asPodcast')} <small>{t('composer.podcastSoon')}</small></span></label>
-          </fieldset>
+        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog"
+          data-draft-saved={t('blog.draftSaved')} hidden disabled aria-label={t('blog.longPost')}>
+          <div className="composer-publish-as" role="radiogroup" aria-label={t('composer.publishAs')}>
+            <span className="muted">{t('composer.publishAs')}</span>
+            <label className="portal-type-choice"><input type="radio" name="publishAs" value="blog" />{t('composer.asBlog')}</label>
+            <label className="portal-type-choice"><input type="radio" name="publishAs" value="podcast" disabled />{t('composer.asPodcast')} <small>{t('composer.podcastSoon')}</small></label>
+          </div>
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
-            <input type="hidden" name="intent" value="publish" />
-            <CoverImagePicker icon="write" help={t('blog.coverHelp')} aspect="16/9" mode="blog" />
-            <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} placeholder={t('blog.titlePlaceholder')} />
-            <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
+            <CoverImagePicker icon="write" aspect="16/9" mode="blog" />
+            <div className="composer-blog-text">
+              <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} placeholder={t('blog.titlePlaceholder')} />
+              <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} />
+            </div>
             <ForumTagsField />
           </fieldset>
-          <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} optional recording={false} previewLinks={false}
+          <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} hideLabel optional recording={false} previewLinks={false}
             placeholder={t('blog.bodyPlaceholder')} />
+          <p className="media-status" data-long-status role="status"></p>
         </fieldset>}
         {headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
@@ -1971,6 +1974,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
         </fieldset>}
         <MediaComposer mode="post" compactTools submit={<>
           {longPosts && <Action type="button" icon="write" aria-expanded="false" aria-controls="composer-long-fields" data-composer-long-toggle>{t('blog.longPost')}</Action>}
+          {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
           <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
         </>} />
       </div>

@@ -416,6 +416,9 @@ function initComposerLong(form, body, syncBodyRequired) {
   const radios = [...panel.querySelectorAll('input[name="publishAs"]')]
   const postAction = form.getAttribute('action')
   const bodyField = body.closest('.mention-field') ?? body
+  const draftButton = form.querySelector('[data-composer-draft]')
+  const submit = form.querySelector('[data-composer-submit]')
+  const status = panel.querySelector('[data-long-status]')
   function sync() {
     const open = toggle.getAttribute('aria-expanded') === 'true'
     const blog = open && radios.some(radio => radio.checked && radio.value === 'blog')
@@ -423,6 +426,8 @@ function initComposerLong(form, body, syncBodyRequired) {
     bodyField.hidden = open
     body.disabled = open
     blogFields.hidden = blogFields.disabled = !blog
+    if (draftButton) draftButton.hidden = !blog
+    if (blog) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
     form.toggleAttribute('data-long-mode', open)
     form.setAttribute('action', blog ? panel.dataset.blogAction : postAction)
     syncBodyRequired()
@@ -430,6 +435,29 @@ function initComposerLong(form, body, syncBodyRequired) {
   toggle.addEventListener('click', () => {
     toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))
     sync()
+  })
+  // Saving a draft stays on the page. The first save creates the draft; later saves and Post update that same draft.
+  form.addEventListener('submit', event => {
+    if (event.submitter !== draftButton) return
+    event.preventDefault()
+    // Let the editor copy its content into the form before it is read.
+    setTimeout(async () => {
+      draftButton.disabled = true
+      status.textContent = ''
+      try {
+        const response = await fetch(form.action, { method: 'POST', headers: { accept: 'application/json' },
+          body: new URLSearchParams(new FormData(form, draftButton)) })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(result.message || 'The draft could not be saved.')
+        panel.dataset.blogAction = `/blog/${result.id}/edit`
+        form.setAttribute('action', panel.dataset.blogAction)
+        status.textContent = panel.dataset.draftSaved
+      } catch (error) {
+        status.textContent = error.message
+      } finally {
+        draftButton.disabled = false
+      }
+    })
   })
   // A chosen radio can be clicked again to go back to a plain feed post.
   for (const radio of radios) {
