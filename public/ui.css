@@ -4175,7 +4175,11 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .blog-card-placeholder { display: grid; place-items: center; height: 100%; color: rgb(255 255 255 / .85); }
 .blog-card-status { position: absolute; inset: .6rem .6rem auto auto; }
 .blog-card-body { display: flex; flex-direction: column; gap: .5rem; padding: 1rem 1.1rem 1rem; flex: 1; min-width: 0; }
-.blog-card-title { margin: 0; font-size: 1.1rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.blog-card-tags { gap: .2rem .7rem; color: color-mix(in srgb, var(--ui-accent) 78%, var(--ink)); }
+.blog-card-tags a { color: inherit; letter-spacing: .06em; }
+.blog-card-tags a:hover { text-decoration: underline; }
+.blog-card-counts > span:first-child .ui-icon { color: var(--ui-accent); }
+.blog-card-title {  margin: 0; font-size: 1.1rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .blog-card-title .ui-card-title { color: var(--ink); }
 .blog-card-excerpt {
   margin: 0;

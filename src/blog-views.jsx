@@ -118,7 +118,9 @@ export function BlogCard({ item, tagHref }) {
     </a>
     {item.draft && <span className="blog-card-status"><Badge tone="neutral">{t('blog.draftBadge')}</Badge></span>}
     <div className="blog-card-body">
-      {item.tags?.length > 0 && <div className="blog-card-tags"><TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${tagHref}?tag=${encodeURIComponent(tag)}` })} /></div>}
+      {item.tags?.length > 0 && <nav className="blog-card-tags feed-card-kicker" aria-label={t('blog.tags')}>
+        {item.tags.map(tag => <a key={tag} href={`${tagHref}?tag=${encodeURIComponent(tag)}`}>{tag}</a>)}
+      </nav>}
       <h2 className="blog-card-title" id={`blog-${item.id}`}><CardTitleLink href={href}>{item.title}</CardTitleLink></h2>
       <p className="blog-card-excerpt">{blogExcerpt(item, 180)}</p>
       <footer className="blog-card-foot">
