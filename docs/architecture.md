@@ -287,3 +287,11 @@ Goal: move an existing wiki into a portal's wiki without losing its history. The
 ### Open: what is bound to categories today
 
 Patterns (infobox field sets) are not bound to categories. An article attaches up to 12 patterns on its own (`articlePatternLimit` in `src/wiki-patterns.js`), and `wiki_patterns` has no category column. The wiki seed form only groups a category name, its starter article titles and the patterns to attach to those starter articles. Categories themselves are used by sidebar menus, Wiki Contributions filters, article addresses and the article's primary category (`wiki_categories` is queried in about a dozen modules). Replacing categories with tags means moving those uses over one module at a time, and does not touch patterns.
+
+### MediaWiki import: export scan (built)
+
+`npm run wiki:scan -- export.xml [report.json]` reads a MediaWiki XML export and reports pages by kind, revisions, contributors,
+images referenced, categories, templates (by pages affected), parser functions and page features (tables, galleries, references,
+math, HTML). It writes nothing to any database. Its template list is the first cut of the import's result log and shows which
+infobox templates need mapping. Next: map infobox templates to Iveki infobox fields, convert wikitext to a rich document, and a
+dry run before any article is written. Every public write the importer makes must follow the Tring rules (queue links after commit).
