@@ -596,9 +596,9 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
   </Tag> : null
 }
 
-export function RichDocument({ document, parts, links }) {
+export function RichDocument({ document, parts, links, inlineImages = false }) {
   return <div className="forum-rich-body">
-    {document.content.map((node, index) => <ForumNode key={index} node={node} parts={parts} links={links} />)}
+    {document.content.map((node, index) => <ForumNode key={index} node={node} parts={parts} links={links} inlineImages={inlineImages} />)}
   </div>
 }
 

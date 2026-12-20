@@ -88,7 +88,7 @@ export function BlogPostPage({ item, ...discussion }) {
         <h1 className="blog-title">{item.title}</h1>
         {item.cover_image_id && <img className="blog-cover" src={forumImagePath(item.cover_image_id)} alt="" />}
         <div className="blog-body">
-          {item.rich_body ? <RichDocument document={item.rich_body} parts={item.richParts} links={item.richLinks} /> : <p>{item.body}</p>}
+          {item.rich_body ? <RichDocument document={item.rich_body} parts={item.richParts} links={item.richLinks} inlineImages /> : <p>{item.body}</p>}
         </div>
       </article>}
       actions={item.draft ? null : <DiscussionActions item={item} kind="blog" href={blogPath(item.id)} total={total} panelId="replies" standalone />}
