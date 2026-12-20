@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
 import { deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from '../src/blog.js'
 import { migrate } from '../src/migrations.js'
+import { publishPost } from '../src/social.js'
 
 async function setup(t) {
   const postgres = new PGlite()
@@ -91,4 +92,13 @@ test('Long posts: only the author edits or deletes, and portals need a manager',
 
   await deleteBlogPost(db, ann, id)
   assert.equal(await getBlogPost(db, id, ann.id), null)
+})
+
+test('Long posts: a rich post from the composer is a feed post, not a blog post', async t => {
+  const { db, member } = await setup(t)
+  const ann = await member('ann')
+  const id = await publishPost(db, ann, { designation: 'post', body: '', richBody: doc('A long thought that stays in the feed.') }, origin)
+  const { rows: [row] } = await db.query('SELECT c.kind, p.body, p.rich_body IS NOT NULL AS rich FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id WHERE c.id = $1', [id])
+  assert.deepEqual(row, { kind: 'post', body: 'A long thought that stays in the feed.', rich: true })
+  assert.equal((await listBlogPosts(db, { viewerId: ann.id })).items.length, 0)
 })

@@ -4060,9 +4060,10 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .rabbit-feed-card .ui-game-fact { font-size: 1.05rem; }
 .ui-game-card .ui-path-label { color: var(--ui-header-ink); opacity: .7; }
 .ui-game-card .ui-path-step.is-here .ui-path-label { color: var(--ui-header-ink); opacity: 1; }
-.composer-rabbit-fields { display: grid; gap: .55rem; min-width: 0; padding: 0; border: 0; }
-.composer-rabbit-fields[hidden] { display: none; }
-[data-rabbit-mode] .composer-toolbar .media-tools { display: none; }
+.composer-rabbit-fields, .composer-long-fields, .composer-blog-fields { display: grid; gap: .55rem; min-width: 0; padding: 0; border: 0; }
+.mention-field[hidden], .composer-rabbit-fields[hidden], .composer-long-fields[hidden], .composer-blog-fields[hidden] { display: none; }
+[data-rabbit-mode] .composer-toolbar .media-tools, [data-long-mode] .composer-toolbar .media-tools { display: none; }
+[data-rabbit-mode] [data-composer-long-toggle], [data-trivia-mode] [data-composer-long-toggle] { display: none; }
 .rabbit-next-panel { display: grid; gap: .75rem; padding-top: .75rem; }
 .rabbit-next-panel[hidden], .rabbit-next-panel [hidden] { display: none; }
 .rabbit-next { display: grid; gap: .75rem; }

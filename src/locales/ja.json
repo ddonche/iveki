@@ -1766,12 +1766,16 @@
   "footer.startPortal": "ポータルを作成",
   "footer.writeWiki": "Wiki記事を書く",
   "footer.createCourse": "コースを作成",
-  "footer.writeLongPost": "長文投稿を書く",
+  "footer.writeLongPost": "ブログ記事を書く",
   "footer.startRabbitHole": "ラビットホールを始める",
   "footer.legal": "法的情報とサポート",
   "footer.terms": "利用規約",
   "footer.privacy": "プライバシーポリシー",
   "footer.cookies": "Cookieについて",
   "footer.help": "ヘルプとFAQ",
-  "footer.soon": "近日公開"
+  "footer.soon": "近日公開",
+  "composer.publishAs": "公開形式（任意）",
+  "composer.asBlog": "ブログ",
+  "composer.asPodcast": "ポッドキャスト",
+  "composer.podcastSoon": "近日公開"
 }

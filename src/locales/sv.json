@@ -1766,12 +1766,16 @@
   "footer.startPortal": "Starta en portal",
   "footer.writeWiki": "Skriv en wikiartikel",
   "footer.createCourse": "Skapa en kurs",
-  "footer.writeLongPost": "Skriv ett långt inlägg",
+  "footer.writeLongPost": "Skriv ett blogginlägg",
   "footer.startRabbitHole": "Starta ett kaninhål",
   "footer.legal": "Juridik & support",
   "footer.terms": "Användarvillkor",
   "footer.privacy": "Integritetspolicy",
   "footer.cookies": "Cookie-information",
   "footer.help": "Hjälp & vanliga frågor",
-  "footer.soon": "Kommer snart"
+  "footer.soon": "Kommer snart",
+  "composer.publishAs": "Publicera som (valfritt)",
+  "composer.asBlog": "Blogg",
+  "composer.asPodcast": "Podd",
+  "composer.podcastSoon": "Kommer snart"
 }

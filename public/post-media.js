@@ -11,7 +11,7 @@ function initComposer(shell) {
   if (composers.has(shell)) return
   composers.add(shell)
   const form = shell.closest('form')
-  const body = form.elements.namedItem('body')
+  const body = form.querySelector('#body')
   const images = form.elements.namedItem('images')
   const hidePreview = form.elements.namedItem('hidePreview')
   const picker = shell.querySelector('[data-media-file]')
@@ -345,7 +345,7 @@ function initComposerModes(form, syncBodyRequired) {
   const typeIcons = form.querySelectorAll('[data-composer-type-icon]')
   const attributionRow = form.querySelector('[data-quote-attribution-row]')
   const attributionInput = attributionRow?.querySelector('input[name="quoteAttribution"]')
-  const body = form.elements.namedItem('body')
+  const body = form.querySelector('#body')
   const bodyLabel = form.querySelector('[data-composer-body-label]')
   const submit = form.querySelector('[data-composer-submit]')
   const triviaFields = form.querySelector('[data-trivia-fields]')
@@ -397,11 +397,53 @@ function initComposerModes(form, syncBodyRequired) {
     syncMode()
   }
 
+  initComposerLong(form, body, syncBodyRequired)
+
   const editSelect = form.querySelector('[data-edit-designation]')
   if (editSelect) {
     editSelect.addEventListener('change', () => syncAttribution(editSelect.value))
     syncAttribution(editSelect.value)
   }
+}
+
+// "Write a long post" opens the rich editor inside the composer. With nothing else chosen it is still a feed post.
+// Choosing Blog adds the blog fields and sends the same form to /blog instead.
+function initComposerLong(form, body, syncBodyRequired) {
+  const toggle = form.querySelector('[data-composer-long-toggle]')
+  const panel = form.querySelector('[data-long-fields]')
+  if (!toggle || !panel) return
+  const blogFields = panel.querySelector('[data-blog-fields]')
+  const radios = [...panel.querySelectorAll('input[name="publishAs"]')]
+  const postAction = form.getAttribute('action')
+  const bodyField = body.closest('.mention-field') ?? body
+  function sync() {
+    const open = toggle.getAttribute('aria-expanded') === 'true'
+    const blog = open && radios.some(radio => radio.checked && radio.value === 'blog')
+    panel.hidden = panel.disabled = !open
+    bodyField.hidden = open
+    body.disabled = open
+    blogFields.hidden = blogFields.disabled = !blog
+    form.toggleAttribute('data-long-mode', open)
+    form.setAttribute('action', blog ? panel.dataset.blogAction : postAction)
+    syncBodyRequired()
+  }
+  toggle.addEventListener('click', () => {
+    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))
+    sync()
+  })
+  // A chosen radio can be clicked again to go back to a plain feed post.
+  for (const radio of radios) {
+    radio.addEventListener('click', () => {
+      if (radio.dataset.wasChecked === 'true') radio.checked = false
+      for (const other of radios) other.dataset.wasChecked = String(other.checked)
+      sync()
+    })
+  }
+  form.addEventListener('reset', () => queueMicrotask(() => {
+    toggle.setAttribute('aria-expanded', 'false')
+    for (const radio of radios) radio.dataset.wasChecked = 'false'
+    sync()
+  }))
 }
 
 export function createDraftPreview(draft) {

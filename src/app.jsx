@@ -442,6 +442,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       listPortals(db, undefined, { view: 'new', compact: true, accountId: actor?.id }),
     ])
     if (canPost && res.locals.headerCreation?.trivia) res.locals.triviaStyles = true
+    if (canPost && actor) res.locals.forumEditor = true
     const rabbits = feed.items.filter(item => item.kind === 'rabbit')
     const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article' && item.kind !== 'rabbit')
     const topics = feed.items.filter(item => item.topic_id)

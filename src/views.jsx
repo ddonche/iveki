@@ -23,7 +23,7 @@ import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextInputField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -1918,6 +1918,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
   const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
   const modes = localizedModes.filter(({ value }) => (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
   const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
+  const longPosts = Boolean(actor) && (mode === 'discover' || mode === 'profile')
   return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
     {extraFields}
@@ -1941,6 +1942,22 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
+        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog" hidden disabled aria-label={t('blog.longPost')}>
+          <fieldset className="portal-options field" data-publish-as>
+            <legend>{t('composer.publishAs')}</legend>
+            <label className="portal-type-choice"><input type="radio" name="publishAs" value="blog" /><span>{t('composer.asBlog')}</span></label>
+            <label className="portal-type-choice"><input type="radio" name="publishAs" value="podcast" disabled /><span>{t('composer.asPodcast')} <small>{t('composer.podcastSoon')}</small></span></label>
+          </fieldset>
+          <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
+            <input type="hidden" name="intent" value="publish" />
+            <CoverImagePicker icon="write" help={t('blog.coverHelp')} aspect="16/9" mode="blog" />
+            <TextInputField label={t('blog.titleLabel')} name="title" maxLength={150} placeholder={t('blog.titlePlaceholder')} />
+            <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
+            <ForumTagsField />
+          </fieldset>
+          <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} optional recording={false} previewLinks={false}
+            placeholder={t('blog.bodyPlaceholder')} />
+        </fieldset>}
         {headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
           <TriviaFields />
@@ -1953,7 +1970,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
         <MediaComposer mode="post" compactTools submit={<>
-          {actor && (mode === 'discover' || mode === 'profile') && <Action type="submit" formAction="/blog/new" formNoValidate icon="write" data-composer-long-post>{t('blog.longPost')}</Action>}
+          {longPosts && <Action type="button" icon="write" aria-expanded="false" aria-controls="composer-long-fields" data-composer-long-toggle>{t('blog.longPost')}</Action>}
           <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
         </>} />
       </div>

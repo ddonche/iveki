@@ -1766,12 +1766,16 @@
   "footer.startPortal": "Créer un portail",
   "footer.writeWiki": "Écrire un article wiki",
   "footer.createCourse": "Créer un cours",
-  "footer.writeLongPost": "Écrire un long billet",
+  "footer.writeLongPost": "Écrire un billet de blog",
   "footer.startRabbitHole": "Ouvrir un terrier",
   "footer.legal": "Mentions légales et aide",
   "footer.terms": "Conditions d’utilisation",
   "footer.privacy": "Politique de confidentialité",
   "footer.cookies": "Avis sur les cookies",
   "footer.help": "Aide et FAQ",
-  "footer.soon": "Bientôt disponible"
+  "footer.soon": "Bientôt disponible",
+  "composer.publishAs": "Publier comme (facultatif)",
+  "composer.asBlog": "Blog",
+  "composer.asPodcast": "Podcast",
+  "composer.podcastSoon": "Bientôt disponible"
 }

@@ -14,7 +14,7 @@ import { withoutVisibleAnswer } from './answers.js'
 import { withoutLockedDuplicate } from './duplicates.js'
 import { withoutResolution } from './issues.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
-import { readPlainCitations } from './forum-writing.js'
+import { forumWriting, readPlainCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
 import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
@@ -565,6 +565,11 @@ export async function listWikiDiscussions(db, articleId, { before, tag, filter }
 }
 
 export function postInput(input, media, previousCitations) {
+  if (inputText(input.richBody)) {
+    // A long post written in the rich editor. It stays an ordinary feed post.
+    const { body, document, imageIds, linkText } = forumWriting(input, 'blog')
+    return { body, document, imageIds, linkText, designation: readDesignation(input.designation), quoteAttribution: '', citations: readPlainCitations(input.citations, previousCitations) }
+  }
   const body = facebookEmbedText(inputText(input.body))
   if ((!body && !media?.images.length && !media?.recording_id) || body.length > 5000) throw fail(400, 'Enter a post of up to 5,000 characters or attach media.')
   const designation = readDesignation(input.designation)
