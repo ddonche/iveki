@@ -174,7 +174,8 @@ function mountEditor(wrapper) {
   if (editors.has(wrapper) || wrapper.closest('[hidden], details:not([open]), dialog:not([open])')) return
   const form = wrapper.closest('form')
   const limits = documentLimits(wrapper.dataset.forumEditor)
-  const fallback = wrapper.querySelector('textarea[name=body]')
+  const fieldName = wrapper.dataset.forumField || 'body'
+  const fallback = wrapper.querySelector(`textarea[name=${fieldName}]`)
   const documentInput = wrapper.querySelector('[data-forum-document]')
   const ui = wrapper.querySelector('[data-forum-editor-ui]')
   const mount = wrapper.querySelector('[data-forum-editor-mount]')
@@ -334,7 +335,7 @@ function mountEditor(wrapper) {
     const savingDraft = event.submitter?.name === 'wikiAction' && event.submitter.value === 'save-draft'
     let message = ''
     if (handlingImage) message = 'Wait for the image to finish processing.'
-    else if (editor.isEmpty && !savingDraft && !form.elements.namedItem('recordingId')?.value && !form.elements.namedItem('videoUrl')?.value?.trim()) {
+    else if (editor.isEmpty && !savingDraft && !('forumOptional' in wrapper.dataset) && !form.elements.namedItem('recordingId')?.value && !form.elements.namedItem('videoUrl')?.value?.trim()) {
       message = wrapper.querySelector('[data-media-recorder]') ? 'Write a message or attach media.' : 'Write a message or add an image.'
     }
     else if (!rich) message = `Use up to ${limits.images} images and the formatting in the toolbar.`
@@ -378,7 +379,7 @@ function mountEditor(wrapper) {
   })
   fallback.disabled = true
   fallback.parentElement.hidden = true
-  documentInput.name = 'richBody'
+  documentInput.name = fieldName === 'body' ? 'richBody' : `${fieldName}Rich`
   ui.hidden = false
   if (replyTools) replyTools.hidden = false
   if (hadFocus) editor.commands.focus(form.dataset.contentOperation === 'edit' ? 'start' : 'end')

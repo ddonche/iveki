@@ -3,6 +3,7 @@ import ArrowDown from 'lucide-react/icons/arrow-down'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowUp from 'lucide-react/icons/arrow-up'
 import Bell from 'lucide-react/icons/bell'
+import Rss from 'lucide-react/icons/rss'
 import Bold from 'lucide-react/icons/bold'
 import BookMarked from 'lucide-react/icons/book-marked'
 import BookOpenText from 'lucide-react/icons/book-open-text'
@@ -24,6 +25,7 @@ import FileText from 'lucide-react/icons/file-text'
 import Flag from 'lucide-react/icons/flag'
 import Folder from 'lucide-react/icons/folder'
 import GitFork from 'lucide-react/icons/git-fork'
+import Rabbit from 'lucide-react/icons/rabbit'
 import Globe from 'lucide-react/icons/globe'
 import GraduationCap from 'lucide-react/icons/graduation-cap'
 import Heading from 'lucide-react/icons/heading'
@@ -65,6 +67,45 @@ import UserCheck from 'lucide-react/icons/user-check'
 import UserPlus from 'lucide-react/icons/user-plus'
 import Users from 'lucide-react/icons/users'
 import X from 'lucide-react/icons/x'
+import Lightbulb from 'lucide-react/icons/lightbulb'
+import Rocket from 'lucide-react/icons/rocket'
+import ShieldCheck from 'lucide-react/icons/shield-check'
+import MessageCircle from 'lucide-react/icons/message-circle'
+import Handshake from 'lucide-react/icons/handshake'
+import Megaphone from 'lucide-react/icons/megaphone'
+import Map from 'lucide-react/icons/map'
+import MapPin from 'lucide-react/icons/map-pin'
+import Calendar from 'lucide-react/icons/calendar'
+import Clock from 'lucide-react/icons/clock'
+import Gift from 'lucide-react/icons/gift'
+import Coins from 'lucide-react/icons/coins'
+import Wallet from 'lucide-react/icons/wallet'
+import Zap from 'lucide-react/icons/zap'
+import Target from 'lucide-react/icons/target'
+import Award from 'lucide-react/icons/award'
+import Medal from 'lucide-react/icons/medal'
+import Crown from 'lucide-react/icons/crown'
+import Sparkles from 'lucide-react/icons/sparkles'
+import Puzzle from 'lucide-react/icons/puzzle'
+import Tag from 'lucide-react/icons/tag'
+import Mail from 'lucide-react/icons/mail'
+import Music from 'lucide-react/icons/music'
+import Gamepad2 from 'lucide-react/icons/gamepad-2'
+import Brain from 'lucide-react/icons/brain'
+import FlaskConical from 'lucide-react/icons/flask-conical'
+import Leaf from 'lucide-react/icons/leaf'
+import Sun from 'lucide-react/icons/sun'
+import Eye from 'lucide-react/icons/eye'
+import KeyRound from 'lucide-react/icons/key-round'
+import HandHeart from 'lucide-react/icons/hand-heart'
+import PartyPopper from 'lucide-react/icons/party-popper'
+import Library from 'lucide-react/icons/library'
+import Newspaper from 'lucide-react/icons/newspaper'
+import Wrench from 'lucide-react/icons/wrench'
+import BadgeCheck from 'lucide-react/icons/badge-check'
+import Layers from 'lucide-react/icons/layers'
+import ListChecks from 'lucide-react/icons/list-checks'
+import PenLine from 'lucide-react/icons/pen-line'
 
 function PortalGrid({ size, className, marker: Marker }) {
   // Match the filled four-tile icon supplied in REACTHOME.
@@ -84,7 +125,7 @@ function QuestionCircle({ size, className, strokeWidth = 1.8 }) {
 }
 
 const icons = {
-  search: Search, feed: House, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
+  search: Search, feed: House, rss: Rss, portals: PortalGrid, link: Link2, copy: Copy, notifications: Bell,
   options: Ellipsis, reply: Reply, like: Heart, bookmark: Bookmark, repost: Repeat2, answer: CircleCheck, check: Check,
   follow: UserPlus, following: UserCheck,
   join: (props) => <PortalGrid {...props} marker={Plus} />,
@@ -95,8 +136,9 @@ const icons = {
   continuation: CornerDownRight, close: X, bold: Bold, italic: Italic, underline: Underline,
   heading: Heading, bulletList: List, orderedList: ListOrdered, blockquote: Quote, codeBlock: Code, horizontalRule: Minus,
   image: ImagePlus, microphone: Mic, camera: Video, switchCamera: SwitchCamera, stop: Square, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, pause: Pause, palette: Palette, star: Star, members: Users,
-  fork: GitFork, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
+  fork: GitFork, rabbit: Rabbit, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
   notebook: BookMarked, folder: Folder, lock: Lock, trash: Trash2, flag: Flag, scale: Scale, courses: GraduationCap,
+  lightbulb: Lightbulb, rocket: Rocket, shield: ShieldCheck, chat: MessageCircle, handshake: Handshake, megaphone: Megaphone, map: Map, place: MapPin, calendar: Calendar, clock: Clock, gift: Gift, coins: Coins, wallet: Wallet, bolt: Zap, target: Target, award: Award, medal: Medal, crown: Crown, sparkles: Sparkles, puzzle: Puzzle, tag: Tag, mail: Mail, music: Music, gamepad: Gamepad2, brain: Brain, science: FlaskConical, leaf: Leaf, sun: Sun, eye: Eye, key: KeyRound, kindness: HandHeart, celebrate: PartyPopper, library: Library, news: Newspaper, tools: Wrench, verified: BadgeCheck, layers: Layers, checklist: ListChecks, write: PenLine,
 }
 
 export function Icon({ name, size = 16, className }) {

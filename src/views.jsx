@@ -15,13 +15,16 @@ import { citationDraft, citationFields, citationKinds, citationStyles, citationT
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
-import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
+import { RabbitBadge, RabbitCardBody } from './rabbit-card.jsx'
+import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
+import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaDiscussion, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
 import { AchievementsWorkspace, ProfileBadgeSummary } from './growth-views.jsx'
 import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -133,11 +136,13 @@ function HeaderNavigation({ path }) {
     <Action type="button" className="header-nav-scroll is-prev" icon="chevronLeft" data-header-nav-scroll="prev"
       aria-label="Scroll navigation left" hidden />
     <div className="header-navigation-inner" data-header-nav-scroller="">
+      <NavLink href="/" current={path === '/' || /^\/following(?:\/|$)/i.test(path) && !/^\/following\/portals/i.test(path)}><Icon name="feed" size={19} />{t('nav.home')}</NavLink>
       <NavLink href="/portals" current={inPortal}><Icon name="portals" size={19} />{t('nav.portals')}</NavLink>
       <NavLink href={wikiPath()} current={inWiki}><Icon name="citation" size={19} />{t('nav.wiki')}</NavLink>
       <NavLink href="/notebooks" current={inNotebooks}><Icon name="notebook" size={19} />{t('nav.notebooks')}</NavLink>
       <NavLink href="/courses" current={/^\/courses(?:\/|$)/i.test(path)}><Icon name="courses" size={19} />{t('nav.courses')}</NavLink>
       <NavLink href="/trivia" current={/^\/trivia(?:\/|$)/i.test(path)}><Icon name="question" size={19} />{t('nav.trivia')}</NavLink>
+      <NavLink href="/rabbit-holes" current={/^\/rabbit-holes(?:\/|$)/i.test(path)}><Icon name="rabbit" size={19} />{t('nav.rabbitHoles')}</NavLink>
       <NavLink href={wikiContributePath()} current={inQuests}><Icon name="compass" size={19} />{t('nav.quests')}</NavLink>
       <NavLink href="/people" current={/^\/(?:people|u)(?:\/|$)/i.test(path) && !inNotebooks}><Icon name="members" size={19} />{t('nav.members')}</NavLink>
     </div>
@@ -196,6 +201,7 @@ function Header({ actor, path, returnTo, searchQuery, unread, modQueue = null, c
               {creation.post && <a href="/notebooks/new">{t('notebooks.newNotebook')}</a>}
               {creation.post && <a href="/courses/new">{t('courses.createCourse')}</a>}
               {creation.post && creation.trivia && <a href={triviaCreatePath()}>{t('header.writeTrivia')}</a>}
+              {creation.rabbit && <a href={rabbitNewPath}>{t('rabbit.startAction')}</a>}
               {creation.portal && <a href="/portals/new">{t('header.createPortal')}</a>}
             </div>
           </details>}
@@ -307,7 +313,7 @@ export function PortalCard({ portal, section, isHome = false }) {
         const link = <NavLink key={id} href={href} aria-current={currentFor(id, href)}>
           <Icon name={icon} size={16} />
           <span className="profile-card-nav-label">{label}</span>
-          {total !== undefined && <span className="profile-card-count">{total.toLocaleString('en-US')}</span>}
+          {total !== undefined && <Count value={total} />}
         </NavLink>
         if (!settingsHref) return link
         return <div key={id} className="profile-card-nav-row">
@@ -342,15 +348,33 @@ function PortalMembership({ portal, following, canFollow, returnTo, size }) {
 
 function SiteFooter() {
   const { t } = useI18n()
+  // Links that have no page yet render as muted placeholders (listed in docs/architecture.md, "Planned media & UI work").
+  const columns = [
+    { id: 'iveki', title: t('footer.iveki'), links: [
+      { label: t('footer.about') }, { label: t('footer.whatsNew') }, { label: t('footer.contact') },
+    ] },
+    { id: 'community', title: t('footer.community'), links: [
+      { label: t('footer.guidelines') }, { label: t('footer.privileges'), href: '/privileges' }, { label: t('footer.appeals') },
+    ] },
+    { id: 'create', title: t('footer.create'), links: [
+      { label: t('footer.startPortal'), href: '/portals/new' },
+      { label: t('footer.writeWiki'), href: '/wiki/new' },
+      { label: t('footer.createCourse'), href: '/courses/new' },
+      { label: t('footer.writeLongPost'), href: '/#long-post' },
+      { label: t('footer.startRabbitHole'), href: '/rabbit-holes/new' },
+    ] },
+    { id: 'legal', title: t('footer.legal'), links: [
+      { label: t('footer.terms') }, { label: t('footer.privacy') }, { label: t('footer.cookies') }, { label: t('footer.help') },
+    ] },
+  ]
   return <footer className="site-footer">
     <div className="container site-footer-inner">
-      <nav aria-labelledby="footer-learn">
-        <h2 id="footer-learn" className="ui-panel-heading">{t('footer.learn')}</h2>
-        <a href="/portals">{t('footer.portals')}</a>
-        <a href={wikiPath()}>{t('footer.wiki')}</a>
-        <a href="/courses">{t('nav.courses')}</a>
-        <a href="/privileges">{t('footer.privileges')}</a>
-      </nav>
+      {columns.map(column => <nav key={column.id} aria-labelledby={`footer-${column.id}`}>
+        <h2 id={`footer-${column.id}`} className="ui-panel-heading">{column.title}</h2>
+        {column.links.map(link => link.href
+          ? <a key={link.label} href={link.href}>{link.label}</a>
+          : <span key={link.label} className="site-footer-pending" title={t('footer.soon')}>{link.label}</span>)}
+      </nav>)}
       <p>{t('footer.copyright', { year: new Date().getUTCFullYear() })}</p>
     </div>
   </footer>
@@ -369,6 +393,21 @@ export function page(res, title, actor, content, status = 200) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title ? `${title} · Iveki` : 'Iveki'}</title>
         {res.locals.canonicalUrl && <link rel="canonical" href={res.locals.canonicalUrl} />}
+        {res.locals.feeds?.map(feed => <link key={feed.href} rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />)}
+        {res.locals.openGraph && <>
+          <meta property="og:site_name" content="Iveki" />
+          <meta property="og:type" content={res.locals.openGraph.type} />
+          <meta property="og:title" content={res.locals.openGraph.title} />
+          <meta property="og:url" content={res.locals.openGraph.url} />
+          {res.locals.openGraph.description && <meta property="og:description" content={res.locals.openGraph.description} />}
+          {res.locals.openGraph.description && <meta name="description" content={res.locals.openGraph.description} />}
+          {res.locals.openGraph.image && <meta property="og:image" content={res.locals.openGraph.image} />}
+          {res.locals.openGraph.published && <meta property="article:published_time" content={res.locals.openGraph.published} />}
+          {res.locals.openGraph.authorUrl && <meta property="article:author" content={res.locals.openGraph.authorUrl} />}
+          <meta name="twitter:card" content={res.locals.openGraph.image ? 'summary_large_image' : 'summary'} />
+          <meta name="twitter:title" content={res.locals.openGraph.title} />
+          {res.locals.openGraph.image && <meta name="twitter:image" content={res.locals.openGraph.image} />}
+        </>}
         <link rel="icon" type="image/svg+xml" href="/assets/iveki-favicon.svg" />
         <script src="/assets/appearance.js" />
         <link rel="stylesheet" href="/assets/theme-light.css" />
@@ -419,6 +458,9 @@ export function page(res, title, actor, content, status = 200) {
         <script type="module" src="/assets/replies.js" />
         <script type="module" src="/assets/post-media.js" />
         {res.locals.triviaStyles && <script type="module" src="/assets/trivia.js" />}
+        <script type="module" src="/assets/help.js" />
+        <script src="/assets/feature-guide.js" defer />
+        <script type="module" src="/assets/rabbit-extend.js" />
         <script type="module" src="/assets/post-expansion.js" />
         {actor && <script type="module" src="/assets/reply-reading.js" />}
         {(portal || res.locals.triviaPortalColors) && <script src="/assets/portal-colors.js" defer />}
@@ -479,11 +521,11 @@ export function MembersDirectory({ actor, cards, after, query, view, sort = 'nam
   const sortControl = <form method="get" action="/people" className="ui-directory-sort-form">
     {view !== 'all' && <input type="hidden" name="view" value={view} />}
     {query && <input type="hidden" name="q" value={query} />}
-    <SelectField label={t('members.sortLabel')} name="sort" defaultValue={sort} data-auto-submit="">
+    <SelectField name="sort" aria-label={t('members.sortLabel')} defaultValue={sort} data-auto-submit="">
       {sortChoices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </SelectField>
   </form>
-  return <section className="container members-directory-page" data-members-following={view === 'following' ? '' : undefined}>
+  return <section className="container ui-page-frame members-directory-page" data-members-following={view === 'following' ? '' : undefined}>
     <PageHeading title={t('members.title')} />
     <SearchForm action="/people" id="members-search" defaultValue={query} maxLength={81}
       hiddenFields={<>
@@ -517,7 +559,7 @@ export function ContentLink({ href, rel, ...props }) {
 
 export function ReferenceText({ parts }) {
   return parts.map((part, index) => part.href
-    ? <ContentLink key={index} href={part.href}
+    ? <ContentLink key={index} href={part.href} data-wiki-preview={part.wikiArticleId}
       className={part.missingWiki ? 'wiki-missing-link' : undefined}>{part.text}</ContentLink>
     : part.text)
 }
@@ -537,7 +579,7 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
       if (mark.type === 'link') {
         const href = mark.attrs.href
         const resolved = links?.get(href)
-        text = <ContentLink href={resolved?.href ?? href} rel="ugc"
+        text = <ContentLink href={resolved?.href ?? href} rel="ugc" data-wiki-preview={resolved?.wikiArticleId}
           className={resolved?.missingWiki ? 'wiki-missing-link' : undefined}>{text}</ContentLink>
       } else {
         const Tag = forumMarkTags[mark.type]
@@ -570,6 +612,12 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
     {node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
       annotationMarker={annotationMarker} />)}
   </Tag> : null
+}
+
+export function RichDocument({ document, parts, links, inlineImages = false }) {
+  return <div className="forum-rich-body">
+    {document.content.map((node, index) => <ForumNode key={index} node={node} parts={parts} links={links} inlineImages={inlineImages} />)}
+  </div>
 }
 
 export function EnlargeableImage({ href, alt, ...props }) {
@@ -803,7 +851,7 @@ export function TopicTags({ tags, path, filter, label = "Topic tags", linkFor })
   </ul>
 }
 
-function ContentActions({ item, kind, href }) {
+export function ContentActions({ item, kind, href }) {
   const { t } = useI18n()
   const { actor, contentActions, triviaCards, flagStates } = useContext(InlineActions)
   const ownsContent = hasOwnershipAccess(actor, item.owner_id)
@@ -812,8 +860,8 @@ function ContentActions({ item, kind, href }) {
   const canFlag = Boolean(actor && item?.id && (actor.isSiteAdmin || (!ownsContent && item.account_id !== actor.id)))
   const summary = flagStates?.summaries?.get(item.id)
   if (!edit && !remove && !canFlag) return null
-  const editLabel = kind === 'reply' ? t('contentAction.editReply') : kind === 'topic' ? t('contentAction.editTopic') : t('contentAction.editPost')
-  const deleteLabel = kind === 'reply' ? t('contentAction.deleteReply') : kind === 'topic' ? t('contentAction.deleteTopic') : t('contentAction.deletePost')
+  const editLabel = kind === 'rabbit' ? t('contentAction.editFact') : kind === 'reply' ? t('contentAction.editReply') : kind === 'topic' ? t('contentAction.editTopic') : t('contentAction.editPost')
+  const deleteLabel = kind === 'rabbit' ? t('contentAction.deleteFact') : kind === 'reply' ? t('contentAction.deleteReply') : kind === 'topic' ? t('contentAction.deleteTopic') : t('contentAction.deletePost')
   return <div className="content-header-actions">
     {canFlag && <Action type="button" size="small" icon="flag"
       className={`content-flag-trigger${summary?.activeCount > 0 ? ' is-flagged' : ''}`}
@@ -824,8 +872,8 @@ function ContentActions({ item, kind, href }) {
     {(edit || remove) && <details className="content-options content-options-header">
       <summary aria-label={t('discussion.moreOptions')} title={t('discussion.moreOptions')}><Icon name="settings" size={15} /></summary>
       <div className="content-options-panel">
-        {edit && <a href={`${href}/edit`} data-content-action-link>{editLabel}</a>}
-        {remove && <a href={`${href}/delete`} data-content-action-link>{deleteLabel}</a>}
+        {edit && <a href={`${href}/edit`} data-content-action-link={kind === 'blog' ? undefined : ''}>{editLabel}</a>}
+        {remove && <a href={`${href}/delete`} data-content-action-link={kind === 'blog' ? undefined : ''}>{deleteLabel}</a>}
         <p className="engagement-status" role="status" data-content-action-load-status />
       </div>
     </details>}
@@ -965,14 +1013,14 @@ export function DiscussionSources({ item, citations, defaultOpen = false }) {
   const refCount = citations.references.length
   const noteCount = citations.notes.length
   const summaryLabel = refCount && noteCount
-    ? t('discussion.sourcesAndNotesCount', { count: refCount + noteCount })
+    ? t('discussion.sourcesAndNotesCount')
     : refCount
-      ? t('discussion.sourcesCount', { count: refCount })
-      : t('discussion.notesCount', { count: noteCount })
+      ? t('discussion.sourcesCount')
+      : t('discussion.notesCount')
   return <details className="content-sources" data-content-sources={item.id} open={defaultOpen || undefined}>
     <summary>
       <Icon name="citation" size={14} />
-      <span>{summaryLabel}</span>
+      <span>{summaryLabel}<Count value={refCount + noteCount} /></span>
       <Icon name="chevronDown" size={14} className="content-sources-chevron" />
     </summary>
     <div className="content-sources-body">
@@ -1140,6 +1188,7 @@ function DiscussionBadges({ item, href }) {
   const { t } = useI18n()
   const { triviaCards } = useContext(InlineActions)
   if (triviaCards?.has(item.id)) return <TriviaBadge />
+  if (item.kind === 'rabbit') return <RabbitBadge />
   const { designation, resolution } = item
   if (!designation || designation === 'post') return null
   const labelKey = `badge.${designation}`
@@ -1303,18 +1352,19 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
     <span className="visually-hidden" data-reply-count-label>{countLabel}</span></>
   const saveTitle = item.title || (typeof item.body === 'string' ? item.body.replace(/\s+/g, ' ').trim().slice(0, 90) : '')
   const nbCount = notebookCounts?.get(item.id) ?? 0
+  const fact = kind === 'rabbit'
   return <div className="reply-actions">
     <div className="reply-action-row">
-      {panelId ? replyActions?.canReply && <a className="reply-action" href={`${repliesHref}?compose=1#replies`}
+      {fact ? null : panelId ? replyActions?.canReply && <a className="reply-action" href={`${repliesHref}?compose=1#replies`}
         data-compose-reply="" aria-controls={panelId}><Icon name="reply" size={15} />{t('discussion.reply')}</a> : replyControl}
-      {panelId ? <a className="reply-action" href={`${repliesHref}#replies`} data-open-replies="" aria-controls={panelId} title={countLabel}>{count}</a>
+      {fact ? null : panelId ? <a className="reply-action" href={`${repliesHref}#replies`} data-open-replies="" aria-controls={panelId} title={countLabel}>{count}</a>
         : !standalone ? <a className="reply-action" href={href} title={countLabel}>{count}</a>
           : <span className="reply-action reply-count" data-direct-reply-count={countLabel} title={countLabel}>{count}</span>}
       {!deleted && <>
-        <Interaction item={item} kind={kind} type="like" />
-        <ReputationAward item={item} kind={kind} standalone={standalone} />
+        {!fact && <Interaction item={item} kind={kind} type="like" />}
+        {!fact && <ReputationAward item={item} kind={kind} standalone={standalone} />}
         <DiscussionShareMenu {...{ item, kind, href }} />
-        {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply') && (actor ? (
+        {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply' || kind === 'rabbit') && (actor ? (
           <Action type="button" className="engagement-button notebook-save-trigger" icon="notebook"
             data-save-to-notebook={href} data-save-title={saveTitle} data-save-target-id={item.id}
             aria-label={`${t('notebooks.saveToNotebook')} (${nbCount})`} title={t('notebooks.saveToNotebook')}>
@@ -1327,7 +1377,7 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
           </span>
         ))}
       </>}
-      <DiscussionOptions {...{ item, kind, parentLink, panelId, deleted, standalone }} />
+      {!fact && <DiscussionOptions {...{ item, kind, parentLink, panelId, deleted, standalone }} />}
     </div>
   </div>
 }
@@ -1338,12 +1388,16 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const topic = kind === 'topic' || Boolean(item.wiki_article)
   const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
   const trivia = triviaCards?.get(item.id)
+  const rabbit = kind === 'rabbit' ? item.rabbit : null
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
   const citations = discussionCitations(item)
   const authorHref = profilePath(item.username ?? item.account_id)
   const created = new Date(item.created_at)
   const isPortalTrivia = Boolean(trivia?.portal_id)
+  // Trivia keeps its reply bar hidden until the viewer has answered (the author can always see it).
+  const triviaLocked = Boolean(trivia) && trivia.selected === null && actor?.id !== trivia.author_id
+  const triviaBar = trivia && !standalone
   const triviaPortal = isPortalTrivia ? {
     id: trivia.portal_id,
     slug: trivia.portal_slug,
@@ -1400,7 +1454,8 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
-      {trivia ? <TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} /> : item.designation === 'quote' && !topic ? (
+      {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} />
+        {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
@@ -1412,14 +1467,14 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       ) : (
         <DiscussionBody item={item} listOnly={!topic} annotationMarker={citations.marker} />
       )}
-      {!trivia && <DiscussionSources item={item} citations={citations} />}
+      {!trivia && !rabbit && <DiscussionSources item={item} citations={citations} />}
       {topic && <TopicTags tags={item.tags} path={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
         : forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
       {standalone && <IssueResolution item={item} href={href} />}
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
     </>}
-    actions={<>
+    actions={triviaBar || triviaLocked ? null : <>
       <DiscussionActions item={item} kind={kind} href={href} total={total} panelId={panelId} standalone={standalone} />
       <p className="post-action-status" role="status" data-post-action-status />
     </>}
@@ -1428,10 +1483,10 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       <time dateTime={created.toISOString()}>{date.format(created)}</time>
       <ThreadFocusLabel root />
     </> : null}
-    footerRight={participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
-    latestReply={!standalone && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
-    quickReply={!standalone && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
-    afterCard={!standalone && <RepliesPanel postId={item.id} collapsed />}
+    footerRight={!rabbit && participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
+    latestReply={!standalone && !rabbit && !trivia && <LatestReplyPreview reply={latestReply} href={href} panelId={panelId} />}
+    quickReply={!standalone && !rabbit && !trivia && replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
+    afterCard={!standalone && !trivia && <RepliesPanel postId={item.id} collapsed />}
   />
 }
 
@@ -1457,10 +1512,10 @@ export function SearchResults({ query, tab = 'all', articles = [], posts = [], p
       <p>{query ? t('search.resultsFor', { query }) : t('search.enterTerm')}</p>
     </div>
     {query && <Tabs aria-label={t('search.title')} scrollable>
-      <a href={searchHref('all')} aria-current={tab === 'all' ? 'page' : undefined}>{t('search.all', { count: total })}</a>
-      <a href={searchHref('wiki')} aria-current={tab === 'wiki' ? 'page' : undefined}>{t('search.wiki', { count: articles.length })}</a>
-      <a href={searchHref('posts')} aria-current={tab === 'posts' ? 'page' : undefined}>{t('search.posts', { count: posts.length })}</a>
-      <a href={searchHref('people')} aria-current={tab === 'people' ? 'page' : undefined}>{t('search.people', { count: people.length })}</a>
+      <a href={searchHref('all')} aria-current={tab === 'all' ? 'page' : undefined}>{t('search.all')}<Count value={total} /></a>
+      <a href={searchHref('wiki')} aria-current={tab === 'wiki' ? 'page' : undefined}>{t('search.wiki')}<Count value={articles.length} /></a>
+      <a href={searchHref('posts')} aria-current={tab === 'posts' ? 'page' : undefined}>{t('search.posts')}<Count value={posts.length} /></a>
+      <a href={searchHref('people')} aria-current={tab === 'people' ? 'page' : undefined}>{t('search.people')}<Count value={people.length} /></a>
     </Tabs>}
     {query && !hasVisible && <div className="card empty">{emptyMessage}</div>}
     {showWiki && <section className="search-section" aria-labelledby="search-wiki">
@@ -1528,6 +1583,7 @@ function ActivityList({ feed, empty, path, showCreator = true, moreLabel = 'Olde
   return <>
     <div className="activity-list" data-activity-list>
       {items.map(item => {
+        if (item.kind === 'rabbit') return <Post key={item.id} item={item} kind="rabbit" />
         if (item.kind) return <PortalActivityCard key={item.feed_cursor} item={item} showPortal />
         if (item.topic_id || item.wiki_article) return <ForumTopicCard key={item.id} item={item} showPortal />
         if (!item.id && item.portal_id) return <PortalCreation key={`portal-${item.portal_id}`} item={item} showCreator={showCreator} />
@@ -1750,7 +1806,7 @@ function ForumTool({ command, label, compact }) {
     disabled={command === 'editImage' || undefined}><Icon name={command === 'editImage' ? 'edit' : command} /></button>
 }
 
-export function ForumEditor({ id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
+export function ForumEditor({ field = 'body', hideLabel, optional, recording = true, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
   const { t } = useI18n()
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
@@ -1758,7 +1814,7 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
     ? <CitationControls initial={citationsDraft === undefined ? (citations ?? emptyCitations) : citationDraft(citationsDraft)} kind={mode} />
     : null)
   const replyFooter = Boolean(children)
-  const canRecord = replyFooter || mode === 'edit-reply' || mode === 'course'
+  const canRecord = recording && (replyFooter || mode === 'edit-reply' || mode === 'course')
   const mediaTools = <>
     <ForumTool command="image" label={t('editor.uploadImage')} compact={replyFooter} />
     {canRecord && <RecordingTools />}
@@ -1768,16 +1824,16 @@ export function ForumEditor({ id, label, mode, body, document, richDraft, invali
     </>}
     <EmojiButton className={replyFooter ? 'reply-action' : undefined} />
   </>
-  return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode}>
-    <label className={compact ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
-    <MentionInput id={id} name="body" rows={compact ? 2 : 7} required={!recordingId} maxLength={limits.text} defaultValue={body} emoji
+  return <div className={`forum-editor${compact ? ' forum-editor-compact' : ''}`} data-forum-editor={mode} data-forum-field={field} data-forum-optional={optional ? '' : undefined}>
+    <label className={compact || hideLabel ? 'visually-hidden' : 'forum-editor-label'} id={`${id}-label`} htmlFor={id}>{label}</label>
+    <MentionInput id={id} name={field} rows={compact ? 2 : 7} required={!recordingId && !optional} maxLength={limits.text} defaultValue={body} emoji
       aria-invalid={invalid || undefined} aria-describedby={describedBy} placeholder={placeholder ?? (compact ? t('discussion.addReplyPlaceholder') : t('discussion.writeTopicPlaceholder'))} />
     <textarea data-forum-document hidden defaultValue={initial ? JSON.stringify(initial) : ''} />
     <div data-forum-editor-ui hidden>
       <div className="forum-editor-toolbar" data-editor-tools role="group" aria-label="Formatting">
         {forumToolbar.map(([command, name]) => <ForumTool key={command} command={command} label={name} />)}
         {!replyFooter && <>
-          <ForumTool command="image" label={t('editor.uploadImage')} />
+          {limits.images > 0 && <ForumTool command="image" label={t('editor.uploadImage')} />}
           {canRecord && <RecordingTools />}
           <EmojiButton />
           {limits.wikiImages && <ForumTool command="editImage" label={t('editor.editImage')} />}
@@ -1851,16 +1907,18 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
   const { headerCreation } = useContext(InlineActions)
   const question = ['questions', 'unanswered'].includes(filter)
   const quote = filter === 'quote'
-  const initialMode = question ? 'question' : quote ? 'quote' : 'post'
+  const initialMode = question ? 'question' : quote ? 'quote' : filter === 'rabbit' && headerCreation?.rabbit ? 'rabbit' : 'post'
   const localizedModes = [
     { value: 'post', label: t('composer.mode.post'), icon: 'edit', placeholder: t('composer.placeholder') },
     { value: 'question', label: t('composer.mode.question'), icon: 'question', placeholder: t('composer.placeholder.question') },
     { value: 'quote', label: t('composer.mode.quote'), icon: 'blockquote', placeholder: t('composer.placeholder.quote') },
     { value: 'trivia', label: t('composer.mode.trivia'), icon: 'question', placeholder: t('composer.placeholder.trivia') },
+    { value: 'rabbit', label: t('composer.mode.rabbit'), icon: 'rabbit', placeholder: t('composer.placeholder.rabbit') },
   ]
   const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
-  const modes = localizedModes.filter(({ value }) => value !== 'trivia' || headerCreation?.trivia)
+  const modes = localizedModes.filter(({ value }) => (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
   const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
+  const longPosts = Boolean(actor) && (mode === 'discover' || mode === 'profile')
   return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
     {extraFields}
@@ -1873,8 +1931,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           </span>)}
           <select name="designation" defaultValue={initialMode} data-composer-designation aria-label="Post type">
             {modes.map(({ value, label, placeholder }) => <option key={value} value={value} data-composer-mode={value}
-              data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : postBodyLimit}
-              disabled={value === 'trivia'}>{label}</option>)}
+              data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : value === 'rabbit' ? rabbitLimits.fact : postBodyLimit}
+              disabled={value === 'trivia' || value === 'rabbit'}>{label}</option>)}
           </select>
         </div>
         <label className="visually-hidden" htmlFor="body" data-composer-body-label>{t('header.writePost')}</label>
@@ -1884,12 +1942,41 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
+        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog"
+          data-draft-saved={t('blog.draftSaved')} hidden disabled aria-label={t('blog.longPost')}>
+          <div className="composer-publish-as" role="radiogroup" aria-label={t('composer.publishAs')}>
+            <span className="muted">{t('composer.publishAs')}</span>
+            <label className="portal-type-choice"><input type="radio" name="publishAs" value="blog" />{t('composer.asBlog')}</label>
+            <label className="portal-type-choice"><input type="radio" name="publishAs" value="podcast" disabled />{t('composer.asPodcast')} <small>{t('composer.podcastSoon')}</small></label>
+          </div>
+          <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
+            <CoverImagePicker icon="write" aspect="16/9" mode="blog" />
+            <div className="composer-blog-text">
+              <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} placeholder={t('blog.titlePlaceholder')} />
+              <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} />
+            </div>
+            <ForumTagsField />
+          </fieldset>
+          <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} hideLabel optional recording={false} previewLinks={false}
+            placeholder={t('blog.bodyPlaceholder')} />
+          <p className="media-status" data-long-status role="status"></p>
+        </fieldset>}
         {headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
           <TriviaFields />
           <p className="form-error" data-trivia-compose-error role="alert" hidden />
         </fieldset>}
-        <MediaComposer mode="post" compactTools submit={<Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>} />
+        {headerCreation?.rabbit && <fieldset className="composer-rabbit-fields" data-rabbit-fields data-rabbit-action={rabbitNewPath} hidden disabled aria-label={t('rabbit.title')}>
+          <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
+          <TextInputField label={t('rabbit.holeTitle')} name="title" required minLength={3} maxLength={rabbitLimits.title} help={t('rabbit.holeTitleHelp')} />
+          <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" />
+          <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
+        </fieldset>}
+        <MediaComposer mode="post" compactTools submit={<>
+          {longPosts && <Action type="button" icon="write" aria-expanded="false" aria-controls="composer-long-fields" data-composer-long-toggle>{t('blog.longPost')}</Action>}
+          {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
+          <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
+        </>} />
       </div>
     </div>
   </Panel>
@@ -2152,7 +2239,7 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
   const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
     : ({ opinion: 'There are no public opinions yet.', quote: 'There are no public quotes yet.',
       questions: 'There are no public questions yet.', unanswered: 'No unanswered questions.',
-      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.',
+      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.', rabbit: t('rabbit.emptyFeed'),
       latest: 'There are no public posts yet.' })[filter] ?? 'No discussions have recent engagement yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label={t('home.exploreIveki')}>
@@ -2165,12 +2252,14 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
     </Panel>}>
       <section aria-labelledby="feed-title" className="feed">
         <h1 className="visually-hidden" id="feed-title">{title}</h1>
+        <FeatureGuide feature="home" />
         <Panel className="home-feed-filters">
           <Tabs aria-label="Feed filters">
-            <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.hotContent')}</a>
+            <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.recommended')}</a>
             <a href={discoverPath('questions')} aria-current={filter === 'questions' ? 'page' : undefined}>{t('home.questions')}</a>
             <a href={discoverPath('quote')} aria-current={filter === 'quote' ? 'page' : undefined}>{t('home.quotes')}</a>
             <a href={discoverPath('unanswered')} aria-current={filter === 'unanswered' ? 'page' : undefined}>{t('home.unanswered')}</a>
+            <a href={discoverPath('rabbit')} aria-current={filter === 'rabbit' ? 'page' : undefined}>{t('nav.rabbitHoles')}</a>
             <a href={discoverPath('wiki')} aria-current={filter === 'wiki' ? 'page' : undefined}>{t('home.wiki')}</a>
           </Tabs>
           <nav className="home-feed-picks" aria-label={t('home.quickPicks')}>
@@ -2448,6 +2537,10 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
           <span><strong>{postCount}</strong> {t('profile.posts')}</span>
         </NavLink>
       </div>
+      <NavLink href={`${path}/blog`}>
+        <Icon name="write" size={16} />
+        <span className="profile-card-nav-label">{t('blog.title')}</span>
+      </NavLink>
       <NavLink href={`${path}/notebooks`}>
         <Icon name="notebook" size={16} />
         <span className="profile-card-nav-label">{t('nav.notebooks')}</span>
@@ -2673,7 +2766,7 @@ export function ReplyThread({ postId, path, kind, question, actor, windows, part
     {canReply && <ReplyComposer postId={postId} action={action} order={order} compose={compose} kind={kind} draft={draft?.parentId === null ? draft : undefined} />}
     {!actor && !duplicateLocked && <p className="muted"><a href="/login">{t('header.signIn')}</a> {t('discussion.signInToReply')}</p>}
     <header className="reply-thread-header">
-      <h2 id={titleId} className="visually-hidden">{t('discussion.reply')}{total ? ` (${total})` : ''}</h2>
+      <h2 id={titleId} className="visually-hidden">{t('discussion.reply')}{total > 0 && <Count value={total} />}</h2>
       <button className="reply-action" type="button" data-clear-thread-focus hidden>{t('discussion.clearFocus')}</button>
       {unreadCount > 0 && <a className="reply-action" data-jump-unread=""
         href={`${path}?unread=1${order === 'oldest' ? '' : `&order=${order}`}`}>{t('discussion.jumpUnread')}</a>}
@@ -2760,7 +2853,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
   const rich = forum || kind === 'reply'
   const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item.id) : discussionUrl
   const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.id}` : path
-  const heading = editing
+  const heading = kind === 'rabbit' ? t(editing ? 'contentAction.editFact' : 'contentAction.deleteFact') : editing
     ? (kind === 'reply' ? t('contentAction.editReply') : topic ? t('contentAction.editTopic') : t('contentAction.editPost'))
     : (kind === 'reply' ? t('contentAction.deleteReply') : topic ? t('contentAction.deleteTopic') : t('contentAction.deletePost'))
   return <div className={forum ? 'container forum-page forum-confirmation' : 'container narrow'}>
@@ -2769,7 +2862,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
       <form method="post" action={`${path}/${operation}`} data-content-operation={operation}>
         {editing ? <>
           {topic && <Field label={t('common.title')} name="title" required maxLength={150} defaultValue={draft?.title ?? item.title} />}
-          {rich ? <ForumEditor id="forum-edit-body" label={topic ? t('forum.newTopic') : t('composer.reply')} mode={`edit-${kind}`}
+          {kind === 'rabbit' ? <Field label={t('rabbit.fact')} name="body" multiline required maxLength={rabbitLimits.fact}
+            defaultValue={draft?.body ?? item.body} /> : rich ? <ForumEditor id="forum-edit-body" label={topic ? t('forum.newTopic') : t('composer.reply')} mode={`edit-${kind}`}
             body={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')}
             citations={item.citations} citationsDraft={draft?.citations}
             recordingId={draft?.recordingId ?? draft?.audioRecording ?? item.postMedia?.recording_id}
@@ -2780,7 +2874,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
               <MediaComposer mode={`edit-${kind}`} item={item} draft={draft} />
             </>}
           {topic && <ForumTagsField value={draft?.tags ?? item.tags?.join(', ')} />}
-          {kind !== 'reply' && <label className="field">{topic ? t('contentAction.topicType') : t('contentAction.postType')}
+          {kind !== 'reply' && kind !== 'rabbit' && <label className="field">{topic ? t('contentAction.topicType') : t('contentAction.postType')}
             <DesignationSelect options={topic ? forumDesignations : postDesignations}
               unclassified={kind === 'topic' && !item.designation}
               defaultValue={draft?.designation ?? item.designation ?? ''}
@@ -2794,7 +2888,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
               defaultValue={draft?.quoteAttribution ?? item.quote_attribution ?? ''}
               placeholder={t('composer.quoteAttribution')} aria-label={t('composer.quoteAttribution')} />
           </div>}
-        </> : <p>{kind === 'reply' ? t('contentAction.deleteReplyConfirm') : t('contentAction.deleteDiscussionConfirm')}</p>}
+        </> : <p>{kind === 'rabbit' ? t('contentAction.deleteFactConfirm') : kind === 'reply' ? t('contentAction.deleteReplyConfirm') : t('contentAction.deleteDiscussionConfirm')}</p>}
         <p className="form-error" role="alert" data-content-action-error>{error}</p>
         {editing ? <EditorActions alignEnd>
           <Action href={cancel} data-content-cancel>{t('common.cancel')}</Action>
@@ -2933,6 +3027,7 @@ function portalFeatureMetrics(portal, {
   topicCount = portal.topic_count ?? 0,
   triviaCount = portal.trivia_count ?? 0,
   articleCount = portal.article_count ?? 0,
+  blogCount = 0,
 } = {}, t = null) {
   const path = portalPath(portal.slug)
   const label = (key, fallback) => t ? t(key) : fallback
@@ -2941,6 +3036,7 @@ function portalFeatureMetrics(portal, {
     { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topicCount, label: label('portals.forum', 'Forum') },
     ...(portal.trivia_enabled ? [{ id: 'trivia', icon: 'trophy', href: portalTriviaPath(portal.slug), count: triviaCount, label: label('portals.trivia', 'Trivia') }] : []),
     ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articleCount, label: label('portals.wiki', 'Wiki') }] : []),
+    ...(blogCount > 0 ? [{ id: 'blog', icon: 'write', href: `${path}/blog`, count: blogCount, label: label('blog.title', 'Blog') }] : []),
   ]
 }
 
@@ -2996,9 +3092,10 @@ export function PortalDirectory({ actor, canCreate, portals, view, returnTo }) {
     new: 'No public portals yet.', joined: 'You haven’t joined any portals yet.', created: 'You haven’t created any portals yet.' }
   const directoryPath = selected => selected === 'all' ? '/portals' : `/portals?view=${selected}`
   const next = new URLSearchParams({ ...(view !== 'all' && { view }), after: portals.after })
-  return <section className="container portal-directory-page">
+  return <section className="container ui-page-frame">
     <PageHeading title={t('portals.title')} actions={canCreate ? <Action href="/portals/new" tone="primary">{t('portals.create')}</Action>
       : !actor && <Action href="/portals/new">{t('portals.signInToCreate')}</Action>} />
+    <FeatureGuide feature="portals" />
     <DirectoryToolbar>
       <Tabs panel scrollable aria-label="Portal filters">
         {Object.entries(names).map(([key, label]) => <a key={key} href={directoryPath(key)} aria-current={key === view ? 'page' : undefined}>
@@ -3162,7 +3259,7 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
   return <FeedCard
     wrapperClass="post-with-replies"
     id={`discussion-${item.id}`}
-    cardClass="portal-wiki-publication"
+    cardClass="forum-topic-card"
     cardProps={{ 'data-wiki-activity': item.kind }}
     primaryMark={portal ? (
       <a href={wikiPath(portal.slug)} data-portal-preview={portal.slug} aria-label={`${portalReference(portal.slug)} Wiki`}>
@@ -3201,23 +3298,14 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
     </>}
     headerRight={<>{extra}<ContentActions item={item} kind="article" href={canonicalHref} /></>}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
-    body={<div className="feed-card-wiki-box">
-      <div className="feed-card-wiki-copy">
-        <span className="feed-card-wiki-kicker">
-          <Icon name="citation" size={13} />
-          <span>{t('editor.wikiArticle')}</span>
-          {shares > 0 && <> · <a href={wikiSharesPath(item)}>{t('wiki.sharedIn')} {shares}</a></>}
-          {forks > 0 && <> · <a href={wikiForksPath(item)}>{forks} {t('wiki.forks').toLowerCase()}</a></>}
-        </span>
-        <Title id={titleId} className="feed-card-wiki-title">
-          <CardTitleLink href={href}>{item.title}</CardTitleLink>
-        </Title>
-        {preview && <p className="feed-card-wiki-excerpt">{preview}</p>}
-      </div>
-      {image && <a className="feed-card-wiki-thumb" href={href} aria-labelledby={titleId}>
-        <img src={image.href} alt={image.alt ?? ''} loading="lazy" />
-      </a>}
-    </div>}
+    body={<FeedCardBody id={titleId} as={Title} title={item.title} href={href} excerpt={preview}
+      thumb={image ? { src: image.href, alt: image.alt } : null}
+      kicker={<>
+        <Icon name="citation" size={13} />
+        <span>{t('editor.wikiArticle')}</span>
+        {shares > 0 && <> · <a href={wikiSharesPath(item)}>{t('wiki.sharedIn')} {shares}</a></>}
+        {forks > 0 && <> · <a href={wikiForksPath(item)}>{forks} {t('wiki.forks').toLowerCase()}</a></>}
+      </>} />}
     actions={<DiscussionActions item={item} kind="article" href={canonicalHref} repliesHref={articleRepliesBase} total={total} panelId={panelId} />}
     footerLeft={<>
       <a className="forum-topic-author-link" href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>
@@ -3380,14 +3468,14 @@ function PortalQuestsPanel({ portal, portalQuests }) {
         <NavLink href={`${wikiPath(portal.slug)}/wanted`}>
           <Icon name="footnote" size={15} />
           <span className="profile-card-nav-label">{t('wiki.wantedPages')}</span>
-          <span className="profile-card-count">{maintenance.wanted.toLocaleString('en-US')}</span>
+          <Count value={maintenance.wanted} />
         </NavLink>
       )}
       {portal.wiki_enabled && (maintenance?.stubs ?? 0) > 0 && (
         <NavLink href={`${wikiPath(portal.slug)}/stubs`}>
           <Icon name="edit" size={15} />
           <span className="profile-card-nav-label">{t('wiki.stubs')}</span>
-          <span className="profile-card-count">{maintenance.stubs.toLocaleString('en-US')}</span>
+          <Count value={maintenance.stubs} />
         </NavLink>
       )}
       {portal.trivia_enabled && (

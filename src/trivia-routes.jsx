@@ -8,7 +8,7 @@ import { uuidPattern } from './links.js'
 import { can } from './policy.js'
 import { answerTrivia, changeTriviaImageFrame, listTrivia, nextTrivia, publishTrivia, recentTriviaAnswers, seedTrivia, triviaAuthorSummary, triviaCards,
   triviaCreatePath, triviaMinePath, triviaPath, triviaPlayFilters, triviaPlayOptions, triviaPlayPath, triviaPlayPortals, triviaPlayTags, triviaStats } from './trivia.js'
-import { TriviaChoices, TriviaForm, TriviaMyQuestions, TriviaPage, TriviaPlayPage, TriviaPlayRound, TriviaSeed, TriviaSources, TriviaTagResults } from './trivia-views.jsx'
+import { TriviaChoices, TriviaDiscussion, TriviaForm, TriviaMyQuestions, TriviaPage, TriviaPlayPage, TriviaPlayRound, TriviaSeed, TriviaSources, TriviaTagResults } from './trivia-views.jsx'
 import { page, renderContentFragment } from './views.jsx'
 
 export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions }) {
@@ -153,10 +153,12 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     const question = (await triviaCards(db, actor.id, [id])).get(id)
     if (!question) throw fail(404, 'That trivia question is unavailable.')
     if (req.get('x-iveki-trivia') === 'answers') {
-      return res.type('html').send(renderToStaticMarkup(<I18nProvider locale={res.locals.locale}>
+      await prepareTriviaCardActions(res, [question])
+      return renderContentFragment(res, <>
         <TriviaChoices {...{ question, actor }} canPlay />
         <TriviaSources question={question} />
-      </I18nProvider>))
+        <TriviaDiscussion {...{ question, actor }} />
+      </>)
     }
     return res.redirect(303, triviaPath(id, question.portal_slug))
   })

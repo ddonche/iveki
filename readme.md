@@ -14,7 +14,7 @@ Local development supports username and password for testing until a sign-in pro
 
 ## Google sign-in through Sheriff
 
-Register Iveki as a **Confidential** application at [Sheriff Cloud Developers](https://sheriffcloud.com/developers). Use the exact `APP_ORIGIN/auth/callback` URL, which is `https://iveki.fly.dev/auth/callback` for the current Fly deployment. Configure the app's `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` in Fly Secrets. The Sheriff issuer is the default. `OIDC_ISSUER` and `OIDC_LABEL` allow a different OIDC provider in another environment.
+Register Iveki as a **Confidential** application at [Sheriff Cloud Developers](https://sheriffcloud.com/developers). Use the exact `APP_ORIGIN/auth/callback` URL, which is `https://iveki.com/auth/callback` for the Fly deployment. Configure the app's `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` in Fly Secrets. The Sheriff issuer is the default. `OIDC_ISSUER` and `OIDC_LABEL` allow a different OIDC provider in another environment.
 
 **Join Iveki** starts the Sheriff authorization flow. After Google sign-in and consent at Sheriff, the first callback creates an Iveki account with a generated handle. Members can customize the public profile afterward. Iveki requests only OIDC identity and uses PKCE, state, nonce, and a signed ID token. Future sign-ins use the same Iveki account by matching the provider issuer and subject.
 

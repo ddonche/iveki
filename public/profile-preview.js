@@ -100,8 +100,24 @@ document.addEventListener('focusout', event => {
   if (anchor === event.target || card?.contains(event.target)) leaveSoon()
 })
 
+let lastPointer = 'mouse'
 document.addEventListener('pointerdown', event => {
+  lastPointer = event.pointerType
   if (anchor && !anchor.contains(event.target) && !card?.contains(event.target)) closePreview()
+})
+
+// On a touch screen there is no hover: the first tap on a wiki link opens its quick preview, and the
+// preview's "Read full article" button (or a second tap) opens the article.
+document.addEventListener('click', event => {
+  if (lastPointer === 'mouse' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey) return
+  const link = event.target.closest('a[data-wiki-preview]')
+  if (!link || card?.contains(link) || (anchor === link && card)) return
+  const target = previewTarget(link)
+  if (!target) return
+  event.preventDefault()
+  closePreview()
+  anchor = link
+  loadPreview(link, target)
 })
 
 document.addEventListener('keydown', event => {

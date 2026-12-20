@@ -167,6 +167,7 @@ export async function postDoubleEntry(client, {
 
 export async function payCivicWork(client, { accountId, contributionId, mode, points, memo = '', metadata = {} }) {
   const workType = mode === 'infobox' || mode === 'trivia' || mode === 'invite_signup' || mode === 'invite_activation' || mode === 'flag_review'
+    || mode === 'rabbit_fact' || mode === 'rabbit_source_own' || mode === 'rabbit_source_other'
     ? mode
     : mode === 'intro'
       ? (Number(points) >= 10 ? 'intro_long' : 'intro')
@@ -193,7 +194,7 @@ export async function payCivicWork(client, { accountId, contributionId, mode, po
     kind: 'civic_work',
     memo: memo || rate.label,
     actorId: accountId,
-    referenceType: mode === 'trivia' ? 'trivia_question' : (mode === 'invite_activation' || mode === 'invite_signup') ? 'invitation' : mode === 'flag_review' ? 'flag_review' : 'wiki_contribution',
+    referenceType: mode === 'rabbit_fact' ? 'rabbit_fact' : mode.startsWith('rabbit_source') ? 'rabbit_source' : mode === 'trivia' ? 'trivia_question' : (mode === 'invite_activation' || mode === 'invite_signup') ? 'invitation' : mode === 'flag_review' ? 'flag_review' : 'wiki_contribution',
     referenceId: contributionId,
     metadata: { ...metadata, workType, mode },
     legs: [

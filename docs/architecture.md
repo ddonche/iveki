@@ -95,7 +95,7 @@ Following and profile timelines merge original posts and reposts, showing the ne
 
 The reply UI adapts Saloon’s compact rows, connectors, participant avatars, and branch summaries to Iveki’s visual style. Clicking a reply count opens the thread. Clicking Reply opens the composer below the relevant post or reply. Participant counts use distinct account IDs and the visible discussion. A top-level branch needs a reply when it contains only its author’s replies. Branch prompts invite other participants to respond. Readers can prioritize these branches or sort by the number of people who joined.
 
-Hot Content ranks discussions by recent public replies, reposts, and likes. Replies carry the most weight, followed by reposts and likes. A member contributes only their strongest signal per discussion, with weight decreasing by the hour across seven days. The feed uses publication time to break ties. The **Latest** quick pick shows public activity newest first, including posts that have yet to receive engagement. Discover, forum, and category lists offer a **Needs a reply** filter for non-questions that have no public, reachable reply from another account. Forum filters combine with tags.
+Recommended replaces Hot Content. It draws from public content of the last 14 days, excludes the member's own posts and the last 200 items they were shown (`iveki.feed_seen`), and fills each page about half with the newest items (followed accounts and joined portals weighted higher), a quarter with recently engaged items, and a quarter with other items, chosen by seeded weighted random with author spacing. Signed-out readers get the same mix without seen memory. The **Latest** quick pick shows public activity newest first, including posts that have yet to receive engagement. Discover, forum, and category lists offer a **Needs a reply** filter for non-questions that have no public, reachable reply from another account. Forum filters combine with tags.
 
 **Question** is available alongside **Opinion** and **Claim** in social posts and portal forums. Discover, forum, and category lists have **Questions** and **Unanswered** views. A question remains unanswered until at least one visible, reachable reply is marked correct. Clarification and discussion use the regular reply flow. Members with the platform's `answer.mark` privilege can mark several replies and remove their own marks. A mark stores the current selection only, with one mark per member per reply. All readers see the checkmark and count. Readers who lack the privilege see a disabled checkmark with an explanation. Marks remain attached to their replies when a question changes type and count only while the root is a question. Explicit grants provide initial access while the reputation and privilege criteria are developed.
 
@@ -160,6 +160,17 @@ Each enabled portal wiki can have its own category tree. Its owner manages the t
 
 Members publish trivia from the composer, a portal’s Trivia section, or Quests. A question has four shuffled choices, one correct answer, optional tags, and optional uploaded image and YouTube media. A portal question credits its author and portal. Published portal questions appear in the portal's Activity, in Home → Portals for joined portals, in Discover, and in Following for readers who follow the author. The portal’s General settings can pause its Trivia section and hide its questions from play while preserving scores and posts. The server records one scored attempt per player and keeps the answer key private until that player answers. Public profiles show attempts and accuracy. Site-wide Trivia serves one unanswered question at a time, with portal and tag filters and a private recent-answer history. Skipping advances the round without recording an attempt. Publishing earns one point and the configured Trivia Civic Work wage in Inoran Marks. The site administrator can import up to 500 questions per JSON batch at `/trivia/seed`. Imported questions are attributed to the administrator, appear in Trivia, and carry zero points and payouts.
 
+## Rabbit Holes
+
+A Rabbit Hole is a collaborative chain of "Did you know…" facts. Anyone can extend any fact, not only the newest, so a hole branches into a tree. Each fact only has to relate to its immediate parent and names the connection in up to 40 characters.
+
+- **Facts are their own kind of content, not posts.** Each fact is a `kind='rabbit'` content row plus an `iveki.rabbit_facts` row that holds the text, parent, depth, connection and optional source. There is no `iveki.posts` row, so a fact is never counted, listed, reposted or quoted as a post and `/post/<id>` does not exist for it. A fact has no replies, likes or discussion. Its card has Share and notebook save in the usual bottom row and the standard flag in the header. Notebook saves and flags attach to the fact's own content id. The hole id is the first fact's content id, and every fact has its own address, `/rabbit-holes/<fact id>`, so shares and notebook links open that fact. Facts are limited to 280 characters, a hole to 500 levels, and the author (or an administrator) can edit a fact's text from the gear, which marks it Edited, or delete it while no other visible fact builds on it. Edit and delete use the `rabbit.edit` and `rabbit.delete` owner privileges. Payouts are not reversed by an edit or delete. Nobody can extend their own fact: the next fact in a chain has to come from another member, so a hole is a community effort. A hole's page is a feed in the standard narrow column: the facts above the one you opened, that fact, and the facts after it opening beneath it. A fact with siblings shows "Branch n of m" and has arrows on the card that swap in the neighbouring fact in place (`/rabbit-holes/<id>/sibling?step=±1`). A fact's card opens its follow-up facts in place (`/rabbit-holes/<id>/next` returns the fragment). Each follow-up is a card of its own that opens the same way, and the add-a-fact form sits at the end of each list.
+- **Where facts appear.** Home composer, profile composer and the header create menu offer **Rabbit Hole** as a post type (`rabbit.create`). Facts render as a navy game card with the path so far, the connection, the source, and **Take it further** in feeds, notebooks, profile timelines, the Home → Rabbit Holes tab (`/?type=rabbit`) and the fact's own page. The directory at `/rabbit-holes` has search and Active, Newest, Deepest and My holes tabs. A fact page offers Read, Tree and Map views.
+- **Sources.** Posting a fact needs a source link or an explicit "no source" tick. Anyone can add a source to their own unsourced fact. Adding one to another member's fact needs 15 reputation (`rabbit.source`, no training tier).
+- **Rewards.** Each payout settles immediately from the Treasury at the admin-editable Civic Work rates: `rabbit_fact` 0.010 IM, `rabbit_source_own` 0.010 IM, `rabbit_source_other` 0.020 IM. A fact earns one point, and so does a source added by its author. Payout ledger references are `rabbit_fact` and `rabbit_source`. A payout the community later judges wrong is refunded rather than held back.
+- **Flags.** Any signed-in member can flag a fact with harm, housekeeping or accuracy flags and **Doesn't connect to its parent**, with no reputation or training. Rabbit Hole flags never carry a reputation penalty or a fix window. An accuracy flag shows the flagger's note on the fact as a community note until a moderator or the author clears it. Argument-fallacy flags do not apply. Pages that list a fact use the Rabbit Hole flag list, so a mixed feed offers that list on every card; the backend rejects rabbit-only flags on other content.
+- **Planned.** A gear menu on feed cards (like, award, share, collect, flag), a focused-chain Tree variant, and a hole stats popover.
+
 ## Reputation and educational review
 
 Reputation uses small, transparent `+1` quality awards backed by the append-only `iveki.reputation_events` ledger. Hearts, reposts, quotes, bookmarks, and receiving replies earn zero reputation.
@@ -181,5 +192,106 @@ When members qualify for a new earned privilege, teach them what it does and how
 - [x] Add interactive cropping, zooming, and drag-to-reposition controls when uploading or adjusting profile avatars, profile banners, portal icons, and portal banners (matching the 1:1 avatar/icon and 5:2 banner frames, with automatic client-side resizing).
 - [x] **Wiki Contributions (`/wiki/contribute`, `/p/<portal>/wiki/contribute`)**: Gamified, 2-column desktop / mobile-friendly micro-contribution interface breaking encyclopedia building into bite-sized tasks (Phase 1: missing **Infobox fields** and **Introductions**, built on an extensible mode registry for future Sections, References, Verification, and Images). Dynamically queries missing fields and intros, narrows by category/subcategory/field, attaches optional bare-URL sources directly into article citations (with a **Keep URL** pin across cards and 1-click reuse of existing article citations), creates attributed revisions, tracks points (`1 pt` infobox field, `5 pts` short intro / `10 pts` for 100+ words, `0 pts` for N/A & Unknown housekeeping, no URL farming bonus) and per-category stats in `iveki.wiki_contributions` separately from Reputation (surfaced on member profiles at `/u/<username>` and `/u/<username>/contributions`), and skips redundant `"Name"` pattern fields.
 - [ ] **Help & Onboarding documentation:** Write clear user-facing documentation explaining how **Wanted** pages graduate to **Stubs** (writing an introduction vs. filling infobox facts), how **Wiki Contribution Points** work alongside privilege-unlocking **Reputation**, and how portal wikis, patterns, and citations fit together.
+- [ ] **Footer pages:** The footer shows muted placeholders for pages that do not exist yet. Write and link: About Iveki, What's new, Contact, Community guidelines, Appeals / report a problem, Terms of service, Privacy policy, Cookie notice, Help / FAQ. The legal pages need owner-approved wording.
+- [ ] **Portal themes:** write and build the theme system described in "Portal themes (planned)": stable class names, token-only stylesheets, the three authoring levels, validator, disable switch and recovery.
+- [ ] **MediaWiki and Fandom import:** build the importer described in "MediaWiki and Fandom import (planned)".
 - [x] **The Inoran Digital Economy (`docs/inoran-economy.md`, `/bank`, `/treasury`, `/bank/admin`):** Implemented Phase 1 double-entry digital currency (**Inoran Marks**, `1,000,000,000.000 IM` capped founding supply stored in integer milli-Marks, zero-sum ledger entries with ordered row locks): **National Treasury** public transparency dashboard with official 1 Mark & 5 Marks banknote specimens, **Bank of Inora** deposit interface with daily rolled-up Civic Work statements (click-to-expand detail) and atomic member-to-member transfers, configurable Civic Work payouts wired directly into **Wiki Contributions** (plus migration `048` back-pay for prior contributions), and automated velocity review flags with admin payout-pause and Treasury clawback controls.
 
+
+## Feature guides
+
+Each feature's main page (Home, Portals, Wiki, Notebooks, Courses, Trivia, Rabbit Holes) carries a plain-language **feature guide** card: a heading, one sentence, and an optional longer explanation. Guides are database content (`iveki.feature_guides`, `iveki.feature_guide_translations`), one row per feature and language, and fall back to English field by field. The explanation is a restricted rich-text document (no images or citations) that goes through the shared forum document parser. A page shows no card until its guide has been written, except to people holding `guides.edit`, who see a prompt to write it. Those people edit in place; every save is recorded in `iveki.feature_guide_edits` with what it replaced. Readers choose one of three levels per guide: open, summary (the default), or a "?" icon beside the page title. The level lives in the `iveki_guides` cookie so the server renders it without a flash. Pages add a guide with `<FeatureGuide feature="…" />` and, where the page has a `PageHeading`, `titleAside={<GuideIcon feature="…" />}`. New features also need an entry in `guideFeatures` in `src/feature-guides.js`.
+
+## Wiki quick previews
+
+A wiki article can carry a separately written **quick preview**: a short rich-text explanation (text and links, no images, up to 1,200 characters) stored on the revision (`preview`, `preview_set`). A revision that does not send the field leaves `preview_set` false, so the most recent set value carries forward; sending an empty value clears it. Links to existing wiki articles are tagged `data-wiki-preview` wherever content is rendered (`prepareContentBodies` records `wikiArticleId` on each link). Hovering or focusing such a link on desktop, or tapping it on a touch screen, opens `/wiki/preview/:id` in the shared preview popover: the authored preview when there is one, otherwise the automatic excerpt, thumbnail and infobox facts, always ending in a "Read full article" button. Links inside a preview get their own previews. Feature guides are separate from this and are written independently.
+
+## Counts and fork relationships
+
+Every count beside a label (tabs, buttons, panel headings, rail links, directory rows) uses the shared `Count` pill from `src/ui.jsx` (`.ui-count` in `public/ui.css`). Do not put counts in parentheses or add per-feature count styles. Locale strings carry the label only. A forked article shows a banner naming the original, the revision it was forked at, whether the original has changed since, and a one-line explanation of what a fork is. An article that has been forked shows the forks beside a link to all of them. The Subject card shows article and portal counts with labels and is hidden when the subject has only one article (curators still see it).
+
+### Guide banner (three levels, in place)
+
+Every feature page and the Quests page use the shared `GuideBanner` (`src/feature-guide.jsx`, styles `.ui-guide*` in `public/ui.css`). The banner is one line (icon, "What is X?" and one sentence), opens to up to three steps (icon, title, sentence), and "Read more" shows the full rich text below the steps. Nothing links the reader away; links belong in the text the admin writes. The level is remembered in the `iveki_guides` cookie (`portals:s,wiki:f`). Steps are stored per language in `feature_guide_translations.steps` (migration 095) and fall back to English as a set. Editors with `guides.edit` edit the banner in place.
+
+## Long posts (blog)
+
+A long post is `iveki.content` kind `blog` with a row in `iveki.blog_posts`: title, optional summary, rich body, optional cover image, and an optional `portal_id`. There is no stored article/audio/video type. The author is the member; a portal manager (`portal.update`) may post as the portal. Drafts are `publication = 'draft'`, visible only to the author; publishing makes them public, and a published post stays published when edited. Permissions: `blog.create`, `blog.edit`, `blog.delete` (edit and delete are owner-only).
+
+- A published post is read at `/u/<member>/blog/<slug>` or `/p/<portal>/blog/<slug>`. The slug comes from the title at first publish, is unique within the member or portal, and survives title changes. Drafts, editing and deleting keep the private `/blog/<id>` address, and `/blog/<id>` (and old `/post/<id>`) links redirect to the readable address. Replies, likes and editing run on the id through an internal rewrite.
+- The editor is `ForumEditor mode="blog"` with the shared cover picker and sticky `EditorActions`. The home and profile composer has a "Write a long post" button that opens it with the typed text carried over.
+- Lists: `/u/:address/blog`, `/p/:slug/blog`, own drafts at `/blog/drafts`. RSS 2.0 at `…/blog.rss`; posts emit OpenGraph and Twitter card tags.
+- Not built yet: podcasts, lead audio/video, discovery.
+
+## Portal themes (planned)
+
+A portal looks like its own site (think a Fandom wiki or a Stack Exchange site) while working exactly like the rest of Iveki. One theme belongs to the portal and styles every section of it: wiki, forum, blog, trivia, courses, and later downloads, podcasts and a store. Nothing here is built yet. Today a portal has an accent colour, an icon and a banner.
+
+### What a theme can and cannot do
+
+- A theme changes appearance only. It never changes layout, navigation, button placement, content interactions, reputation indicators, moderation and report controls, mobile behaviour or the in-page guides.
+- Themes can set colours (page, cards, text, links, borders, accents), background images and how they repeat and scroll, header artwork, the portal logo, heading and body fonts, and light and dark variants. They can also style infoboxes, cards and lists through the documented class names below.
+- Members can switch portal themes off everywhere in their own settings and see the standard Iveki look. This is an accessibility setting and always wins.
+
+### What a theme is
+
+- A theme is a small package: one stylesheet, the images and fonts it refers to, and a manifest (name, author, version). It belongs to an account. A portal applies one theme at a time, so a member can write their own, install someone else's, or have one made. A paid theme is a paid entitlement, kept separate from reputation, privileges and roles.
+- A theme may only override the documented design tokens (the CSS custom properties that `public/theme-light.css` and `public/theme-dark.css` already define) and style the documented stable class names. It cannot change the HTML.
+- The stylesheet is saved as a file Iveki serves itself (for example `/p/<portal>/theme.css`), so it works with the site's no-inline-style content security policy. Fonts come from a curated list or from the theme's own uploads and are served by Iveki. External URLs are not allowed.
+- The portal page scope (one root attribute set from the portal) is the only place theme rules can attach. A theme cannot reach Iveki's header, the site navigation or other portals.
+
+### Making themes easy
+
+Three levels, so most portals never see more than a few controls:
+
+1. Choose a preset.
+2. Change about six things: main colour, background image, heading font, body font, header art and logo.
+3. Edit the full stylesheet.
+
+A downloadable **starter theme** lists every token and class name with a comment, so authors edit the values they want and delete the rest. A **theme reference page** is generated from the code, so it cannot drift from what Iveki renders. Portal admins see a live preview before saving.
+
+### Stable class names
+
+Wiki pages, infoboxes, categories, forum threads, cards, lists, lessons and (later) products need stable, documented class names. Treat them as a public interface: do not rename or remove one without a deprecation period. Add new ones with the feature.
+
+### Validation, disable and recovery
+
+- On save a validator parses the CSS and rejects: `@import`, external URLs, rules that hide, cover or move Iveki's navigation, moderation, report or reputation controls, and colour pairs that fail contrast (or corrects them).
+- Every save is a version and can be rolled back.
+- **Use the standard Iveki look** is a single switch for portal admins and for site staff. It turns the theme off until it is fixed.
+- `?theme=off` on any portal URL shows the standard look. It is how an admin gets back into a portal whose theme makes it unreadable.
+
+### Open
+
+- Who may change a public portal's theme (earned privilege, community procedure, or paid) is not decided. Personal portals are controlled by their creator.
+- Custom domains for portals, themes sold between accounts, and per-section theme overrides are later work.
+
+## MediaWiki and Fandom import (planned)
+
+Goal: move an existing wiki into a portal's wiki without losing its history. The first test is the owner's self-hosted MediaWiki (about 1,700 articles from a Fandom wiki, with images). A Fandom wiki's own export uses the same XML format, so it is tested afterwards.
+
+- Input: a MediaWiki XML export (pages, full revision history, authors, redirects) plus the uploaded files.
+- Convert wikitext to Iveki's rich document: links, headings, lists, tables, categories and redirects. Infobox templates map to Iveki's structured infobox fields so the pages become structured, not flat text. Templates and parser functions that cannot be run are expanded when common and listed in an import report when not, never dropped silently.
+- Keep authorship and revision history as attributed revisions. Fandom text is CC BY-SA, so attribution must survive.
+- Re-host images in Iveki's media store and rewrite references.
+- Import into a portal the importer controls, as a dry run with a report first.
+
+### Settled plan
+
+- **Categories become tags.** An article carries any number of tags. A tag can have parents (a tag graph, not a single-parent tree), so "People born in 1979" can imply "People", and looking up "People" includes everything beneath it. The same tag system is meant for all content later, not only the wiki. Each imported MediaWiki or Sheriff category becomes a tag, and its parent categories become the tag's parents.
+- **Templates are not run.** Infobox templates map to Iveki's infobox fields. Simple text and formatting templates are converted. Anything else stays in the article as a collapsed, spoiler-style block holding the original wikitext, so the page reads cleanly and nothing is lost.
+- **Result log.** The import ends with a report of everything that was not converted, with each unconverted template counted by how many pages it affects, so the most common ones are written first.
+- **Worklist.** Every affected page goes on a wanted-pages-style list. A moderator, or anyone with the right permission, works through it and replaces each hidden block, then marks the page done. Reuse the existing wanted and stub list.
+- **Order of work.** 1. Tags with parents. 2. MediaWiki import (the owner's Everwind wiki first, then a Fandom export). 3. A Sheriff importer onto the same pipeline, converting Sheriff categories to tags.
+
+### Open: what is bound to categories today
+
+Patterns (infobox field sets) are not bound to categories. An article attaches up to 12 patterns on its own (`articlePatternLimit` in `src/wiki-patterns.js`), and `wiki_patterns` has no category column. The wiki seed form only groups a category name, its starter article titles and the patterns to attach to those starter articles. Categories themselves are used by sidebar menus, Wiki Contributions filters, article addresses and the article's primary category (`wiki_categories` is queried in about a dozen modules). Replacing categories with tags means moving those uses over one module at a time, and does not touch patterns.
+
+### MediaWiki import: export scan (built)
+
+`npm run wiki:scan -- export.xml [report.json]` reads a MediaWiki XML export and reports pages by kind, revisions, contributors,
+images referenced, categories, templates (by pages affected), parser functions and page features (tables, galleries, references,
+math, HTML). It writes nothing to any database. Its template list is the first cut of the import's result log and shows which
+infobox templates need mapping. Next: map infobox templates to Iveki infobox fields, convert wikitext to a rich document, and a
+dry run before any article is written. Every public write the importer makes must follow the Tring rules (queue links after commit).

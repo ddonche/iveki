@@ -142,11 +142,14 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
       return res.redirect(303, `/login?returnTo=${encodeURIComponent(req.originalUrl)}`)
     }
     const q = typeof req.query.q === 'string' ? req.query.q : ''
-    const courses = await listCourses(db, actor, { view, q })
-    return page(res, 'Courses', actor, <CoursesDirectoryPage actor={actor} courses={courses} view={view} q={q} />)
+    const tag = typeof req.query.tag === 'string' ? req.query.tag : ''
+    const courses = await listCourses(db, actor, { view, q, tag })
+    return page(res, 'Courses', actor, <CoursesDirectoryPage actor={actor} courses={courses} view={view} q={q} tag={tag} />)
   })
 
   app.get('/courses/new', member, async (req, res) => {
+    res.locals.forumEditor = true
+    res.locals.forumStyles = true
     return page(res, 'Create a course', res.locals.actor, <CourseCreatePage />)
   })
 
@@ -156,6 +159,8 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
       const course = await createCourse(db, actor, req.body ?? {})
       return res.redirect(303, `${coursePath(course.slug)}/edit?notice=created`)
     } catch (error) {
+      res.locals.forumEditor = true
+      res.locals.forumStyles = true
       return page(res, 'Create a course', actor,
         <CourseCreatePage error={error.message} values={req.body ?? {}} />, error.status ?? 400)
     }
@@ -170,8 +175,16 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
       : req.query.notice === 'enrolled' ? 'You are enrolled in this course.'
         : req.query.notice === 'reviewed' ? 'Your review has been saved.' : null
     res.locals.forumStyles = true
+    const siblings = await listCourses(db, actor, { tag: workspace.course.tags?.[0] ?? '', limit: 4 })
+    const related = siblings.filter(item => item.id !== workspace.course.id).slice(0, 3)
+    const rich = {
+      description: { body: workspace.course.description, rich_body: workspace.course.rich_description },
+      learn: { body: '', rich_body: workspace.course.rich_learn },
+      requirements: { body: '', rich_body: workspace.course.rich_requirements },
+    }
+    await prepareContentBodies(db, Object.values(rich), origin.origin)
     return page(res, workspace.course.title, actor,
-      <CourseOverviewPage actor={actor} workspace={workspace} tab={tab} notice={notice} />)
+      <CourseOverviewPage actor={actor} workspace={workspace} related={related} tab={tab} notice={notice} rich={rich} />)
   })
 
   app.post('/courses/:slug/enroll', member, async (req, res) => {
@@ -398,7 +411,7 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
     const data = await loadCourseLesson(db, actor, req.params.slug, req.params.lessonSlug)
     if (!data) return page(res, 'Not found', actor, <ErrorPage message="That lesson could not be found." />, 404)
     const thread = await loadLessonDiscussion(req, res, data)
-    const notice = req.query.completed === '1' ? 'Step marked complete.' : null
+    const notice = req.query.completed === '1' ? 'Lesson marked complete.' : null
     res.locals.forumStyles = true
     if (actor) res.locals.forumEditor = true
     return page(res, `${data.lesson.title} · ${data.course.title}`, actor,

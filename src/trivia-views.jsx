@@ -1,14 +1,15 @@
-import React from 'react'
+import React, { useContext } from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { forumImagePath } from './forum-document.js'
 import { forumTopicListPath, portalPath, portalReference, profilePath, socialVideo } from './links.js'
-import { Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, NavLink, PageColumns, PageHeading, Panel, StatGrid, Tabs } from './ui.jsx'
-import { Avatar, DiscussionAuthor, DiscussionSources, EnlargeableImage, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
+import { Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, StatGrid, Tabs } from './ui.jsx'
+import { Avatar, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
 import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
 import { myTriviaPortals, readImageFrame, triviaCreatePath, triviaLimits, triviaMinePath, triviaPath, triviaPlayPath, triviaPoints } from './trivia.js'
 import { hasOwnershipAccess } from './policy.js'
+import { FeatureGuide } from './feature-guide.jsx'
 
 const publicationDate = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric' })
 const statNumber = new Intl.NumberFormat('en')
@@ -129,6 +130,24 @@ export function TriviaAuthorCredit({ question, discussionHref, children }) {
   </div>
 }
 
+// The regular reply bar (reply, like, share, save to notebook, quick reply), shown once the question has been answered.
+export function TriviaDiscussion({ question, actor }) {
+  const { replyActions } = useContext(InlineActions)
+  const open = question.selected !== null || actor?.id === question.author_id
+  const href = question.discussion
+  const panelId = `replies-${question.id}`
+  const { total = 0 } = replyActions?.activity?.get(question.id) ?? {}
+  return <div className="trivia-discussion-bar" data-trivia-discussion={question.id} hidden={!open}>
+    {open && <>
+      <div className="feed-card-actions">
+        <DiscussionActions item={{ id: question.id, title: '', body: question.prompt }} kind="post" href={href} total={total} panelId={panelId} />
+      </div>
+      {replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
+      <RepliesPanel postId={question.id} collapsed />
+    </>}
+  </div>
+}
+
 function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor, portalContext }) {
   const created = new Date(question.created_at)
   const user = { ...question, account_id: question.author_id }
@@ -153,6 +172,7 @@ function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccurac
     </header>
     <TriviaBody {...{ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor }} />
     {question.portal_id && <TriviaAuthorCredit question={question} />}
+    <TriviaDiscussion question={question} actor={actor} />
   </ContentCard>
 }
 
@@ -433,8 +453,9 @@ export function TriviaPlayRound({ actor, canPlay, question, position, resume, po
 
 export function TriviaPlayPage({ actor, canCreate, options, stats, history, filters, ...round }) {
   const { t } = useI18n()
-  return <div className="container trivia-page trivia-play-page" data-trivia-play data-trivia-round={filters.round}>
+  return <div className="container ui-page-frame trivia-page trivia-play-page" data-trivia-play data-trivia-round={filters.round}>
     <PageHeading title={t('trivia.title')} actions={<TriviaPageActions {...{ actor, canCreate }} />} />
+    <FeatureGuide feature="trivia" />
     <p className="form-error" data-trivia-play-error role="alert" hidden />
     <PageColumns aside={<>
       <TriviaTagCloud filters={filters} availableTags={options.tags} />

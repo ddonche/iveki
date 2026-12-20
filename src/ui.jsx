@@ -1,6 +1,7 @@
 import React, { useId } from 'react'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
+import { forumImagePath } from './forum-document.js'
 import { contentReference } from './links.js'
 
 export function CopyReference({ href, kind, showReference = false, menu = false }) {
@@ -33,6 +34,31 @@ export function ReferenceClipboard() {
 
 export function Panel({ as: Element = 'section', className, ...props }) {
   return <Element className={className ? `card ui-panel ${className}` : 'card ui-panel'} {...props} />
+}
+
+// Result of an action: an error (assertive) or a confirmation (polite). Use this instead of page-specific banners.
+export function Notice({ tone = 'success', className, children, ...props }) {
+  return <div className={`ui-notice is-${tone}${className ? ` ${className}` : ''}`} role={tone === 'error' ? 'alert' : 'status'} {...props}>{children}</div>
+}
+
+// A dark "puzzle" card that stands apart from ordinary content cards. Used by Rabbit Holes.
+export function GameCard({ as: Element = 'article', className, children, ...props }) {
+  return <Element className={className ? `ui-game-card ${className}` : 'ui-game-card'} {...props}>{children}</Element>
+}
+
+// Stepping stones along a path, ending in a dashed open slot for the next contribution.
+export function PathTrail({ steps, currentId, nextLabel, label, maxVisible = 4 }) {
+  const shown = steps.length > maxVisible ? steps.slice(-maxVisible) : steps
+  return <ol className="ui-path-trail" aria-label={label}>
+    {steps.length > maxVisible && <li className="ui-path-step is-gap" aria-hidden="true"><span className="ui-path-dot">…</span></li>}
+    {shown.map(step => <li key={step.id} className={step.id === currentId ? 'ui-path-step is-here' : 'ui-path-step'}>
+      <span className="ui-path-dot" />
+      {step.id === currentId
+        ? <span className="ui-path-label" aria-current="step">{step.label}</span>
+        : <a className="ui-path-label" href={step.href}>{step.label}</a>}
+    </li>)}
+    {nextLabel && <li className="ui-path-step is-next"><span className="ui-path-dot">?</span><span className="ui-path-label">{nextLabel}</span></li>}
+  </ol>
 }
 
 export function StatGrid({ stats }) {
@@ -257,6 +283,21 @@ export function CompactMessageForm({ action, placeholder, submitLabel, formProps
   </form>
 }
 
+// The one body for list cards of titled content (wiki articles, long posts, and anything else with a title,
+// an excerpt and an optional thumbnail). Cards differ only in the data they pass in.
+export function FeedCardBody({ title, href, as: Title = 'h2', id, excerpt, thumb = null, kicker = null }) {
+  return <div className="feed-card-summary">
+    <div className="feed-card-summary-copy">
+      {kicker && <span className="feed-card-kicker">{kicker}</span>}
+      <Title id={id} className="feed-card-topic-title"><CardTitleLink href={href}>{title}</CardTitleLink></Title>
+      {excerpt && <p className="feed-card-excerpt">{excerpt}</p>}
+    </div>
+    {thumb && <a className="feed-card-thumb" href={href} aria-labelledby={id}>
+      <img src={thumb.src} alt={thumb.alt ?? ''} loading="lazy" />
+    </a>}
+  </div>
+}
+
 export function FeedCard({
   wrapperClass = 'post-with-replies',
   wrapperProps = {},
@@ -314,6 +355,10 @@ export function FeedCard({
 
 export function Pill({ href, children, ...props }) {
   return <a className="ui-pill" href={href} {...props}>{children}</a>
+}
+
+export function Count({ value, className, ...props }) {
+  return <span className={className ? `ui-count ${className}` : 'ui-count'} {...props}>{Number(value).toLocaleString('en-US')}</span>
 }
 
 export function Badge({ href, tone, className, ...props }) {
@@ -395,5 +440,34 @@ export function DirectoryToolbar({ children, controls = null, showLayoutToggle =
         {showLayoutToggle && <DirectoryLayoutToggle />}
       </div>
     )}
+  </div>
+}
+
+// A cover picture with crop and replace controls. public/notebooks.js runs it on any page that renders it.
+export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '', boxProps = {}, help = null, aspect = '5/2', mode = 'notebook' }) {
+  const { t } = useI18n()
+  const src = imageId ? forumImagePath(imageId) : ''
+  return <div className="notebook-cover-picker" data-notebook-cover-field="" data-cover-aspect={aspect} data-cover-mode={mode}>
+    <input type="hidden" name="coverImageId" defaultValue={imageId} data-notebook-cover-input="" />
+    <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-notebook-cover-file="" />
+    <div className={`notebook-cover-preview${aspect === '16/9' ? ' is-wide' : ''}${boxClass ? ` ${boxClass}` : ''}${src ? ' has-cover-image' : ''}`} data-notebook-cover-box="" {...boxProps}>
+      <img src={src || undefined} alt="" hidden={!src} data-notebook-cover-img="" />
+      <span className="notebook-cover-glyph" hidden={Boolean(src)} data-notebook-cover-placeholder="" aria-hidden="true">
+        <Icon name={icon} size={28} />
+      </span>
+    </div>
+    <div className="notebook-cover-controls">
+      <strong>{t('notebooks.coverImageLabel')}</strong>
+      <p className="muted">{help ?? t('notebooks.coverImageHelp')}</p>
+      <div className="notebook-cover-buttons">
+        <Action type="button" size="small" icon="image" data-notebook-cover-pick="">
+          {src ? t('wiki.replaceImage') : t('notebooks.chooseCoverImage')}
+        </Action>
+        <Action type="button" size="small" data-notebook-cover-remove="" hidden={!src}>
+          {t('trivia.removeImage')}
+        </Action>
+      </div>
+      <p className="field-message" role="status" data-notebook-cover-status="" />
+    </div>
   </div>
 }

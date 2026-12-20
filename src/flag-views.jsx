@@ -1,5 +1,5 @@
 import React from 'react'
-import { Action, Badge, CompactMessageForm, PageHeading, Panel, Tabs, TextAreaField } from './ui.jsx'
+import { Action, Badge, Count, CompactMessageForm, PageHeading, Panel, Tabs, TextAreaField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { hasOwnershipAccess } from './policy.js'
@@ -7,6 +7,13 @@ import { DiscussionBody, DiscussionSources } from './views.jsx'
 import { discussionCitations } from './wiki-citations.js'
 
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+// Flag names, summaries and guidance are translated per flag code. The English text in the catalog is the fallback.
+function flagText(t, definition, field) {
+  const key = `flags.catalog.${definition.code}.${field}`
+  const value = t(key)
+  return value === key ? definition[field] : value
+}
 
 function daysRemaining(dueAt) {
   if (!dueAt) return null
@@ -55,7 +62,7 @@ export function ContentFlagStrip({ item, actor, flagStates }) {
           <strong>{t('flags.communityNoteTitle')}</strong>
         </span>
         <Badge tone={note.status === 'conceded' ? 'success' : 'attention'}>
-          {note.status === 'conceded' ? t('flags.authorConcededBadge') : t('flags.moderatorNoteBadge')}
+          {note.status === 'conceded' ? t('flags.authorConcededBadge') : note.status === 'open' ? t('flags.memberNoteBadge') : t('flags.moderatorNoteBadge')}
         </Badge>
         <span className="muted content-community-note-kind">{note.flagName}</span>
       </div>
@@ -86,7 +93,7 @@ export function ContentFlagStrip({ item, actor, flagStates }) {
           data-flag-discussion-url={`/content/${item.id}/flags?partial=1`}
           aria-expanded="false"
           aria-controls={`flag-discussion-${item.id}`}>
-          {t('flags.modDiscussion')} ({summary.messageCount})
+          {t('flags.modDiscussion')}<Count value={summary.messageCount} />
         </Action>
       </div>}
     </div>}
@@ -101,7 +108,7 @@ export function FlagContentDialog({ options = [] }) {
   const groups = [
     { id: 'harm', label: t('flags.classHarm'), note: t('flags.classHarmNote'), items: options.filter(o => o.flagClass === 'harm') },
     { id: 'housekeeping', label: t('flags.classHousekeeping'), note: t('flags.classHousekeepingNote'), items: options.filter(o => o.flagClass === 'housekeeping') },
-    { id: 'accuracy', label: t('flags.classAccuracy'), note: t('flags.classAccuracyNote'), items: options.filter(o => o.flagClass === 'accuracy') },
+    { id: 'accuracy', label: t('flags.classAccuracy'), note: options.some(o => o.rabbit) ? t('flags.classAccuracyRabbitNote') : t('flags.classAccuracyNote'), items: options.filter(o => o.flagClass === 'accuracy') },
     { id: 'argument', label: t('flags.classArgument'), note: t('flags.classArgumentNote'), items: options.filter(o => o.flagClass === 'argument') },
   ].filter(g => g.items.length > 0)
 
@@ -138,8 +145,8 @@ export function FlagContentDialog({ options = [] }) {
                 <input type="radio" name="flagCode" value={opt.code}
                   data-requires-quote={opt.requiresQuote ? '1' : undefined} required />
                 <span className="flag-option-copy">
-                  <strong>{opt.name}</strong>
-                  <span className="muted">{opt.summary}</span>
+                  <strong>{flagText(t, opt, 'name')}</strong>
+                  <span className="muted">{flagText(t, opt, 'summary')}</span>
                 </span>
               </label>)}
             </div>
@@ -209,7 +216,7 @@ export function FlagDiscussionPanel({ data, actor, inline = false, error = null,
         return <div key={flag.id} className={`flag-case-card${flag.status === 'disputed' ? ' is-disputed' : ''}`}>
           <div className="flag-case-head">
             <div className="flag-case-title">
-              <Badge tone={classBadgeTone(flag.flag_class)}>{flag.definition.name}</Badge>
+              <Badge tone={classBadgeTone(flag.flag_class)}>{flagText(t, flag.definition, 'name')}</Badge>
               <Badge tone={statusBadgeTone(flag.status)}>{statusLabel}</Badge>
               {flag.rep_penalty > 0 && (
                 <span className="muted flag-case-penalty">
@@ -234,7 +241,7 @@ export function FlagDiscussionPanel({ data, actor, inline = false, error = null,
           )}
           {flag.note && <p className="flag-case-note"><strong>{t('flags.flaggerNoteLabel')}:</strong> {flag.note}</p>}
           {flag.definition.guidance && (
-            <p className="flag-case-guidance"><strong>{t('flags.howToFixLabel')}:</strong> {flag.definition.guidance}</p>
+            <p className="flag-case-guidance"><strong>{t('flags.howToFixLabel')}:</strong> {flagText(t, flag.definition, 'guidance')}</p>
           )}
           {flag.dispute_reason && (
             <blockquote className="flag-case-dispute">
@@ -333,7 +340,7 @@ export function FlagDiscussionPanel({ data, actor, inline = false, error = null,
           <ul className="flag-resolved-list">
             {resolvedFlags.map(flag => <li key={flag.id}>
               <Badge tone={statusBadgeTone(flag.status)}>{flag.status}</Badge>{' '}
-              <strong>{flag.definition.name}</strong>
+              <strong>{flagText(t, flag.definition, 'name')}</strong>
               {flag.resolution_note && <span className="muted"> — {flag.resolution_note}</span>}
             </li>)}
           </ul>
@@ -457,7 +464,7 @@ export function ModerationQueuePage({ items = [], filter = 'all' }) {
           {items.map(item => <li key={item.id} className="privilege-row">
             <div className="privilege-info">
               <div className="flag-case-title">
-                <Badge tone={classBadgeTone(item.flag_class)}>{item.definition.name}</Badge>
+                <Badge tone={classBadgeTone(item.flag_class)}>{flagText(t, item.definition, 'name')}</Badge>
                 <Badge tone={statusBadgeTone(item.status)}>{statusLabels[item.status] ?? item.status}</Badge>
                 <Badge tone="neutral">{kindLabels[item.content_kind] ?? item.content_kind}</Badge>
               </div>

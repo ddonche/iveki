@@ -41,6 +41,7 @@ Qualifying activities (starting with easily verifiable micro-tasks in Phase 1):
 
 - Completing missing Wiki infobox fields (e.g., `0.010 IM` per field).
 - Writing Wiki article introductions and sections.
+- Adding Rabbit Hole facts (`0.010 IM`), a source to your own fact (`0.010 IM`), or a source to another member's unsourced fact (`0.020 IM`, 15 reputation).
 - Providing reliable sources and verifying existing information (future phases).
 - Translating educational content and approved public works projects (future phases).
 

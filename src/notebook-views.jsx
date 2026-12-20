@@ -6,9 +6,10 @@ import { profilePath } from './links.js'
 import { notebookPath, userNotebooksPath } from './notebooks.js'
 import { customPortalAccent, portalAccents } from './portals.js'
 import {
-  Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference,
+  Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, CoverImagePicker, Count,
   DirectoryLayoutToggle, DirectoryToolbar, EditorActions, EntityCard, NavLink, PageHeading, Panel, SearchForm, SelectField, Tabs,
 } from './ui.jsx'
+import { FeatureGuide } from './feature-guide.jsx'
 import {
   Avatar, Composer, DiscussionBody, Field, ForumTopicCard,
   Post, PortalColorField, WikiPublicationCard,
@@ -184,7 +185,7 @@ export function NotebooksDirectoryPage({
     ] : []),
   ]
 
-  return <div className="container notebooks-directory-page">
+  return <div className="container ui-page-frame">
     {isProfile && <Breadcrumbs items={[
       { label: profile.display_name, href: profilePath(profile.username ?? profile.id) },
       { label: t('notebooks.title') },
@@ -192,7 +193,7 @@ export function NotebooksDirectoryPage({
 
     <PageHeading
       title={isProfile ? t('notebooks.profileHeading', { name: profile.display_name }) : t('notebooks.title')}
-      description={isProfile ? t('notebooks.profileSubtitle') : t('notebooks.subtitle')}
+      description={isProfile ? t('notebooks.profileSubtitle') : undefined}
       actions={<div className="wiki-actions">
         {isProfile && notebooks.length > 0 && <DirectoryLayoutToggle />}
         {actor && (!isProfile || isOwnProfile) && (
@@ -200,6 +201,7 @@ export function NotebooksDirectoryPage({
         )}
       </div>}
     />
+    <FeatureGuide feature="notebooks" />
 
     {notice && <Panel className="ui-panel-inset notebook-notice" role="status">{notice}</Panel>}
 
@@ -242,7 +244,7 @@ export function NotebooksDirectoryPage({
                   </div>
                 </div>
                 {item.hydratedPost ? (
-                  <Post item={item.hydratedPost} />
+                  <Post item={item.hydratedPost} kind={item.hydratedPost.kind === 'rabbit' ? 'rabbit' : 'post'} />
                 ) : item.hydratedTopic ? (
                   <ForumTopicCard item={item.hydratedTopic} showPortal />
                 ) : item.hydratedWiki ? (
@@ -311,7 +313,6 @@ export function NotebookFormPage({ actor, notebook = null, draft = null, error =
   const backHref = notebook ? notebookPath(ownerAddr, notebook.slug) : '/notebooks'
   const action = notebook ? `${backHref}/settings` : '/notebooks'
   const coverId = values.coverImageId || ''
-  const coverSrc = coverId ? forumImagePath(coverId) : ''
   const { className: accentClass, dataAccent } = notebookAccentAttrs(values.accent)
 
   return <div className="container narrow notebooks-form-page">
@@ -328,33 +329,7 @@ export function NotebookFormPage({ actor, notebook = null, draft = null, error =
       />
       {error && <p className="form-error" role="alert">{error.message}</p>}
       <form className="ui-form-stack" method="post" action={action}>
-        <div className="notebook-cover-picker" data-notebook-cover-field="">
-          <input type="hidden" name="coverImageId" defaultValue={coverId} data-notebook-cover-input="" />
-          <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-notebook-cover-file="" />
-          <div className={`notebook-cover-preview${accentClass ? ` ${accentClass}` : ''}${coverSrc ? ' has-cover-image' : ''}`}
-            data-portal-accent={dataAccent} data-notebook-cover-box="">
-            <img src={coverSrc || undefined} alt="" hidden={!coverSrc} data-notebook-cover-img="" />
-            <span className="notebook-cover-glyph" hidden={Boolean(coverSrc)} data-notebook-cover-placeholder="" aria-hidden="true">
-              <Icon name="notebook" size={28} />
-            </span>
-          </div>
-          <div className="notebook-cover-controls">
-            <strong>{t('notebooks.coverImageLabel')}</strong>
-            <p className="muted">{t('notebooks.coverImageHelp')}</p>
-            <div className="notebook-cover-buttons">
-              <Action type="button" size="small" icon="image" data-notebook-cover-pick="">
-                {coverSrc ? t('wiki.replaceImage') : t('notebooks.chooseCoverImage')}
-              </Action>
-              <Action type="button" size="small" icon="crop" data-notebook-cover-adjust="" hidden={!coverSrc}>
-                {t('editor.adjustCrop')}
-              </Action>
-              <Action type="button" size="small" data-notebook-cover-remove="" hidden={!coverSrc}>
-                {t('trivia.removeImage')}
-              </Action>
-            </div>
-            <p className="field-message" role="status" data-notebook-cover-status="" />
-          </div>
-        </div>
+        <CoverImagePicker imageId={coverId} boxClass={accentClass} boxProps={{ 'data-portal-accent': dataAccent }} />
 
         <Field label={t('notebooks.fieldTitle')} name="title" required maxLength={120}
           defaultValue={values.title} placeholder={t('notebooks.fieldTitlePlaceholder')} />
@@ -439,7 +414,7 @@ export function NotebookDetailPage({
                 <NavLink href={`${baseHref}?folder=${folder.id}`} current={active}>
                   <Icon name={folder.sort_mode === 'manual' ? 'orderedList' : 'folder'} size={16} />
                   <span className="notebook-folder-name">{folder.title}</span>
-                  <span className="profile-card-count">{count.format(folder.item_count ?? 0)}</span>
+                  <Count value={folder.item_count ?? 0} />
                 </NavLink>
                 {isOwner && folders.length > 1 && (
                   <div className="notebook-folder-order">
@@ -601,7 +576,7 @@ export function NotebookDetailPage({
                 )}
 
                 {item.hydratedPost ? (
-                  <Post item={item.hydratedPost} />
+                  <Post item={item.hydratedPost} kind={item.hydratedPost.kind === 'rabbit' ? 'rabbit' : 'post'} />
                 ) : item.hydratedTopic ? (
                   <ForumTopicCard item={item.hydratedTopic} showPortal />
                 ) : item.hydratedWiki ? (

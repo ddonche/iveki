@@ -129,6 +129,13 @@
     })
 
     outline.addEventListener('click', event => {
+      const toggle = event.target.closest('[data-module-toggle]')
+      if (toggle) {
+        event.preventDefault()
+        const collapsed = toggle.closest('[data-module-item]').classList.toggle('is-collapsed')
+        toggle.setAttribute('aria-expanded', String(!collapsed))
+        return
+      }
       const moveStepBtn = event.target.closest('[data-move-step]')
       if (moveStepBtn) {
         event.preventDefault()

@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
+import { register } from '../src/accounts.js'
+import { deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from '../src/blog.js'
+import { migrate } from '../src/migrations.js'
+import { publishPost } from '../src/social.js'
+
+async function setup(t) {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) {
+      const result = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1)
+      return { ...result, rowCount: result.affectedRows || result.rows.length }
+    },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const member = async name => ({ id: await register(db, { username: name, displayName: name, password: 'local test passphrase' }) })
+  return { db, member }
+}
+
+const doc = text => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+const origin = 'http://127.0.0.1'
+
+test('Long posts: drafts stay private to the author until published', async t => {
+  const { db, member } = await setup(t)
+  const ann = await member('ann')
+  const bob = await member('bob')
+
+  const draft = await saveBlogPost(db, ann, { input: { title: 'Notes on tides', richBody: doc('Tides follow the moon.'), intent: 'draft' }, siteOrigin: origin })
+  assert.equal(draft.published, false)
+  assert.equal((await getBlogPost(db, draft.id, ann.id)).draft, true)
+  assert.equal(await getBlogPost(db, draft.id, bob.id), null)
+  assert.equal(await getBlogPost(db, draft.id, null), null)
+  assert.equal((await listBlogPosts(db, { viewerId: null })).items.length, 0)
+  assert.equal((await listBlogPosts(db, { drafts: true, viewerId: ann.id })).items.length, 1)
+  assert.equal((await listBlogPosts(db, { drafts: true, viewerId: bob.id })).items.length, 0)
+
+  await assert.rejects(saveBlogPost(db, ann, { id: draft.id, input: { title: '', richBody: doc('x'), intent: 'publish' }, siteOrigin: origin }),
+    error => error.status === 400 && error.field === 'title')
+  await assert.rejects(saveBlogPost(db, ann, { id: draft.id, input: { title: 'T', richBody: '', intent: 'publish' }, siteOrigin: origin }),
+    error => error.status === 400 && error.field === 'body')
+
+  await saveBlogPost(db, ann, { id: draft.id, input: { title: 'Notes on tides', tags: 'Tides, ocean', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
+  const post = await getBlogPost(db, draft.id, bob.id)
+  assert.equal(post.title, 'Notes on tides')
+  assert.equal(post.draft, false)
+  assert.ok(post.published_at)
+  assert.equal((await listBlogPosts(db, { authorId: ann.id })).items.length, 1)
+  // Published posts get a readable address that survives a new title, and repeats get a suffix.
+  const published = await getBlogPost(db, draft.id)
+  assert.equal(published.slug, 'notes-on-tides')
+  assert.match(published.path, /\/blog\/notes-on-tides$/)
+  const again = await saveBlogPost(db, ann, { input: { title: 'Notes on tides', richBody: doc('Again.'), intent: 'publish' }, siteOrigin: origin })
+  assert.equal((await getBlogPost(db, again.id)).slug, 'notes-on-tides-2')
+  await saveBlogPost(db, ann, { id: draft.id, input: { title: 'A different title', tags: 'Tides, ocean', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
+  assert.equal((await getBlogPost(db, draft.id)).slug, 'notes-on-tides')
+  assert.equal(await findBlogPostBySlug(db, { authorId: ann.id, slug: 'notes-on-tides' }), draft.id)
+  assert.equal(await findBlogPostBySlug(db, { authorId: bob.id, slug: 'notes-on-tides' }), null)
+  assert.deepEqual((await getBlogPost(db, draft.id)).tags, ['tides', 'ocean'])
+  assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'ocean' })).items.length, 1)
+  assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'moon' })).items.length, 0)
+  assert.deepEqual((await listBlogTags(db, { authorId: ann.id })).map(row => row.tag).sort(), ['ocean', 'tides'])
+  await assert.rejects(saveBlogPost(db, ann, { id: draft.id, input: { title: 'T', tags: 'a,b,c,d,e,f,g', richBody: doc('x'), intent: 'publish' }, siteOrigin: origin }), { status: 400 })
+  assert.equal((await listBlogPosts(db, { drafts: true, viewerId: ann.id })).items.length, 0)
+
+  // Saving a draft of a published post keeps it published.
+  const edited = await saveBlogPost(db, ann, { id: draft.id, input: { title: 'Notes on tides, revised', richBody: doc('Updated.'), intent: 'draft' }, siteOrigin: origin })
+  assert.equal(edited.published, true)
+  assert.equal((await getBlogPost(db, draft.id, bob.id)).title, 'Notes on tides, revised')
+})
+
+test('Long posts: only the author edits or deletes, and portals need a manager', async t => {
+  const { db, member } = await setup(t)
+  const ann = await member('ann')
+  const bob = await member('bob')
+  const { id } = await saveBlogPost(db, ann, { input: { title: 'Mine', richBody: doc('Body'), intent: 'publish' }, siteOrigin: origin })
+
+  await assert.rejects(saveBlogPost(db, bob, { id, input: { title: 'Taken', richBody: doc('Body'), intent: 'publish' }, siteOrigin: origin }), error => error.status === 403)
+  await assert.rejects(deleteBlogPost(db, bob, id), error => error.status === 403)
+
+  const { rows: [portal] } = await db.query(`INSERT INTO iveki.portals (owner_id, slug, name, description) VALUES ($1, 'tides', 'Tides', 'About tides') RETURNING id`, [ann.id])
+  await assert.rejects(saveBlogPost(db, bob, { input: { title: 'As portal', richBody: doc('Body'), intent: 'publish', portalId: portal.id }, siteOrigin: origin }),
+    error => error.status === 403)
+  const asPortal = await saveBlogPost(db, ann, { input: { title: 'As portal', richBody: doc('Body'), intent: 'publish', portalId: portal.id }, siteOrigin: origin })
+  assert.equal((await getBlogPost(db, asPortal.id)).portal_slug, 'tides')
+  assert.equal((await listBlogPosts(db, { portalId: portal.id })).items.length, 1)
+  // A portal's post is not listed as the author's personal blog.
+  assert.equal((await listBlogPosts(db, { authorId: ann.id })).items.length, 1)
+
+  await deleteBlogPost(db, ann, id)
+  assert.equal(await getBlogPost(db, id, ann.id), null)
+})
+
+test('Long posts: a rich post from the composer is a feed post, not a blog post', async t => {
+  const { db, member } = await setup(t)
+  const ann = await member('ann')
+  const id = await publishPost(db, ann, { designation: 'post', body: '', richBody: doc('A long thought that stays in the feed.') }, origin)
+  const { rows: [row] } = await db.query('SELECT c.kind, p.body, p.rich_body IS NOT NULL AS rich FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id WHERE c.id = $1', [id])
+  assert.deepEqual(row, { kind: 'post', body: 'A long thought that stays in the feed.', rich: true })
+  assert.equal((await listBlogPosts(db, { viewerId: ann.id })).items.length, 0)
+})

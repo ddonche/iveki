@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { forumLink } from './forum-document.js'
+import { documentLimits, forumDocumentText, forumLink, parseForumDocument, plainParagraphsDocument } from './forum-document.js'
 import { forumWriting } from './forum-writing.js'
 import { articlePatterns, portalSlugPattern, readActivityCursor, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
 import { claimForumImages } from './media.js'
@@ -19,6 +19,7 @@ import { syncAccountAchievements } from './achievements.js'
 import { activateInvitationIfEligible } from './invitations.js'
 import { validatePortalSidebarMenuChoice } from './wiki-menus.js'
 import { evaluateWikiArticleQualityRep } from './reputation.js'
+import { queueTringLinks } from './tring.js'
 
 const maxArticleAliases = 25
 
@@ -319,6 +320,19 @@ async function saveArticlePatterns(client, portalId, input, previous) {
   return patterns.length ? { patterns } : null
 }
 
+// The quick preview is written separately from the article. A form that does not send the field leaves it as it was.
+function articlePreview(input) {
+  if (input.previewRich === undefined && input.preview === undefined) return { set: false, document: null }
+  const limits = documentLimits('preview')
+  const raw = typeof input.previewRich === 'string' && input.previewRich.trim() ? input.previewRich : plainParagraphsDocument(inputText(input.preview))
+  if (!raw) return { set: true, document: null }
+  const parsed = parseForumDocument(raw, limits)
+  if (!parsed) throw fail(400, 'Check the formatting in the quick preview.', 'preview')
+  const text = forumDocumentText(parsed.document).trim()
+  if (text.length > limits.text) throw fail(400, `Use up to ${limits.text.toLocaleString('en-US')} characters in the quick preview.`, 'preview')
+  return { set: true, document: text ? parsed.document : null }
+}
+
 async function articleDraft(client, portalId, input, previous) {
   const title = inputText(input.title)
   if (!title || title.length > 150) throw fail(400, 'Enter an article title of up to 150 characters.', 'title')
@@ -330,10 +344,10 @@ async function articleDraft(client, portalId, input, previous) {
   } catch (error) {
     throw fail(400, error.message, 'citations')
   }
-  return { title, ...writing, citations, infobox }
+  return { title, ...writing, citations, infobox, preview: articlePreview(input) }
 }
 
-async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin) {
+async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin, { articleStatus = 'published' } = {}) {
   await claimForumImages(client, actor.id, id, writing.imageIds, 'body', { allowPublicArticleImages: true })
   const patterns = articlePatterns(writing.infobox)
   const patternImages = new Set(patterns.map(box => box.imageId).filter(Boolean))
@@ -341,11 +355,23 @@ async function saveRevision(client, actor, { id, address_scope }, revision, writ
   if (patternImages.size) await claimForumImages(client, actor.id, id, [...patternImages], 'infoboxImageId', { allowPublicArticleImages: true })
   const { images, videos } = wikiMediaCounts({ body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
   await client.query(`INSERT INTO iveki.wiki_article_revisions
-    (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-  [id, revision, actor.id, writing.title, writing.body, writing.document, writing.infobox, writing.citations, images, videos])
+    (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count, preview, preview_set)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+  [id, revision, actor.id, writing.title, writing.body, writing.document, writing.infobox, writing.citations, images, videos,
+    writing.preview?.document ?? null, Boolean(writing.preview?.set)])
   const linkText = [writing.linkText, ...patterns.flatMap(box => box.facts.map(fact => fact.value))].join('\n')
   await captureProfileLinks(client, id, linkText, siteOrigin)
+  if (articleStatus !== 'wanted') {
+    queueTringLinks(client, {
+      body: writing.body,
+      document: writing.document,
+      citations: writing.citations,
+      infobox: writing.infobox,
+      siteOrigin,
+      contentKind: 'wiki_article',
+      externalRef: `iveki:content:${id}:rev:${revision}`,
+    })
+  }
   await saveWikiBacklinks(client, { id, address_scope, body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
 }
 
@@ -412,7 +438,7 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
       const suffix = `-${copy}`
       slug = preferred.slice(0, 80 - suffix.length).replace(/-$/, '') + suffix
     }
-    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin)
+    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin, { articleStatus })
     await setArticleCategory(client, id, categoryId)
     if (portal) await client.query(
       `INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id, sidebar_menu_mode, sidebar_menu_id)
@@ -487,7 +513,7 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     const updatesSubject = input.subjectId !== undefined || input.subjectName !== undefined
     const subjectId = updatesSubject ? await resolveArticleSubject(client, actor, input) : undefined
     const revision = article.current_revision + 1
-    await saveRevision(client, actor, item, revision, writing, siteOrigin)
+    await saveRevision(client, actor, item, revision, writing, siteOrigin, { articleStatus: nextStatus })
     await setArticleCategory(client, item.id, categoryId)
     if (updatesSubject) {
       await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, subject_id = $3, article_status = $4 WHERE content_id = $1',
@@ -605,6 +631,7 @@ const articleColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_a
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,
   fork_parent_rev.title AS fork_parent_title,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.current_revision END AS fork_parent_current_revision,
   ${articleNetworkCounts},
   p.display_name, u.username, cat.id AS category_id, cat.name AS category_name, cat.slug AS category_slug,
   a.origin_portal_id, origin.slug AS portal_slug, origin.name AS portal_name, origin.wiki_enabled AS portal_wiki_enabled`
@@ -627,13 +654,15 @@ export function findArticleForDraft(db, draftId, ownerId) {
 
 async function readArticle(db, lookup, values, visibility) {
   const { rows: [item] } = await db.query(`SELECT ${articleColumns}, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
-    r.title, r.body, r.rich_body, r.infobox, r.citations,
+    r.title, r.body, r.rich_body, r.infobox, r.citations, pv.preview,
     r.revision, r.created_at AS revised_at,
     r.author_id AS revision_author_id, rev_p.display_name AS revision_author_name, rev_u.username AS revision_author_username
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE($2, a.current_revision)
     JOIN iveki.profiles rev_p ON rev_p.account_id = r.author_id
     LEFT JOIN iveki.usernames rev_u ON rev_u.account_id = r.author_id AND rev_u.is_current
+    LEFT JOIN LATERAL (SELECT p.preview FROM iveki.wiki_article_revisions p
+      WHERE p.content_id = a.content_id AND p.revision <= r.revision AND p.preview_set ORDER BY p.revision DESC LIMIT 1) pv ON true
     ${articleJoins}
     WHERE ${lookup} AND ${visibility}`, values)
   return item
@@ -899,6 +928,7 @@ const articleCardColumns = `c.id, c.author_id AS account_id, c.created_at, 'arti
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.slug END AS fork_parent_slug,
   CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.address_scope END AS fork_parent_scope,
   fork_parent_rev.title AS fork_parent_title,
+  CASE WHEN fork_parent_content.id IS NOT NULL THEN fork_parent.current_revision END AS fork_parent_current_revision,
   ${articleNetworkCounts},
   cat.slug AS category_slug, cat.name AS category_name,
   local_cat.slug AS local_category_slug, local_cat.name AS local_category_name,

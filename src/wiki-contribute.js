@@ -13,6 +13,7 @@ import { memberMarksBalance, payCivicWork } from './economy.js'
 import { lockWikiArticle } from './wiki-drafts.js'
 import { findPattern, infoboxLimits } from './wiki-patterns.js'
 import { wikiMediaCounts } from './wiki-stats.js'
+import { queueTringLinks } from './tring.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
 const placeholderPrefix = 'Planned article for '
@@ -987,6 +988,17 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     const allPatterns = articlePatterns(nextInfobox)
     const linkText = [nextBody, ...allPatterns.flatMap(box => (box.facts ?? []).map(fact => fact.value))].join('\n')
     await captureProfileLinks(client, articleId, linkText, siteOrigin)
+    if (nextStatus !== 'wanted') {
+      queueTringLinks(client, {
+        body: nextBody,
+        document: nextRichBody,
+        citations: nextCitations,
+        infobox: nextInfobox,
+        siteOrigin,
+        contentKind: 'wiki_article',
+        externalRef: `iveki:content:${articleId}:rev:${nextRevision}`,
+      })
+    }
     await saveWikiBacklinks(client, { id: articleId, address_scope: current.address_scope, body: nextBody, rich_body: nextRichBody, infobox: nextInfobox }, siteOrigin)
 
     await client.query(`DELETE FROM iveki.wiki_contribution_skips WHERE account_id = $1 AND content_id = $2 AND mode = $3 AND target_key = $4`,

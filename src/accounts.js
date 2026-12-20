@@ -8,6 +8,7 @@ import { applyRegistrationGrowth, claimPendingInvitationForAccount } from './inv
 import { usernamePattern, uuidPattern } from './links.js'
 import { authorizeWrite } from './policy.js'
 import { randomStarterUsername, starterWords } from './starter-names.js'
+import { queueTringLinks } from './tring.js'
 
 const derive = promisify(scrypt)
 const dummySalt = randomBytes(16)
@@ -257,6 +258,7 @@ export async function findProfileLinkNames(db, accountIds) {
 export const profilePointsSql = account => `(COALESCE((SELECT sum(points) FROM iveki.wiki_contributions WHERE account_id = ${account}), 0)
     + COALESCE((SELECT sum(q.points) FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
       WHERE c.author_id = ${account}), 0)
+    + COALESCE((SELECT sum(source_points) FROM iveki.rabbit_facts WHERE source_added_by = ${account}), 0)
     + COALESCE((SELECT sum(participation_points) FROM iveki.content
       WHERE author_id = ${account} AND participation_points > 0), 0)
     + COALESCE((SELECT sum(signup_reward_points) FROM iveki.invitations
@@ -352,6 +354,13 @@ export async function changeProfile(db, actor, input) {
       UPDATE iveki.profiles SET display_name = $2, bio = $3, website = $4, use_username_as_display_name = $5
       WHERE account_id = $1`,
     [actor.id, profile.displayName ?? profile.username, bio, website || null, profile.displayName === null])
+    queueTringLinks(client, {
+      body: bio,
+      extraUrls: website ? [website] : [],
+      siteOrigin: '',
+      contentKind: 'profile',
+      externalRef: `iveki:account:${actor.id}`,
+    })
   })
   return profile.username
 }

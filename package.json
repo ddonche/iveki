@@ -14,7 +14,9 @@
     "dev": "npm run build && npm start",
     "db:migrate": "node --env-file-if-exists=.env src/migrate.js",
     "pretest": "npm run build",
-    "test": "node --test"
+    "preview": "npm run build && node scripts/preview.mjs",
+    "test": "node --test",
+    "wiki:scan": "node scripts/mediawiki-scan.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",

@@ -15,6 +15,7 @@ import { withoutLockedDuplicate } from './duplicates.js'
 import { readDesignation } from './designations.js'
 import { withoutResolution } from './issues.js'
 import { evaluateSourcedContributionRep } from './reputation.js'
+import { queueTringLinks } from './tring.js'
 
 const topicRelations = `iveki.forum_topics t JOIN iveki.content c ON c.id = t.content_id
   JOIN iveki.forum_categories cat ON cat.id = t.category_id
@@ -260,6 +261,14 @@ export function publishForumTopic(db, actor, portal, categorySlug, input, siteOr
     if (!result.rowCount) throw fail(404, 'That category could not be found.')
     if (imageIds.length) await attachForumImages(client, actor.id, content.id, imageIds)
     await captureProfileLinks(client, content.id, linkText, siteOrigin, { actorId: actor.id })
+    queueTringLinks(client, {
+      body,
+      document,
+      citations,
+      siteOrigin,
+      contentKind: 'forum_topic',
+      externalRef: `iveki:content:${content.id}`,
+    })
     await evaluateSourcedContributionRep(client, actor.id, { body, citations })
     await activateInvitationIfEligible(client, actor.id)
     await syncAccountAchievements(client, actor.id, { triggers: ['post'] })

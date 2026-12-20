@@ -14,12 +14,14 @@ import { withoutVisibleAnswer } from './answers.js'
 import { withoutLockedDuplicate } from './duplicates.js'
 import { withoutResolution } from './issues.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
-import { readPlainCitations } from './forum-writing.js'
+import { forumWriting, readPlainCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
 import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
+import { rabbitItems } from './rabbit-holes.js'
 import { joinedPortal } from './portals.js'
 import { evaluateSourcedContributionRep } from './reputation.js'
+import { queueTringLinks } from './tring.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
   p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
@@ -121,6 +123,26 @@ function feedWikiArticles(mode) {
   return ''
 }
 
+// Rabbit Hole facts are their own kind of content. They enter feeds as events with no post, portal, topic or article.
+function feedRabbitFacts(mode, filter) {
+  if (mode === 'portals' || (mode === 'discover' && filter && filter !== 'latest')) return ''
+  const scope = mode === 'following' || mode === 'profile' ? 'AND c.author_id IN (SELECT id FROM accounts)' : ''
+  return `UNION ALL SELECT NULL::uuid, c.id, c.created_at, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid
+    FROM iveki.content c WHERE c.kind = 'rabbit' AND ${publicContent('c')} ${scope}`
+}
+
+const rabbitEventJoin = `LEFT JOIN iveki.rabbit_facts rabbit ON rabbit.content_id = event.feed_id AND event.post_id IS NULL
+    AND event.portal_id IS NULL AND event.topic_id IS NULL AND event.article_id IS NULL`
+
+async function withRabbitFacts(db, rows) {
+  const facts = new Map((await rabbitItems(db, rows.flatMap(row => row.rabbit_id ? [row.rabbit_id] : []))).map(item => [item.id, item]))
+  return rows.flatMap(row => {
+    if (!row.rabbit_id) return [row]
+    const fact = facts.get(row.rabbit_id)
+    return fact ? [{ ...fact, feed_cursor: row.feed_cursor, activity_at: row.activity_at }] : []
+  })
+}
+
 function joinedPortalTriviaActivity() {
   return `UNION ALL SELECT c.id, c.id, c.created_at, NULL::uuid, portal.id, NULL::uuid, NULL::uuid
     FROM iveki.trivia_questions quiz
@@ -135,6 +157,9 @@ const signalHalfLifeHours = 12
 const recentSignalLimit = 2000
 const hotPoolLimit = 400
 const hotPageSize = 20
+const recommendedDays = 14
+const freshHours = 72
+const seenLimit = 200
 
 function readHotCursor(value) {
   if (typeof value !== 'string') return null
@@ -162,82 +187,45 @@ function seededUnit(seed, key) {
   return (h >>> 0) / 4294967296
 }
 
-function rankHotCandidates(rows, seed, limit) {
-  const scored = rows.map(row => {
+// A page of the Recommended feed: about half the newest posts, a quarter that others recently engaged with, a quarter picked from the rest.
+// Within each part the order is a weighted random draw, so a high weight means a better chance, never a guaranteed place.
+const recommendedPattern = ['fresh', 'engaged', 'fresh', 'wild']
+const recommendedFallback = { fresh: ['engaged', 'wild'], engaged: ['fresh', 'wild'], wild: ['fresh', 'engaged'] }
+
+function composeRecommended(rows, seed) {
+  const queues = { fresh: [], engaged: [], wild: [] }
+  for (const row of rows) {
+    const age = Number(row.age_hours) || 0
     const engagement = Number(row.engagement) || 0
-    const ageHours = Number(row.age_hours) || 0
-    const baseScore = Number(row.base_score) || 0
-    const affinity = row.is_own ? 0.65
-      : (row.is_followed_author || row.is_joined_portal) ? 1.25
-        : 1.0
-    const u = seededUnit(seed, row.feed_id)
-    const visitJitter = engagement >= 2.0 ? 0.92 + 0.16 * u
-      : engagement >= 0.75 ? 0.82 + 0.36 * u
-        : 0.45 + 1.10 * u
-    let serendipity = 0
-    if (engagement < 0.75 && ageHours >= 18 && ageHours <= 30 * 24) {
-      const gem = seededUnit(`${seed}:gem`, row.feed_id)
-      if (gem > 0.80) serendipity = 0.75 * ((gem - 0.80) / 0.20)
-    }
-    const itemKind = row.article_id ? 'article' : row.topic_id ? 'topic' : row.post_id ? 'post' : 'portal'
-    return {
-      row,
-      itemKind,
-      initialScore: baseScore * affinity * visitJitter + serendipity,
-      feedAtMs: row.feed_at instanceof Date ? row.feed_at.getTime() : Date.parse(row.feed_at) || 0,
-    }
-  })
-
-  const picked = []
-  const remaining = scored.slice()
-  const authorCounts = new Map()
-  const portalCounts = new Map()
-  let lastAuthorId = null
-  let lastPortalId = null
-  const recentKinds = []
-  const target = Math.min(remaining.length, limit)
-
-  for (let step = 0; step < target; step++) {
-    let bestIndex = 0
-    let bestScore = -1
-    for (let i = 0; i < remaining.length; i++) {
-      const candidate = remaining[i]
-      const { author_id: authorId, portal_id: portalId } = candidate.row
-      let penalty = 1
-      if (authorId) {
-        const seen = authorCounts.get(authorId) ?? 0
-        penalty /= 1 + 0.55 * seen
-        if (authorId === lastAuthorId) penalty *= 0.5
-      }
-      if (portalId) {
-        const seen = portalCounts.get(portalId) ?? 0
-        penalty /= 1 + 0.35 * seen
-        if (portalId === lastPortalId) penalty *= 0.7
-      }
-      if (recentKinds.length === 2 && recentKinds[0] === candidate.itemKind && recentKinds[1] === candidate.itemKind) {
-        penalty *= 0.85
-      }
-      const effective = candidate.initialScore * penalty
-      if (effective > bestScore || (effective === bestScore && (
-        candidate.feedAtMs > remaining[bestIndex].feedAtMs ||
-        (candidate.feedAtMs === remaining[bestIndex].feedAtMs && candidate.row.feed_id > remaining[bestIndex].row.feed_id)
-      ))) {
-        bestScore = effective
-        bestIndex = i
-      }
-    }
-    const [chosen] = remaining.splice(bestIndex, 1)
-    picked.push(chosen.row)
-    const { author_id: authorId, portal_id: portalId } = chosen.row
-    if (authorId) authorCounts.set(authorId, (authorCounts.get(authorId) ?? 0) + 1)
-    if (portalId) portalCounts.set(portalId, (portalCounts.get(portalId) ?? 0) + 1)
-    lastAuthorId = authorId ?? null
-    lastPortalId = portalId ?? null
-    recentKinds.push(chosen.itemKind)
-    if (recentKinds.length > 2) recentKinds.shift()
+    const bucket = age <= freshHours ? 'fresh' : engagement > 0.05 ? 'engaged' : 'wild'
+    const follow = row.is_followed_author || row.is_joined_portal ? 3 : 1
+    const weight = follow * (bucket === 'fresh' ? 1 / (1 + age / 24) : bucket === 'engaged' ? engagement : 1)
+    const u = Math.max(seededUnit(seed, row.feed_id), 1e-9)
+    queues[bucket].push({ row, key: -Math.log(u) / weight, author: row.author_id })
   }
+  for (const queue of Object.values(queues)) queue.sort((a, b) => a.key - b.key || (a.row.feed_id < b.row.feed_id ? -1 : 1))
+  const order = []
+  const recentAuthors = []
+  const total = rows.length
+  for (let slot = 0; order.length < total; slot++) {
+    const wanted = recommendedPattern[slot % recommendedPattern.length]
+    const queue = queues[[wanted, ...recommendedFallback[wanted]].find(name => queues[name].length)]
+    let at = queue.findIndex(entry => !entry.author || !recentAuthors.includes(entry.author))
+    if (at < 0 || at > 5) at = 0
+    const [chosen] = queue.splice(at, 1)
+    order.push(chosen.row)
+    recentAuthors.push(chosen.author)
+    if (recentAuthors.length > 2) recentAuthors.shift()
+  }
+  return order
+}
 
-  return picked
+async function markFeedSeen(db, accountId, feedIds) {
+  if (!accountId || !feedIds.length) return
+  await db.query(`INSERT INTO iveki.feed_seen (account_id, feed_id) SELECT $1::uuid, unnest($2::uuid[])
+    ON CONFLICT (account_id, feed_id) DO UPDATE SET seen_at = statement_timestamp()`, [accountId, feedIds])
+  await db.query(`DELETE FROM iveki.feed_seen WHERE account_id = $1 AND feed_id NOT IN (
+    SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit})`, [accountId])
 }
 
 async function getHotTimeline(db, accountId, before) {
@@ -252,9 +240,10 @@ async function getHotTimeline(db, accountId, before) {
     WHERE c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia}
     UNION ALL ${portalActivity('discover')}
     ${portalDiscussions('discover')}
-    ${feedWikiArticles('discover')}`
+    ${feedWikiArticles('discover')}
+    ${feedRabbitFacts('discover')}`
 
-  const { rows: poolRows } = await db.query(`WITH RECURSIVE clock AS (
+  const run = excludeSeen => db.query(`WITH RECURSIVE clock AS (
     SELECT coalesce($1::timestamptz, statement_timestamp()) AS cutoff
   ), recent_replies AS MATERIALIZED (
     SELECT c.id, r.discussion_id, r.parent_id, c.author_id, c.created_at
@@ -302,7 +291,7 @@ async function getHotTimeline(db, accountId, before) {
       )) AS points
     FROM signals s JOIN iveki.content root ON root.id = s.content_id AND ${publicContent('root')}
     CROSS JOIN clock
-    WHERE root.kind IN ('post', 'topic', 'article') AND root.author_id <> s.account_id
+    WHERE root.kind IN ('post', 'topic', 'article', 'rabbit') AND root.author_id <> s.account_id
     GROUP BY s.content_id, s.account_id
   ), ranking AS MATERIALIZED (
     SELECT content_id, sum(points) AS engagement FROM contributions GROUP BY content_id
@@ -312,10 +301,6 @@ async function getHotTimeline(db, accountId, before) {
       COALESCE(meta.author_id, meta_portal.owner_id) AS author_id,
       COALESCE(rank.engagement, 0::double precision) AS engagement,
       greatest(0::double precision, extract(epoch FROM (clock.cutoff - event.feed_at)) / 3600.0) AS age_hours,
-      (COALESCE(rank.engagement, 0::double precision) * 3.0 +
-        0.9 / power(greatest(0::double precision, extract(epoch FROM (clock.cutoff - event.feed_at)) / 3600.0) / 18.0 + 1.0, 1.3)
-      ) AS base_score,
-      ($2::uuid IS NOT NULL AND COALESCE(meta.author_id, meta_portal.owner_id) = $2::uuid) AS is_own,
       ($2::uuid IS NOT NULL AND EXISTS (
         SELECT 1 FROM iveki.follows f
         WHERE f.follower_id = $2::uuid AND f.followed_id = COALESCE(meta.author_id, meta_portal.owner_id)
@@ -331,17 +316,25 @@ async function getHotTimeline(db, accountId, before) {
     LEFT JOIN ranking rank ON rank.content_id = event.feed_id
     LEFT JOIN iveki.content meta ON meta.id = event.feed_id
     LEFT JOIN iveki.portals meta_portal ON meta_portal.id = event.portal_id
-    WHERE event.feed_at <= clock.cutoff
+    WHERE event.feed_at <= clock.cutoff AND event.feed_at > clock.cutoff - interval '${recommendedDays} days'
+      AND ($2::uuid IS NULL OR COALESCE(meta.author_id, meta_portal.owner_id) IS DISTINCT FROM $2::uuid)
+      AND ($3::boolean IS NOT TRUE OR event.feed_id NOT IN (
+        SELECT feed_id FROM (SELECT feed_id FROM iveki.feed_seen WHERE account_id = $2::uuid AND seen_at <= clock.cutoff
+          ORDER BY seen_at DESC LIMIT ${seenLimit}) seen))
   )
   SELECT * FROM enriched
-  ORDER BY base_score DESC, feed_at DESC, feed_id DESC
-  LIMIT ${hotPoolLimit}`, [cursor?.asOf ?? null, accountId ?? null])
+  ORDER BY feed_at DESC, feed_id DESC
+  LIMIT ${hotPoolLimit}`, [cursor?.asOf ?? null, accountId ?? null, excludeSeen])
+  // Once someone has been shown nearly everything, offer the already-seen posts again instead of an empty page.
+  let { rows: poolRows } = await run(Boolean(accountId))
+  if (accountId && poolRows.length < hotPageSize) ({ rows: poolRows } = await run(false))
 
   if (!poolRows.length) return { items: [], before: null }
   const cutoffIso = poolRows[0].cutoff_iso
-  const picked = rankHotCandidates(poolRows, seed, offset + hotPageSize + 1)
+  const picked = composeRecommended(poolRows, seed)
   const pageSlice = picked.slice(offset, offset + hotPageSize)
   if (!pageSlice.length) return { items: [], before: null }
+  await markFeedSeen(db, accountId, pageSlice.map(row => row.feed_id))
   const hasMore = picked.length > offset + hotPageSize
 
   const payload = pageSlice.map((row, index) => ({
@@ -361,7 +354,7 @@ async function getHotTimeline(db, accountId, before) {
       reposter_id uuid, portal_id uuid, topic_id uuid, article_id uuid
     )
   )
-  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, event.reposter_id,
+  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, event.reposter_id,
     sharer.display_name AS reposter_name, handle.username AS reposter_username,
     portal.id AS portal_id, portal.slug AS portal_slug, portal.name AS portal_name,
     portal.image_id AS portal_image_id, portal.accent AS portal_accent,
@@ -371,12 +364,13 @@ async function getHotTimeline(db, accountId, before) {
   FROM selected event
   LEFT JOIN (${postRelations}) ON c.id = event.post_id AND ${publicContent('c')}
   ${wikiArticlePreviewJoins}
+  ${rabbitEventJoin}
   LEFT JOIN iveki.profiles sharer ON sharer.account_id = event.reposter_id
   LEFT JOIN iveki.usernames handle ON handle.account_id = event.reposter_id AND handle.is_current
   LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
-  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL)
+  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL)
   ORDER BY event.ord ASC`, [JSON.stringify(payload), `hot|${cutoffIso}|${seed}`, offset])
 
   const [topics, articles] = await Promise.all([
@@ -393,7 +387,7 @@ async function getHotTimeline(db, accountId, before) {
     return topic ? [{ ...row, ...topic }] : []
   })
   const nextOffset = offset + pageSlice.length
-  return { items, before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}` : null }
+  return { items: await withRabbitFacts(db, items), before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}` : null }
 }
 
 async function getTimeline(db, accountId, before, mode, filter) {
@@ -418,7 +412,8 @@ async function getTimeline(db, accountId, before, mode, filter) {
     FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id
     WHERE c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia} ${discoveryFilter(filter, 'p')}
     ${filter === 'latest' ? `UNION ALL ${portalActivity(mode)}` : ''}
-    ${portalDiscussions(mode, filter)}`
+    ${portalDiscussions(mode, filter)}
+    ${feedRabbitFacts(mode, filter)}`
     timeline = `WITH feed AS (${candidates})`
   }
   else if (mode === 'portals') timeline = `WITH feed AS (
@@ -431,9 +426,10 @@ async function getTimeline(db, accountId, before, mode, filter) {
     UNION ALL ${portalActivity(mode)}
     ${portalDiscussions(mode)}
     ${feedWikiArticles(mode)}
+    ${feedRabbitFacts(mode)}
   )`
   const { rows } = await db.query(`${timeline}
-  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, event.reposter_id,
+  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, event.reposter_id,
     sharer.display_name AS reposter_name, handle.username AS reposter_username,
     portal.id AS portal_id, portal.slug AS portal_slug, portal.name AS portal_name,
     portal.image_id AS portal_image_id, portal.accent AS portal_accent,
@@ -443,12 +439,13 @@ async function getTimeline(db, accountId, before, mode, filter) {
   FROM feed event
   LEFT JOIN (${postRelations}) ON c.id = event.post_id AND ${publicContent('c')}
   ${wikiArticlePreviewJoins}
+  ${rabbitEventJoin}
   LEFT JOIN iveki.profiles sharer ON sharer.account_id = event.reposter_id
   LEFT JOIN iveki.usernames handle ON handle.account_id = event.reposter_id AND handle.is_current
   LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
-  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL) ${older}
+  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL) ${older}
   ORDER BY event.feed_at DESC, event.feed_id DESC LIMIT 21`, values)
   const page = rows.slice(0, 20)
   const [topics, articles] = await Promise.all([
@@ -464,11 +461,23 @@ async function getTimeline(db, accountId, before, mode, filter) {
     const topic = topics.get(row.topic_id)
     return topic ? [{ ...row, ...topic }] : []
   })
-  return { items, before: rows.length > 20 ? rows[19].feed_cursor : null }
+  return { items: await withRabbitFacts(db, items), before: rows.length > 20 ? rows[19].feed_cursor : null }
 }
 
 export async function getFeed(db, mode, accountId = null, before = null, filter) {
   if (filter === 'wiki') return listRecentWikiArticles(db, before)
+  if (filter === 'rabbit') {
+    const values = []
+    let older = ''
+    if (typeof before === 'string' && uuidPattern.test(before)) {
+      values.push(before)
+      older = `AND (c.created_at, c.id) < (SELECT b.created_at, b.id FROM iveki.content b WHERE b.id = $1 AND ${publicContent('b')})`
+    }
+    const { rows } = await db.query(`SELECT c.id FROM iveki.content c WHERE c.kind = 'rabbit' AND ${publicContent('c')} ${older}
+      ORDER BY c.created_at DESC, c.id DESC LIMIT 21`, values)
+    const items = await rabbitItems(db, rows.slice(0, 20).map(row => row.id))
+    return { items, before: rows.length > 20 ? rows[19].id : null }
+  }
   if (filter !== 'opinion' && filter !== 'quote') return getTimeline(db, accountId, before, mode, filter)
   const values = [filter]
   let sql = `${postSelect} AND c.parent_article_id IS NULL AND p.designation = $1`
@@ -557,6 +566,11 @@ export async function listWikiDiscussions(db, articleId, { before, tag, filter }
 }
 
 export function postInput(input, media, previousCitations) {
+  if (inputText(input.richBody)) {
+    // A long post written in the rich editor. It stays an ordinary feed post.
+    const { body, document, imageIds, linkText } = forumWriting(input, 'blog')
+    return { body, document, imageIds, linkText, designation: readDesignation(input.designation), quoteAttribution: '', citations: readPlainCitations(input.citations, previousCitations) }
+  }
   const body = facebookEmbedText(inputText(input.body))
   if ((!body && !media?.images.length && !media?.recording_id) || body.length > 5000) throw fail(400, 'Enter a post of up to 5,000 characters or attach media.')
   const designation = readDesignation(input.designation)
@@ -595,6 +609,14 @@ export async function publishPost(db, actor, input, siteOrigin, { quoteId, artic
       [...new Set([...imageIds, ...media.images.map(image => image.id)])])
     if (quoteId) await client.query('INSERT INTO iveki.post_quotes (post_id, original_id) VALUES ($1, $2)', [content.id, quoteId])
     await captureProfileLinks(client, content.id, linkText, siteOrigin, { actorId: actor.id })
+    queueTringLinks(client, {
+      body,
+      document,
+      citations,
+      siteOrigin,
+      contentKind: articleId ? 'wiki_discussion' : 'social_post',
+      externalRef: `iveki:content:${content.id}`,
+    })
     await evaluateSourcedContributionRep(client, actor.id, { body, citations })
     await activateInvitationIfEligible(client, actor.id)
     await syncAccountAchievements(client, actor.id, { triggers: ['post'] })

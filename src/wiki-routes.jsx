@@ -2,7 +2,7 @@ import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { articlePath, articlePatterns, portalCategorySettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
-import { forumTag } from './forum-document.js'
+import { forumDocumentText, forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal, savePortalWikiGuidelines } from './portals.js'
 import { prepareContentBodies } from './profile-links.js'
@@ -11,7 +11,7 @@ import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
-import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
+import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
 import { deletePortalSidebarMenu, findPortalSidebarMenu, formatSidebarMenuChoice, listPortalSidebarMenus, resolveMenuForPortalContext, savePortalSidebarMenu } from './wiki-menus.js'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
@@ -19,6 +19,7 @@ import { listCivicWorkRates } from './economy.js'
 import { publishTrivia, triviaPath, triviaPoints } from './trivia.js'
 import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, quickPlaySuggestions, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
+import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
@@ -495,7 +496,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         ? (compareFrom && compareFrom < item.revision ? compareFrom : item.revision > 1 ? item.revision - 1 : null)
         : null
       const originPortal = await prepareWikiPortal(res)
-      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, discussionCount, previousRevision, revisionAwards, sidebarMenu] = await Promise.all([
+      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, discussionCount, previousRevision, revisionAwards, sidebarMenu, , , tags] = await Promise.all([
         actionable && (await can(db, actor, 'article.edit', { accountId: item.owner_id }) ||
           (item.article_status === 'wanted' && await can(db, actor, 'article.create'))),
         actionable && can(db, actor, taxonomyPrivilege),
@@ -518,7 +519,9 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
         }) : null,
         !historyPage && prepareContentBodies(db, [item], origin.origin),
         actionable && preparePostList ? preparePostList(res, [], { articles: [item] }) : null,
+        !historyPage ? articleTags(db, item.id) : [],
       ])
+      const forkPreview = !historyPage && !revisionView && item.fork_count > 0 ? await listArticleForks(db, item.id) : null
       const redirectedFrom = actionable ? inputText(req.query.redirectedFrom).slice(0, 150) : ''
       const earned = actionable ? readEarnedCookie(req, item.id) : null
       if (earned) {
@@ -529,7 +532,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       const articleReplyTotal = res.locals.replyActions?.activity?.get(item.id)?.total ?? 0
       const canReplyArticle = Boolean(res.locals.replyActions?.canReply)
       return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
-        <ArticlePage {...{ item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, discussionCount, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu }} />)
+        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, discussionCount, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags }} />)
     }
   }
 
@@ -1178,7 +1181,29 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
     const rev = revisionNumber(req.query.rev)
     const item = await findArticle(db, req.params.id, rev)
     if (!item) return res.sendStatus(404)
+    if (item.preview) {
+      // Links inside the preview get their own quick previews.
+      const pseudo = { id: item.id, body: forumDocumentText(item.preview), rich_body: item.preview, address_scope: item.address_scope }
+      await prepareContentBodies(db, [pseudo], origin.origin)
+      item.previewParts = pseudo.richParts
+      item.previewLinks = pseudo.richLinks
+    }
     return renderWikiArticlePreview(res, item)
+  })
+  app.get([`${siteWiki}/tag/:tag`, '/p/:slug/wiki/tag/:tag'], async (req, res) => {
+    const portal = res.locals.portal && wikiPortal(res.locals.portal)
+    const tag = await findWikiTag(db, inputText(req.params.tag).slice(0, 80), portal)
+    if (!tag) throw fail(404, 'That tag is unavailable.')
+    const [articles, parents, children] = await Promise.all([listTagArticlesIndex(db, { portal, tag }), tagParents(db, tag.id), tagChildren(db, tag.id)])
+    res.locals.canonicalUrl = new URL(`${wikiPath(portal?.slug)}/tag/${tag.slug}`, origin).href
+    return wikiPage(res, tag.name, <WikiTagPage {...{ portal, tag, articles, parents, children }} />)
+  })
+  app.post(`${siteWiki}/:id/tags`, member, async (req, res) => {
+    const item = await findArticle(db, req.params.id)
+    if (!item) throw fail(404, 'That article is unavailable.')
+    const names = [...new Set(inputText(req.body?.tags).split(',').map(forumTag).filter(Boolean))]
+    await setArticleTags(db, res.locals.actor, item.id, names)
+    return res.redirect(303, wikiArticlePath(item))
   })
   app.get([wikiWantedPath(), '/p/:slug/wiki/wanted'], maintenanceList('wanted'))
   app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))

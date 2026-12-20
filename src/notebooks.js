@@ -5,6 +5,7 @@ import { externalUrl, facebookEmbedText, postPath, splitReferences, uuidPattern 
 import { authorizeWrite, publicContent } from './policy.js'
 import { customPortalAccent, portalAccents } from './portals.js'
 import { getPostsById, publishPost } from './social.js'
+import { rabbitItems } from './rabbit-holes.js'
 import { publishTrivia } from './trivia.js'
 import { recordPublicNotebookSaveRep } from './reputation.js'
 
@@ -92,7 +93,7 @@ async function resolveCoverImageId(client, actorId, rawId, currentCoverId = null
   return rowCount ? cleaned : currentCoverId
 }
 
-function parseReferenceTarget(rawUrl, siteOrigin = 'https://iveki.com') {
+export function parseReferenceTarget(rawUrl, siteOrigin = 'https://iveki.com') {
   let raw = inputText(rawUrl).trim()
   if (!raw) return null
 
@@ -142,6 +143,10 @@ function parseReferenceTarget(rawUrl, siteOrigin = 'https://iveki.com') {
     const topicMatch = cleanPath.match(/^\/p\/[^/]+\/forum\/[^/]+\/topic\/([0-9a-f-]{36})(?:\/|$)/i)
     if (topicMatch) {
       return { itemType: 'topic', targetUrl: pathname, targetId: topicMatch[1].toLowerCase() }
+    }
+    const rabbitMatch = cleanPath.match(/^\/rabbit-holes\/([0-9a-f-]{36})(?:\/|$)/i)
+    if (rabbitMatch) {
+      return { itemType: 'rabbit', targetUrl: pathname, targetId: rabbitMatch[1].toLowerCase() }
     }
     const postMatch = cleanPath.match(/^\/post\/([0-9a-f-]{36})(?:\/|$)/i)
     if (postMatch) {
@@ -213,6 +218,15 @@ async function resolveInternalTitle(client, parsed) {
       if (row) {
         const snippet = String(row.snippet || '').replace(/\s+/g, ' ').trim()
         return { title: snippet.length > 90 ? snippet.slice(0, 89) + '…' : (snippet || 'Post'), targetId: row.id }
+      }
+    } else if (parsed.itemType === 'rabbit' && parsed.targetId && uuidPattern.test(parsed.targetId)) {
+      const { rows: [row] } = await client.query(
+        'SELECT content_id AS id, left(body, 140) AS snippet FROM iveki.rabbit_facts WHERE content_id = $1::uuid LIMIT 1',
+        [parsed.targetId],
+      )
+      if (row) {
+        const snippet = String(row.snippet || '').replace(/\s+/g, ' ').trim()
+        return { title: snippet.length > 90 ? snippet.slice(0, 89) + '…' : (snippet || 'Rabbit Hole fact'), targetId: row.id }
       }
     } else if (parsed.itemType === 'topic' && parsed.targetId && uuidPattern.test(parsed.targetId)) {
       const { rows: [row] } = await client.query(
@@ -410,11 +424,12 @@ export async function listFollowedNotebooksFeed(db, actorId, { limit = 30 } = {}
 }
 
 export async function hydrateNotebookItems(db, items, siteOrigin) {
-  if (!items.length) return { posts: [], topics: [] }
+  if (!items.length) return { posts: [], topics: [], articles: [], rabbits: [] }
 
   const postIds = []
   const topicIds = []
   const wikiIds = []
+  const rabbitIds = []
   for (const item of items) {
     if (!item.target_id && item.target_url) {
       const reparsed = parseReferenceTarget(item.target_url, siteOrigin)
@@ -430,9 +445,10 @@ export async function hydrateNotebookItems(db, items, siteOrigin) {
     if (item.item_type === 'post') postIds.push(item.target_id)
     else if (item.item_type === 'topic') topicIds.push(item.target_id)
     else if (item.item_type === 'wiki') wikiIds.push(item.target_id)
+    else if (item.item_type === 'rabbit') rabbitIds.push(item.target_id)
   }
 
-  const [postsArr, topicsMap, wikiRows] = await Promise.all([
+  const [postsArr, topicsMap, wikiRows, rabbitArr] = await Promise.all([
     postIds.length ? getPostsById(db, [...new Set(postIds)]) : [],
     topicIds.length ? getForumTopicsById(db, [...new Set(topicIds)]) : new Map(),
     wikiIds.length ? db.query(
@@ -465,13 +481,14 @@ export async function hydrateNotebookItems(db, items, siteOrigin) {
        WHERE a.content_id = ANY($1::uuid[])`,
       [[...new Set(wikiIds)]],
     ).then(res => res.rows) : [],
+    rabbitIds.length ? rabbitItems(db, [...new Set(rabbitIds)]) : [],
   ])
 
-  const postsById = new Map(postsArr.map(p => [p.id, p]))
+  const postsById = new Map([...postsArr, ...rabbitArr].map(p => [p.id, p]))
   const wikiById = new Map(wikiRows.map(w => [w.id, { ...w, kind: 'article' }]))
 
   for (const item of items) {
-    if (item.item_type === 'post' && item.target_id && postsById.has(item.target_id)) {
+    if ((item.item_type === 'post' || item.item_type === 'rabbit') && item.target_id && postsById.has(item.target_id)) {
       item.hydratedPost = postsById.get(item.target_id)
       continue
     }
@@ -515,6 +532,7 @@ export async function hydrateNotebookItems(db, items, siteOrigin) {
     posts: postsArr,
     topics: [...topicsMap.values()],
     articles: [...wikiById.values()],
+    rabbits: rabbitArr,
   }
 }
 
@@ -912,7 +930,7 @@ export async function addNotebookItem(db, actor, notebookId, input = {}, siteOri
     const parts = splitReferences(cleanCheck, siteOrigin, { external: true })
     const firstRef = parts.find(part => part.href)
     const parsedRef = firstRef ? parseReferenceTarget(firstRef.href, siteOrigin) : null
-    const isExistingIvekiEntity = input.designation !== 'trivia' && parsedRef && ['wiki', 'post', 'topic', 'trivia', 'portal'].includes(parsedRef.itemType)
+    const isExistingIvekiEntity = input.designation !== 'trivia' && parsedRef && ['wiki', 'post', 'rabbit', 'topic', 'trivia', 'portal'].includes(parsedRef.itemType)
     if (!isExistingIvekiEntity) {
       const { rows: [nbMeta] } = await db.query(
         'SELECT id, owner_id, visibility FROM iveki.notebooks WHERE id = $1',
@@ -1010,7 +1028,7 @@ export async function addNotebookItem(db, actor, notebookId, input = {}, siteOri
       const parts = splitReferences(cleanBody, siteOrigin, { external: true })
       const firstRef = parts.find(part => part.href)
       const parsed = firstRef ? parseReferenceTarget(firstRef.href, siteOrigin) : null
-      if (parsed && ['wiki', 'post', 'topic', 'trivia', 'portal'].includes(parsed.itemType)) {
+      if (parsed && ['wiki', 'post', 'rabbit', 'topic', 'trivia', 'portal'].includes(parsed.itemType)) {
         itemType = parsed.itemType
         targetUrl = parsed.targetUrl
         targetId = parsed.targetId ?? null

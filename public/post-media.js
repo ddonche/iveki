@@ -11,7 +11,7 @@ function initComposer(shell) {
   if (composers.has(shell)) return
   composers.add(shell)
   const form = shell.closest('form')
-  const body = form.elements.namedItem('body')
+  const body = (form.querySelector('#body') ?? form.elements.namedItem('body'))
   const images = form.elements.namedItem('images')
   const hidePreview = form.elements.namedItem('hidePreview')
   const picker = shell.querySelector('[data-media-file]')
@@ -345,10 +345,12 @@ function initComposerModes(form, syncBodyRequired) {
   const typeIcons = form.querySelectorAll('[data-composer-type-icon]')
   const attributionRow = form.querySelector('[data-quote-attribution-row]')
   const attributionInput = attributionRow?.querySelector('input[name="quoteAttribution"]')
-  const body = form.elements.namedItem('body')
+  const body = (form.querySelector('#body') ?? form.elements.namedItem('body'))
   const bodyLabel = form.querySelector('[data-composer-body-label]')
   const submit = form.querySelector('[data-composer-submit]')
   const triviaFields = form.querySelector('[data-trivia-fields]')
+  const rabbitFields = form.querySelector('[data-rabbit-fields]')
+  const postAction = form.getAttribute('action')
 
   function syncAttribution(value) {
     if (!attributionRow || !attributionInput) return
@@ -360,6 +362,8 @@ function initComposerModes(form, syncBodyRequired) {
   if (designation) {
     const triviaOption = designation.querySelector('option[value="trivia"]')
     if (triviaOption) triviaOption.disabled = false
+    const rabbitOption = designation.querySelector('option[value="rabbit"]')
+    if (rabbitOption) rabbitOption.disabled = false
     let current = designation.value
     function syncMode() {
       const option = designation.selectedOptions[0]
@@ -368,8 +372,16 @@ function initComposerModes(form, syncBodyRequired) {
       for (const icon of typeIcons) icon.hidden = icon.dataset.composerTypeIcon !== current
       body.placeholder = option.dataset.composerPlaceholder
       body.maxLength = Number(option.dataset.composerLimit)
-      bodyLabel.textContent = isTrivia ? 'Trivia question' : 'Create a post'
-      submit.textContent = isTrivia ? 'Post trivia' : 'Post'
+      const isRabbit = current === 'rabbit'
+      bodyLabel.textContent = isTrivia ? 'Trivia question' : isRabbit ? 'First fact' : 'Create a post'
+      submit.textContent = isTrivia ? 'Post trivia' : isRabbit ? 'Start Rabbit Hole' : 'Post'
+      if (rabbitFields) {
+        // A Rabbit Hole is started on its own page's form, so the composer sends its fields there.
+        rabbitFields.hidden = rabbitFields.disabled = !isRabbit
+        form.setAttribute('action', isRabbit ? rabbitFields.dataset.rabbitAction : postAction)
+        // Facts are plain text, so the attachment tools are hidden rather than silently dropped.
+        form.toggleAttribute('data-rabbit-mode', isRabbit)
+      }
       if (triviaFields) {
         form.toggleAttribute('data-trivia-mode', isTrivia)
         triviaFields.hidden = triviaFields.disabled = !isTrivia
@@ -385,11 +397,86 @@ function initComposerModes(form, syncBodyRequired) {
     syncMode()
   }
 
+  initComposerLong(form, body, syncBodyRequired)
+
   const editSelect = form.querySelector('[data-edit-designation]')
   if (editSelect) {
     editSelect.addEventListener('change', () => syncAttribution(editSelect.value))
     syncAttribution(editSelect.value)
   }
+}
+
+// "Write a long post" opens the rich editor inside the composer. With nothing else chosen it is still a feed post.
+// Choosing Blog adds the blog fields and sends the same form to /blog instead.
+function initComposerLong(form, body, syncBodyRequired) {
+  const toggle = form.querySelector('[data-composer-long-toggle]')
+  const panel = form.querySelector('[data-long-fields]')
+  if (!toggle || !panel) return
+  const blogFields = panel.querySelector('[data-blog-fields]')
+  const radios = [...panel.querySelectorAll('input[name="publishAs"]')]
+  const postAction = form.getAttribute('action')
+  const bodyField = body.closest('.mention-field') ?? body
+  const draftButton = form.querySelector('[data-composer-draft]')
+  const submit = form.querySelector('[data-composer-submit]')
+  const status = panel.querySelector('[data-long-status]')
+  function sync() {
+    const open = toggle.getAttribute('aria-expanded') === 'true'
+    const blog = open && radios.some(radio => radio.checked && radio.value === 'blog')
+    panel.hidden = panel.disabled = !open
+    bodyField.hidden = open
+    body.disabled = open
+    blogFields.hidden = blogFields.disabled = !blog
+    if (draftButton) draftButton.hidden = !blog
+    if (blog) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
+    form.toggleAttribute('data-long-mode', open)
+    form.setAttribute('action', blog ? panel.dataset.blogAction : postAction)
+    syncBodyRequired()
+  }
+  toggle.addEventListener('click', () => {
+    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))
+    sync()
+  })
+  // Saving a draft stays on the page. The first save creates the draft; later saves and Post update that same draft.
+  form.addEventListener('submit', event => {
+    if (event.submitter !== draftButton) return
+    event.preventDefault()
+    // Let the editor copy its content into the form before it is read.
+    setTimeout(async () => {
+      draftButton.disabled = true
+      status.textContent = ''
+      try {
+        const response = await fetch(form.action, { method: 'POST', headers: { accept: 'application/json' },
+          body: new URLSearchParams(new FormData(form, draftButton)) })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(result.message || 'The draft could not be saved.')
+        panel.dataset.blogAction = `/blog/${result.id}/edit`
+        form.setAttribute('action', panel.dataset.blogAction)
+        status.textContent = panel.dataset.draftSaved
+      } catch (error) {
+        status.textContent = error.message
+      } finally {
+        draftButton.disabled = false
+      }
+    })
+  })
+  // A chosen radio can be clicked again to go back to a plain feed post.
+  for (const radio of radios) {
+    radio.addEventListener('click', () => {
+      if (radio.dataset.wasChecked === 'true') radio.checked = false
+      for (const other of radios) other.dataset.wasChecked = String(other.checked)
+      sync()
+    })
+  }
+  const openFromHash = () => {
+    if (location.hash === '#long-post' && toggle.getAttribute('aria-expanded') !== 'true') toggle.click()
+  }
+  openFromHash()
+  window.addEventListener('hashchange', openFromHash)
+  form.addEventListener('reset', () => queueMicrotask(() => {
+    toggle.setAttribute('aria-expanded', 'false')
+    for (const radio of radios) radio.dataset.wasChecked = 'false'
+    sync()
+  }))
 }
 
 export function createDraftPreview(draft) {
@@ -532,8 +619,10 @@ const previewObserver = new IntersectionObserver(entries => {
 }, { rootMargin: '200px' })
 
 function observe(root) {
-  if (root instanceof Element && root.matches('[data-media-composer]')) initComposer(root)
-  for (const shell of root.querySelectorAll('[data-media-composer]')) initComposer(shell)
+  // One broken composer must not stop the others from starting.
+  const start = shell => { try { initComposer(shell) } catch (error) { console.error(error) } }
+  if (root instanceof Element && root.matches('[data-media-composer]')) start(root)
+  for (const shell of root.querySelectorAll('[data-media-composer]')) start(shell)
   if (root instanceof Element && root.matches('[data-link-preview]')) previewObserver.observe(root)
   for (const link of root.querySelectorAll('[data-link-preview]')) previewObserver.observe(link)
 }

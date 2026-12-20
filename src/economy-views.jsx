@@ -76,7 +76,7 @@ export function BankPage({
   draft = null,
 }) {
   const { t } = useI18n()
-  return <div className="container economy-page">
+  return <div className="container ui-page-frame">
     <header className="economy-topbar">
       <div>
         <Breadcrumbs items={[{ label: t('economy.republic'), href: portalPath('republic-of-inora') }, { label: t('economy.bank') }]} />
@@ -301,7 +301,7 @@ export function TreasuryPage({ actor, data }) {
   const { t } = useI18n()
   const maxDayMilli = data.dailyOutflows.reduce((max, row) => row.totalMilli > max ? row.totalMilli : max, 1n)
 
-  return <div className="container economy-page">
+  return <div className="container ui-page-frame">
     <header className="economy-topbar">
       <div>
         <Breadcrumbs items={[{ label: t('economy.republic'), href: portalPath('republic-of-inora') }, { label: t('economy.treasury') }]} />
@@ -418,7 +418,7 @@ export function TreasuryPage({ actor, data }) {
 
 export function EconomyAdminPage({ actor, data, flags = [], notice = null, error = null }) {
   const { t } = useI18n()
-  return <div className="container economy-page">
+  return <div className="container ui-page-frame">
     <header className="economy-topbar">
       <div>
         <Breadcrumbs items={[

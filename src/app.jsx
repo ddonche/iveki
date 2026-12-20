@@ -11,7 +11,7 @@ import { loadIssueResolutions, setIssueResolution } from './issues.js'
 import { accountPrivilegeSummary, changeReputationAward, listReputationHistory, reputationAwardStates } from './reputation.js'
 import { getPrivilegeLadder, privilegeTiersById, submitPrivilegeTraining } from './privileges.js'
 import { PrivilegesGuidePage, PrivilegeTrainingPage } from './privilege-views.jsx'
-import { allowedFlagOptions, concedeContentFlag, countModerationQueue, disputeContentFlag, fileContentFlag, flagSummariesForContent, listModerationQueue, loadFlagDiscussion, postFlagDiscussionMessage, reviewContentFlag, settleOverdueFlags, submitFlagFix } from './flags.js'
+import { allowedFlagOptions, concedeContentFlag, countModerationQueue, disputeContentFlag, fileContentFlag, flagSummariesForContent, listModerationQueue, rabbitFlagOptions, loadFlagDiscussion, postFlagDiscussionMessage, reviewContentFlag, settleOverdueFlags, submitFlagFix } from './flags.js'
 import { FlagDiscussionPage, FlagDiscussionPanel, ModerationQueuePage } from './flag-views.jsx'
 import { findPrivilegeLessonHref } from './courses.js'
 import { registerCourseRoutes } from './course-routes.jsx'
@@ -19,7 +19,7 @@ import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
 import { discardImage, getRecording, getForumImage, getImage, maxImage, maxRecordingBytes, recordingPath,
   removePortalBanner, removePortalImage, removeProfileImage, saveRecording, saveRecordingPoster, saveForumImage, savePortalBanner,
   savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
-import { forumImagePath, forumTag } from './forum-document.js'
+import { forumDocumentText, forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail, loadSocialVideoPreview } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { choosePreview, externalUrl, discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
@@ -36,7 +36,7 @@ import { changeRepost, preparePostSharing } from './sharing.js'
 import { clearReadNotifications, countUnreadNotifications, dismissNotification, listNotifications, markNotificationsRead, openNotification, recentNotifications } from './notifications.js'
 import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, markRepliesRead, publishReply, replyActivity, replyOrder, replyWindow } from './replies.js'
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getPostsById, getProfileActivity, isFollowing, listMembers, listPeople, memberSortOptions, publishPost, searchPeople, searchPosts, suggestMentions } from './social.js'
-import { ContentActionPage, EmailUnsubscribedPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
+import { ContentActionPage, EmailUnsubscribedPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, Post, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
 import { configureMailer } from './email.js'
 import { defaultLocale, localeCookieName, normalizeLocale, resolveLocale } from './i18n.js'
 import { registerWikiRoutes } from './wiki-routes.jsx'
@@ -47,10 +47,20 @@ import { findInvitationByCode, getGrowthPolicy, normalizeInviteCode } from './in
 import { registerGrowthRoutes } from './growth-routes.jsx'
 import { ensureDefaultBookmarksNotebook, listNotebooks, notebookCountsForTargets, notebookPath } from './notebooks.js'
 import { registerNotebookRoutes } from './notebook-routes.jsx'
+import { registerRabbitRoutes } from './rabbit-routes.jsx'
+import { registerBlogRoutes } from './blog-routes.jsx'
+import { BlogPostPage } from './blog-views.jsx'
+import { getBlogPost } from './blog.js'
+import { openGraphFor } from './blog-feed.js'
+import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
+import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
+import { RabbitFactPage, RabbitMap, RabbitNext, RabbitTree } from './rabbit-views.jsx'
+import { randomUUID } from 'node:crypto'
 import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
 import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
+import { configureTringFromEnv } from './tring.js'
 
 const authAge = 7 * 24 * 60 * 60 * 1000
 
@@ -64,6 +74,7 @@ function discoveryView({ type, filter, view, before }) {
   if (type === 'opinion') return 'opinion'
   if (type === 'quote') return 'quote'
   if (type === 'wiki') return 'wiki'
+  if (type === 'rabbit') return 'rabbit'
   if (filter === 'needs-reply') return 'needs-reply'
   if (view === 'latest' || readActivityCursor(before) || (typeof before === 'string' && uuidPattern.test(before))) return 'latest'
   return undefined
@@ -95,6 +106,7 @@ function rateLimit(limit, interval, keyFor = req => req.ip) {
 
 export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch }) {
   configureMailer({ db, env, origin })
+  configureTringFromEnv(env)
   const app = express()
   const oidc = createOidc(db, env, origin, oidcFetch)
   const superAdminId = env.IVEKI_SUPER_ADMIN_ID?.trim().toLowerCase()
@@ -165,9 +177,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     next()
   })
   app.use('/p/:slug/forum', express.urlencoded({ extended: false, limit: '224kb' }))
-  app.use(['/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
+  app.use(['/blog', '/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/trivia/seed', express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/courses', express.urlencoded({ extended: false, limit: '600kb' }))
+  app.use('/guides', express.urlencoded({ extended: false, limit: '224kb' }))
   app.use(express.urlencoded({ extended: false, limit: '48kb' }))
   app.use(async (req, res, next) => {
     req.sessionToken = cookie(req, sessionName)
@@ -181,15 +194,35 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.siteOrigin = origin.origin
     if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !(req.path.endsWith('/flags') && req.query.partial === '1') && !/^\/(forum-images|audio-recordings|video-recordings)\//.test(req.path) && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions' && req.path !== '/notifications/recent' && req.path !== '/portals/sidebar') {
-      const [unread, post, portal, trivia, flagOptions, modQueueCount] = await Promise.all([
-        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'), can(db, actor, 'trivia.create'), allowedFlagOptions(db, actor), countModerationQueue(db, actor),
+      const [unread, post, portal, trivia, rabbit, flagOptions, modQueueCount] = await Promise.all([
+        countUnreadNotifications(db, actor.id), can(db, actor, 'post.create'), can(db, actor, 'portal.create'), can(db, actor, 'trivia.create'), can(db, actor, 'rabbit.create'), allowedFlagOptions(db, actor), countModerationQueue(db, actor),
       ])
       res.locals.unreadNotifications = unread
-      res.locals.headerCreation = { post, portal, trivia }
+      res.locals.headerCreation = { post, portal, trivia, rabbit }
       res.locals.flagDialogOptions = flagOptions
       res.locals.moderationQueueCount = modQueueCount
     }
+    const guideFeature = req.method === 'GET' ? guideFeatureForPath(req.path) : null
+    if (guideFeature) {
+      const guide = res.locals.guide = await loadGuide(db, guideFeature, res.locals.locale)
+      if (guide?.document) {
+        // Guide text gets the same link resolution as every other rich body.
+        const pseudo = { id: null, body: forumDocumentText(guide.document), rich_body: guide.document }
+        await prepareContentBodies(db, [pseudo], origin.origin)
+        guide.parts = pseudo.richParts
+        guide.links = pseudo.richLinks
+      }
+      res.locals.guideStates = guideStates(cookie(req, guideCookie))
+      res.locals.canEditGuides = Boolean(actor) && await can(db, actor, 'guides.edit')
+      if (res.locals.canEditGuides) res.locals.forumEditor = true
+    }
     next()
+  })
+
+  app.post('/guides/:feature', member, async (req, res) => {
+    await saveGuide(db, res.locals.actor, req.params.feature, req.body?.locale, req.body)
+    const back = inputText(req.body?.returnTo)
+    return res.redirect(303, /^\/(?!\/)/.test(back) && !/[\r\n\\]/.test(back) ? back : guideFeatures[req.params.feature]?.path ?? '/')
   })
 
   function member(req, res, next) {
@@ -284,9 +317,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.cookie(sessionName, token, { ...cookieOptions, maxAge: authAge })
   }
 
-  async function prepareInlineActions(res, { posts = [], replies = [], topics = [] }) {
+  async function prepareInlineActions(res, { posts = [], replies = [], topics = [], rabbits = [], blogs = [] }) {
     const actor = res.locals.actor
-    const authorIds = [...new Set([...posts, ...replies, ...topics].map(item => item.account_id))].filter(id => id && id !== actor?.id)
+    const authorIds = [...new Set([...posts, ...replies, ...topics, ...rabbits, ...blogs].map(item => item.account_id))].filter(id => id && id !== actor?.id)
     const [follow, unfollow, following] = actor && authorIds.length ? await Promise.all([
       can(db, actor, 'follow.create'), can(db, actor, 'follow.remove'), followedAuthors(db, actor, authorIds),
     ]) : [false, false, new Set()]
@@ -294,7 +327,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.contentActions = new Set()
     if (actor) {
       const actions = []
-      for (const [kind, items] of Object.entries({ post: posts, reply: replies, topic: topics })) {
+      for (const [kind, items] of Object.entries({ post: posts, reply: replies, topic: topics, rabbit: rabbits, blog: blogs })) {
         if (items.some(item => hasOwnershipAccess(actor, item.owner_id))) actions.push(`${kind}.edit`, `${kind}.delete`)
       }
       const allowed = await Promise.all(actions.map(action => can(db, actor, action, { accountId: actor.id })))
@@ -340,26 +373,49 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   }
 
   async function prepareTriviaCardActions(res, questions) {
-    await Promise.all([
+    const ids = questions.map(question => question.id)
+    const [activity, canReply, sharing] = await Promise.all([
+      replyActivity(db, ids), can(db, res.locals.actor, 'discussion.reply'),
+      preparePostSharing(db, res.locals.actor, ids.map(id => ({ id })), origin.origin),
       prepareInlineActions(res, { posts: questions.map(({ author_id, owner_id }) => ({ account_id: author_id, owner_id })) }),
+      prepareInteractions(res, ids.map(id => ({ id }))),
       preparePortalActions(res, questions),
     ])
+    res.locals.replyActions = { activity, canReply }
+    res.locals.sharing = sharing
+    res.locals.forumEditor = ids.length > 0
   }
 
-  async function preparePostList(res, posts, { topics = [], replyEvents = [], articles = [] } = {}) {
-    const discussions = [...posts, ...topics]
+  async function preparePostList(res, posts, { topics = [], replyEvents = [], articles = [], rabbits = [] } = {}) {
+    const discussions = [...posts, ...topics, ...rabbits]
     const replyTargets = [...discussions, ...articles]
     const [activity, canReply, sharing] = await Promise.all([
       replyActivity(db, replyTargets.map(item => item.id)), can(db, res.locals.actor, 'discussion.reply'),
       preparePostSharing(db, res.locals.actor, posts.filter(item => !item.parent_article_id), origin.origin),
-      prepareInlineActions(res, { posts, topics, replies: replyEvents }),
-      prepareContentBodies(db, [...discussions, ...replyEvents], origin.origin),
+      prepareInlineActions(res, { posts, topics, rabbits, replies: replyEvents }),
+      prepareContentBodies(db, [...posts, ...topics, ...replyEvents], origin.origin),
       prepareInteractions(res, [...discussions, ...replyEvents, ...articles]),
       prepareTrivia(res, discussions),
     ])
     res.locals.replyActions = { activity, canReply }
     res.locals.sharing = sharing
     res.locals.forumEditor = replyTargets.length > 0
+  }
+
+  // The facts after one fact, drawn as ordinary fact cards so each has its own Share, notebook and flag controls.
+  async function renderRabbitNext(res, fact) {
+    const items = await rabbitItems(db, fact.children.map(child => child.id))
+    await preparePostList(res, [], { rabbits: items })
+    if (res.locals.actor) res.locals.flagDialogOptions = rabbitFlagOptions(res.locals.actor)
+    return renderContentFragment(res, <RabbitNext fact={fact} items={items} keyValue={randomUUID()} />)
+  }
+
+  async function renderRabbitFact(res, id) {
+    const items = await rabbitItems(db, [id])
+    if (!items.length) throw fail(404, 'Fact not found.')
+    await preparePostList(res, [], { rabbits: items })
+    if (res.locals.actor) res.locals.flagDialogOptions = rabbitFlagOptions(res.locals.actor)
+    return renderContentFragment(res, <Post item={items[0]} kind="rabbit" />)
   }
 
   async function homeProgress(actor) {
@@ -388,13 +444,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       listPortals(db, undefined, { view: 'new', compact: true, accountId: actor?.id }),
     ])
     if (canPost && res.locals.headerCreation?.trivia) res.locals.triviaStyles = true
-    const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article')
+    if (canPost && actor) res.locals.forumEditor = true
+    const rabbits = feed.items.filter(item => item.kind === 'rabbit')
+    const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article' && item.kind !== 'rabbit')
     const topics = feed.items.filter(item => item.topic_id)
     const articles = feed.items.filter(item => item.kind === 'article')
     await Promise.all([
-      posts.length || topics.length || articles.length ? preparePostList(res, posts, { topics, articles }) : null,
+      posts.length || topics.length || articles.length || rabbits.length ? preparePostList(res, posts, { topics, articles, rabbits }) : null,
       preparePortalActions(res, [...feed.items, ...sidebarPortals.items]),
     ])
+    if (rabbits.length && actor) res.locals.flagDialogOptions = rabbitFlagOptions(actor)
     const title = ({ following: 'Following', portals: 'Portals' })[mode]
       ?? ({ opinion: 'Opinions', quote: 'Quotes', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply', wiki: 'Wiki articles', latest: 'Latest' })[filter] ?? 'Discover'
     return page(res, title, actor,
@@ -881,9 +940,12 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (input.source === 'needs-reply') return res.redirect(303, discoverPath(isQuestion ? 'questions' : 'needs-reply'))
     res.redirect(303, ['discover', 'latest'].includes(input.source) ? discoverPath('latest') : postPath(id))
   })
+  registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader })
   const postRoute = '/post/:id'
+  const blogRoute = '/blog/:id'
   const topicRoute = `${forum}/:category/topic/:id`
   const articleRoute = '/article/:id'
+  const rabbitRoute = '/rabbit-holes/:id'
 
   async function discussionAt(req) {
     const { id, slug, category } = req.params
@@ -901,6 +963,17 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         WHERE a.content_id = $1`, [id.toLowerCase()])
       if (!article) throw fail(404, 'That article could not be found.')
       return { item: article, kind: 'article', path: `/article/${article.id}` }
+    }
+    if (req.path.startsWith('/blog/')) {
+      const post = await getBlogPost(db, id, req.res.locals.actor?.id ?? null)
+      if (!post) throw fail(404, 'That post could not be found.')
+      return { item: post, kind: 'blog', path: post.path }
+    }
+    if (req.path.startsWith('/rabbit-holes/')) {
+      const fact = await rabbitFact(db, req.res.locals.actor, id)
+      const [item] = fact ? await rabbitItems(db, [fact.id]) : []
+      if (!item) throw fail(404, 'That fact could not be found.')
+      return { item, kind: 'rabbit', path: fact.path, fact }
     }
     const kind = category ? 'topic' : 'post'
     const item = category ? await getForumTopic(db, id, slug) : await getPost(db, id)
@@ -965,15 +1038,17 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       for (const ancestor of row.trail ?? []) if (ancestor) nodes.add(ancestor)
     }
     const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
+    const nextFacts = kind === 'rabbit' ? await rabbitItems(db, root.fact.children.slice(0, 1).map(child => child.id)) : []
+    const ancestors = kind === 'rabbit' ? await rabbitItems(db, root.fact.trail.slice(0, -1).map(step => step.id)) : []
     const question = item.designation === 'question'
-    const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || kind === 'article' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
+    const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || kind === 'article' || kind === 'rabbit' || kind === 'blog' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
       question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
       question && can(db, actor, 'answer.mark'),
       !fragment && item.designation === 'issue' && hasOwnershipAccess(actor, item.account_id) && can(db, actor, 'issue.resolve'),
       !fragment && question && can(db, actor, 'question.duplicate'),
-      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'article' ? { replies } : { posts: [item], replies }),
-      prepareContentBodies(db, kind === 'article' ? replies : [item, ...replies], origin.origin),
-      prepareInteractions(res, [item, ...replies]), !fragment && kind !== 'article' && prepareTrivia(res, [item])])
+      prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'blog' ? { blogs: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item, ...ancestors, ...nextFacts], replies } : { posts: [item], replies }),
+      prepareContentBodies(db, kind === 'article' ? replies : kind === 'rabbit' ? replies : [item, ...replies], origin.origin),
+      prepareInteractions(res, [item, ...ancestors, ...nextFacts, ...replies]), !fragment && kind !== 'article' && kind !== 'blog' && prepareTrivia(res, [item])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }
     const duplicateLocked = item.duplicate?.status === 'locked'
@@ -992,6 +1067,29 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       compose: !fragment && req.query.compose === '1' }
     if (fragment) {
       return renderReplyFragment(res, discussion, participantStack)
+    }
+    if (kind === 'rabbit') {
+      const { fact, form = {} } = root
+      const view = ['tree', 'map'].includes(req.query.view) ? req.query.view : 'read'
+      const nodes = view === 'read' ? null : await rabbitHoleNodes(db, fact.hole_id)
+      res.locals.flagDialogOptions = rabbitFlagOptions(actor)
+      res.locals.forumEditor = true
+      res.locals.canonicalUrl = new URL(path, origin).href
+      return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} item={item} items={nextFacts} ancestors={ancestors} view={view} flagStates={res.locals.flagStates}
+        draft={form.draft} error={form.error} keyValue={form.keyValue ?? randomUUID()} discussion={discussion}
+        tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />,
+      form.status ?? (draft ? 400 : 200))
+    }
+    if (kind === 'blog') {
+      res.locals.forumEditor = true
+      res.locals.wikiStyles = true
+      res.locals.canonicalUrl = new URL(path, origin).href
+      if (!item.draft) {
+        res.locals.openGraph = openGraphFor(item, origin.origin)
+        const owner = item.portal_slug ? `${portalPath(item.portal_slug)}/blog.rss` : `${profilePath(item.username ?? item.account_id)}/blog.rss`
+        res.locals.feeds = [{ title: `${item.portal_name ?? item.display_name} · Blog`, href: owner }]
+      }
+      return page(res, item.title, actor, <BlogPostPage item={item} {...discussion} />, draft ? 400 : 200)
     }
     await prepareDiscussionPortal(res, item)
     res.locals.canResolveIssue = canResolve
@@ -1015,7 +1113,24 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const renderPage = forumNav ? forumPage : page
     return renderPage(res, item.title ?? 'Post', actor, <PostPage item={item} {...discussion} forumNav={forumNav} />, draft || duplicateError ? 400 : 200)
   }
+  // Replies and notifications link to /post/<id>. A long post answers from its own page.
+  app.get([postRoute, `${postRoute}/reply/:replyId`, `${postRoute}/replies`], async (req, res, next) => {
+    const id = req.params.id
+    if (!uuidPattern.test(id)) return next()
+    const { rowCount } = await db.query("SELECT 1 FROM iveki.blog_posts WHERE content_id = $1", [id.toLowerCase()])
+    if (!rowCount) return next()
+    const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''
+    return res.redirect(302, req.path.replace(/^\/post\//, '/blog/') + query)
+  })
   app.get(postRoute, (req, res) => showDiscussion(req, res))
+  // A published post is read at its readable address. The id address only redirects there.
+  app.get(blogRoute, async (req, res) => {
+    if (!req.blogAddress) {
+      const { item } = await discussionAt(req)
+      if (!item.draft && item.path !== req.path) return res.redirect(301, item.path + req.url.slice(req.path.length))
+    }
+    return showDiscussion(req, res)
+  })
   app.get([topicRoute, topicRoute + '/reply/:replyId'], async (req, res) => {
     const { id, replyId } = req.params
     if (uuidPattern.test(id)) {
@@ -1067,9 +1182,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return showDiscussion(req, res, { root, duplicateError: { kind: 'dispute', message: error.message, values: req.body } })
     }
   })
-  app.get([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
-  app.get(`${postRoute}/reply/:replyId`, (req, res) => showDiscussion(req, res))
-  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`, `${articleRoute}/replies/read`], member, async (req, res) => {
+  app.get([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`, `${blogRoute}/replies`], (req, res) => showDiscussion(req, res, { fragment: true }))
+  app.get([`${postRoute}/reply/:replyId`, `${blogRoute}/reply/:replyId`], (req, res) => showDiscussion(req, res))
+  app.post([`${postRoute}/replies/read`, `${topicRoute}/replies/read`, `${articleRoute}/replies/read`, `${blogRoute}/replies/read`], member, async (req, res) => {
     const { item } = await discussionAt(req)
     await markRepliesRead(db, item.id, res.locals.actor.id, req.body?.reply)
     return res.sendStatus(204)
@@ -1106,7 +1221,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (req.body.source === 'profile') return res.redirect(303, profilePath(res.locals.actor.username ?? res.locals.actor.id))
     return res.redirect(303, postPath(req.params.id.toLowerCase()))
   })
-  app.post([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`], member, async (req, res) => {
+  app.post([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`, `${blogRoute}/replies`], member, async (req, res) => {
     const root = await discussionAt(req)
     const input = req.body ?? {}
     const order = replyOrder(input.order)
@@ -1157,7 +1272,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const trivia = await db.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [item.id])
       if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
     }
-    if (kind !== 'topic' && operation === 'edit') await loadPostMedia(db, [item])
+    if (kind !== 'topic' && kind !== 'rabbit' && operation === 'edit') await loadPostMedia(db, [item])
     await prepareDiscussionPortal(res, root.item)
     const forum = root.kind === 'topic' || Boolean(item.parent_article_id)
     res.locals.forumEditor = (forum || kind === 'reply') && operation === 'edit'
@@ -1170,12 +1285,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   for (const operation of ['edit', 'delete']) {
     const paths = [
       ...[postRoute, topicRoute].flatMap(route => [`${route}/${operation}`, `${route}/reply/:replyId/${operation}`]),
+      `${rabbitRoute}/${operation}`,
       `${articleRoute}/reply/:replyId/${operation}`,
+      `${blogRoute}/reply/:replyId/${operation}`,
     ]
     app.get(paths, member, (req, res) => showContentAction(req, res, operation))
     app.post(paths, member, async (req, res) => {
       const { id, replyId } = req.params
-      const root = (req.params.category || req.path.startsWith('/article/')) ? await discussionAt(req) : null
+      const root = (req.params.category || req.path.startsWith('/article/') || req.path.startsWith('/rabbit-holes/') || req.path.startsWith('/blog/')) ? await discussionAt(req) : null
       const path = root?.kind === 'article' ? wikiArticlePath(root.item) : (root?.path ?? postPath(id))
       const json = req.get('accept') === 'application/json'
       const article = !json && !root && !replyId && operation === 'delete' && (await getPost(db, id))?.wiki_article
@@ -1188,7 +1305,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       }
       if (json) return res.sendStatus(204)
       const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${replyId.toLowerCase()}` : '#replies'}`
-        : operation === 'edit' ? path : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
+        : operation === 'edit' ? path : root?.kind === 'rabbit' ? (root.fact.parent_id ? rabbitPath(root.fact.parent_id) : rabbitDirectoryPath) : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
           : article ? wikiDiscussionPath(article) : '/'
       return res.redirect(303, destination)
     })
@@ -1398,9 +1515,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         (item.kind === 'topic' && item.parent_article_id) || (!item.kind && !item.portal_id))
       const replyEvents = items.items.filter(item => item.kind === 'reply')
       const articles = items.items.filter(item => item.kind === 'article')
+      const rabbits = items.items.filter(item => item.kind === 'rabbit')
       res.locals.forumStyles = topics.length > 0 || replyEvents.length > 0 || posts.some(item => item.parent_article_id)
       await Promise.all([
-        preparePostList(res, posts, { topics, replyEvents, articles }),
+        preparePostList(res, posts, { topics, replyEvents, articles, rabbits }),
         preparePortalActions(res, [...items.items, ...sidebarPortalRefs]),
       ])
     } else if (sidebarPortalRefs.length) {
@@ -1412,6 +1530,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       : null
     res.locals.triviaStyles = true
     res.locals.triviaPortalColors = true
+    if (canPost && actor) res.locals.forumEditor = true
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
       canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}
@@ -1750,6 +1869,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   registerGrowthRoutes(app, { db, member, siteAdmin, origin })
   registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })
   registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions })
+  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)

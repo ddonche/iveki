@@ -1,17 +1,37 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { discussionLinkPreview, forumDocumentText } from './forum-document.js'
-import { forumWriting } from './forum-writing.js'
+import { forumTags, forumWriting } from './forum-writing.js'
+import { contentLanguages } from './i18n.js'
 import { externalUrl, uuidPattern } from './links.js'
 import { authorizeWrite, recordReputation } from './policy.js'
 import { customPortalAccent, portalAccents, slugFromName } from './portals.js'
 import { loadPostMedia, readPostMedia, savePostMedia } from './post-media.js'
 import { privilegeTiers, trainingPassRatio } from './privileges.js'
 import { replyActivity } from './replies.js'
+import { queueTringLinks } from './tring.js'
 
 export const officialPrivilegeCourseSlug = 'iveki-privileges'
 export const courseAccents = Object.keys(portalAccents)
 export const courseStepKinds = ['reading', 'video', 'audio', 'quiz']
+export const courseLevels = ['all', 'beginner', 'intermediate', 'advanced']
+
+function normalizeCourseLevel(raw, fallback = 'all') {
+  const value = inputText(raw).toLowerCase()
+  return courseLevels.includes(value) ? value : fallback
+}
+
+function normalizeCourseLanguage(raw, fallback = 'en') {
+  const value = inputText(raw).toLowerCase()
+  return contentLanguages.some(item => item.code === value) ? value : fallback
+}
+
+// One entry per line, trimmed, de-duplicated and capped.
+function courseList(raw, { max, label, field }) {
+  const items = [...new Set(String(raw ?? '').split(/\r?\n/).map(line => inputText(line).slice(0, 140)).filter(Boolean))]
+  if (items.length > max) throw fail(400, `Use up to ${max} ${label}.`, field)
+  return items
+}
 
 export function normalizeStepKind(raw) {
   const val = inputText(raw).toLowerCase()
@@ -923,8 +943,16 @@ const courseSelect = `
   SELECT c.id, c.owner_id, c.portal_id, c.slug, c.title, c.subtitle, c.description,
          c.cover_image_id, c.accent, c.status, c.visibility, c.course_kind, c.is_official,
          c.price_cents, c.created_at, c.updated_at, c.published_at,
-         p.display_name AS owner_name, u.username AS owner_username,
+         c.tags, c.level, c.language, c.learn_items, c.requirements,
+         c.list_price_cents, c.sale_ends_at, c.instructor_title, c.certificate, c.guarantee_days, c.includes,
+         c.rich_description, c.rich_learn, c.rich_requirements,
+         pt.name AS portal_name, pt.slug AS portal_slug, pt.image_id AS portal_image_id,
+         pt.accent AS portal_accent, pt.official_category_slug AS portal_official_category_slug,
+         p.display_name AS owner_name, u.username AS owner_username, p.bio AS owner_bio,
          p.default_avatar AS owner_default_avatar, m.object_id AS owner_avatar_id,
+         (SELECT count(*)::int FROM iveki.courses oc WHERE oc.owner_id = c.owner_id AND oc.status = 'published') AS owner_course_count,
+         (SELECT count(*)::int FROM iveki.course_enrollments oe JOIN iveki.courses oc ON oc.id = oe.course_id
+           WHERE oc.owner_id = c.owner_id AND oc.status = 'published') AS owner_student_count,
          (SELECT count(*)::int FROM iveki.course_modules cm WHERE cm.course_id = c.id) AS module_count,
          (SELECT count(*)::int FROM iveki.course_lessons cl WHERE cl.course_id = c.id) AS lesson_count,
          (SELECT count(*)::int FROM iveki.course_lessons cl WHERE cl.course_id = c.id AND cl.step_kind = 'reading') AS reading_count,
@@ -943,12 +971,13 @@ const courseSelect = `
            WHERE cl.course_id = c.id AND lp.account_id = $1::uuid
          ) ELSE 0 END AS completed_lessons
   FROM iveki.courses c
+  LEFT JOIN iveki.portals pt ON pt.id = c.portal_id
   LEFT JOIN iveki.profiles p ON p.account_id = c.owner_id
   LEFT JOIN iveki.usernames u ON u.account_id = c.owner_id AND u.is_current
   LEFT JOIN iveki.profile_media m ON m.account_id = c.owner_id AND m.slot = 'avatar'
 `
 
-export async function listCourses(db, actor = null, { view = 'all', q = '', limit = 60 } = {}) {
+export async function listCourses(db, actor = null, { view = 'all', q = '', tag = '', limit = 60 } = {}) {
   await ensureOfficialPrivilegeCourse(db)
   const actorId = actor?.id ?? null
   const params = [actorId]
@@ -971,6 +1000,12 @@ export async function listCourses(db, actor = null, { view = 'all', q = '', limi
     params.push(`%${query}%`)
     const idx = params.length
     where.push(`(c.title ILIKE $${idx} OR c.subtitle ILIKE $${idx} OR c.description ILIKE $${idx})`)
+  }
+
+  const tagFilter = inputText(tag).toLowerCase()
+  if (tagFilter) {
+    params.push(tagFilter)
+    where.push(`$${params.length} = ANY(c.tags)`)
   }
 
   params.push(limit)
@@ -1126,8 +1161,10 @@ export async function loadCourseWorkspace(db, actor, slug) {
   const structuredModules = modules.map(mod => {
     const modLessons = (lessonsByModule.get(mod.id) ?? []).map(l => ({ ...l, stepNumber: ++stepCounter }))
     flatLessons.push(...modLessons)
-    return { ...mod, lessons: modLessons }
+    const totalSeconds = modLessons.reduce((sum, l) => sum + (l.mediaAnalysis?.totalSeconds ?? 0), 0)
+    return { ...mod, lessons: modLessons, totalSeconds }
   })
+  const totalSeconds = structuredModules.reduce((sum, mod) => sum + mod.totalSeconds, 0)
 
   const totalLessons = flatLessons.length
   const completedCount = flatLessons.filter(l => l.completed).length
@@ -1168,6 +1205,7 @@ export async function loadCourseWorkspace(db, actor, slug) {
     nextLesson,
     mix,
     reviews,
+    totalSeconds,
   }
 }
 
@@ -1240,22 +1278,17 @@ export function createCourse(db, actor, input = {}) {
     await authorizeWrite(client, actor, 'post.create')
     const title = inputText(input.title).slice(0, 140)
     if (title.length < 2) throw fail(400, 'Enter a course title (at least 2 characters).', 'title')
-    const subtitle = inputText(input.subtitle).slice(0, 240)
-    const description = inputText(input.description).slice(0, 2000)
-    const accent = normalizeAccent(input.accent, input.customAccent)
-    const visibility = inputText(input.visibility) === 'unlisted' ? 'unlisted' : 'public'
-    const coverImageId = await resolveCoverImageId(client, actor.id, input.coverImageId, null)
 
     const preferred = normalizeCourseSlug(title)
     let slug = preferred
     let course = null
     for (let copy = 2; ; copy++) {
       const res = await client.query(
-        `INSERT INTO iveki.courses (owner_id, slug, title, subtitle, description, cover_image_id, accent, status, visibility)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8)
+        `INSERT INTO iveki.courses (owner_id, slug, title, status)
+         VALUES ($1, $2, $3, 'draft')
          ON CONFLICT (slug) DO NOTHING
          RETURNING *`,
-        [actor.id, slug, title, subtitle, description, coverImageId, accent, visibility],
+        [actor.id, slug, title],
       )
       if (res.rowCount) {
         course = res.rows[0]
@@ -1270,7 +1303,9 @@ export function createCourse(db, actor, input = {}) {
        VALUES ($1, 'Module 1: Getting Started', '', 0)`,
       [course.id],
     )
-    return course
+    // Every setting goes through the same path as editing, so create and edit cannot differ.
+    const { status: _status, ...settings } = input
+    return updateCourseWith(client, actor, course.id, settings)
   })
 }
 
@@ -1286,14 +1321,54 @@ async function lockOwnedCourse(client, actor, courseId) {
   return course
 }
 
+function priceToCents(raw, field, label) {
+  const text = inputText(raw).replace(/[$,\s]/g, '')
+  if (!text) return null
+  if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(text)) throw fail(400, `Enter ${label} as a dollar amount, like 49 or 49.99.`, field)
+  return Math.round(Number(text) * 100)
+}
+
+export function coursePricing(course, now = new Date()) {
+  const current = Number(course.price_cents ?? 0)
+  const list = course.list_price_cents === null || course.list_price_cents === undefined ? null : Number(course.list_price_cents)
+  const endsAt = course.sale_ends_at ? new Date(course.sale_ends_at) : null
+  const saleOver = endsAt && endsAt <= now
+  const onSale = list !== null && list > current && !saleOver
+  const price = list !== null && saleOver ? list : current
+  const msLeft = onSale && endsAt ? endsAt - now : null
+  return {
+    price,
+    original: onSale ? list : null,
+    percentOff: onSale ? Math.round((1 - current / list) * 100) : 0,
+    daysLeft: msLeft === null ? null : Math.max(1, Math.ceil(msLeft / 86400000)),
+  }
+}
+
+// Course text fields written in the editor: a rich document when the editor ran, plain lines otherwise.
+async function readCourseRichField(client, actor, input, name, existingDoc) {
+  const rich = input[`${name}Rich`]
+  if (input[name] === undefined && rich === undefined) return null
+  const written = forumWriting({ body: input[name], richBody: rich }, 'course', { allowEmpty: true })
+  await verifyUploadedImages(client, actor.id, written.imageIds, existingDoc)
+  if (written.document && !written.body.trim()) written.document = null
+  return written
+}
+
 export function updateCourse(db, actor, courseId, input = {}) {
-  return transaction(db, async client => {
+  return transaction(db, client => updateCourseWith(client, actor, courseId, input))
+}
+
+async function updateCourseWith(client, actor, courseId, input) {
+  {
     await authorizeWrite(client, actor, 'post.create')
     const course = await lockOwnedCourse(client, actor, courseId)
     const title = inputText(input.title || course.title).slice(0, 140)
     if (title.length < 2) throw fail(400, 'Enter a course title (at least 2 characters).', 'title')
     const subtitle = input.subtitle !== undefined ? inputText(input.subtitle).slice(0, 240) : course.subtitle
-    const description = input.description !== undefined ? inputText(input.description).slice(0, 2000) : course.description
+    const richDescription = await readCourseRichField(client, actor, input, 'description', course.rich_description)
+    const description = richDescription ? richDescription.body.slice(0, 2000)
+      : (input.description !== undefined ? inputText(input.description).slice(0, 2000) : course.description)
+    const nextRichDescription = richDescription ? richDescription.document : course.rich_description
     const accent = input.accent !== undefined ? normalizeAccent(input.accent, input.customAccent) : course.accent
     const visibility = input.visibility !== undefined
       ? (inputText(input.visibility) === 'unlisted' ? 'unlisted' : 'public')
@@ -1303,6 +1378,50 @@ export function updateCourse(db, actor, courseId, input = {}) {
       : (input.coverImageId !== undefined
         ? await resolveCoverImageId(client, actor.id, input.coverImageId, course.cover_image_id)
         : course.cover_image_id)
+    const tags = input.tags !== undefined ? forumTags(input) : course.tags
+    const level = input.level !== undefined ? normalizeCourseLevel(input.level, course.level) : course.level
+    const language = input.language !== undefined ? normalizeCourseLanguage(input.language, course.language) : course.language
+    const richLearn = await readCourseRichField(client, actor, input, 'learnItems', course.rich_learn)
+    let learnItems = course.learn_items
+    let nextRichLearn = course.rich_learn
+    if (richLearn) {
+      nextRichLearn = richLearn.document
+      learnItems = richLearn.document ? [] : courseList(input.learnItems, { max: 12, label: 'learning points', field: 'learnItems' })
+    }
+    const richRequirements = await readCourseRichField(client, actor, input, 'requirements', course.rich_requirements)
+    let requirements = course.requirements
+    let nextRichRequirements = course.rich_requirements
+    if (richRequirements) {
+      nextRichRequirements = richRequirements.document
+      requirements = richRequirements.document ? [] : courseList(input.requirements, { max: 8, label: 'requirements', field: 'requirements' })
+    }
+
+    const priceCents = input.price !== undefined ? (priceToCents(input.price, 'price', 'the price') ?? 0) : course.price_cents
+    let listPriceCents = input.listPrice !== undefined ? priceToCents(input.listPrice, 'listPrice', 'the original price') : course.list_price_cents
+    if (listPriceCents !== null && listPriceCents !== undefined && listPriceCents <= priceCents) listPriceCents = null
+    let saleEndsAt = course.sale_ends_at
+    if (input.saleEndsAt !== undefined) {
+      const raw = inputText(input.saleEndsAt)
+      if (!raw) saleEndsAt = null
+      else {
+        const parsed = new Date(`${raw}T23:59:59Z`)
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(parsed.getTime())) throw fail(400, 'Enter the sale end date as YYYY-MM-DD.', 'saleEndsAt')
+        saleEndsAt = parsed
+      }
+    }
+    if (listPriceCents === null || listPriceCents === undefined) saleEndsAt = null
+    const instructorTitle = input.instructorTitle !== undefined ? inputText(input.instructorTitle).slice(0, 120) : course.instructor_title
+    const certificate = input.certificateField !== undefined ? input.certificate === '1' : course.certificate
+    let guaranteeDays = course.guarantee_days
+    if (input.guaranteeDays !== undefined) {
+      const raw = inputText(input.guaranteeDays)
+      guaranteeDays = raw ? Number(raw) : null
+      if (guaranteeDays !== null && (!Number.isInteger(guaranteeDays) || guaranteeDays < 1 || guaranteeDays > 365)) {
+        throw fail(400, 'Enter the guarantee as a number of days between 1 and 365.', 'guaranteeDays')
+      }
+    }
+    const includes = input.includes !== undefined
+      ? courseList(input.includes, { max: 6, label: 'included items', field: 'includes' }) : course.includes
 
     let nextStatus = course.status
     if (input.status === 'published' || input.status === 'draft') {
@@ -1322,11 +1441,20 @@ export function updateCourse(db, actor, courseId, input = {}) {
       `UPDATE iveki.courses
        SET title = $2, subtitle = $3, description = $4, cover_image_id = $5,
            accent = $6, visibility = $7, status = $8,
+           tags = $9, level = $10, language = $11, learn_items = $12, requirements = $13,
+           price_cents = $14, list_price_cents = $15, sale_ends_at = $16, instructor_title = $17,
+           certificate = $18, guarantee_days = $19, includes = $20,
+           rich_description = $21::jsonb, rich_learn = $22::jsonb, rich_requirements = $23::jsonb,
            published_at = CASE WHEN $8 = 'published' AND published_at IS NULL THEN now() ELSE published_at END,
            updated_at = now()
        WHERE id = $1
        RETURNING *`,
-      [course.id, title, subtitle, description, coverImageId, accent, visibility, nextStatus],
+      [course.id, title, subtitle, description, coverImageId, accent, visibility, nextStatus,
+        tags, level, language, learnItems, requirements,
+        priceCents, listPriceCents ?? null, saleEndsAt, instructorTitle, certificate, guaranteeDays, includes,
+        nextRichDescription ? JSON.stringify(nextRichDescription) : null,
+        nextRichLearn ? JSON.stringify(nextRichLearn) : null,
+        nextRichRequirements ? JSON.stringify(nextRichRequirements) : null],
     )
     if (nextStatus !== course.status) {
       await client.query(
@@ -1337,7 +1465,7 @@ export function updateCourse(db, actor, courseId, input = {}) {
       )
     }
     return updated
-  })
+  }
 }
 
 export function deleteCourse(db, actor, courseId) {
@@ -1509,6 +1637,15 @@ export function createCourseLesson(db, actor, courseId, input = {}) {
       await savePostMedia(client, actor.id, contentId, media)
     }
     await client.query('UPDATE iveki.courses SET updated_at = now() WHERE id = $1', [course.id])
+    if (course.status === 'published') {
+      queueTringLinks(client, {
+        body,
+        document: written.document,
+        extraUrls: [videoUrl, audioUrl].filter(Boolean),
+        contentKind: 'course_lesson',
+        externalRef: `iveki:lesson:${lesson.id}`,
+      })
+    }
     return { course, lesson }
   })
 }
@@ -1545,6 +1682,7 @@ export function updateCourseLesson(db, actor, courseId, lessonId, input = {}) {
       richDocObj = written.document
       richBody = written.document ? JSON.stringify(written.document) : null
     }
+    const isPreview = input.isPreviewField !== undefined ? input.isPreview === '1' : existing.is_preview
     const videoUrl = input.videoUrl !== undefined ? inputText(input.videoUrl).slice(0, 500) : existing.video_url
     if (videoUrl && !externalUrl(videoUrl)) throw fail(400, 'Enter a valid video URL (https://…).', 'videoUrl')
     const audioUrl = input.audioUrl !== undefined ? inputText(input.audioUrl).slice(0, 500) : existing.audio_url
@@ -1589,11 +1727,20 @@ export function updateCourseLesson(db, actor, courseId, lessonId, input = {}) {
     const { rows: [updated] } = await client.query(
       `UPDATE iveki.course_lessons
        SET title = $2, summary = $3, body = $4, rich_body = $5::jsonb,
-           step_kind = $6, video_url = $7, audio_url = $8, updated_at = now()
+           step_kind = $6, video_url = $7, audio_url = $8, is_preview = $9, updated_at = now()
        WHERE id = $1 RETURNING *`,
-      [existing.id, title, summary, body, richBody, stepKind, videoUrl, audioUrl],
+      [existing.id, title, summary, body, richBody, stepKind, videoUrl, audioUrl, isPreview],
     )
     await client.query('UPDATE iveki.courses SET updated_at = now() WHERE id = $1', [course.id])
+    if (course.status === 'published') {
+      queueTringLinks(client, {
+        body,
+        document: richDocObj,
+        extraUrls: [videoUrl, audioUrl].filter(Boolean),
+        contentKind: 'course_lesson',
+        externalRef: `iveki:lesson:${updated.id}`,
+      })
+    }
     return { course, lesson: updated }
   })
 }

@@ -1,4 +1,4 @@
-const ownerActions = new Set(['profile.update', 'account.update', 'portal.update', 'post.edit', 'post.delete', 'reply.edit', 'reply.delete', 'topic.edit', 'topic.delete', 'article.edit'])
+const ownerActions = new Set(['profile.update', 'account.update', 'portal.update', 'post.edit', 'post.delete', 'blog.edit', 'blog.delete', 'reply.edit', 'reply.delete', 'topic.edit', 'topic.delete', 'article.edit', 'rabbit.edit', 'rabbit.delete'])
 const publishedFields = Object.entries({ publication: 'published', visibility: 'public', moderation: 'visible' })
 
 const published = alias =>

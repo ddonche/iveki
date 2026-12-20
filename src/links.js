@@ -2,7 +2,7 @@ export const usernamePattern = /^[a-z0-9][a-z0-9_-]{2,29}$/
 export const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 export const portalSlugPattern = /^(?=.{1,60}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const wikiArticleSlugPattern = /^(?=.{1,80}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
-export const reservedWikiArticleSlugs = new Set(['articles', 'categories', 'category', 'contribute', 'local', 'new', 'patterns', 'seed', 'stubs', 'subject', 'subjects', 'wanted'])
+export const reservedWikiArticleSlugs = new Set(['articles', 'categories', 'category', 'contribute', 'local', 'new', 'patterns', 'seed', 'stubs', 'subject', 'tag', 'subjects', 'wanted'])
 
 export const slugifyWikiTitle = value => value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
   .replaceAll('&', ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80).replace(/-$/, '')
@@ -76,6 +76,7 @@ export function discoverPath(filter) {
   if (filter === 'questions') return '/?type=question'
   if (filter === 'unanswered') return '/?type=question&filter=unanswered'
   if (filter === 'wiki') return '/?type=wiki'
+  if (filter === 'rabbit') return '/?type=rabbit'
   return filter === 'needs-reply' ? '/?filter=needs-reply' : '/'
 }
 export const forumTopicPath = (portal, category, id) => `${forumCategoryPath(portal, category)}/topic/${id}`
@@ -83,9 +84,12 @@ export const discussionReplyPath = (path, replyId) => `${path}/reply/${replyId}`
 export const focusedReplyPath = (path, id, order = 'oldest') =>
   `${path}?reply=${id}${order === 'oldest' ? '' : `&order=${order}`}#reply-${id}`
 export const replyPath = (postId, replyId) => discussionReplyPath(postPath(postId), replyId)
+export const rabbitPath = id => `/rabbit-holes/${id}`
+export const blogPath = id => `/blog/${id}`
 export const discussionPath = item => item.portal_slug
   ? forumTopicPath(item.portal_slug, item.category_slug, item.discussion_id ?? item.id)
-  : postPath(item.discussion_id ?? item.id)
+  : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item.id)
+    : postPath(item.discussion_id ?? item.id)
 
 export function externalUrl(value) {
   if (typeof value !== 'string' || value.length > 2048 || !/^https?:\/\//i.test(value)) return null

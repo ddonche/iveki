@@ -28,15 +28,16 @@ export async function changeInteraction(db, actor, id, type, active) {
   const table = tables[type]
   return transaction(db, async client => {
     await authorizeWrite(client, actor, `${type}.${active ? 'create' : 'remove'}`)
-    const { rows: [content] } = await client.query(`SELECT c.id, c.kind, r.discussion_id, portal.slug AS portal_slug, cat.slug AS category_slug
+    const { rows: [content] } = await client.query(`SELECT c.id, c.kind, rk.kind AS root_kind, r.discussion_id, portal.slug AS portal_slug, cat.slug AS category_slug
       FROM iveki.content c LEFT JOIN iveki.replies r ON r.content_id = c.id
+      LEFT JOIN iveki.content rk ON rk.id = COALESCE(r.discussion_id, c.id)
       LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, c.id)
       LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
       LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
-      WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article') AND ${publicContent('c')}`, [id])
+      WHERE c.id = $1 AND c.kind IN ('post', 'reply', 'topic', 'article', 'blog') AND ${publicContent('c')}`, [id])
     if (!content) throw fail(404, 'Content unavailable.')
     const root = await client.query(`SELECT c.id FROM iveki.content c
-      WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article') AND ${publicContent('c')} FOR SHARE`, [content.discussion_id ?? content.id])
+      WHERE c.id = $1 AND c.kind IN ('post', 'topic', 'article', 'blog') AND ${publicContent('c')} FOR SHARE`, [content.discussion_id ?? content.id])
     if (!root.rowCount) throw fail(404, 'Content unavailable.')
     if (content.kind === 'reply') await lockReplyParent(client, content.discussion_id, content.id)
 
