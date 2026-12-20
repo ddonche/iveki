@@ -284,7 +284,6 @@ Goal: move an existing wiki into a portal's wiki without losing its history. The
 - **Worklist.** Every affected page goes on a wanted-pages-style list. A moderator, or anyone with the right permission, works through it and replaces each hidden block, then marks the page done. Reuse the existing wanted and stub list.
 - **Order of work.** 1. Tags with parents. 2. MediaWiki import (the owner's Everwind wiki first, then a Fandom export). 3. A Sheriff importer onto the same pipeline, converting Sheriff categories to tags.
 
-### Open: categories are load-bearing today
+### Open: what is bound to categories today
 
-Wiki categories are not only a taxonomy. Infobox patterns, portal sidebar menus, Wiki Contributions and the primary category of an article are all bound to categories (`wiki_categories` is queried in about a dozen modules). Turning categories into tags therefore has two stages: first add tags with parents beside categories and import into them, then decide what patterns, menus and contributions bind to before retiring categories. The first stage breaks nothing.
-
+Patterns (infobox field sets) are not bound to categories. An article attaches up to 12 patterns on its own (`articlePatternLimit` in `src/wiki-patterns.js`), and `wiki_patterns` has no category column. The wiki seed form only groups a category name, its starter article titles and the patterns to attach to those starter articles. Categories themselves are used by sidebar menus, Wiki Contributions filters, article addresses and the article's primary category (`wiki_categories` is queried in about a dozen modules). Replacing categories with tags means moving those uses over one module at a time, and does not touch patterns.
