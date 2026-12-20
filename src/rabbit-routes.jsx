@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
-import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
+import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitParent, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
 import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
@@ -59,6 +59,13 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
   app.get('/rabbit-holes/:id/sibling', async (req, res) => {
     const step = req.query.step === '-1' ? -1 : 1
     const id = await rabbitSibling(db, req.params.id, step)
+    if (!id) throw fail(404, 'Fact not found.')
+    return renderRabbitFact(res, id)
+  })
+
+  // The fact before this one, as a finished fact card that opens above it.
+  app.get('/rabbit-holes/:id/prev', async (req, res) => {
+    const id = await rabbitParent(db, req.params.id)
     if (!id) throw fail(404, 'Fact not found.')
     return renderRabbitFact(res, id)
   })

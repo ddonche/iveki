@@ -1784,5 +1784,6 @@
   "wiki.tagParents": "上位タグ",
   "wiki.tagChildren": "下位タグ",
   "wiki.articlesWithTag": "このタグの記事",
-  "wiki.noArticlesWithTag": "このタグの公開記事はまだありません。"
+  "wiki.noArticlesWithTag": "このタグの公開記事はまだありません。",
+  "rabbit.showEarlier": "ひとつ前の事実を表示"
 }

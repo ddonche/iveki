@@ -1784,5 +1784,6 @@
   "wiki.tagParents": "Part of",
   "wiki.tagChildren": "Narrower tags",
   "wiki.articlesWithTag": "Articles with this tag",
-  "wiki.noArticlesWithTag": "No published articles have this tag yet."
+  "wiki.noArticlesWithTag": "No published articles have this tag yet.",
+  "rabbit.showEarlier": "Show the fact before this one"
 }

@@ -1784,5 +1784,6 @@
   "wiki.tagParents": "Gehört zu",
   "wiki.tagChildren": "Engere Tags",
   "wiki.articlesWithTag": "Artikel mit diesem Tag",
-  "wiki.noArticlesWithTag": "Noch keine veröffentlichten Artikel mit diesem Tag."
+  "wiki.noArticlesWithTag": "Noch keine veröffentlichten Artikel mit diesem Tag.",
+  "rabbit.showEarlier": "Vorherige Tatsache anzeigen"
 }

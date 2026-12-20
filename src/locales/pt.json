@@ -1784,5 +1784,6 @@
   "wiki.tagParents": "Faz parte de",
   "wiki.tagChildren": "Etiquetas mais específicas",
   "wiki.articlesWithTag": "Artigos com esta etiqueta",
-  "wiki.noArticlesWithTag": "Ainda não há artigos publicados com esta etiqueta."
+  "wiki.noArticlesWithTag": "Ainda não há artigos publicados com esta etiqueta.",
+  "rabbit.showEarlier": "Mostrar o facto anterior"
 }

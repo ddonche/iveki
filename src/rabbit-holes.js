@@ -223,6 +223,16 @@ export async function rabbitSibling(db, id, step) {
   return at < 0 ? null : rows[at + step]?.id ?? null
 }
 
+// The fact this one follows, or null at the start of the hole.
+export async function rabbitParent(db, id) {
+  if (!uuidPattern.test(String(id ?? ''))) return null
+  const { rows: [row] } = await db.query(`SELECT p.content_id AS id FROM iveki.rabbit_facts f
+    JOIN iveki.rabbit_facts p ON p.content_id = f.parent_id
+    JOIN iveki.content c ON c.id = p.content_id AND ${publicContent('c')}
+    WHERE f.content_id = $1`, [id])
+  return row?.id ?? null
+}
+
 export async function rabbitFact(db, actor, id) {
   if (!uuidPattern.test(String(id ?? ''))) return null
   const { rows: [fact] } = await db.query(`${factSelect} AND f.content_id = $1`, [id])

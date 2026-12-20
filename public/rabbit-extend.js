@@ -1,25 +1,60 @@
-// Rabbit Holes: click a fact card to read the facts after it, inside the card. "Take it further" adds the next fact.
-// The panel that holds a card's follow-up facts sits right after the card.
-const panelOf = card => card.nextElementSibling?.matches('.rabbit-next-panel') ? card.nextElementSibling : null
+// Rabbit Holes: a chain of fact cards in one flat list. Click a card to open the facts after it below it; the
+// arrow on a card opens the fact before it above it. Cards never sit inside one another.
+// The panel next to a card only holds that card's addresses; what it loads is placed beside the card's post.
+const holder = card => card.nextElementSibling?.matches('.rabbit-next-panel') ? card.nextElementSibling : null
+const panelOf = card => {
+  const post = card.closest('.post-with-replies')
+  const next = post?.nextElementSibling
+  return next?.matches('.rabbit-next-panel[data-rabbit-opened]') ? next : null
+}
+
+async function fetchHtml(url) {
+  const response = await fetch(url, { headers: { Accept: 'text/html' }, redirect: 'error' })
+  if (!response.ok) throw new Error(response.statusText)
+  return (await response.text()).trim()
+}
 
 async function load(panel) {
-  const response = await fetch(panel.dataset.rabbitNextUrl, { headers: { Accept: 'text/html' }, redirect: 'error' })
-  if (!response.ok) throw new Error(response.statusText)
-  panel.innerHTML = await response.text()
+  panel.innerHTML = await fetchHtml(panel.dataset.rabbitNextUrl)
   panel.dataset.loaded = ''
 }
 
 async function open(card) {
-  const panel = panelOf(card)
-  if (!('loaded' in panel.dataset)) await load(panel)
+  let panel = panelOf(card)
+  if (!panel) {
+    panel = document.createElement('div')
+    panel.className = 'rabbit-next-panel'
+    panel.dataset.rabbitOpened = ''
+    panel.dataset.rabbitNextUrl = holder(card).dataset.rabbitNextUrl
+    card.closest('.post-with-replies').after(panel)
+    try { await load(panel) } catch (error) { panel.remove(); throw error }
+  }
   panel.hidden = false
   card.dataset.open = ''
   return panel
 }
 
 function close(card) {
-  panelOf(card).hidden = true
+  const panel = panelOf(card)
+  if (panel) panel.hidden = true
   delete card.dataset.open
+}
+
+// Open the fact before this one above it.
+async function earlier(button) {
+  const card = button.closest('[data-rabbit-card]')
+  const post = card.closest('.post-with-replies')
+  button.disabled = true
+  try {
+    const template = document.createElement('template')
+    template.innerHTML = await fetchHtml(holder(card).dataset.rabbitPrevUrl)
+    const previous = template.content.firstElementChild
+    previous.dataset.slideFrom = 'left'
+    post.before(previous)
+    button.hidden = true
+  } catch {
+    button.disabled = false
+  }
 }
 
 function showForm(root) {
@@ -34,7 +69,7 @@ function showForm(root) {
 async function sibling(button) {
   const card = button.closest('[data-rabbit-card]')
   const post = button.closest('.post-with-replies')
-  const url = card.nextElementSibling.dataset.rabbitSiblingUrl
+  const url = holder(card).dataset.rabbitSiblingUrl
   button.disabled = true
   try {
     const response = await fetch(`${url}?step=${button.dataset.rabbitSibling}`, { headers: { Accept: 'text/html' }, redirect: 'error' })
@@ -43,6 +78,7 @@ async function sibling(button) {
     template.innerHTML = (await response.text()).trim()
     const next = template.content.firstElementChild
     next.dataset.slideFrom = button.dataset.rabbitSibling === '1' ? 'right' : 'left'
+    panelOf(card)?.remove()
     post.replaceWith(next)
   } catch {
     button.disabled = false
@@ -58,7 +94,11 @@ document.addEventListener('click', async event => {
   const take = event.target.closest('[data-rabbit-take]')
   const cancel = event.target.closest('[data-rabbit-extend-cancel]')
   const side = event.target.closest('[data-rabbit-sibling]')
-  if (side) {
+  const up = event.target.closest('[data-rabbit-earlier]')
+  if (up) {
+    event.preventDefault()
+    if (!up.disabled) earlier(up)
+  } else if (side) {
     event.preventDefault()
     if (!side.disabled) sibling(side)
   } else if (jump) {
@@ -114,4 +154,4 @@ document.addEventListener('submit', async event => {
 
 // On a fact's own page the facts after it are already open.
 const focus = document.querySelector('[data-rabbit-focus] [data-rabbit-card]')
-if (focus && panelOf(focus)) open(focus).catch(() => {})
+if (focus && holder(focus)) open(focus).catch(() => {})
