@@ -1777,5 +1777,12 @@
   "composer.publishAs": "Publicar como (opcional)",
   "composer.asBlog": "Blog",
   "composer.asPodcast": "Podcast",
-  "composer.podcastSoon": "Em breve"
+  "composer.podcastSoon": "Em breve",
+  "wiki.tags": "Etiquetas",
+  "wiki.editTags": "Editar etiquetas",
+  "wiki.saveTags": "Guardar etiquetas",
+  "wiki.tagParents": "Faz parte de",
+  "wiki.tagChildren": "Etiquetas mais específicas",
+  "wiki.articlesWithTag": "Artigos com esta etiqueta",
+  "wiki.noArticlesWithTag": "Ainda não há artigos publicados com esta etiqueta."
 }

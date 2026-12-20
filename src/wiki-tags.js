@@ -40,9 +40,74 @@ export async function articlesWithTag(db, tagId, { limit = 200 } = {}) {
 }
 
 export async function articleTags(db, contentId) {
-  const { rows } = await db.query(`SELECT t.id, t.slug, t.name FROM iveki.wiki_article_tags at
-    JOIN iveki.wiki_tags t ON t.id = at.tag_id WHERE at.content_id = $1 ORDER BY t.name`, [contentId])
+  const { rows } = await db.query(`SELECT t.id, t.slug, t.name, p.slug AS portal_slug FROM iveki.wiki_article_tags at
+    JOIN iveki.wiki_tags t ON t.id = at.tag_id LEFT JOIN iveki.portals p ON p.id = t.portal_id
+    WHERE at.content_id = $1 ORDER BY t.name`, [contentId])
   return rows
+}
+
+export async function findWikiTag(db, slug, portal = null) {
+  const { rows: [tag] } = await db.query('SELECT id, slug, name, description, portal_id FROM iveki.wiki_tags WHERE scope_id = $1 AND slug = $2',
+    [portal?.id ?? siteScope, String(slug).toLowerCase()])
+  return tag ?? null
+}
+
+export async function tagParents(db, tagId) {
+  const { rows } = await db.query(`SELECT t.id, t.slug, t.name, t.portal_id FROM iveki.wiki_tag_parents p
+    JOIN iveki.wiki_tags t ON t.id = p.parent_id WHERE p.tag_id = $1 ORDER BY t.name`, [tagId])
+  return rows
+}
+
+export async function tagChildren(db, tagId) {
+  const { rows } = await db.query(`SELECT t.id, t.slug, t.name, t.portal_id FROM iveki.wiki_tag_parents p
+    JOIN iveki.wiki_tags t ON t.id = p.tag_id WHERE p.parent_id = $1 ORDER BY t.name`, [tagId])
+  return rows
+}
+
+// Same row shape as listCategoryArticlesIndex, for the shared alphabetical index.
+export async function listTagArticlesIndex(db, { portal = null, tag, limit = 2000 }) {
+  if (!tag?.id) return []
+  const { rows } = await db.query(`WITH RECURSIVE below AS (
+      SELECT $2::uuid AS id
+      UNION SELECT p.tag_id FROM iveki.wiki_tag_parents p JOIN below b ON p.parent_id = b.id
+    )
+    SELECT * FROM (SELECT DISTINCT a.content_id AS id, a.slug, a.address_scope, a.article_status,
+      placement.pinned_revision, ($1::uuid IS NOT NULL AND a.origin_portal_id IS DISTINCT FROM $1::uuid) AS is_shared,
+      r.title, origin.slug AS portal_slug, COALESCE(origin.wiki_enabled, false) AS portal_wiki_enabled,
+      NULL::text AS local_category_name, NULL::text AS local_category_slug, NULL::text AS category_name, NULL::text AS category_slug
+    FROM iveki.wiki_article_tags at
+    JOIN below b ON b.id = at.tag_id
+    JOIN iveki.wiki_articles a ON a.content_id = at.content_id
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
+    LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = a.content_id
+      AND ($1::uuid IS NOT NULL OR origin.wiki_enabled)
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(placement.pinned_revision, a.current_revision)
+    WHERE a.article_status <> 'wanted' AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
+    ) found ORDER BY lower(title), id LIMIT $3`, [portal?.id ?? null, tag.id, limit])
+  return rows
+}
+
+// Replaces an article's tags with the named ones, creating any that do not exist yet in the site-wide scope.
+export function setArticleTags(db, actor, contentId, names) {
+  return transaction(db, async client => {
+    await authorizeArticleEdit(client, actor, contentId)
+    const wanted = [...new Map(names.map(name => [name.toLowerCase(), name])).values()]
+    if (wanted.length > 6) throw fail(400, 'Use up to six tags.', 'tags')
+    const ids = []
+    for (const name of wanted) {
+      const { rows: [existing] } = await client.query('SELECT id FROM iveki.wiki_tags WHERE scope_id = $1 AND lower(name) = lower($2)', [siteScope, name])
+      if (existing) { ids.push(existing.id); continue }
+      if (name.length > 80) throw fail(400, 'Enter a tag name of up to 80 characters.', 'tags')
+      const base = slugifyWikiTitle(name).slice(0, 70) || 'tag'
+      let slug = base
+      for (let n = 2; (await client.query('SELECT 1 FROM iveki.wiki_tags WHERE scope_id = $1 AND slug = $2', [siteScope, slug])).rowCount; n += 1) slug = `${base}-${n}`
+      const { rows: [created] } = await client.query('INSERT INTO iveki.wiki_tags (portal_id, slug, name, description) VALUES (NULL, $1, $2, \'\') RETURNING id', [slug, name])
+      ids.push(created.id)
+    }
+    await client.query('DELETE FROM iveki.wiki_article_tags WHERE content_id = $1 AND tag_id <> ALL($2::uuid[]) AND tag_id IN (SELECT id FROM iveki.wiki_tags WHERE scope_id = $3)', [contentId, ids, siteScope])
+    for (const id of ids) await client.query('INSERT INTO iveki.wiki_article_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [contentId, id])
+  })
 }
 
 async function authorizeTagWrite(client, actor, portal) {

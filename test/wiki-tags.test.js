@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
 import { migrate } from '../src/migrations.js'
-import { articleTags, articlesWithTag, saveWikiTag, syncTagsFromCategories, tagAncestors, tagArticle, tagDescendants } from '../src/wiki-tags.js'
+import { articleTags, articlesWithTag, findWikiTag, listTagArticlesIndex, saveWikiTag, setArticleTags, syncTagsFromCategories, tagAncestors, tagArticle, tagDescendants } from '../src/wiki-tags.js'
 
 async function setup(t) {
   const postgres = new PGlite()
@@ -79,4 +79,26 @@ test('Wiki tags: existing categories become tags with the same parent and articl
   assert.deepEqual((await tagAncestors(db, child.id)).map(tag => tag.name), ['Sci-Fi'])
   assert.deepEqual((await articlesWithTag(db, root.id)).map(row => row.slug), ['dune'])
   assert.deepEqual((await articleTags(db, dune)).map(tag => tag.name), ['Space Opera'])
+})
+
+test('Wiki tags: editors set an article\'s tags by name, outsiders cannot, and the tag page lists beneath', async t => {
+  const { db, account } = await setup(t)
+  const admin = await account('admin', true)
+  const author = await account('author')
+  const stranger = await account('stranger')
+  const id = await article(db, author, 'elric')
+  await setArticleTags(db, author, id, ['Villains', 'Moorcock'])
+  assert.deepEqual((await articleTags(db, id)).map(tag => tag.name), ['Moorcock', 'Villains'])
+  await assert.rejects(setArticleTags(db, stranger, id, ['Nope']), { status: 403 })
+  await assert.rejects(setArticleTags(db, author, id, ['a', 'b', 'c', 'd', 'e', 'f', 'g']), { status: 400 })
+
+  const villains = await findWikiTag(db, 'villains')
+  const evil = await saveWikiTag(db, admin, null, { name: 'Evil', parentIds: [] })
+  await saveWikiTag(db, admin, villains, { name: 'Villains', parentIds: [evil] })
+  const rows = await listTagArticlesIndex(db, { tag: { id: evil } })
+  assert.deepEqual(rows.map(row => row.title), ['elric'])
+
+  await setArticleTags(db, author, id, ['Moorcock'])
+  assert.deepEqual((await articleTags(db, id)).map(tag => tag.name), ['Moorcock'])
+  assert.equal((await listTagArticlesIndex(db, { tag: { id: evil } })).length, 0)
 })

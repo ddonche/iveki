@@ -413,6 +413,12 @@ html[data-theme="red"] .wiki-masthead-mark-red { display: block; }
 }
 .wiki-article-categories li { max-width: 100%; overflow-wrap: anywhere; }
 .wiki-article-categories .ui-pill { background: var(--surface); color: var(--blue); }
+.wiki-article-categories + .wiki-article-categories { margin-block-start: 0; border-radius: inherit; border-start-start-radius: 0; border-start-end-radius: 0; }
+.wiki-article-categories:has(+ .wiki-article-categories) { margin-block-end: 0; border-radius: 0; }
+.wiki-tags-edit { flex: 1 1 100%; }
+.wiki-tags-edit summary { display: inline-flex; cursor: pointer; list-style: none; }
+.wiki-tags-edit summary::-webkit-details-marker { display: none; }
+.wiki-tags-edit form { margin-top: .6rem; }
 .wiki-mobile-toolbar {
   position: relative;
   display: flex;

@@ -1777,5 +1777,12 @@
   "composer.publishAs": "公開形式（任意）",
   "composer.asBlog": "ブログ",
   "composer.asPodcast": "ポッドキャスト",
-  "composer.podcastSoon": "近日公開"
+  "composer.podcastSoon": "近日公開",
+  "wiki.tags": "タグ",
+  "wiki.editTags": "タグを編集",
+  "wiki.saveTags": "タグを保存",
+  "wiki.tagParents": "上位タグ",
+  "wiki.tagChildren": "下位タグ",
+  "wiki.articlesWithTag": "このタグの記事",
+  "wiki.noArticlesWithTag": "このタグの公開記事はまだありません。"
 }

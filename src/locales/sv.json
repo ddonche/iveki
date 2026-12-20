@@ -1777,5 +1777,12 @@
   "composer.publishAs": "Publicera som (valfritt)",
   "composer.asBlog": "Blogg",
   "composer.asPodcast": "Podd",
-  "composer.podcastSoon": "Kommer snart"
+  "composer.podcastSoon": "Kommer snart",
+  "wiki.tags": "Taggar",
+  "wiki.editTags": "Redigera taggar",
+  "wiki.saveTags": "Spara taggar",
+  "wiki.tagParents": "Del av",
+  "wiki.tagChildren": "Smalare taggar",
+  "wiki.articlesWithTag": "Artiklar med den här taggen",
+  "wiki.noArticlesWithTag": "Inga publicerade artiklar har den här taggen än."
 }

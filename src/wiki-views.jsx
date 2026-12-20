@@ -6,7 +6,7 @@ import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
 import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs } from './ui.jsx'
-import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
+import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { formatMarks } from './economy.js'
@@ -1825,6 +1825,48 @@ function ArticleCategories({ categories, portal, status }) {
   </section>
 }
 
+const tagPath = (tag, portalSlug = tag.portal_slug) => `${wikiPath(portalSlug)}/tag/${tag.slug}`
+
+function ArticleTags({ item, tags, canEdit }) {
+  const { t } = useI18n()
+  if (!tags.length && !canEdit) return null
+  return <section className="wiki-article-categories" aria-labelledby="wiki-article-tags">
+    <h2 className="ui-panel-heading" id="wiki-article-tags">{t('wiki.tags')}</h2>
+    {tags.length > 0 && <ul>{tags.map(tag => <li key={tag.id}><Pill href={tagPath(tag)}>{tag.name}</Pill></li>)}</ul>}
+    {canEdit && <details className="wiki-tags-edit">
+      <summary className="button secondary small"><Icon name="edit" size={14} /><span>{t('wiki.editTags')}</span></summary>
+      <form method="post" action={articleActionPath(item, 'tags')}>
+        <ForumTagsField value={tags.map(tag => tag.name).join(',')} />
+        <EditorActions><Action tone="primary">{t('wiki.saveTags')}</Action></EditorActions>
+      </form>
+    </details>}
+  </section>
+}
+
+export function WikiTagPage({ portal, tag, articles, parents, children }) {
+  const { t } = useI18n()
+  const crumbs = [...wikiBreadcrumbs(portal), { label: tag.name }]
+  const related = (label, tags) => tags.length > 0 && <section className="wiki-article-categories">
+    <h2 className="ui-panel-heading">{label}</h2>
+    <ul>{tags.map(entry => <li key={entry.id}><Pill href={tagPath(entry, portal?.slug)}>{entry.name}</Pill></li>)}</ul>
+  </section>
+  return <div className="container wiki-layout">
+    <Breadcrumbs items={crumbs} />
+    <PageHeading title={tag.name} description={tag.description} />
+    {related(t('wiki.tagParents'), parents)}
+    {related(t('wiki.tagChildren'), children)}
+    <section className="wiki-results" aria-labelledby="wiki-tag-results">
+      <div className="wiki-results-heading">
+        <h2 id="wiki-tag-results">{t('wiki.articlesWithTag')}</h2>
+        <span className="muted">{count.format(articles.length)}</span>
+      </div>
+      {articles.length > 0
+        ? <WikiAlphaIndex items={articles} portal={portal} showCategory={false} />
+        : <Panel as="p" className="empty">{t('wiki.noArticlesWithTag')}</Panel>}
+    </section>
+  </div>
+}
+
 function ArticleStatusAdmonition({ item, portal, canEdit, archived }) {
   const { t } = useI18n()
   if (item.article_status !== 'stub' && item.article_status !== 'wanted') return null
@@ -2800,7 +2842,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
   </Panel>
 }
 
-export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, discussionCount, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null }) {
+export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, discussionCount, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [] }) {
   const { t } = useI18n()
   const { flagStates } = React.useContext(InlineActions)
   const earnedBreakdown = earned ? [
@@ -3042,6 +3084,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           {below.length > 0 && <div className="wiki-horizontal-patterns">{below.map(renderPattern)}</div>}
           <WikiSidebarMenuPager sidebarMenu={sidebarMenu} />
           <ArticleCategories categories={categories} portal={portal} status={item.article_status} />
+          {!archived && !revisionView && <ArticleTags item={item} tags={tags} canEdit={canEdit} />}
           {!archived && !revisionView && <section className="wiki-inline-discussion post-with-replies" id="discussion">
             <div className="feed-card-actions">
               <DiscussionActions item={item} kind="article" href={path} repliesHref={`/article/${item.id}`}
