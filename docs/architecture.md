@@ -193,6 +193,8 @@ When members qualify for a new earned privilege, teach them what it does and how
 - [x] **Wiki Contributions (`/wiki/contribute`, `/p/<portal>/wiki/contribute`)**: Gamified, 2-column desktop / mobile-friendly micro-contribution interface breaking encyclopedia building into bite-sized tasks (Phase 1: missing **Infobox fields** and **Introductions**, built on an extensible mode registry for future Sections, References, Verification, and Images). Dynamically queries missing fields and intros, narrows by category/subcategory/field, attaches optional bare-URL sources directly into article citations (with a **Keep URL** pin across cards and 1-click reuse of existing article citations), creates attributed revisions, tracks points (`1 pt` infobox field, `5 pts` short intro / `10 pts` for 100+ words, `0 pts` for N/A & Unknown housekeeping, no URL farming bonus) and per-category stats in `iveki.wiki_contributions` separately from Reputation (surfaced on member profiles at `/u/<username>` and `/u/<username>/contributions`), and skips redundant `"Name"` pattern fields.
 - [ ] **Help & Onboarding documentation:** Write clear user-facing documentation explaining how **Wanted** pages graduate to **Stubs** (writing an introduction vs. filling infobox facts), how **Wiki Contribution Points** work alongside privilege-unlocking **Reputation**, and how portal wikis, patterns, and citations fit together.
 - [ ] **Footer pages:** The footer shows muted placeholders for pages that do not exist yet. Write and link: About Iveki, What's new, Contact, Community guidelines, Appeals / report a problem, Terms of service, Privacy policy, Cookie notice, Help / FAQ. The legal pages need owner-approved wording.
+- [ ] **Portal themes:** write and build the theme system described in "Portal themes (planned)": stable class names, token-only stylesheets, the three authoring levels, validator, disable switch and recovery.
+- [ ] **MediaWiki and Fandom import:** build the importer described in "MediaWiki and Fandom import (planned)".
 - [x] **The Inoran Digital Economy (`docs/inoran-economy.md`, `/bank`, `/treasury`, `/bank/admin`):** Implemented Phase 1 double-entry digital currency (**Inoran Marks**, `1,000,000,000.000 IM` capped founding supply stored in integer milli-Marks, zero-sum ledger entries with ordered row locks): **National Treasury** public transparency dashboard with official 1 Mark & 5 Marks banknote specimens, **Bank of Inora** deposit interface with daily rolled-up Civic Work statements (click-to-expand detail) and atomic member-to-member transfers, configurable Civic Work payouts wired directly into **Wiki Contributions** (plus migration `048` back-pay for prior contributions), and automated velocity review flags with admin payout-pause and Treasury clawback controls.
 
 
@@ -220,3 +222,56 @@ A long post is `iveki.content` kind `blog` with a row in `iveki.blog_posts`: tit
 - The editor is `ForumEditor mode="blog"` with the shared cover picker and sticky `EditorActions`. The home and profile composer has a "Write a long post" button that opens it with the typed text carried over.
 - Lists: `/u/:address/blog`, `/p/:slug/blog`, own drafts at `/blog/drafts`. RSS 2.0 at `…/blog.rss`; posts emit OpenGraph and Twitter card tags.
 - Not built yet: podcasts, lead audio/video, discovery.
+
+## Portal themes (planned)
+
+A portal looks like its own site (think a Fandom wiki or a Stack Exchange site) while working exactly like the rest of Iveki. One theme belongs to the portal and styles every section of it: wiki, forum, blog, trivia, courses, and later downloads, podcasts and a store. Nothing here is built yet. Today a portal has an accent colour, an icon and a banner.
+
+### What a theme can and cannot do
+
+- A theme changes appearance only. It never changes layout, navigation, button placement, content interactions, reputation indicators, moderation and report controls, mobile behaviour or the in-page guides.
+- Themes can set colours (page, cards, text, links, borders, accents), background images and how they repeat and scroll, header artwork, the portal logo, heading and body fonts, and light and dark variants. They can also style infoboxes, cards and lists through the documented class names below.
+- Members can switch portal themes off everywhere in their own settings and see the standard Iveki look. This is an accessibility setting and always wins.
+
+### What a theme is
+
+- A theme is a small package: one stylesheet, the images and fonts it refers to, and a manifest (name, author, version). It belongs to an account. A portal applies one theme at a time, so a member can write their own, install someone else's, or have one made. A paid theme is a paid entitlement, kept separate from reputation, privileges and roles.
+- A theme may only override the documented design tokens (the CSS custom properties that `public/theme-light.css` and `public/theme-dark.css` already define) and style the documented stable class names. It cannot change the HTML.
+- The stylesheet is saved as a file Iveki serves itself (for example `/p/<portal>/theme.css`), so it works with the site's no-inline-style content security policy. Fonts come from a curated list or from the theme's own uploads and are served by Iveki. External URLs are not allowed.
+- The portal page scope (one root attribute set from the portal) is the only place theme rules can attach. A theme cannot reach Iveki's header, the site navigation or other portals.
+
+### Making themes easy
+
+Three levels, so most portals never see more than a few controls:
+
+1. Choose a preset.
+2. Change about six things: main colour, background image, heading font, body font, header art and logo.
+3. Edit the full stylesheet.
+
+A downloadable **starter theme** lists every token and class name with a comment, so authors edit the values they want and delete the rest. A **theme reference page** is generated from the code, so it cannot drift from what Iveki renders. Portal admins see a live preview before saving.
+
+### Stable class names
+
+Wiki pages, infoboxes, categories, forum threads, cards, lists, lessons and (later) products need stable, documented class names. Treat them as a public interface: do not rename or remove one without a deprecation period. Add new ones with the feature.
+
+### Validation, disable and recovery
+
+- On save a validator parses the CSS and rejects: `@import`, external URLs, rules that hide, cover or move Iveki's navigation, moderation, report or reputation controls, and colour pairs that fail contrast (or corrects them).
+- Every save is a version and can be rolled back.
+- **Use the standard Iveki look** is a single switch for portal admins and for site staff. It turns the theme off until it is fixed.
+- `?theme=off` on any portal URL shows the standard look. It is how an admin gets back into a portal whose theme makes it unreadable.
+
+### Open
+
+- Who may change a public portal's theme (earned privilege, community procedure, or paid) is not decided. Personal portals are controlled by their creator.
+- Custom domains for portals, themes sold between accounts, and per-section theme overrides are later work.
+
+## MediaWiki and Fandom import (planned)
+
+Goal: move an existing wiki into a portal's wiki without losing its history. The first test is the owner's self-hosted MediaWiki (about 1,700 articles from a Fandom wiki, with images). A Fandom wiki's own export uses the same XML format, so it is tested afterwards.
+
+- Input: a MediaWiki XML export (pages, full revision history, authors, redirects) plus the uploaded files.
+- Convert wikitext to Iveki's rich document: links, headings, lists, tables, categories and redirects. Infobox templates map to Iveki's structured infobox fields so the pages become structured, not flat text. Templates and parser functions that cannot be run are expanded when common and listed in an import report when not, never dropped silently.
+- Keep authorship and revision history as attributed revisions. Fandom text is CC BY-SA, so attribution must survive.
+- Re-host images in Iveki's media store and rewrite references.
+- Import into a portal the importer controls, as a dry run with a report first.
