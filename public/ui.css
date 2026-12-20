@@ -3403,6 +3403,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
   flex: 1 1 16rem;
   min-width: 0;
 }
+.ui-directory-toolbar-main > .ui-tabs.ui-panel { margin-bottom: 0; }
 .ui-directory-toolbar-controls {
   display: flex;
   align-items: center;

@@ -503,7 +503,7 @@ export function MembersDirectory({ actor, cards, after, query, view, sort = 'nam
   const sortControl = <form method="get" action="/people" className="ui-directory-sort-form">
     {view !== 'all' && <input type="hidden" name="view" value={view} />}
     {query && <input type="hidden" name="q" value={query} />}
-    <SelectField label={t('members.sortLabel')} name="sort" defaultValue={sort} data-auto-submit="">
+    <SelectField name="sort" aria-label={t('members.sortLabel')} defaultValue={sort} data-auto-submit="">
       {sortChoices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </SelectField>
   </form>
