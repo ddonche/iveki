@@ -37,6 +37,7 @@ export const portalCategorySettingsPath = slug => portalWikiSettingsPath(slug) +
 export const portalMenuSettingsPath = slug => portalWikiSettingsPath(slug) + '/menus'
 export const portalPatternSettingsPath = slug => portalWikiSettingsPath(slug) + '/patterns'
 export const portalSeedSettingsPath = slug => portalWikiSettingsPath(slug) + '/seed'
+export const portalImportSettingsPath = slug => portalWikiSettingsPath(slug) + '/import'
 export const portalTriviaPath = (slug, id) => `${portalPath(slug)}/trivia${id ? '/' + id : ''}`
 export const forumPath = portal => `${portalPath(portal)}/forum`
 export const wikiPath = portal => portal ? `${portalPath(portal)}/wiki` : '/wiki'

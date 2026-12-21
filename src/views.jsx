@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { formatMarks } from './economy.js'
 import { ProfileNotebooksWidget, SaveToNotebookDialog } from './notebook-views.jsx'
@@ -3663,6 +3663,7 @@ export function PortalSettingsShell({ portal, section, wikiPanel = 'general', cu
     { id: 'menus', label: t('wiki.menus'), href: portalMenuSettingsPath(portal.slug) },
     { id: 'patterns', label: t('wiki.patterns'), href: portalPatternSettingsPath(portal.slug) },
     { id: 'seed', label: t('wiki.seed'), href: portalSeedSettingsPath(portal.slug) },
+    { id: 'import', label: t('wiki.import'), href: portalImportSettingsPath(portal.slug) },
   ]
   const rail = <Panel as="nav" className="portal-settings-nav" aria-label={t('portals.portalSettings')} data-settings-sidebar="">
     <h2 className="ui-panel-heading">{t('portals.portalSettings')}</h2>
