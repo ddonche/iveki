@@ -3,7 +3,8 @@ import { transaction } from './db.js'
 import { slugifyWikiTitle, uuidPattern, wikiArticleSlugPattern, wikiPatternAddress } from './links.js'
 import { authorizeWrite } from './policy.js'
 
-export const infoboxLimits = { facts: 24, label: 80, value: 500, alt: 160, help: 240 }
+// Pattern values are not meant to be limited in practice (navboxes list dozens of links); this only stops abuse.
+export const infoboxLimits = { facts: 24, label: 80, value: 20000, alt: 160, help: 240 }
 
 export const articlePatternLimit = 12
 const articlePatternFields = ['infoboxPattern', 'infoboxLabel', 'infoboxValue', 'infoboxImageId', 'infoboxImageAlt']

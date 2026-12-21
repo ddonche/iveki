@@ -473,6 +473,34 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
   })
 }
 
+// Writes an article that already exists elsewhere (an import). It earns no reputation or rewards and needs no category.
+// The caller authorizes the import as a whole; every article still goes through the normal document, pattern and link checks.
+export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [] } = {}) {
+  return transaction(db, async client => {
+    const writing = await articleDraft(client, portal.id, input)
+    const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
+    const address_scope = portal.slug
+    const preferred = wikiTitleSlug(writing.title) || 'article'
+    let slug = preferred
+    for (let copy = 2; ; copy++) {
+      const inserted = await client.query(`INSERT INTO iveki.wiki_articles
+        (content_id, slug, current_revision, origin_portal_id, address_scope, article_status)
+        VALUES ($1, $2, 1, $3, $4, $5) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal.id, address_scope, articleStatus])
+      if (inserted.rowCount) break
+      const suffix = `-${copy}`
+      slug = preferred.slice(0, 80 - suffix.length).replace(/-$/, '') + suffix
+    }
+    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin, { articleStatus })
+    await client.query(`INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id, sidebar_menu_mode, sidebar_menu_id)
+      VALUES ($1, $2, $3, NULL, 'inherit', NULL)`, [portal.id, id, actor.id])
+    if (aliases) await saveArticleAliases(client, id, address_scope, aliases, slug)
+    for (const tagId of new Set(tagIds)) {
+      await client.query('INSERT INTO iveki.wiki_article_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, tagId])
+    }
+    return { id, slug, address_scope }
+  })
+}
+
 export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
   return transaction(db, async client => {
     // Acquire the account lock before the article lock, like other protected writes.

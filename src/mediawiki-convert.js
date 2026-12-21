@@ -147,7 +147,7 @@ export const inlineText = (source, ctx) => inlineNodes(source, ctx, { plain: tru
 function valueText(source, ctx) {
   const withRefs = source.replace(/\[\[([^\[\]|]+)(?:\|([^\[\]]*))?\]\]/g, (all, target, label) => {
     if (/^(?:file|image|category)\s*:/i.test(target.trim())) return ''
-    const href = ctx.linkFor(normalizeTitle(target.split('#')[0]))
+    const href = (ctx.referenceFor ?? ctx.linkFor)(normalizeTitle(target.split('#')[0]))
     return href ? `[[${href.replace(/^\//, '')}]]` : (label || target)
   })
   return decodeEntities(withRefs.replace(/\{\{dot\}\}/gi, ' · ').replace(/<br\s*\/?>/gi, ', ').replace(/<[^>]+>/g, '').replace(/\{\{[^{}]*\}\}/g, '')
@@ -252,7 +252,7 @@ function navboxGroups(call, ctx) {
 export function convertArticle({ title, text }, ctx) {
   const state = {
     categories: new Set(), images: new Set(), refs: new Map(), log: [], skippedCount: new Map(),
-    linkFor: ctx.linkFor, imageFor: ctx.imageFor ?? (() => null),
+    linkFor: ctx.linkFor, referenceFor: ctx.referenceFor ?? ctx.linkFor, imageFor: ctx.imageFor ?? (() => null),
     skipped(what) { state.skippedCount.set(what, (state.skippedCount.get(what) ?? 0) + 1) },
   }
   const clean = stripNoise(text)
