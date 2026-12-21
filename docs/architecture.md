@@ -296,3 +296,15 @@ images referenced, categories, templates (by pages affected), parser functions a
 math, HTML). It writes nothing to any database. Its template list is the first cut of the import's result log and shows which
 infobox templates need mapping. Next: map infobox templates to Iveki infobox fields, convert wikitext to a rich document, and a
 dry run before any article is written. Every public write the importer makes must follow the Tring rules (queue links after commit).
+
+### MediaWiki import: converter (built, not yet wired to a database)
+
+`src/mediawiki-convert.js` turns an export's wikitext into an Iveki article without running any template: a validated rich document
+(headings, nested lists, bold and italic, wiki and external links, images through an `imageFor` hook, `<ref>` as footnotes), infobox
+facts, navbox groups, category tags, stub status and a log of templates it could not convert (kept as quoted original text).
+Verified on a 221-article Everwind export: every document passes `parseForumDocument`, no value passes the 500-character fact limit.
+Decisions: an `Infobox …` template becomes a portal pattern (fields read from the template page); a `Navbox` becomes a horizontal
+"Below article" pattern (each group is a label and its links); `{{Books}}` becomes an "Appears in:" tag; `{{Stub}}` sets stub
+status; `{{Reflist}}` is dropped; spoiler wrappers are logged until Iveki has a spoiler block. Still to build: the import page
+(address or XML upload, scan report, Import button), creating patterns and tags, writing articles and revisions with contributor
+credit, image import, and the Tring queue after commit.
