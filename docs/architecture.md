@@ -308,3 +308,7 @@ Decisions: an `Infobox …` template becomes a portal pattern (fields read from 
 status; `{{Reflist}}` is dropped; spoiler wrappers are logged until Iveki has a spoiler block. Still to build: the import page
 (address or XML upload, scan report, Import button), creating patterns and tags, writing articles and revisions with contributor
 credit, image import, and the Tring queue after commit.
+
+### MediaWiki import: rendered-HTML converter
+
+The import no longer depends on any wiki's templates. For each article the importer asks the wiki to render the page (`action=parse`), so its own templates, parser functions and tables are already expanded, and converts that HTML (`src/mediawiki-html.js`). Boxes are recognised by layout: a floated label/value table is an infobox (vertical pattern, named after the template call in the page's wikitext whose parameters match its labels, else the shared "Imported infobox"); a table of group/links rows or a `navbox` class is a navigation box (horizontal pattern, named by its title); any other table is a table block. Pages the wiki fails to render fall back to the wikitext converter in `src/mediawiki-convert.js`. Not yet: images, revision history, spoiler blocks.

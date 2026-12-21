@@ -103,6 +103,15 @@ export async function* readPages(api, titles, { get = safeGet, batch = 40, onBat
   }
 }
 
+// The page as the wiki itself renders it: every template, parser function and table already expanded.
+export async function readRendered(api, title, { get = safeGet } = {}) {
+  const result = await json(get, api, { action: 'parse', page: title, prop: 'text|categories', redirects: 0,
+    disableeditsection: 1, disablelimitreport: 1, disabletoc: 1, wrapoutputclass: '' })
+  const text = result.parse?.text
+  if (typeof text !== 'string') throw new Error('The site returned no page text.')
+  return { html: text, categories: (result.parse.categories ?? []).filter(entry => !entry.hidden).map(entry => String(entry.category ?? entry['*']).replace(/_/g, ' ')) }
+}
+
 export async function listImages(api, { get = safeGet } = {}) {
   const images = []
   let cont = {}

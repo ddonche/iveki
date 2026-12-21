@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
-import { discoverApi, listTitles, readPages } from './mediawiki-source.js'
+import { discoverApi, listTitles, readPages, readRendered } from './mediawiki-source.js'
 import { previewImport, runImport } from './mediawiki-import.js'
 import { uuidPattern } from './links.js'
 
@@ -44,6 +44,20 @@ async function loadPages(job, { get, onBatch, onStep }) {
   await onStep?.(`Reading ${titles.length} pages`)
   const pages = []
   for await (const page of readPages(job.api, titles, { get, onBatch })) pages.push(page)
+  // Ask the wiki to render each article, so its own templates and tables are expanded for us.
+  const articles = pages.filter(page => page.namespace === 0 && !page.redirect)
+  let rendered = 0
+  let next = 0
+  await onStep?.(`Rendering 0 of ${articles.length} articles`)
+  const worker = async () => {
+    while (next < articles.length) {
+      const page = articles[next++]
+      try { Object.assign(page, await readRendered(job.api, page.title, { get })) } catch { /* this page falls back to its source text */ }
+      rendered += 1
+      if (rendered % 25 === 0 || rendered === articles.length) await onStep?.(`Rendering ${rendered} of ${articles.length} articles`)
+    }
+  }
+  await Promise.all(Array.from({ length: 5 }, worker))
   return pages
 }
 
@@ -59,7 +73,7 @@ export async function startScan(db, actor, portal, address, { get, run = true } 
       await touch(db, job.id, { site_name: String(site.name).slice(0, 120), api: site.api, total: Number(site.statistics.pages) || 0 })
       const current = { ...job, api: site.api }
       const pages = await loadPages(current, { get, onStep: step => touch(db, job.id, { step }), onBatch: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}) })
-      const report = { ...previewImport(pages, { portalSlug: portal.slug }), pages: pages.length, generator: site.generator }
+      const report = { ...previewImport(pages, { portalSlug: portal.slug, origin: new URL(site.api).origin }), pages: pages.length, generator: site.generator }
       await touch(db, job.id, { status: 'ready', step: '', report: JSON.stringify(report), progress: pages.length, total: pages.length })
     } catch (error) {
       await touch(db, job.id, { status: 'failed', error: String(error.message ?? error).slice(0, 400) }).catch(() => {})
@@ -82,7 +96,7 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, run 
       await touch(db, job.id, { total: articles })
       const origin = job.api.replace(/api\.php.*$/, '')
       const result = await runImport(db, actor, portal, pages, {
-        siteOrigin, site: { name: job.site_name },
+        siteOrigin, site: { name: job.site_name }, origin: new URL(job.api).origin,
         historyUrl: title => `${origin}index.php?title=${encodeURIComponent(title.replace(/ /g, '_'))}&action=history`,
         onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
       })

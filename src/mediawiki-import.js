@@ -4,18 +4,27 @@ import { savePattern } from './wiki-patterns.js'
 import { importWikiArticle } from './wiki.js'
 import { findWikiTag, saveWikiTag } from './wiki-tags.js'
 import { convertArticle, normalizeTitle, readTemplates, wikiLinkFor } from './mediawiki-convert.js'
+import { convertHtml } from './mediawiki-html.js'
 
 // Imports a MediaWiki export into a portal's wiki: patterns, tags, articles and aliases. Redirects become aliases,
 // categories become portal tags, infobox and navbox templates become portal patterns. Templates that cannot be
 // converted stay in the article as quoted text and are counted in the result log.
 
+const isLinksFallback = label => label === 'Links'
 const isArticle = page => page.namespace === 0
 
-function prepare(pages, portalSlug, site) {
+function prepare(pages, portalSlug, site, origin) {
   const { templates, infoboxes } = readTemplates(pages)
   const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(null), imageFor: () => null, templates, infoboxes }
   const articles = pages.filter(page => isArticle(page) && !page.redirect)
-  const converted = articles.map(page => ({ page, result: convertArticle({ title: page.title, text: page.text }, ctx) }))
+  // Pages the wiki rendered for us are converted from that HTML; any other page falls back to its source text.
+  const converted = articles.map(page => {
+    if (typeof page.html !== 'string') return { page, result: convertArticle({ title: page.title, text: page.text }, ctx) }
+    const result = convertHtml({ title: page.title, html: page.html, text: page.text }, { ...ctx, origin })
+    result.categories = (page.categories ?? []).map(normalizeTitle)
+    if (result.categories.some(name => /\bstubs?\b/i.test(name))) result.status = 'stub'
+    return { page, result }
+  })
   const redirects = new Map()
   for (const page of pages.filter(page => isArticle(page) && page.redirect)) {
     const target = normalizeTitle(page.redirect.split('#')[0])
@@ -34,8 +43,8 @@ function prepare(pages, portalSlug, site) {
 const tally = (map, key, page) => { const entry = map.get(key) ?? { pages: 0, samples: [] }; entry.pages += 1; if (entry.samples.length < 5) entry.samples.push(page); map.set(key, entry) }
 
 // What an import would do, without writing anything.
-export function previewImport(pages, { portalSlug = 'portal' } = {}) {
-  const { converted, redirects, categoryParents } = prepare(pages, portalSlug)
+export function previewImport(pages, { portalSlug = 'portal', origin } = {}) {
+  const { converted, redirects, categoryParents } = prepare(pages, portalSlug, undefined, origin)
   const unconverted = new Map()
   const skipped = new Map()
   const patterns = { infobox: new Map(), navbox: new Map() }
@@ -74,25 +83,29 @@ async function createPattern(db, actor, portal, name, fields, orientation, hasIm
   return { ref: `${pattern.id}/${pattern.revision}`, fields: pattern.fields }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, origin } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
-  const { converted, redirects, categoryParents, infoboxes } = prepare(pages, portal.slug, site)
+  const { converted, redirects, categoryParents } = prepare(pages, portal.slug, site, origin)
   const log = { created: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
   // Patterns
+  // A pattern's fields are every label its boxes use, in the order they first appear.
   const patternRefs = new Map()
+  const patternFields = new Map()
   for (const { result } of converted) {
-    for (const box of result.infoboxes) {
-      if (patternRefs.has(box.pattern)) continue
-      const fields = infoboxes.get(box.pattern.toLowerCase()).map(field => field.label)
-      patternRefs.set(box.pattern, await createPattern(db, actor, portal, box.pattern, fields, 'vertical', true, `Imported from ${site.name ?? 'MediaWiki'}.`))
-      log.patterns.push(box.pattern)
+    for (const [kind, boxes] of [['vertical', result.infoboxes], ['horizontal', result.navboxes]]) {
+      for (const box of boxes) {
+        const labels = (box.facts ?? box.groups).map(entry => entry.label)
+        const entry = patternFields.get(box.pattern) ?? { kind, labels: [] }
+        for (const label of labels) if (!entry.labels.some(known => known.toLowerCase() === label.slice(0, 80).toLowerCase())) entry.labels.push(label.slice(0, 80))
+        patternFields.set(box.pattern, entry)
+      }
     }
-    for (const box of result.navboxes) {
-      if (patternRefs.has(box.pattern)) continue
-      patternRefs.set(box.pattern, await createPattern(db, actor, portal, box.pattern, box.groups.map(group => group.label), 'horizontal', false, `Imported from ${site.name ?? 'MediaWiki'}.`))
-      log.patterns.push(box.pattern)
-    }
+  }
+  for (const [name, { kind, labels }] of patternFields) {
+    const fields = labels.filter(Boolean).length ? labels : ['Links']
+    patternRefs.set(name, await createPattern(db, actor, portal, name, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`))
+    log.patterns.push(name)
   }
 
   // Tags, then their parents from the category pages
@@ -137,8 +150,8 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       const boxes = [...result.infoboxes, ...result.navboxes]
       for (const box of boxes) {
         const ref = patternRefs.get(box.pattern)
-        const values = box.facts ? box.facts.map(fact => fact.value)
-          : ref.fields.map(label => box.groups.find(group => group.label.slice(0, 80).toLowerCase() === label.toLowerCase())?.value ?? '')
+        const entries = box.facts ?? box.groups
+        const values = ref.fields.map((label) => (entries.find(entry => entry.label.slice(0, 80).toLowerCase() === label.toLowerCase()) ?? (isLinksFallback(label) ? entries[0] : null))?.value ?? '')
         if (!values.some(Boolean) || slots.length >= 12) continue
         const slot = String(slots.length + 1)
         slots.push(slot)
