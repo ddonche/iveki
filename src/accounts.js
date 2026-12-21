@@ -191,7 +191,7 @@ export async function accountForIdentity(db, issuer, subject, { inviteCode = '',
       const { rows: existingByEmail } = await client.query(`
         SELECT a.id FROM iveki.accounts a
         WHERE lower(a.email) = $1 AND NOT a.is_system
-          AND (a.email_verified_at IS NOT NULL OR EXISTS (SELECT 1 FROM iveki.identities i WHERE i.account_id = a.id))
+          AND a.email_verified_at IS NOT NULL
         ORDER BY a.created_at ASC LIMIT 2`, [cleanEmail])
       if (existingByEmail.length === 1) {
         const linkedId = existingByEmail[0].id
