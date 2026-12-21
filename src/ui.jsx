@@ -153,6 +153,23 @@ export function TextInputField({ label, help, hidden, fieldProps = {}, ...props 
   </label>
 }
 
+export function PasswordField({ label, help, hidden, fieldProps = {}, ...props }) {
+  const { t } = useI18n()
+  return <label className="field" hidden={hidden} {...fieldProps}>
+    {label}
+    <span className="ui-password-input-wrap">
+      <input type="password" {...props} data-password-input="" />
+      <Action type="button" size="small" className="ui-password-toggle" data-password-toggle=""
+        data-show-label={t('auth.showPassword')} data-hide-label={t('auth.hidePassword')}
+        aria-label={t('auth.showPassword')} title={t('auth.showPassword')} aria-pressed="false">
+        <Icon name="eye" size={16} className="ui-password-icon-show" />
+        <Icon name="eyeOff" size={16} className="ui-password-icon-hide" />
+      </Action>
+    </span>
+    {help && <span className="field-message">{help}</span>}
+  </label>
+}
+
 export function SearchForm({ action, id = 'directory-search', name = 'q', defaultValue = '', placeholder, label, buttonLabel, maxLength = 100, hiddenFields = null }) {
   const { t } = useI18n()
   const resolvedLabel = label ?? t('header.searchLabel')

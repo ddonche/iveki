@@ -96,6 +96,7 @@ import FlaskConical from 'lucide-react/icons/flask-conical'
 import Leaf from 'lucide-react/icons/leaf'
 import Sun from 'lucide-react/icons/sun'
 import Eye from 'lucide-react/icons/eye'
+import EyeOff from 'lucide-react/icons/eye-off'
 import KeyRound from 'lucide-react/icons/key-round'
 import HandHeart from 'lucide-react/icons/hand-heart'
 import PartyPopper from 'lucide-react/icons/party-popper'
@@ -138,7 +139,20 @@ const icons = {
   image: ImagePlus, microphone: Mic, camera: Video, switchCamera: SwitchCamera, stop: Square, citation: BookOpenText, footnote: FileText, plus: Plus, play: Play, pause: Pause, palette: Palette, star: Star, members: Users,
   fork: GitFork, rabbit: Rabbit, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
   notebook: BookMarked, folder: Folder, lock: Lock, trash: Trash2, flag: Flag, scale: Scale, courses: GraduationCap,
-  lightbulb: Lightbulb, rocket: Rocket, shield: ShieldCheck, chat: MessageCircle, handshake: Handshake, megaphone: Megaphone, map: Map, place: MapPin, calendar: Calendar, clock: Clock, gift: Gift, coins: Coins, wallet: Wallet, bolt: Zap, target: Target, award: Award, medal: Medal, crown: Crown, sparkles: Sparkles, puzzle: Puzzle, tag: Tag, mail: Mail, music: Music, gamepad: Gamepad2, brain: Brain, science: FlaskConical, leaf: Leaf, sun: Sun, eye: Eye, key: KeyRound, kindness: HandHeart, celebrate: PartyPopper, library: Library, news: Newspaper, tools: Wrench, verified: BadgeCheck, layers: Layers, checklist: ListChecks, write: PenLine,
+  lightbulb: Lightbulb, rocket: Rocket, shield: ShieldCheck, chat: MessageCircle, handshake: Handshake, megaphone: Megaphone, map: Map, place: MapPin, calendar: Calendar, clock: Clock, gift: Gift, coins: Coins, wallet: Wallet, bolt: Zap, target: Target, award: Award, medal: Medal, crown: Crown, sparkles: Sparkles, puzzle: Puzzle, tag: Tag, mail: Mail, music: Music, gamepad: Gamepad2, brain: Brain, science: FlaskConical, leaf: Leaf, sun: Sun, eye: Eye, eyeOff: EyeOff, key: KeyRound, kindness: HandHeart, celebrate: PartyPopper, library: Library, news: Newspaper, tools: Wrench, verified: BadgeCheck, layers: Layers, checklist: ListChecks, write: PenLine,
+}
+
+export function GoogleBrandIcon({ size = 18 }) {
+  return <svg className="ui-icon" viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+}
+
+export function SheriffBrandIcon({ size = 18 }) {
+  return <img className="ui-icon" src="/assets/sheriff-logo.png" alt="" width={size} height={size} decoding="async" aria-hidden="true" />
 }
 
 export function Icon({ name, size = 16, className }) {
