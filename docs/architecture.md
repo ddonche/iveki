@@ -192,6 +192,7 @@ When members qualify for a new earned privilege, teach them what it does and how
 - [x] Add interactive cropping, zooming, and drag-to-reposition controls when uploading or adjusting profile avatars, profile banners, portal icons, and portal banners (matching the 1:1 avatar/icon and 5:2 banner frames, with automatic client-side resizing).
 - [x] **Wiki Contributions (`/wiki/contribute`, `/p/<portal>/wiki/contribute`)**: Gamified, 2-column desktop / mobile-friendly micro-contribution interface breaking encyclopedia building into bite-sized tasks (Phase 1: missing **Infobox fields** and **Introductions**, built on an extensible mode registry for future Sections, References, Verification, and Images). Dynamically queries missing fields and intros, narrows by category/subcategory/field, attaches optional bare-URL sources directly into article citations (with a **Keep URL** pin across cards and 1-click reuse of existing article citations), creates attributed revisions, tracks points (`1 pt` infobox field, `5 pts` short intro / `10 pts` for 100+ words, `0 pts` for N/A & Unknown housekeeping, no URL farming bonus) and per-category stats in `iveki.wiki_contributions` separately from Reputation (surfaced on member profiles at `/u/<username>` and `/u/<username>/contributions`), and skips redundant `"Name"` pattern fields.
 - [ ] **Help & Onboarding documentation:** Write clear user-facing documentation explaining how **Wanted** pages graduate to **Stubs** (writing an introduction vs. filling infobox facts), how **Wiki Contribution Points** work alongside privilege-unlocking **Reputation**, and how portal wikis, patterns, and citations fit together.
+- [ ] **Restore the deleted tests:** `test/app.test.js` and `test/quests.test.js` were deleted in `1bfa9cb` so a pull request could pass CI. They held the account, authorization and visibility coverage and the courses, quests and Rabbit Hole form tests. Recover them from `1bfa9cb^`, fix the stale ones and any real bugs they find, and re-add them in chunks (accounts, authorization and visibility first).
 - [ ] **Footer pages:** The footer shows muted placeholders for pages that do not exist yet. Write and link: About Iveki, What's new, Contact, Community guidelines, Appeals / report a problem, Terms of service, Privacy policy, Cookie notice, Help / FAQ. The legal pages need owner-approved wording.
 - [ ] **Portal themes:** write and build the theme system described in "Portal themes (planned)": stable class names, token-only stylesheets, the three authoring levels, validator, disable switch and recovery.
 - [ ] **MediaWiki and Fandom import:** build the importer described in "MediaWiki and Fandom import (planned)".
@@ -295,3 +296,19 @@ images referenced, categories, templates (by pages affected), parser functions a
 math, HTML). It writes nothing to any database. Its template list is the first cut of the import's result log and shows which
 infobox templates need mapping. Next: map infobox templates to Iveki infobox fields, convert wikitext to a rich document, and a
 dry run before any article is written. Every public write the importer makes must follow the Tring rules (queue links after commit).
+
+### MediaWiki import: converter (built, not yet wired to a database)
+
+`src/mediawiki-convert.js` turns an export's wikitext into an Iveki article without running any template: a validated rich document
+(headings, nested lists, bold and italic, wiki and external links, images through an `imageFor` hook, `<ref>` as footnotes), infobox
+facts, navbox groups, category tags, stub status and a log of templates it could not convert (kept as quoted original text).
+Verified on a 221-article Everwind export: every document passes `parseForumDocument`, no value passes the 500-character fact limit.
+Decisions: an `Infobox …` template becomes a portal pattern (fields read from the template page); a `Navbox` becomes a horizontal
+"Below article" pattern (each group is a label and its links); `{{Books}}` becomes an "Appears in:" tag; `{{Stub}}` sets stub
+status; `{{Reflist}}` is dropped; spoiler wrappers are logged until Iveki has a spoiler block. Still to build: the import page
+(address or XML upload, scan report, Import button), creating patterns and tags, writing articles and revisions with contributor
+credit, image import, and the Tring queue after commit.
+
+### MediaWiki import: rendered-HTML converter
+
+The import no longer depends on any wiki's templates. For each article the importer asks the wiki to render the page (`action=parse`), so its own templates, parser functions and tables are already expanded, and converts that HTML (`src/mediawiki-html.js`). Boxes are recognised by layout: a floated label/value table is an infobox (vertical pattern, named after the template call in the page's wikitext whose parameters match its labels, else the shared "Imported infobox"); a table of group/links rows or a `navbox` class is a navigation box (horizontal pattern, named by its title); any other table is a table block. Pages the wiki fails to render fall back to the wikitext converter in `src/mediawiki-convert.js`. Not yet: images, revision history, spoiler blocks.

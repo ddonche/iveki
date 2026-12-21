@@ -118,6 +118,9 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .composer-type:has(> span) select { padding-inline-start: 2rem; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-width: 0; }
 .composer-toolbar .media-tools { gap: .1rem; }
+.composer-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; margin-inline-start: auto; min-width: 0; }
+.composer-toolbar { flex-wrap: wrap; }
+.composer-toolbar .media-tools { flex-wrap: nowrap; }
 .composer-toolbar .reply-action { justify-content: center; min-width: 29px; min-height: 34px; border-radius: var(--ui-control-radius); }
 .composer-toolbar .reply-action:hover { background: var(--ui-surface-hover); }
 .composer-toolbar .button { min-height: 34px; }
@@ -1535,3 +1538,8 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 @media (max-width: 365px) {
   .home-feed-filters .ui-tabs { --ui-mobile-tab-padding: .225rem; --ui-mobile-tab-font: .775rem; justify-content: space-between; }
 }
+.rich-table { max-width: 100%; overflow-x: auto; }
+.rich-table table, .forum-editor table { border-collapse: collapse; }
+.rich-table th, .rich-table td, .forum-editor th, .forum-editor td { border: 1px solid var(--line); padding: .3rem .55rem; vertical-align: top; text-align: start; }
+.rich-table th, .forum-editor th { font-weight: 700; background: var(--ui-surface-inset); }
+.rich-table p, .forum-editor td p, .forum-editor th p { margin: 0; }

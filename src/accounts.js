@@ -133,17 +133,34 @@ async function createAccount(client, profile) {
 
 export async function register(db, input) {
   const profile = profileInput(input)
+  const rawEmail = inputText(input.email)
+  const cleanEmail = normalizeEmail(rawEmail)
+  if ((input.requireEmail || rawEmail) && !isValidEmail(cleanEmail)) {
+    throw fail(400, 'Enter a valid email address.', 'email')
+  }
   const passwordHash = await createPassword(input.password)
   return transaction(db, async client => {
+    if (cleanEmail) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 22793))', [cleanEmail])
+      const { rows } = await client.query(
+        'SELECT 1 FROM iveki.accounts WHERE lower(email) = $1 AND NOT is_system LIMIT 1',
+        [cleanEmail],
+      )
+      if (rows.length) throw fail(409, 'An account with that email already exists.', 'email')
+    }
     const accountId = await createAccount(client, profile)
-    await applyRegistrationGrowth(client, { accountId, rawInviteCode: input.inviteCode ?? '' })
+    if (cleanEmail) {
+      await client.query('UPDATE iveki.accounts SET email = $2 WHERE id = $1', [accountId, cleanEmail])
+    }
+    await applyRegistrationGrowth(client, { accountId, rawInviteCode: input.inviteCode ?? '', email: cleanEmail })
     await client.query('INSERT INTO iveki.passwords (account_id, password_hash) VALUES ($1, $2)', [accountId, passwordHash])
     return accountId
   })
 }
 
-export async function accountForIdentity(db, issuer, subject, { inviteCode = '', email = '', ignoreInvalidInviteWhenOpen = false } = {}) {
+export async function accountForIdentity(db, issuer, subject, { inviteCode = '', email = '', emailVerified = false, ignoreInvalidInviteWhenOpen = false } = {}) {
   const cleanEmail = normalizeEmail(email)
+  const verified = Boolean(emailVerified && isValidEmail(cleanEmail))
   return transaction(db, async client => {
     // Two callbacks for the same identity must create only one account and profile.
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 22791))', [JSON.stringify([issuer, subject])])
@@ -152,8 +169,11 @@ export async function accountForIdentity(db, issuer, subject, { inviteCode = '',
     if (known) {
       if (isValidEmail(cleanEmail)) {
         await client.query(
-          'UPDATE iveki.accounts SET email = $2 WHERE id = $1 AND email IS NULL',
-          [known.account_id, cleanEmail],
+          `UPDATE iveki.accounts
+           SET email = COALESCE(email, $2),
+               email_verified_at = CASE WHEN $3::boolean THEN COALESCE(email_verified_at, now()) ELSE email_verified_at END
+           WHERE id = $1`,
+          [known.account_id, cleanEmail, verified],
         )
       }
       if (inviteCode || isValidEmail(cleanEmail)) {
@@ -166,9 +186,40 @@ export async function accountForIdentity(db, issuer, subject, { inviteCode = '',
       return known.account_id
     }
 
+    if (verified) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 22793))', [cleanEmail])
+      const { rows: existingByEmail } = await client.query(`
+        SELECT a.id FROM iveki.accounts a
+        WHERE lower(a.email) = $1 AND NOT a.is_system
+          AND a.email_verified_at IS NOT NULL
+        ORDER BY a.created_at ASC LIMIT 2`, [cleanEmail])
+      if (existingByEmail.length === 1) {
+        const linkedId = existingByEmail[0].id
+        await client.query(
+          'UPDATE iveki.accounts SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1',
+          [linkedId],
+        )
+        await client.query(
+          'INSERT INTO iveki.identities (issuer, subject, account_id) VALUES ($1, $2, $3) ON CONFLICT (issuer, subject) DO NOTHING',
+          [issuer, subject, linkedId],
+        )
+        if (inviteCode || cleanEmail) {
+          await claimPendingInvitationForAccount(client, {
+            accountId: linkedId,
+            rawInviteCode: inviteCode,
+            email: cleanEmail,
+          })
+        }
+        return linkedId
+      }
+    }
+
     const accountId = await createAccount(client)
     if (isValidEmail(cleanEmail)) {
-      await client.query('UPDATE iveki.accounts SET email = $2 WHERE id = $1', [accountId, cleanEmail])
+      await client.query(
+        'UPDATE iveki.accounts SET email = $2, email_verified_at = CASE WHEN $3::boolean THEN now() ELSE NULL END WHERE id = $1',
+        [accountId, cleanEmail, verified],
+      )
     }
     await applyRegistrationGrowth(client, { accountId, rawInviteCode: inviteCode, email: cleanEmail, ignoreInvalidWhenOpen: ignoreInvalidInviteWhenOpen })
     await client.query(`
@@ -183,18 +234,109 @@ export async function hasPasswordAccounts(db) {
 }
 
 export async function authenticate(db, input) {
-  const username = inputText(input.username).toLowerCase()
-  if (typeof input.password !== 'string' || input.password.length > 128) {
-    throw fail(401, 'The username or password is incorrect.')
+  const identifier = inputText(input.identifier || input.email || input.username).toLowerCase()
+  if (!identifier || typeof input.password !== 'string' || input.password.length > 128) {
+    throw fail(401, 'The email, username, or password is incorrect.')
   }
-  const { rows: [record] } = await db.query(`
-    SELECT p.account_id, p.password_hash FROM iveki.passwords p
-    JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
-    WHERE u.username = $1`, [username])
+  const byEmail = identifier.includes('@')
+  const { rows: [record] } = byEmail
+    ? await db.query(`
+        SELECT p.account_id, p.password_hash FROM iveki.passwords p
+        JOIN iveki.accounts a ON a.id = p.account_id AND NOT a.is_system
+        WHERE lower(a.email) = $1
+        ORDER BY a.email_verified_at DESC NULLS LAST, a.created_at ASC
+        LIMIT 1`, [identifier])
+    : await db.query(`
+        SELECT p.account_id, p.password_hash FROM iveki.passwords p
+        JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current
+        WHERE u.username = $1`, [identifier])
   if (!(await matchesPassword(input.password, record?.password_hash))) {
-    throw fail(401, 'The username or password is incorrect.')
+    throw fail(401, 'The email, username, or password is incorrect.')
   }
   return { id: record.account_id, passwordHash: record.password_hash }
+}
+
+export async function createEmailVerificationToken(db, accountId, rawEmail) {
+  const email = normalizeEmail(rawEmail)
+  if (!isValidEmail(email)) return null
+  const token = opaqueToken()
+  await transaction(db, async client => {
+    await client.query('DELETE FROM iveki.auth_tokens WHERE expires_at <= now() OR (account_id = $1 AND purpose = $2)', [accountId, 'email_verify'])
+    await client.query(`
+      INSERT INTO iveki.auth_tokens (token_hash, account_id, purpose, email, expires_at)
+      VALUES ($1, $2, 'email_verify', $3, now() + interval '24 hours')`, [tokenHash(token), accountId, email])
+  })
+  return token
+}
+
+export async function verifyEmailToken(db, token) {
+  if (!tokenPattern.test(token ?? '')) return null
+  return transaction(db, async client => {
+    const { rows: [record] } = await client.query(`
+      DELETE FROM iveki.auth_tokens
+      WHERE token_hash = $1 AND purpose = 'email_verify' AND expires_at > now()
+      RETURNING account_id, email`, [tokenHash(token)])
+    if (!record) return null
+    await client.query(
+      'UPDATE iveki.accounts SET email = $2, email_verified_at = now() WHERE id = $1',
+      [record.account_id, record.email],
+    )
+    return record
+  })
+}
+
+export async function createPasswordResetToken(db, rawEmail) {
+  const email = normalizeEmail(rawEmail)
+  if (!isValidEmail(email)) return null
+  const { rows: [account] } = await db.query(`
+    SELECT a.id, a.email, p.display_name
+    FROM iveki.accounts a
+    JOIN iveki.profiles p ON p.account_id = a.id
+    WHERE lower(a.email) = $1 AND NOT a.is_system
+    ORDER BY a.email_verified_at DESC NULLS LAST, a.created_at ASC
+    LIMIT 1`, [email])
+  if (!account) return null
+  const token = opaqueToken()
+  await transaction(db, async client => {
+    await client.query('DELETE FROM iveki.auth_tokens WHERE expires_at <= now() OR (account_id = $1 AND purpose = $2)', [account.id, 'password_reset'])
+    await client.query(`
+      INSERT INTO iveki.auth_tokens (token_hash, account_id, purpose, email, expires_at)
+      VALUES ($1, $2, 'password_reset', $3, now() + interval '1 hour')`, [tokenHash(token), account.id, account.email])
+  })
+  return { token, email: account.email, displayName: account.display_name }
+}
+
+export async function inspectPasswordResetToken(db, token) {
+  if (!tokenPattern.test(token ?? '')) return null
+  const { rows: [record] } = await db.query(`
+    SELECT account_id, email FROM iveki.auth_tokens
+    WHERE token_hash = $1 AND purpose = 'password_reset' AND expires_at > now()`, [tokenHash(token)])
+  return record ?? null
+}
+
+export async function completePasswordReset(db, token, newPassword) {
+  if (!tokenPattern.test(token ?? '')) {
+    throw fail(400, 'This password reset link is invalid or has expired.')
+  }
+  const passwordHash = await createPassword(newPassword)
+  return transaction(db, async client => {
+    const { rows: [record] } = await client.query(`
+      DELETE FROM iveki.auth_tokens
+      WHERE token_hash = $1 AND purpose = 'password_reset' AND expires_at > now()
+      RETURNING account_id, email`, [tokenHash(token)])
+    if (!record) throw fail(400, 'This password reset link is invalid or has expired.')
+    await client.query(`
+      INSERT INTO iveki.passwords (account_id, password_hash)
+      VALUES ($1, $2)
+      ON CONFLICT (account_id) DO UPDATE SET password_hash = excluded.password_hash`, [record.account_id, passwordHash])
+    await client.query(
+      'UPDATE iveki.accounts SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1',
+      [record.account_id],
+    )
+    // Invalidate all prior sessions on password reset.
+    await client.query('DELETE FROM iveki.sessions WHERE account_id = $1', [record.account_id])
+    return { accountId: record.account_id, passwordHash }
+  })
 }
 
 export async function openSession(db, accountId, previousToken, passwordHash) {

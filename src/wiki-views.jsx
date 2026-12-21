@@ -1,6 +1,6 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
@@ -2322,6 +2322,86 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
     <Breadcrumbs items={[...wikiBreadcrumbs(), { label: 'Seed wiki' }]} />
     {content}
   </div>
+}
+
+export function WikiImportPage({ portal, job, error }) {
+  const { t } = useI18n()
+  const action = portalImportSettingsPath(portal.slug)
+  const running = job && ['scanning', 'importing'].includes(job.status)
+  const report = job?.report
+  const result = job?.result
+  const unconverted = report?.unconverted ?? []
+  const notices = report?.notices ?? []
+  return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="import">
+    <Panel className="form-card wiki-seed-card">
+      <PageHeading title={t('wiki.importWiki')} description={t('wiki.importIntro')} />
+      {error && <p className="form-error" role="alert">{error.message}</p>}
+      {(!job || job.status !== 'importing') && <form className="wiki-seed-form" method="post" action={action}>
+        <Field label={t('wiki.importAddress')} name="address" type="url" placeholder="https://" required maxLength={300} defaultValue={job?.source ?? ''} />
+        <EditorActions>
+          <Action type="submit" name="importAction" value="scan" tone="primary">{t('wiki.importScan')}</Action>
+        </EditorActions>
+      </form>}
+      {job && <section className="wiki-seed-preview" aria-live="polite" data-import-running={running ? job.id : undefined}>
+        <div className="wiki-seed-preview-header">
+          <div>
+            <h2>{job.site_name || job.source}</h2>
+            <div className="wiki-seed-preview-stats">
+              <span><Pill>{t('wiki.importStatus.' + job.status)}</Pill></span>
+              {running && job.step && <span>{job.step}</span>}
+              {running && job.total > 0 && <span><strong>{count.format(job.progress)}</strong> / {count.format(job.total)}</span>}
+            </div>
+          </div>
+          {job.status === 'ready' && <form method="post" action={action}>
+            <input type="hidden" name="importId" value={job.id} />
+            <Action type="submit" name="importAction" value="import" tone="primary" icon="plus">
+              {t('wiki.importStart', { count: count.format(report?.articles ?? 0) })}
+            </Action>
+          </form>}
+        </div>
+        {job.status === 'failed' && <p className="form-error" role="alert">{job.error}</p>}
+        {report && <div className="wiki-seed-preview-stats">
+          <span><strong>{count.format(report.articles)}</strong> {t('wiki.importArticles')}</span>
+          <span><strong>{count.format(report.redirects)}</strong> {t('wiki.importRedirects')}</span>
+          <span><strong>{count.format(report.tags ?? 0)}</strong> {t('wiki.importTags')}</span>
+          <span><strong>{count.format(report.images ?? 0)}</strong> {t('wiki.importImages')}</span>
+        </div>}
+        {(report?.patterns?.infobox?.length > 0 || report?.patterns?.navbox?.length > 0) && <div className="wiki-seed-preview-group">
+          <h3>{t('wiki.importPatterns')}</h3>
+          <div className="wiki-subject-aliases">
+            {[...report.patterns.infobox, ...report.patterns.navbox].map(entry => <Pill key={entry.name}>{entry.name} · {count.format(entry.pages)}</Pill>)}
+          </div>
+        </div>}
+        {unconverted.length > 0 && <details className="wiki-seed-preview-details" open>
+          <summary><span>{t('wiki.importUnconverted')} ({count.format(unconverted.length)})</span><Icon name="chevronDown" size={15} /></summary>
+          <p className="muted">{t('wiki.importUnconvertedHelp')}</p>
+          <ul className="wiki-seed-preview-grid">
+            {unconverted.map(entry => <li key={entry.name}><strong>{entry.name}</strong>
+              <small className="muted">{count.format(entry.pages)} · {(entry.samples ?? []).join(', ')}</small></li>)}
+          </ul>
+        </details>}
+        {notices.length > 0 && <details className="wiki-seed-preview-details">
+          <summary><span>{t('wiki.importNotices')} ({count.format(notices.length)})</span><Icon name="chevronDown" size={15} /></summary>
+          <ul className="wiki-seed-preview-grid">{notices.map((entry, index) => <li key={index}>{entry.what} · {count.format(entry.count)}</li>)}</ul>
+        </details>}
+        {result && <div className="wiki-seed-preview-group">
+          <h3>{t('wiki.importResult')}</h3>
+          <div className="wiki-seed-preview-stats">
+            <span><strong>{count.format(result.created)}</strong> {t('wiki.importArticles')}</span>
+            <span><strong>{count.format(result.aliases ?? 0)}</strong> {t('wiki.importRedirects')}</span>
+            <span><strong>{count.format(result.tags ?? 0)}</strong> {t('wiki.importTags')}</span>
+            <span><strong>{count.format(result.patterns?.length ?? 0)}</strong> {t('wiki.importPatterns')}</span>
+            <span><strong>{count.format(result.failedCount ?? 0)}</strong> {t('wiki.importFailed')}</span>
+          </div>
+          {result.failed?.length > 0 && <ul className="wiki-seed-preview-grid">
+            {result.failed.map((entry, index) => <li key={index}><strong>{entry.title}</strong><small className="muted">{entry.error}</small></li>)}
+          </ul>}
+          <Action href={wikiPath(portal.slug)}>{t('wiki.importOpenWiki')}</Action>
+        </div>}
+      </section>}
+      {running && <script type="module" src="/assets/wiki-import.js" />}
+    </Panel>
+  </PortalSettingsShell>
 }
 
 function ArticleBacklinks({ path, backlinks }) {

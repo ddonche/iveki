@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { formatMarks } from './economy.js'
 import { ProfileNotebooksWidget, SaveToNotebookDialog } from './notebook-views.jsx'
@@ -14,7 +14,7 @@ import { citationLocatorLimit, discussionLinkPreview, documentLimits, footnoteTe
 import { citationDraft, citationFields, citationKinds, citationStyles, citationTitle, discussionCitations, emptyCitations } from './wiki-citations.js'
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
-import { Icon, SubjectGlyph } from './icons.jsx'
+import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitCardBody } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
 import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaDiscussion, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
@@ -23,7 +23,7 @@ import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, PasswordField, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -233,8 +233,7 @@ function Header({ actor, path, returnTo, searchQuery, unread, modQueue = null, c
                 <LocaleSelectField returnTo={returnTo} />
               </div>
             </details>
-            <a href="/login">{t('header.signIn')}</a>
-            <a className="button primary small" href="/register">{t('header.joinIveki')}</a>
+            <Action href="/login" tone="primary" size="small" data-open-auth-modal="login">{t('header.signIn')}</Action>
           </>}
         </div>
       </div>
@@ -364,7 +363,7 @@ function SiteFooter() {
       { label: t('footer.startRabbitHole'), href: '/rabbit-holes/new' },
     ] },
     { id: 'legal', title: t('footer.legal'), links: [
-      { label: t('footer.terms') }, { label: t('footer.privacy') }, { label: t('footer.cookies') }, { label: t('footer.help') },
+      { label: t('footer.terms'), href: '/terms' }, { label: t('footer.privacy'), href: '/privacy' }, { label: t('footer.cookies') }, { label: t('footer.help') },
     ] },
   ]
   return <footer className="site-footer">
@@ -391,6 +390,8 @@ export function page(res, title, actor, content, status = 200) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="google-site-verification" content="gVIz_gx_tAeBKmHaiaIeqvw6mDTHpkw6-yvU_lsbrkQ" />
+        {!res.locals.openGraph?.description && res.locals.metaDescription && <meta name="description" content={res.locals.metaDescription} />}
         <title>{title ? `${title} · Iveki` : 'Iveki'}</title>
         {res.locals.canonicalUrl && <link rel="canonical" href={res.locals.canonicalUrl} />}
         {res.locals.feeds?.map(feed => <link key={feed.href} rel="alternate" type="application/rss+xml" title={feed.title} href={feed.href} />)}
@@ -453,6 +454,7 @@ export function page(res, title, actor, content, status = 200) {
         {actor && <SaveToNotebookDialog />}
         {actor && <FlagContentDialog options={res.locals.flagDialogOptions ?? res.locals.flagStates?.options ?? []} />}
         {actor && <script src="/assets/flags.js" defer />}
+        {!actor && <script src="/assets/auth-modal.js" defer />}
         <ReferenceClipboard />
         {actor && <script type="module" src="/assets/notebooks.js" />}
         <script type="module" src="/assets/replies.js" />
@@ -568,7 +570,7 @@ function PostBody({ parts }) {
   return <p className="post-body"><ReferenceText parts={parts} /></p>
 }
 
-const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li' }
+const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td' }
 const forumMarkTags = { bold: 'strong', italic: 'em', underline: 'u', code: 'code' }
 
 function ForumNode({ node, parts, links, inlineImages, headingId, annotationMarker }) {
@@ -607,10 +609,15 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
       : image
   }
   if (node.type === 'codeBlock') return <pre><code>{node.content.map(child => child.text).join('')}</code></pre>
+  const children = () => node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
+    annotationMarker={annotationMarker} />)
+  if (node.type === 'table') return <div className="rich-table"><table><tbody>{children()}</tbody></table></div>
   const Tag = node.type === 'heading' ? node.attrs.level === 3 ? 'h3' : 'h2' : forumBlockTags[node.type]
+  if (node.type === 'tableHeader' || node.type === 'tableCell') {
+    return <Tag colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}>{children()}</Tag>
+  }
   return Tag ? <Tag id={headingId} start={node.type === 'orderedList' ? node.attrs?.start : undefined}>
-    {node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
-      annotationMarker={annotationMarker} />)}
+    {children()}
   </Tag> : null
 }
 
@@ -2053,7 +2060,7 @@ export function MediaComposer({ mode, item, draft, compactTools, submit }) {
     <input type="hidden" name="images" defaultValue={images} />
     <input type="hidden" name="hidePreview" defaultValue={hidden ? '1' : '0'} />
     <input type="file" data-media-file accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
-    {submit ? <div className="composer-toolbar">{tools}{submit}</div> : tools}
+    {submit ? <div className="composer-toolbar">{tools}<div className="composer-submit">{submit}</div></div> : tools}
     <div className="media-drafts" data-media-drafts />
     <RecordingEditor mode={mode} id={draft?.recordingId ?? draft?.audioRecording ?? media?.recording_id}
       kind={draft?.recordingKind ?? media?.recording_kind} />
@@ -3663,6 +3670,7 @@ export function PortalSettingsShell({ portal, section, wikiPanel = 'general', cu
     { id: 'menus', label: t('wiki.menus'), href: portalMenuSettingsPath(portal.slug) },
     { id: 'patterns', label: t('wiki.patterns'), href: portalPatternSettingsPath(portal.slug) },
     { id: 'seed', label: t('wiki.seed'), href: portalSeedSettingsPath(portal.slug) },
+    { id: 'import', label: t('wiki.import'), href: portalImportSettingsPath(portal.slug) },
   ]
   const rail = <Panel as="nav" className="portal-settings-nav" aria-label={t('portals.portalSettings')} data-settings-sidebar="">
     <h2 className="ui-panel-heading">{t('portals.portalSettings')}</h2>
@@ -4035,81 +4043,212 @@ export function PortalDelete({ portal, hasTopics }) {
     </section>
   </PortalSettingsShell>
 }
-export function SsoSignIn({ label, legacy, registration = false, growthPolicy = null, invitation = null, inviteError = null }) {
+function AuthOAuthButtons({ providers = null, invitation = null, returnTo = '' }) {
   const { t } = useI18n()
-  const foundingYear = registration && growthPolicy?.founding_beta_enabled ? growthPolicy.founding_beta_year : null
-  const href = invitation ? `/auth/oidc?invite=${encodeURIComponent(invitation.code)}` : '/auth/oidc'
-  return <div className="container narrow auth">
-    <section className="card form-card">
-      <h1>{registration ? t('header.joinIveki') : t('auth.signIn')}</h1>
-      {foundingYear && <p className="muted">
-        Join during Iveki’s founding beta to earn the permanent <strong>Founding Member — {foundingYear}</strong> badge.
-      </p>}
-      {invitation && <Panel className="ui-panel-inset invite-welcome-banner">
-        <Avatar user={{
-          display_name: invitation.inviter_name,
-          default_avatar: invitation.inviter_default_avatar,
-          avatar_id: invitation.inviter_avatar_id,
-        }} />
-        <div>
-          <strong>{t('auth.invitedBy', { name: invitation.inviter_name })}</strong>
-          {invitation.inviter_username && <span className="muted"> (@{invitation.inviter_username})</span>}
-          <p className="muted">{t('auth.inviteReady')}</p>
-        </div>
-      </Panel>}
-      {inviteError && <p className="form-error" role="alert">{inviteError}</p>}
-      <a className="button primary sso" href={href}>{label}</a>
-      {legacy && <p className="muted"><a href="/login/password">{t('auth.useLegacyPassword')}</a></p>}
-    </section>
+  const hasGoogle = Boolean(providers?.google)
+  const hasSheriff = Boolean(providers?.sheriff)
+  if (!hasGoogle && !hasSheriff) return null
+  const buildHref = base => {
+    const params = new URLSearchParams()
+    if (invitation?.code) params.set('invite', invitation.code)
+    if (returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//') && !/^\/(login|register|forgot-password|reset-password)(?:\/|$)/i.test(returnTo)) {
+      params.set('returnTo', returnTo)
+    }
+    return params.size ? `${base}?${params}` : base
+  }
+  return <>
+    <div className="auth-oauth-stack">
+      {hasGoogle && (
+        <Action href={buildHref('/auth/google')} className="auth-oauth-btn">
+          <GoogleBrandIcon size={18} />
+          <span>{t('auth.continueWithGoogle')}</span>
+        </Action>
+      )}
+      {hasSheriff && (
+        <Action href={buildHref('/auth/oidc')} className="auth-oauth-btn">
+          <SheriffBrandIcon size={18} />
+          <span>{providers.sheriffLabel || t('auth.continueWithSheriff')}</span>
+        </Action>
+      )}
+    </div>
+    <div className="auth-divider" aria-hidden="true"><span>{t('auth.orDivider')}</span></div>
+  </>
+}
+
+function AuthCard({
+  mode = 'login',
+  inModal = false,
+  providers = null,
+  values = {},
+  error = null,
+  message = null,
+  growthPolicy = null,
+  invitation = null,
+  inviteError = null,
+  returnTo = '',
+}) {
+  const { t } = useI18n()
+  const isSignup = mode === 'signup'
+  const regMode = growthPolicy?.registration_mode ?? 'open'
+  const inviteRequired = regMode !== 'open'
+  const foundingYear = growthPolicy?.founding_beta_enabled ? growthPolicy.founding_beta_year : null
+  const safeReturn = returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//') && !/^\/(login|register|forgot-password|reset-password)(?:\/|$)/i.test(returnTo) ? returnTo : ''
+  const inviteBanner = invitation && <Panel className="ui-panel-inset invite-welcome-banner">
+    <Avatar user={{
+      display_name: invitation.inviter_name,
+      default_avatar: invitation.inviter_default_avatar,
+      avatar_id: invitation.inviter_avatar_id,
+    }} />
+    <div>
+      <strong>{t('auth.invitedBy', { name: invitation.inviter_name })}</strong>
+      {invitation.inviter_username && <span className="muted"> (@{invitation.inviter_username})</span>}
+      <p className="muted">{t('auth.inviteReady')}</p>
+    </div>
+  </Panel>
+
+  const loginForm = <div className="auth-pane" data-auth-pane="login" hidden={inModal && isSignup}>
+    {inModal && <p className="form-error auth-alert" role="alert" data-auth-error="" hidden />}
+    {inModal && <p className="growth-notice auth-alert" role="status" data-auth-success="" hidden />}
+    {!inModal && error && !isSignup && <p className="form-error auth-alert" role="alert">{error}</p>}
+    {!inModal && message && !isSignup && <p className="growth-notice auth-alert" role="status">{message}</p>}
+    <AuthOAuthButtons providers={providers} invitation={invitation} returnTo={safeReturn} />
+    <form className="auth-form" action="/login" method="post" data-auth-async={inModal ? '' : undefined}>
+      {safeReturn && <input type="hidden" name="returnTo" value={safeReturn} />}
+      <TextInputField label={t('auth.emailOrUsername')} name="username" defaultValue={!isSignup ? (values.username ?? '') : ''}
+        autoComplete="username" placeholder="you@example.com" required maxLength={254} />
+      <PasswordField label={t('auth.password')} name="password"
+        autoComplete="current-password" placeholder="••••••••" required maxLength={128} />
+      <div className="auth-forgot-row">
+        {inModal ? (
+          <Action type="button" size="small" className="auth-link-action" data-auth-switch="forgot">{t('auth.forgotPassword')}</Action>
+        ) : (
+          <a className="auth-forgot-link" href="/forgot-password">{t('auth.forgotPassword')}</a>
+        )}
+      </div>
+      <Action type="submit" tone="primary" className="auth-submit-btn">{t('auth.signIn')}</Action>
+    </form>
+  </div>
+
+  const signupForm = <div className="auth-pane" data-auth-pane="signup" hidden={inModal && !isSignup}>
+    {foundingYear && <p className="muted auth-beta-note">
+      Join during Iveki’s founding beta to earn the permanent <strong>Founding Member — {foundingYear}</strong> badge.
+    </p>}
+    {inviteBanner}
+    {inviteError && <p className="form-error auth-alert" role="alert">{inviteError}</p>}
+    {inModal && <p className="form-error auth-alert" role="alert" data-auth-error="" hidden />}
+    {inModal && <p className="growth-notice auth-alert" role="status" data-auth-success="" hidden />}
+    {!inModal && error && isSignup && <p className="form-error auth-alert" role="alert">{error}</p>}
+    <AuthOAuthButtons providers={providers} invitation={invitation} returnTo={safeReturn} />
+    <form className="auth-form" action="/register" method="post" data-auth-async={inModal ? '' : undefined}>
+      {safeReturn && <input type="hidden" name="returnTo" value={safeReturn} />}
+      <TextInputField label={t('auth.emailAddress')} name="email" type="email" defaultValue={isSignup ? (values.email ?? '') : ''}
+        autoComplete="email" placeholder="you@example.com" required maxLength={254} />
+      <TextInputField label={t('settings.username')} name="username" defaultValue={isSignup ? (values.username ?? '') : ''}
+        autoComplete="username" placeholder="yourname" required maxLength={30} />
+      <PasswordField label={t('auth.password')} name="password"
+        autoComplete="new-password" placeholder="••••••••" required minLength={12} maxLength={128} help={t('auth.passwordHint')} />
+      {(inviteRequired || values.inviteCode) && <TextInputField
+        label={inviteRequired ? t('auth.inviteCode') : t('auth.inviteCodeOptional')}
+        name="inviteCode" defaultValue={values.inviteCode ?? ''} required={inviteRequired}
+        placeholder="IVK-XXXX-XXXX" maxLength={32} autoCapitalize="characters" spellCheck={false} />}
+      <Action type="submit" tone="primary" className="auth-submit-btn">{t('auth.createAccount')}</Action>
+      <p className="muted auth-legal-note">
+        {t('auth.legalAgreementPrefix')}{' '}
+        <a href="/terms" target={inModal ? '_blank' : undefined} rel={inModal ? 'noopener noreferrer' : undefined}>{t('footer.terms')}</a>
+        {' '}{t('auth.legalAgreementAnd')}{' '}
+        <a href="/privacy" target={inModal ? '_blank' : undefined} rel={inModal ? 'noopener noreferrer' : undefined}>{t('footer.privacy')}</a>.
+      </p>
+    </form>
+  </div>
+
+  const forgotForm = inModal && <div className="auth-pane" data-auth-pane="forgot" hidden>
+    <p className="muted auth-forgot-intro">{t('auth.forgotIntro')}</p>
+    <p className="form-error auth-alert" role="alert" data-auth-error="" hidden />
+    <p className="growth-notice auth-alert" role="status" data-auth-success="" hidden />
+    <form className="auth-form" action="/forgot-password" method="post" data-auth-async="">
+      <TextInputField label={t('auth.emailAddress')} name="email" type="email"
+        autoComplete="email" placeholder="you@example.com" required maxLength={254} />
+      <Action type="submit" tone="primary" className="auth-submit-btn">{t('auth.sendResetLink')}</Action>
+    </form>
+    <div className="auth-back-row">
+      <Action type="button" size="small" className="auth-link-action" data-auth-switch="login">← {t('auth.backToSignIn')}</Action>
+    </div>
+  </div>
+
+  return <div className="auth-shell">
+    <div className="auth-brand-mark">
+      <img className="auth-brand-rocket auth-brand-rocket-light" src="/assets/iveki-rocket-red.png" alt="Iveki" width={54} height={54} decoding="async" />
+      <img className="auth-brand-rocket auth-brand-rocket-dark" src="/assets/iveki-rocket-white.png" alt="Iveki" width={54} height={54} decoding="async" />
+      <span className="auth-brand-wordmark">Iveki</span>
+    </div>
+    <Panel as="section" className="auth-card" aria-label={isSignup ? t('header.joinIveki') : t('auth.signIn')}>
+      {inModal && (
+        <Action type="button" size="small" icon="close" className="auth-card-close"
+          data-close-auth-modal="" aria-label={t('common.close')} title={t('common.close')} />
+      )}
+      <div className="auth-card-tabs" role={inModal ? 'tablist' : undefined}>
+        {inModal ? <>
+          <Action type="button" role="tab" className={`auth-card-tab${!isSignup ? ' is-active' : ''}`}
+            data-auth-tab="login" aria-selected={String(!isSignup)}>{t('auth.signIn')}</Action>
+          <Action type="button" role="tab" className={`auth-card-tab${isSignup ? ' is-active' : ''}`}
+            data-auth-tab="signup" aria-selected={String(isSignup)}>{t('auth.signUpTab')}</Action>
+        </> : <>
+          <a className={`auth-card-tab${!isSignup ? ' is-active' : ''}`} href="/login"
+            aria-current={!isSignup ? 'page' : undefined}>{t('auth.signIn')}</a>
+          <a className={`auth-card-tab${isSignup ? ' is-active' : ''}`} href={invitation?.code ? `/register?invite=${encodeURIComponent(invitation.code)}` : '/register'}
+            aria-current={isSignup ? 'page' : undefined}>{t('auth.signUpTab')}</a>
+        </>}
+      </div>
+      <div className="auth-card-body">
+        {inModal ? <>
+          {loginForm}
+          {signupForm}
+          {forgotForm}
+        </> : (isSignup ? signupForm : loginForm)}
+      </div>
+    </Panel>
   </div>
 }
 
-export function SignIn({ registration, values, error, growthPolicy = null, invitation = null, requestSubmitted = false, requestError = '' }) {
+function AuthModal({ providers = null, returnTo = '/' }) {
   const { t } = useI18n()
-  const title = registration ? t('header.joinIveki') : t('auth.signIn')
+  return <dialog className="auth-modal-dialog" data-auth-modal="" aria-label={t('auth.signIn')}>
+    <AuthCard mode="login" inModal providers={providers} returnTo={returnTo} />
+  </dialog>
+}
+
+export function renderAuthModal(res, { providers = null, returnTo = '/' } = {}) {
+  const activeLocale = localeMeta(res.locals.locale)
+  const markup = renderToStaticMarkup(
+    <I18nProvider locale={activeLocale.code}>
+      <AuthModal providers={providers} returnTo={returnTo} />
+    </I18nProvider>
+  )
+  return res.type('html').send(markup)
+}
+
+export function SsoSignIn({ label, registration = false, providers = null, growthPolicy = null, invitation = null, inviteError = null }) {
+  const effectiveProviders = providers ?? { sheriff: true, sheriffLabel: label, google: false }
+  return <SignIn registration={registration} values={{ inviteCode: invitation?.code ?? '' }}
+    providers={effectiveProviders} growthPolicy={growthPolicy} invitation={invitation} inviteError={inviteError} />
+}
+
+export function SignIn({ registration, values = {}, error, message = null, providers = null, growthPolicy = null, invitation = null, inviteError = null, requestSubmitted = false, requestError = '', returnTo = '' }) {
+  const { t } = useI18n()
   const mode = growthPolicy?.registration_mode ?? 'open'
-  const inviteRequired = registration && mode !== 'open'
-  const foundingYear = growthPolicy?.founding_beta_enabled ? growthPolicy.founding_beta_year : null
-  return <div className="container narrow auth">
-    <section className="card form-card">
-      <h1>{title}</h1>
-      {registration && foundingYear && <p className="muted">
-        Join during Iveki’s founding beta to earn the permanent <strong>Founding Member — {foundingYear}</strong> badge.
-      </p>}
-      {registration && invitation && <Panel className="ui-panel-inset invite-welcome-banner">
-        <Avatar user={{
-          display_name: invitation.inviter_name,
-          default_avatar: invitation.inviter_default_avatar,
-          avatar_id: invitation.inviter_avatar_id,
-        }} />
-        <div>
-          <strong>{t('auth.invitedBy', { name: invitation.inviter_name })}</strong>
-          {invitation.inviter_username && <span className="muted"> (@{invitation.inviter_username})</span>}
-          <p className="muted">{t('auth.inviteReady')}</p>
-        </div>
-      </Panel>}
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <form action={registration ? '/register' : '/login'} method="post">
-        {registration && <Field label={t('settings.displayName')} name="displayName" defaultValue={values.displayName}
-          autoComplete="nickname" placeholder={t('economy.optional')} maxLength={80} />}
-        <Field label={t('settings.username')} name="username" defaultValue={values.username} autoComplete="username" required maxLength={30} />
-        <Field label={t('auth.password')} name="password" type="password"
-          autoComplete={registration ? 'new-password' : 'current-password'} required minLength={registration ? 12 : undefined} maxLength={128} />
-        {registration && (inviteRequired || values.inviteCode) && <Field
-          label={inviteRequired ? t('auth.inviteCode') : t('auth.inviteCodeOptional')}
-          name="inviteCode" defaultValue={values.inviteCode} required={inviteRequired}
-          placeholder="IVK-XXXX-XXXX" maxLength={32} autoCapitalize="characters" spellCheck={false} />}
-        {registration && !inviteRequired && !values.inviteCode && <details className="invite-code-disclosure">
-          <summary>{t('auth.haveInviteCode')}</summary>
-          <Field label={t('auth.inviteCodeOptional')} name="inviteCode" defaultValue=""
-            placeholder="IVK-XXXX-XXXX" maxLength={32} autoCapitalize="characters" spellCheck={false} />
-        </details>}
-        <button className="button primary">{registration ? t('auth.createAccount') : t('auth.signIn')}</button>
-      </form>
-      <p className="muted">{registration ? <>{t('auth.alreadyMember')} <a href="/login">{t('auth.signIn')}</a></>
-        : <>{t('auth.newToIveki')} <a href="/register">{t('home.createAccount')}</a></>}</p>
-    </section>
-    {registration && mode === 'closed_beta' && <Panel as="section" className="form-card">
+  return <div className="container narrow auth auth-page">
+    <AuthCard
+      mode={registration ? 'signup' : 'login'}
+      providers={providers}
+      values={values}
+      error={error}
+      message={message}
+      growthPolicy={growthPolicy}
+      invitation={invitation}
+      inviteError={inviteError}
+      returnTo={returnTo}
+    />
+    {registration && mode === 'closed_beta' && <Panel as="section" className="form-card auth-request-card">
       <h2>{t('auth.requestInvitation')}</h2>
       {requestSubmitted ? <p className="growth-notice" role="status">
         Your request has been received. We’ll review it and follow up with an invitation code.
@@ -4117,14 +4256,220 @@ export function SignIn({ registration, values, error, growthPolicy = null, invit
         <p className="muted">Don’t have an invitation code yet? Request access to join the founding beta, or <a href="/wiki">explore Iveki without an account</a>.</p>
         {requestError && <p className="form-error" role="alert">{requestError}</p>}
         <form action="/invitations/request" method="post">
-          <Field label={t('auth.yourNameOptional')} name="name" maxLength={100} />
-          <Field label={t('auth.emailAddress')} name="email" type="email" required maxLength={254} placeholder="you@example.com" />
+          <TextInputField label={t('auth.yourNameOptional')} name="name" maxLength={100} />
+          <TextInputField label={t('auth.emailAddress')} name="email" type="email" required maxLength={254} placeholder="you@example.com" />
           <Field label={t('auth.requestNoteLabel')} name="note" multiline rows={3} maxLength={500} />
           <Action type="submit" tone="primary">{t('auth.requestInvitation')}</Action>
         </form>
       </>}
     </Panel>}
   </div>
+}
+
+export function ForgotPasswordPage({ email = '', error = null, message = null }) {
+  const { t } = useI18n()
+  return <div className="container narrow auth auth-page">
+    <div className="auth-shell">
+      <div className="auth-brand-mark">
+        <img className="auth-brand-rocket auth-brand-rocket-light" src="/assets/iveki-rocket-red.png" alt="Iveki" width={54} height={54} decoding="async" />
+        <img className="auth-brand-rocket auth-brand-rocket-dark" src="/assets/iveki-rocket-white.png" alt="Iveki" width={54} height={54} decoding="async" />
+        <span className="auth-brand-wordmark">Iveki</span>
+      </div>
+      <Panel as="section" className="auth-card">
+        <div className="auth-card-body">
+          <h1 className="auth-standalone-heading">{t('auth.forgotPasswordTitle')}</h1>
+          <p className="muted auth-forgot-intro">{t('auth.forgotIntro')}</p>
+          {error && <p className="form-error auth-alert" role="alert">{error}</p>}
+          {message && <p className="growth-notice auth-alert" role="status">{message}</p>}
+          <form className="auth-form" action="/forgot-password" method="post">
+            <TextInputField label={t('auth.emailAddress')} name="email" type="email" defaultValue={email}
+              autoComplete="email" placeholder="you@example.com" required maxLength={254} />
+            <Action type="submit" tone="primary" className="auth-submit-btn">{t('auth.sendResetLink')}</Action>
+          </form>
+          <div className="auth-back-row">
+            <a className="auth-forgot-link" href="/login">← {t('auth.backToSignIn')}</a>
+          </div>
+        </div>
+      </Panel>
+    </div>
+  </div>
+}
+
+export function ResetPasswordPage({ token = '', valid = false, error = null }) {
+  const { t } = useI18n()
+  return <div className="container narrow auth auth-page">
+    <div className="auth-shell">
+      <div className="auth-brand-mark">
+        <img className="auth-brand-rocket auth-brand-rocket-light" src="/assets/iveki-rocket-red.png" alt="Iveki" width={54} height={54} decoding="async" />
+        <img className="auth-brand-rocket auth-brand-rocket-dark" src="/assets/iveki-rocket-white.png" alt="Iveki" width={54} height={54} decoding="async" />
+        <span className="auth-brand-wordmark">Iveki</span>
+      </div>
+      <Panel as="section" className="auth-card">
+        <div className="auth-card-body">
+          <h1 className="auth-standalone-heading">{t('auth.resetPasswordTitle')}</h1>
+          {!valid ? <>
+            <p className="form-error auth-alert" role="alert">{error || t('auth.resetLinkInvalid')}</p>
+            <Action href="/forgot-password" tone="primary" className="auth-submit-btn">{t('auth.requestNewLink')}</Action>
+          </> : <>
+            {error && <p className="form-error auth-alert" role="alert">{error}</p>}
+            <form className="auth-form" action="/reset-password" method="post">
+              <input type="hidden" name="token" value={token} />
+              <PasswordField label={t('auth.newPassword')} name="password"
+                autoComplete="new-password" placeholder="••••••••" required minLength={12} maxLength={128} help={t('auth.passwordHint')} />
+              <Action type="submit" tone="primary" className="auth-submit-btn">{t('auth.updatePassword')}</Action>
+            </form>
+          </>}
+          <div className="auth-back-row">
+            <a className="auth-forgot-link" href="/login">← {t('auth.backToSignIn')}</a>
+          </div>
+        </div>
+      </Panel>
+    </div>
+  </div>
+}
+
+export function EmailVerifiedPage({ ok }) {
+  const { t } = useI18n()
+  return <div className="container narrow auth auth-page">
+    <div className="auth-shell">
+      <Panel as="section" className="auth-card">
+        <div className="auth-card-body">
+          <h1 className="auth-standalone-heading">{ok ? t('auth.emailVerifiedTitle') : t('auth.emailVerifyInvalidTitle')}</h1>
+          <p className="muted">{ok ? t('auth.emailVerifiedBody') : t('auth.emailVerifyInvalidBody')}</p>
+          <Action href="/" tone="primary" className="auth-submit-btn">{t('common.backToHome')}</Action>
+        </div>
+      </Panel>
+    </div>
+  </div>
+}
+
+export function PrivacyPolicyPage() {
+  const { t } = useI18n()
+  return <article className="container narrow legal-page">
+    <PageHeading title={t('footer.privacy')} description="Effective December 21, 2026" />
+    <Panel as="div" className="legal-document">
+      <p>
+        Iveki (“we,” “us,” or “our”) respects your privacy. This Privacy Policy explains what information we collect when you use <strong>iveki.com</strong>, how we use and protect it, and the choices you have.
+      </p>
+
+      <h2>1. Information We Collect</h2>
+      <ul>
+        <li><strong>Account &amp; Profile Details:</strong> When you create an account, we store your username, display name, optional bio and website link, profile avatar/banner images, and your email address (when provided directly or via Google / Sheriff Cloud sign-in).</li>
+        <li><strong>Authentication Credentials:</strong> If you sign up with a password, we never store your password in plaintext — it is hashed with a unique per-user salt using <code>scrypt</code>. If you sign in with Google or Sheriff Cloud, we store your provider account identifier and verified email address to link your account.</li>
+        <li><strong>Content You Publish:</strong> Posts, replies, forum topics, wiki articles and revision history, notebooks, courses, trivia questions, flags, and moderation discussions you submit on Iveki are stored so we can display and operate the platform.</li>
+        <li><strong>Essential Technical Data:</strong> We use strictly necessary cookies (including an <code>HttpOnly</code> session cookie and temporary OAuth state cookies) to keep you signed in securely, plus local browser preferences for theme and directory layout. Basic request logs (such as IP address and timestamps) may be retained temporarily for security, rate-limiting, and abuse prevention.</li>
+      </ul>
+
+      <h2>2. How We Use Information</h2>
+      <ul>
+        <li>To operate, maintain, and secure Iveki and your account.</li>
+        <li>To display public contributions, attribution, reputation, and wiki revision histories.</li>
+        <li>To send transactional emails you request or enable (such as email verification, password resets, invitations, and reply/mention notifications).</li>
+        <li>To prevent spam, fraud, and abuse and enforce our <a href="/terms">Terms of Service</a>.</li>
+      </ul>
+
+      <h2>3. Google Sign-In &amp; Google User Data</h2>
+      <p>
+        If you choose <strong>Continue with Google</strong>, Iveki requests only basic OpenID Connect identity scopes (<code>openid</code>, <code>email</code>, and <code>profile</code>). Specifically, we access your Google account identifier, verified email address, and basic profile name so we can authenticate you, create your Iveki account, or link Google Sign-In to an existing verified Iveki account.
+      </p>
+      <ul>
+        <li><strong>Limited Use:</strong> Google user data is used strictly to sign you into Iveki and identify your account. We never sell Google user data, never share it with advertisers or data brokers, and never use it for targeted advertising or AI model training.</li>
+        <li><strong>Protection &amp; Storage:</strong> All traffic is encrypted in transit over HTTPS/TLS, and account records are stored in access-controlled PostgreSQL databases with hashed <code>HttpOnly</code> session cookies.</li>
+        <li><strong>Retention &amp; Deletion:</strong> We retain your Google identifier and email only while your Iveki account remains active. You may revoke Iveki’s access anytime from your Google Account permissions page or request complete deletion of your Iveki account and associated Google user data by emailing <a href="mailto:privacy@iveki.com">privacy@iveki.com</a>.</li>
+      </ul>
+
+      <h2>4. What We Do Not Do</h2>
+      <p>
+        We do <strong>not</strong> sell your personal information, and we do <strong>not</strong> run third-party behavioral advertising trackers across Iveki.
+      </p>
+
+      <h2>5. Service Providers</h2>
+      <p>
+        We rely on trusted infrastructure providers solely to run Iveki, including cloud hosting (Fly.io), database and media storage (PostgreSQL / Supabase Storage), transactional email delivery (Resend), and single sign-on providers you explicitly choose to use (Google, Sheriff Cloud).
+      </p>
+
+      <h2>6. Public Information &amp; Wiki Attribution</h2>
+      <p>
+        Public posts, forum topics, public notebooks, courses, profile information, and wiki article revisions are visible to visitors and members. Because wiki articles are collaborative works, edits and revision attribution may remain part of an article’s history even if you later change your display name.
+      </p>
+
+      <h2>7. Your Controls &amp; Choices</h2>
+      <ul>
+        <li><strong>Account &amp; Email Preferences:</strong> You can update your profile, change your password, or adjust email notification settings anytime in <a href="/settings">Settings</a>, or unsubscribe from notification emails in one click.</li>
+        <li><strong>Access &amp; Deletion:</strong> You may request a copy of your account data or ask us to delete your account by contacting us at <a href="mailto:privacy@iveki.com">privacy@iveki.com</a>. We process verified deletion requests within 30 days.</li>
+      </ul>
+
+      <h2>8. Children’s Privacy</h2>
+      <p>
+        Iveki is not directed to children under 13 (or the minimum digital consent age in your jurisdiction), and we do not knowingly collect personal information from children under that age.
+      </p>
+
+      <h2>9. Changes &amp; Contact</h2>
+      <p>
+        We may update this Privacy Policy as Iveki evolves. When we make material changes, we will update the effective date at the top of this page. Questions? Email <a href="mailto:privacy@iveki.com">privacy@iveki.com</a>.
+      </p>
+    </Panel>
+  </article>
+}
+
+export function TermsOfServicePage() {
+  const { t } = useI18n()
+  return <article className="container narrow legal-page">
+    <PageHeading title={t('footer.terms')} description="Effective December 21, 2026" />
+    <Panel as="div" className="legal-document">
+      <p>
+        Welcome to Iveki. By accessing or using <strong>iveki.com</strong>, you agree to these Terms of Service. Please read them carefully.
+      </p>
+
+      <h2>1. Eligibility &amp; Accounts</h2>
+      <ul>
+        <li>You must be at least 13 years old (or the minimum age required to consent to online services in your country) to create an account.</li>
+        <li>You are responsible for keeping your password and login methods secure and for activity under your account.</li>
+        <li>Do not impersonate other people, operate deceptive sockpuppet accounts, or bypass rate limits, moderation controls, or privilege requirements.</li>
+      </ul>
+
+      <h2>2. Your Content &amp; Licenses</h2>
+      <ul>
+        <li><strong>Ownership:</strong> You retain ownership of the original posts, forum topics, notebooks, courses, and media you create on Iveki.</li>
+        <li><strong>Platform License:</strong> By posting content on Iveki, you grant us a worldwide, non-exclusive, royalty-free license to host, store, reproduce, display, and distribute that content as needed to operate and improve Iveki.</li>
+        <li><strong>Collaborative Wiki Contributions:</strong> Wiki articles and edits are collaborative community works. By contributing to a Wiki article, you allow other members to edit, improve, embed across portals, and fork your contributions on Iveki with revision attribution preserved.</li>
+        <li><strong>Rights &amp; Attribution:</strong> Only post content you have the right to share, and respect copyright, trademarks, and attribution when quoting or citing external works.</li>
+      </ul>
+
+      <h2>3. Community Standards &amp; Moderation</h2>
+      <p>
+        Iveki is built around good-faith learning, clear reasoning, and transparent due process. You agree not to post or engage in:
+      </p>
+      <ul>
+        <li>Illegal content, credible threats, harassment, doxxing, or hate speech targeting individuals or groups.</li>
+        <li>Spam, scams, malware, credential harvesting, or coordinated manipulation of reputation, flags, or votes.</li>
+        <li>Abuse of moderation, flagging, or curation privileges.</li>
+      </ul>
+      <p>
+        Content on Iveki may be flagged for accuracy, housekeeping, reasoning flaws, or harm. Educational flags provide a repair window to cite sources, revise, or concede with a Community Note. Severe or repeated violations may result in content removal, privilege restriction, or account suspension.
+      </p>
+
+      <h2>4. Portals, Courses &amp; External Links</h2>
+      <p>
+        Portals, notebooks, and courses created by members reflect the views and responsibility of their respective authors and stewards, not necessarily Iveki. Iveki is not responsible for the content or practices of third-party websites linked by users.
+      </p>
+
+      <h2>5. Disclaimers &amp; Limitation of Liability</h2>
+      <p>
+        Iveki is provided “as is” and “as available,” without warranties of any kind, express or implied. Community-written wiki articles, discussions, and courses are for educational and informational purposes and are not professional legal, medical, or financial advice. To the fullest extent permitted by law, Iveki and its operators are not liable for indirect, incidental, special, or consequential damages arising from your use of the service.
+      </p>
+
+      <h2>6. Termination &amp; Changes</h2>
+      <p>
+        You may stop using Iveki at any time. We may suspend or terminate access if necessary to protect the community, enforce these Terms, or comply with the law. We may update these Terms as Iveki’s platform and governance mature; continued use after updates take effect constitutes acceptance.
+      </p>
+
+      <h2>7. Contact</h2>
+      <p>
+        Questions about these Terms or reports of abuse? Contact <a href="mailto:support@iveki.com">support@iveki.com</a>. See also our <a href="/privacy">Privacy Policy</a>.
+      </p>
+    </Panel>
+  </article>
 }
 
 export function Settings({ profile, settings, canEdit, canChangePassword, accountUrl, draft, error, emailDraft = null, emailError = null, savedNotice = null }) {

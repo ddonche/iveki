@@ -1,0 +1,177 @@
+import { fail } from './accounts.js'
+import { can } from './policy.js'
+import { savePattern } from './wiki-patterns.js'
+import { importWikiArticle } from './wiki.js'
+import { findWikiTag, saveWikiTag } from './wiki-tags.js'
+import { convertArticle, normalizeTitle, readTemplates, wikiLinkFor } from './mediawiki-convert.js'
+import { convertHtml } from './mediawiki-html.js'
+
+// Imports a MediaWiki export into a portal's wiki: patterns, tags, articles and aliases. Redirects become aliases,
+// categories become portal tags, infobox and navbox templates become portal patterns. Templates that cannot be
+// converted stay in the article as quoted text and are counted in the result log.
+
+const isLinksFallback = label => label === 'Links'
+const isArticle = page => page.namespace === 0
+
+function prepare(pages, portalSlug, site, origin) {
+  const { templates, infoboxes } = readTemplates(pages)
+  const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(null), imageFor: () => null, templates, infoboxes }
+  const articles = pages.filter(page => isArticle(page) && !page.redirect)
+  // Pages the wiki rendered for us are converted from that HTML; any other page falls back to its source text.
+  const converted = articles.map(page => {
+    if (typeof page.html !== 'string') return { page, result: convertArticle({ title: page.title, text: page.text }, ctx) }
+    const result = convertHtml({ title: page.title, html: page.html, text: page.text }, { ...ctx, origin })
+    result.categories = (page.categories ?? []).map(normalizeTitle)
+    if (result.categories.some(name => /\bstubs?\b/i.test(name))) result.status = 'stub'
+    return { page, result }
+  })
+  const redirects = new Map()
+  for (const page of pages.filter(page => isArticle(page) && page.redirect)) {
+    const target = normalizeTitle(page.redirect.split('#')[0])
+    redirects.set(target, [...(redirects.get(target) ?? []), page.title])
+  }
+  const categoryParents = new Map()
+  for (const page of pages.filter(page => page.namespace === 14)) {
+    const name = normalizeTitle(page.title.replace(/^[^:]*:/, ''))
+    const parents = [...page.text.matchAll(/\[\[\s*Category\s*:\s*([^\]|]+)/gi)].map(match => normalizeTitle(match[1]))
+    categoryParents.set(name, parents)
+  }
+  void site
+  return { ctx, converted, redirects, categoryParents, infoboxes, templates }
+}
+
+const tally = (map, key, page) => { const entry = map.get(key) ?? { pages: 0, samples: [] }; entry.pages += 1; if (entry.samples.length < 5) entry.samples.push(page); map.set(key, entry) }
+
+// What an import would do, without writing anything.
+export function previewImport(pages, { portalSlug = 'portal', origin } = {}) {
+  const { converted, redirects, categoryParents } = prepare(pages, portalSlug, undefined, origin)
+  const unconverted = new Map()
+  const skipped = new Map()
+  const patterns = { infobox: new Map(), navbox: new Map() }
+  const tags = new Set()
+  const images = new Set()
+  for (const { page, result } of converted) {
+    for (const entry of result.log) tally(unconverted, entry.template, page.title)
+    for (const [what, count] of Object.entries(result.skipped)) skipped.set(what.replace(/ (?:not available|[^ ]+\.(?:png|jpe?g|gif|svg|webp))$/i, ''), (skipped.get(what) ?? 0) + count)
+    for (const box of result.infoboxes) patterns.infobox.set(box.pattern, (patterns.infobox.get(box.pattern) ?? 0) + 1)
+    for (const box of result.navboxes) patterns.navbox.set(box.pattern, (patterns.navbox.get(box.pattern) ?? 0) + 1)
+    for (const name of [...result.categories, ...result.tags]) tags.add(name)
+    for (const name of result.images) images.add(name)
+  }
+  for (const name of categoryParents.keys()) tags.add(name)
+  return {
+    articles: converted.length,
+    redirects: [...redirects.values()].reduce((sum, list) => sum + list.length, 0),
+    tags: tags.size,
+    images: images.size,
+    patterns: { infobox: [...patterns.infobox].map(([name, pages]) => ({ name, pages })), navbox: [...patterns.navbox].map(([name, pages]) => ({ name, pages })) },
+    unconverted: [...unconverted].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.pages - a.pages),
+    notices: [...skipped].map(([what, count]) => ({ what, count })).sort((a, b) => b.count - a.count).slice(0, 20),
+  }
+}
+
+async function createPattern(db, actor, portal, name, fields, orientation, hasImage, description) {
+  const labels = []
+  for (const field of fields) {
+    let label = String(field).slice(0, 80) || 'Item'
+    for (let n = 2; labels.some(existing => existing.toLowerCase() === label.toLowerCase()); n += 1) label = `${String(field).slice(0, 76)} ${n}`
+    labels.push(label)
+  }
+  const pattern = await savePattern(db, actor, portal, null, {
+    name: name.slice(0, 80), description, fieldLabel: labels.slice(0, 24), orientation, hasImage: hasImage ? 'yes' : 'no', shared: 'no',
+  })
+  return { ref: `${pattern.id}/${pattern.revision}`, fields: pattern.fields }
+}
+
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, origin } = {}) {
+  if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
+  const { converted, redirects, categoryParents } = prepare(pages, portal.slug, site, origin)
+  const log = { created: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
+
+  // Patterns
+  // A pattern's fields are every label its boxes use, in the order they first appear.
+  const patternRefs = new Map()
+  const patternFields = new Map()
+  for (const { result } of converted) {
+    for (const [kind, boxes] of [['vertical', result.infoboxes], ['horizontal', result.navboxes]]) {
+      for (const box of boxes) {
+        const labels = (box.facts ?? box.groups).map(entry => entry.label)
+        const entry = patternFields.get(box.pattern) ?? { kind, labels: [] }
+        for (const label of labels) if (!entry.labels.some(known => known.toLowerCase() === label.slice(0, 80).toLowerCase())) entry.labels.push(label.slice(0, 80))
+        patternFields.set(box.pattern, entry)
+      }
+    }
+  }
+  for (const [name, { kind, labels }] of patternFields) {
+    const fields = labels.filter(Boolean).length ? labels : ['Links']
+    patternRefs.set(name, await createPattern(db, actor, portal, name, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`))
+    log.patterns.push(name)
+  }
+
+  // Tags, then their parents from the category pages
+  const tagIds = new Map()
+  const tagFor = async name => {
+    if (tagIds.has(name)) return tagIds.get(name)
+    let id
+    try { id = await saveWikiTag(db, actor, null, { name }, portal) } catch (error) {
+      if (error.status !== 409) { log.failed.push({ title: `Tag ${name}`, message: error.message }); return null }
+      id = (await db.query('SELECT id FROM iveki.wiki_tags WHERE portal_id = $1 AND lower(name) = lower($2)', [portal.id, name])).rows[0]?.id
+    }
+    tagIds.set(name, id)
+    log.tags += 1
+    return id
+  }
+  for (const { result } of converted) for (const name of [...result.categories, ...result.tags]) await tagFor(name)
+  for (const name of categoryParents.keys()) await tagFor(name)
+  for (const [name, parents] of categoryParents) {
+    const parentIds = (await Promise.all(parents.map(tagFor))).filter(Boolean)
+    const id = tagIds.get(name)
+    if (id && parentIds.length) {
+      try { await saveWikiTag(db, actor, { id }, { name, parentIds }, portal) } catch (error) { log.failed.push({ title: `Tag ${name}`, message: error.message }) }
+    }
+  }
+
+  // Articles
+  let done = 0
+  for (const { page, result } of converted) {
+    done += 1
+    onProgress?.(done, converted.length)
+    try {
+      const input = { title: page.title }
+      const content = [...result.document.content]
+      if (historyUrl) {
+        content.push({ type: 'paragraph', content: [
+          { type: 'text', text: `Imported from ${site.name ?? 'the original wiki'}. ` },
+          { type: 'text', text: 'Original page history', marks: [{ type: 'link', attrs: { href: historyUrl(page.title) } }] },
+        ] })
+      }
+      input.richBody = JSON.stringify({ type: 'doc', content })
+      const slots = []
+      const boxes = [...result.infoboxes, ...result.navboxes]
+      for (const box of boxes) {
+        const ref = patternRefs.get(box.pattern)
+        const entries = box.facts ?? box.groups
+        const values = ref.fields.map((label) => (entries.find(entry => entry.label.slice(0, 80).toLowerCase() === label.toLowerCase()) ?? (isLinksFallback(label) ? entries[0] : null))?.value ?? '')
+        if (!values.some(Boolean) || slots.length >= 12) continue
+        const slot = String(slots.length + 1)
+        slots.push(slot)
+        input['pattern.' + slot + '.infoboxPattern'] = ref.ref
+        input['pattern.' + slot + '.infoboxValue'] = values.map(value => value.slice(0, 20000))
+      }
+      if (slots.length) { input.articlePatterns = 'yes'; input.articlePatternSlot = slots }
+      const ids = [...result.categories, ...result.tags].map(name => tagIds.get(name)).filter(Boolean)
+      await importWikiArticle(db, actor, portal, input, siteOrigin, {
+        articleStatus: result.status === 'stub' ? 'stub' : 'published',
+        aliases: (redirects.get(page.title) ?? []).join('\n'), tagIds: ids,
+      })
+      log.created += 1
+      if (redirects.has(page.title)) log.aliases += redirects.get(page.title).length
+      for (const entry of result.log) tally(log.unconverted, entry.template, page.title)
+      for (const name of result.images) log.images.add(name)
+    } catch (error) {
+      log.failed.push({ title: page.title, message: error.message })
+    }
+  }
+  void findWikiTag
+  return { ...log, unconverted: [...log.unconverted].map(([name, entry]) => ({ name, ...entry })), images: [...log.images] }
+}

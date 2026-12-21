@@ -357,3 +357,45 @@ export function queueNotificationEmail({ recipientId, actorId, replyId = null, m
   }, 150)
   timer.unref?.()
 }
+
+export async function sendEmailVerificationEmail({ to, displayName = '', token, origin = activeConfig?.origin, env = activeConfig?.env }) {
+  const siteUrl = origin?.origin || 'https://iveki.com'
+  const verifyUrl = `${siteUrl}/auth/verify-email?token=${encodeURIComponent(token)}`
+  const greeting = displayName ? `Hi ${displayName},` : 'Welcome to Iveki,'
+  const subject = 'Confirm your email address on Iveki'
+  const html = renderEmailShell({
+    origin,
+    heading: 'Confirm your email address',
+    preheader: 'Verify your email on Iveki so you can recover your account and receive notifications.',
+    bodyHtml: `
+      <p style="margin:0 0 12px;">${escapeHtml(greeting)}</p>
+      <p style="margin:0 0 12px;">Confirm your email address to verify your Iveki account and enable password recovery and account linking.</p>
+      <p style="margin:0;color:#666b78;font-size:13px;">This link expires in 24 hours. If you didn’t create an Iveki account, you can safely ignore this email.</p>
+    `,
+    ctaLabel: 'Confirm email address',
+    ctaUrl: verifyUrl,
+  })
+  const text = `${greeting}\n\nConfirm your email address on Iveki:\n${verifyUrl}\n\nThis link expires in 24 hours.`
+  return sendEmail({ to, subject, html, text, env })
+}
+
+export async function sendPasswordResetEmail({ to, displayName = '', token, origin = activeConfig?.origin, env = activeConfig?.env }) {
+  const siteUrl = origin?.origin || 'https://iveki.com'
+  const resetUrl = `${siteUrl}/reset-password?token=${encodeURIComponent(token)}`
+  const greeting = displayName ? `Hi ${displayName},` : 'Hello,'
+  const subject = 'Reset your Iveki password'
+  const html = renderEmailShell({
+    origin,
+    heading: 'Reset your password',
+    preheader: 'Use this link within 1 hour to set a new password on Iveki.',
+    bodyHtml: `
+      <p style="margin:0 0 12px;">${escapeHtml(greeting)}</p>
+      <p style="margin:0 0 12px;">We received a request to reset the password for your Iveki account. Click the button below to choose a new password.</p>
+      <p style="margin:0;color:#666b78;font-size:13px;">This link expires in 1 hour and can only be used once. If you didn’t request a password reset, you can safely ignore this email — your password will not change.</p>
+    `,
+    ctaLabel: 'Reset password',
+    ctaUrl: resetUrl,
+  })
+  const text = `${greeting}\n\nReset your Iveki password (valid for 1 hour):\n${resetUrl}\n\nIf you didn’t request this, ignore this email.`
+  return sendEmail({ to, subject, html, text, env })
+}

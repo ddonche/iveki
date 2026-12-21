@@ -2,9 +2,10 @@ import React from 'react'
 import express from 'express'
 import helmet from 'helmet'
 import { fileURLToPath } from 'node:url'
-import { accountSettings, authenticate, changePassword, changeProfile, closeSession, directoryProfiles, fail,
-  findAccountProfile, findProfile, hasPasswordAccounts, inputText, openSession, register, sessionAccount, suggestStarterUsername,
-  unsubscribeEmailByToken, updateAccountLocale, updateEmailPreferences } from './accounts.js'
+import { accountSettings, authenticate, changePassword, changeProfile, closeSession, completePasswordReset,
+  createEmailVerificationToken, createPasswordResetToken, directoryProfiles, fail, findAccountProfile, findProfile,
+  hasPasswordAccounts, inputText, inspectPasswordResetToken, openSession, register, sessionAccount, suggestStarterUsername,
+  unsubscribeEmailByToken, updateAccountLocale, updateEmailPreferences, verifyEmailToken } from './accounts.js'
 import { answerMarkStates, changeAnswerMark } from './answers.js'
 import { clearQuestionDuplicate, confirmQuestionDuplicate, disputeQuestionDuplicate, loadQuestionDuplicates, markQuestionDuplicate } from './duplicates.js'
 import { loadIssueResolutions, setIssueResolution } from './issues.js'
@@ -15,7 +16,7 @@ import { allowedFlagOptions, concedeContentFlag, countModerationQueue, disputeCo
 import { FlagDiscussionPage, FlagDiscussionPanel, ModerationQueuePage } from './flag-views.jsx'
 import { findPrivilegeLessonHref } from './courses.js'
 import { registerCourseRoutes } from './course-routes.jsx'
-import { createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
+import { createGoogleOidc, createOidc, sheriffAccountUrl, sheriffIssuer } from './oidc.js'
 import { discardImage, getRecording, getForumImage, getImage, maxImage, maxRecordingBytes, recordingPath,
   removePortalBanner, removePortalImage, removeProfileImage, saveRecording, saveRecordingPoster, saveForumImage, savePortalBanner,
   savePortalImage, saveProfileImage, selectDefaultAvatar } from './media.js'
@@ -36,8 +37,8 @@ import { changeRepost, preparePostSharing } from './sharing.js'
 import { clearReadNotifications, countUnreadNotifications, dismissNotification, listNotifications, markNotificationsRead, openNotification, recentNotifications } from './notifications.js'
 import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, markRepliesRead, publishReply, replyActivity, replyOrder, replyWindow } from './replies.js'
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getPostsById, getProfileActivity, isFollowing, listMembers, listPeople, memberSortOptions, publishPost, searchPeople, searchPosts, suggestMentions } from './social.js'
-import { ContentActionPage, EmailUnsubscribedPage, ErrorPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, Post, PostPage, Profile, QuotePage, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, Saved, SearchResults, Settings, SignIn, SsoSignIn } from './views.jsx'
-import { configureMailer } from './email.js'
+import { ContentActionPage, EmailUnsubscribedPage, EmailVerifiedPage, ErrorPage, ForgotPasswordPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, Post, PostPage, PrivacyPolicyPage, Profile, QuotePage, renderAuthModal, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, ResetPasswordPage, Saved, SearchResults, Settings, SignIn, SsoSignIn, TermsOfServicePage } from './views.jsx'
+import { configureMailer, isEmailConfigured, isValidEmail, normalizeEmail, sendEmailVerificationEmail, sendPasswordResetEmail } from './email.js'
 import { defaultLocale, localeCookieName, normalizeLocale, resolveLocale } from './i18n.js'
 import { registerWikiRoutes } from './wiki-routes.jsx'
 import { memberMarksBalance } from './economy.js'
@@ -109,11 +110,26 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   configureTringFromEnv(env)
   const app = express()
   const oidc = createOidc(db, env, origin, oidcFetch)
+  const googleOidc = createGoogleOidc(db, env, origin, oidcFetch)
+  const authProviders = {
+    google: Boolean(googleOidc),
+    sheriff: Boolean(oidc),
+    sheriffLabel: oidc?.label ?? null,
+  }
   const superAdminId = env.IVEKI_SUPER_ADMIN_ID?.trim().toLowerCase()
   const secure = origin.protocol === 'https:'
   const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/' }
   const sessionName = secure ? '__Host-iveki_session' : 'iveki_session'
   const stateName = secure ? '__Host-iveki_oidc' : 'iveki_oidc'
+  const googleStateName = secure ? '__Host-iveki_google' : 'iveki_google'
+  const returnToCookieName = secure ? '__Host-iveki_return' : 'iveki_return'
+  const safeReturnPath = raw => {
+    if (typeof raw !== 'string') return ''
+    const trimmed = raw.trim()
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return ''
+    if (/^\/(login|register|forgot-password|reset-password|auth)(?:\/|$)/i.test(trimmed)) return ''
+    return trimmed.slice(0, 500)
+  }
   const limitAuth = rateLimit(20, 10 * 60 * 1000)
   const limitMedia = rateLimit(40, 10 * 60 * 1000, (req, res) => res.locals.actor?.id ?? req.ip)
   const limitForumImages = rateLimit(20, 10 * 60 * 1000)
@@ -192,6 +208,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       cookieLocale: cookie(req, localeCookieName),
     })
     res.locals.siteOrigin = origin.origin
+    if (!res.locals.actor) res.locals.authProviders = authProviders
     if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !(req.path.endsWith('/flags') && req.query.partial === '1') && !/^\/(forum-images|audio-recordings|video-recordings)\//.test(req.path) && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions' && req.path !== '/notifications/recent' && req.path !== '/portals/sidebar') {
       const [unread, post, portal, trivia, rabbit, flagOptions, modQueueCount] = await Promise.all([
@@ -456,6 +473,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (rabbits.length && actor) res.locals.flagDialogOptions = rabbitFlagOptions(actor)
     const title = ({ following: 'Following', portals: 'Portals' })[mode]
       ?? ({ opinion: 'Opinions', quote: 'Quotes', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply', wiki: 'Wiki articles', latest: 'Latest' })[filter] ?? 'Discover'
+    if (mode === 'discover' && !filter) {
+      res.locals.metaDescription = 'Iveki is an open learning and civic knowledge platform with public portals, collaborative wikis, discussions, notebooks, courses, and trivia. Teach What You Know. Learn What You Don’t.'
+    }
     return page(res, title, actor,
       <Home actor={actor} feed={feed} mode={mode} canPost={canPost} filter={filter} title={title}
         progress={progress} portalCounts={portalCounts} sidebarPortals={sidebarPortals} />)
@@ -1369,7 +1389,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return res.redirect(302, '/notebooks?view=mine')
   })
 
-  async function showSignIn(req, res, registration, error) {
+  async function showSignIn(req, res, registration, error, message = null) {
     if (res.locals.actor) return res.redirect(303, '/')
     const inviteCode = registration ? normalizeInviteCode(req.body?.inviteCode ?? req.query.invite ?? '') : ''
     const [growthPolicy, invitation] = registration
@@ -1379,71 +1399,137 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       ])
       : [null, null]
     const validInvitation = invitation && !invitation.accepted_by && !invitation.revoked_at ? invitation : null
+    const inviteError = registration && inviteCode && !validInvitation
+      ? (!invitation || invitation.revoked_at
+        ? 'That invitation code is invalid or has been revoked.'
+        : 'That invitation code has already been used.')
+      : null
     const values = {
+      email: inputText(req.body?.email).slice(0, 254),
       username: inputText(req.body?.username).slice(0, 30),
       displayName: inputText(req.body?.displayName).slice(0, 80),
       inviteCode,
     }
     const requestSubmitted = registration && req.query.requested === '1'
     const requestError = registration ? inputText(req.query.requestError).slice(0, 200) : ''
+    const returnTo = safeReturnPath(req.body?.returnTo ?? req.query.returnTo ?? '')
     return page(res, registration ? 'Join Iveki' : 'Sign in', null,
-      <SignIn registration={registration} values={values} error={error?.message}
-        growthPolicy={growthPolicy} invitation={validInvitation}
-        requestSubmitted={requestSubmitted} requestError={requestError} />,
+      <SignIn registration={registration} values={values} error={error?.message} message={message}
+        providers={authProviders} growthPolicy={growthPolicy} invitation={validInvitation} inviteError={inviteError}
+        requestSubmitted={requestSubmitted} requestError={requestError} returnTo={returnTo} />,
       error?.status ?? 200)
   }
 
-  app.get('/register', async (req, res) => {
-    if (!oidc) return showSignIn(req, res, true)
-    if (res.locals.actor) return res.redirect(303, '/')
-    const inviteCode = normalizeInviteCode(req.query.invite ?? '')
-    if (!inviteCode) return res.redirect(303, '/auth/oidc')
-    const [growthPolicy, invitation, legacy] = await Promise.all([
-      getGrowthPolicy(db),
-      findInvitationByCode(db, inviteCode),
-      hasPasswordAccounts(db),
-    ])
-    const validInvitation = invitation && !invitation.accepted_by && !invitation.revoked_at ? invitation : null
-    const inviteError = !invitation || invitation.revoked_at
-      ? 'That invitation code is invalid or has been revoked.'
-      : invitation.accepted_by
-        ? 'That invitation code has already been used.'
-        : null
-    return page(res, 'Join Iveki', null,
-      <SsoSignIn label={oidc.label} legacy={legacy} registration
-        growthPolicy={growthPolicy} invitation={validInvitation} inviteError={inviteError} />)
+  app.get('/privacy', (_req, res) => page(res, 'Privacy Policy', res.locals.actor, <PrivacyPolicyPage />))
+  app.get('/terms', (_req, res) => page(res, 'Terms of Service', res.locals.actor, <TermsOfServicePage />))
+  app.get('/auth/modal', (req, res) => {
+    if (res.locals.actor) return res.sendStatus(204)
+    return renderAuthModal(res, { providers: authProviders, returnTo: safeReturnPath(req.query.returnTo) || '/' })
   })
+
+  app.get('/register', async (req, res) => showSignIn(req, res, true))
   app.get('/login', async (req, res) => {
-    if (!oidc) return showSignIn(req, res, false)
-    if (res.locals.actor) return res.redirect(303, '/')
-    const legacy = await hasPasswordAccounts(db)
-    return page(res, 'Sign in', null, <SsoSignIn label={oidc.label} legacy={legacy} />)
+    const notice = req.query.reset === '1' ? 'Your password has been updated. Sign in with your new password.' : null
+    return showSignIn(req, res, false, null, notice)
   })
-  if (oidc) app.get('/login/password', (req, res) => showSignIn(req, res, false))
+  app.get('/login/password', (req, res) => showSignIn(req, res, false))
+
   app.post('/register', limitAuth, async (req, res) => {
-    if (res.locals.actor) return res.redirect(303, '/')
-    if (oidc) return res.redirect(303, '/auth/oidc')
+    const wantsJson = req.accepts(['html', 'json']) === 'json'
+    if (res.locals.actor) return wantsJson ? res.json({ ok: true, redirectTo: '/' }) : res.redirect(303, '/')
+    const body = req.body ?? {}
+    const returnTo = safeReturnPath(body.returnTo)
     let id
     try {
-      id = await register(db, req.body ?? {})
+      id = await register(db, { ...body, requireEmail: body.email !== undefined })
     } catch (error) {
-      if (error.status === 400 || error.status === 409) return showSignIn(req, res, true, error)
+      if (error.status === 400 || error.status === 409) {
+        if (wantsJson) return res.status(error.status).json({ message: error.message, field: error.field })
+        return showSignIn(req, res, true, error)
+      }
       throw error
     }
+    const email = normalizeEmail(body.email)
+    if (isValidEmail(email) && isEmailConfigured(env)) {
+      void createEmailVerificationToken(db, id, email)
+        .then(token => token && sendEmailVerificationEmail({ to: email, displayName: inputText(body.displayName) || inputText(body.username), token, origin, env }))
+        .catch(err => console.error('Verification email failed:', err?.message ?? err))
+    }
     await signIn(req, res, id)
-    res.redirect(303, '/settings')
+    const dest = returnTo || '/settings'
+    return wantsJson ? res.status(201).json({ ok: true, redirectTo: dest }) : res.redirect(303, dest)
   })
+
   app.post('/login', limitAuth, async (req, res) => {
-    if (res.locals.actor) return res.redirect(303, '/')
+    const wantsJson = req.accepts(['html', 'json']) === 'json'
+    if (res.locals.actor) return wantsJson ? res.json({ ok: true, redirectTo: '/' }) : res.redirect(303, '/')
+    const returnTo = safeReturnPath(req.body?.returnTo)
     try {
       const { id, passwordHash } = await authenticate(db, req.body ?? {})
       await signIn(req, res, id, passwordHash)
     } catch (error) {
-      if (error.status === 401) return showSignIn(req, res, false, error)
+      if (error.status === 401) {
+        if (wantsJson) return res.status(401).json({ message: error.message })
+        return showSignIn(req, res, false, error)
+      }
       throw error
     }
-    res.redirect(303, '/')
+    const dest = returnTo || '/'
+    return wantsJson ? res.json({ ok: true, redirectTo: dest }) : res.redirect(303, dest)
   })
+
+  app.get('/forgot-password', (req, res) => {
+    if (res.locals.actor) return res.redirect(303, '/')
+    return page(res, 'Reset password', null, <ForgotPasswordPage />)
+  })
+
+  app.post('/forgot-password', limitAuth, async (req, res) => {
+    const wantsJson = req.accepts(['html', 'json']) === 'json'
+    const email = normalizeEmail(req.body?.email)
+    if (!isValidEmail(email)) {
+      const msg = 'Enter a valid email address.'
+      if (wantsJson) return res.status(400).json({ message: msg })
+      return page(res, 'Reset password', null, <ForgotPasswordPage email={inputText(req.body?.email)} error={msg} />, 400)
+    }
+    const reset = await createPasswordResetToken(db, email)
+    if (reset && isEmailConfigured(env)) {
+      void sendPasswordResetEmail({ to: reset.email, displayName: reset.displayName, token: reset.token, origin, env })
+        .catch(err => console.error('Password reset email failed:', err?.message ?? err))
+    }
+    const genericNotice = 'If an account exists for that email address, we’ve sent a password reset link.'
+    if (wantsJson) return res.json({ ok: true, message: genericNotice })
+    return page(res, 'Reset password', null, <ForgotPasswordPage message={genericNotice} />)
+  })
+
+  app.get('/reset-password', async (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : ''
+    const record = await inspectPasswordResetToken(db, token)
+    return page(res, 'Choose a new password', null, <ResetPasswordPage token={token} valid={Boolean(record)} />, record ? 200 : 400)
+  })
+
+  app.post('/reset-password', limitAuth, async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : ''
+    const password = req.body?.password
+    try {
+      const { accountId, passwordHash } = await completePasswordReset(db, token, password)
+      await signIn(req, res, accountId, passwordHash)
+      return res.redirect(303, '/')
+    } catch (error) {
+      if (error.status === 400) {
+        const record = await inspectPasswordResetToken(db, token)
+        return page(res, 'Choose a new password', null,
+          <ResetPasswordPage token={token} valid={Boolean(record)} error={error.message} />, 400)
+      }
+      throw error
+    }
+  })
+
+  app.get('/auth/verify-email', async (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : ''
+    const record = await verifyEmailToken(db, token)
+    return page(res, 'Email verification', res.locals.actor, <EmailVerifiedPage ok={Boolean(record)} />, record ? 200 : 400)
+  })
+
   app.post('/logout', async (req, res) => {
     await closeSession(db, req.sessionToken)
     res.clearCookie(sessionName, cookieOptions)
@@ -1454,16 +1540,41 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     app.get('/auth/oidc', limitAuth, async (req, res) => {
       if (res.locals.actor) return res.redirect(303, '/')
       const inviteCode = normalizeInviteCode(req.query.invite ?? '')
+      const returnTo = safeReturnPath(req.query.returnTo)
       const { state, url } = await oidc.begin({ inviteCode })
       res.cookie(stateName, state, { ...cookieOptions, maxAge: 10 * 60 * 1000 })
+      if (returnTo) res.cookie(returnToCookieName, returnTo, { ...cookieOptions, maxAge: 10 * 60 * 1000 })
       res.redirect(303, url)
     })
     app.get('/auth/callback', limitAuth, async (req, res) => {
       if (res.locals.actor) return res.redirect(303, '/')
+      const returnTo = safeReturnPath(cookie(req, returnToCookieName))
       res.clearCookie(stateName, cookieOptions)
+      res.clearCookie(returnToCookieName, cookieOptions)
       const accountId = await oidc.finish(req.originalUrl, cookie(req, stateName))
       await signIn(req, res, accountId)
-      return res.redirect(303, '/')
+      return res.redirect(303, returnTo || '/')
+    })
+  }
+
+  if (googleOidc) {
+    app.get('/auth/google', limitAuth, async (req, res) => {
+      if (res.locals.actor) return res.redirect(303, '/')
+      const inviteCode = normalizeInviteCode(req.query.invite ?? '')
+      const returnTo = safeReturnPath(req.query.returnTo)
+      const { state, url } = await googleOidc.begin({ inviteCode })
+      res.cookie(googleStateName, state, { ...cookieOptions, maxAge: 10 * 60 * 1000 })
+      if (returnTo) res.cookie(returnToCookieName, returnTo, { ...cookieOptions, maxAge: 10 * 60 * 1000 })
+      res.redirect(303, url)
+    })
+    app.get('/auth/google/callback', limitAuth, async (req, res) => {
+      if (res.locals.actor) return res.redirect(303, '/')
+      const returnTo = safeReturnPath(cookie(req, returnToCookieName))
+      res.clearCookie(googleStateName, cookieOptions)
+      res.clearCookie(returnToCookieName, cookieOptions)
+      const accountId = await googleOidc.finish(req.originalUrl, cookie(req, googleStateName))
+      await signIn(req, res, accountId)
+      return res.redirect(303, returnTo || '/')
     })
   }
 

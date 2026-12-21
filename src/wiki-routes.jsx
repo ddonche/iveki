@@ -1,7 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal, savePortalWikiGuidelines } from './portals.js'
@@ -11,7 +11,7 @@ import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
-import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
+import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, WikiImportPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
 import { deletePortalSidebarMenu, findPortalSidebarMenu, formatSidebarMenuChoice, listPortalSidebarMenus, resolveMenuForPortalContext, savePortalSidebarMenu } from './wiki-menus.js'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
@@ -23,6 +23,7 @@ import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChil
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
+import { findImport, latestImport, startImport, startScan } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
@@ -803,6 +804,30 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
 
   app.get([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)
   app.post([`${siteWiki}/seed`, '/p/:slug/settings/wiki/seed'], member, wikiSeedView)
+
+  async function wikiImportView(req, res) {
+    const actor = res.locals.actor
+    const portal = res.locals.portal
+    if (!portal || !actor || !await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
+    if (!portal.wiki_enabled) return wikiPage(res, 'Import wiki', <PortalWikiDisabled portal={portal} wikiPanel="import" title="Import wiki" />)
+    let error
+    if (req.method === 'POST') {
+      const body = req.body ?? {}
+      try {
+        const id = body.importAction === 'import'
+          ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin })).job.id
+          : (await startScan(db, actor, portal, body.address)).job.id
+        return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?job=${id}`)
+      } catch (failure) {
+        if (!failure.status || failure.status >= 500) throw failure
+        error = failure
+      }
+    }
+    const job = (req.query.job ? await findImport(db, portal, String(req.query.job)) : null) ?? (error ? null : await latestImport(db, portal).then(last => last && findImport(db, portal, last.id)))
+    return wikiPage(res, 'Import wiki', <WikiImportPage {...{ portal, job, error }} />, error?.status)
+  }
+  app.get('/p/:slug/settings/wiki/import', member, wikiImportView)
+  app.post('/p/:slug/settings/wiki/import', member, wikiImportView)
   app.get(categoryForms, member, categorySettings)
   app.post([...categoryForms, ...legacyPaths(siteCategories)], member, categorySettings)
   app.get(wikiDraftsPath, member, async (req, res) => {
