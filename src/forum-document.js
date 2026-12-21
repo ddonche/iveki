@@ -27,15 +27,17 @@ const inline = ['text', 'hardBreak']
 const childrenOf = {
   doc: blocks, paragraph: inline, heading: inline, blockquote: blocks, bulletList: ['listItem'],
   orderedList: ['listItem'], listItem: blocks, codeBlock: ['text'],
+  table: ['tableRow'], tableRow: ['tableHeader', 'tableCell'], tableHeader: ['paragraph'], tableCell: ['paragraph'],
 }
+const tableCellLimit = 30
 const plainMarks = new Set(['bold', 'italic', 'underline', 'code'])
 
 const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6, citations: true }
 const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citations: false }
 const guideLimits = { text: 6000, json: 40000, nodes: 600, images: 0, citations: false }
 const previewLimits = { text: 1200, json: 12000, nodes: 300, images: 0, citations: false }
-const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true }
-const blogLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: false }
+const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true, tables: true }
+const blogLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: false, tables: true }
 const articleInline = [...inline, 'citation', 'footnote']
 
 export function documentLimits(mode) {
@@ -98,10 +100,17 @@ export function parseForumDocument(value, limits = discussionLimits) {
       return { type, attrs }
     }
     if (node.content !== undefined && !Array.isArray(node.content)) throw new Error('Invalid content')
-    const allowedChildren = type === 'paragraph' && limits.citations ? articleInline : childrenOf[type]
+    if (['table', 'tableRow', 'tableHeader', 'tableCell'].includes(type) && !limits.tables) throw new Error('Tables are not allowed here')
+    const allowedChildren = type === 'paragraph' && limits.citations ? articleInline : type === 'doc' && limits.tables ? [...blocks, 'table'] : childrenOf[type]
     const content = (node.content ?? []).map(child => read(child, allowedChildren, depth + 1, type === 'codeBlock'))
     const result = { type, content }
     if (type === 'heading') result.attrs = { level: node.attrs?.level === 3 ? 3 : 2 }
+    if (type === 'tableHeader' || type === 'tableCell') {
+      const span = value => Number.isSafeInteger(value) && value > 1 ? Math.min(value, tableCellLimit) : null
+      const colspan = span(node.attrs?.colspan)
+      const rowspan = span(node.attrs?.rowspan)
+      if (colspan || rowspan) result.attrs = { ...(colspan && { colspan }), ...(rowspan && { rowspan }) }
+    }
     if (type === 'orderedList' && Number.isSafeInteger(node.attrs?.start) && node.attrs.start > 1 && node.attrs.start <= 10000) {
       result.attrs = { start: node.attrs.start }
     }

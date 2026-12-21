@@ -1,6 +1,7 @@
 import { Editor, getMarkRange } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import Placeholder from '@tiptap/extension-placeholder'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { common, createLowlight } from 'lowlight'
@@ -206,6 +207,7 @@ function mountEditor(wrapper) {
       limits.wikiImages ? WikiImage.configure({ openEditor: openImageEditor }) : Image,
       Placeholder.configure({ placeholder: fallback.placeholder }),
       CodeBlockLowlight.configure({ lowlight }),
+      ...(limits.tables ? [Table.configure({ resizable: false }), TableRow, TableHeader, TableCell] : []),
       ...(citations?.extensions ?? []),
     ],
     content: documentInput.value ? JSON.parse(documentInput.value) : plainDocument(fallback.value),

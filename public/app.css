@@ -1538,3 +1538,8 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 @media (max-width: 365px) {
   .home-feed-filters .ui-tabs { --ui-mobile-tab-padding: .225rem; --ui-mobile-tab-font: .775rem; justify-content: space-between; }
 }
+.rich-table { max-width: 100%; overflow-x: auto; }
+.rich-table table, .forum-editor table { border-collapse: collapse; }
+.rich-table th, .rich-table td, .forum-editor th, .forum-editor td { border: 1px solid var(--line); padding: .3rem .55rem; vertical-align: top; text-align: start; }
+.rich-table th, .forum-editor th { font-weight: 700; background: var(--ui-surface-inset); }
+.rich-table p, .forum-editor td p, .forum-editor th p { margin: 0; }

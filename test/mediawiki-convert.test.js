@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseForumDocument } from '../src/forum-document.js'
+import { documentLimits, parseForumDocument } from '../src/forum-document.js'
 import { convertArticle, findTemplates, readTemplates, wikiLinkFor } from '../src/mediawiki-convert.js'
 
 const page = (title, text, namespace = 0) => ({ title, text, namespace })
@@ -56,4 +56,34 @@ test('MediaWiki convert: template arguments and nested templates', () => {
   assert.equal(call.name, 'Box')
   assert.deepEqual(call.args.positional, ['a'])
   assert.equal(call.args.named.get('c'), '{{Inner|z}}')
+})
+
+test('Wiki tables become table blocks with header cells, spans and a caption', () => {
+  const text = `Intro.
+
+{| border="1" class="wikitable"
+|+Official Currencies
+|-
+! Region
+| Currency
+! colspan="2" | Rate
+|-
+| style="text-align: center; "|[[Cupura]]
+| 1 CLG: 0.6322 LCP || 63.22
+| multi
+line
+|}
+After.`
+  const result = convertArticle({ title: 'Clavic Gildan', text }, { linkFor: () => null })
+  const types = result.document.content.map(node => node.type)
+  assert.deepEqual(types, ['paragraph', 'paragraph', 'table', 'paragraph'])
+  const table = result.document.content[2]
+  assert.equal(table.content.length, 2)
+  assert.equal(table.content[0].content[0].type, 'tableHeader')
+  assert.equal(table.content[0].content[2].attrs.colspan, 2)
+  assert.equal(table.content[1].content.length, 4)
+  assert.equal(table.content[1].content[3].content[0].content[0].text, 'multi line')
+  assert.ok(parseForumDocument(JSON.stringify(result.document), documentLimits('article')))
+  assert.equal(parseForumDocument(JSON.stringify(result.document), documentLimits('discussion')), null)
+  assert.equal(result.skipped.table, undefined)
 })

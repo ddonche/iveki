@@ -568,7 +568,7 @@ function PostBody({ parts }) {
   return <p className="post-body"><ReferenceText parts={parts} /></p>
 }
 
-const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li' }
+const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td' }
 const forumMarkTags = { bold: 'strong', italic: 'em', underline: 'u', code: 'code' }
 
 function ForumNode({ node, parts, links, inlineImages, headingId, annotationMarker }) {
@@ -607,10 +607,15 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
       : image
   }
   if (node.type === 'codeBlock') return <pre><code>{node.content.map(child => child.text).join('')}</code></pre>
+  const children = () => node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
+    annotationMarker={annotationMarker} />)
+  if (node.type === 'table') return <div className="rich-table"><table><tbody>{children()}</tbody></table></div>
   const Tag = node.type === 'heading' ? node.attrs.level === 3 ? 'h3' : 'h2' : forumBlockTags[node.type]
+  if (node.type === 'tableHeader' || node.type === 'tableCell') {
+    return <Tag colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}>{children()}</Tag>
+  }
   return Tag ? <Tag id={headingId} start={node.type === 'orderedList' ? node.attrs?.start : undefined}>
-    {node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
-      annotationMarker={annotationMarker} />)}
+    {children()}
   </Tag> : null
 }
 

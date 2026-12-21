@@ -197,6 +197,63 @@ function fileBlock(line, ctx) {
   return { handled: true, node: { type: 'image', attrs } }
 }
 
+// {| ... |} wiki tables: rows of header and data cells, with column and row spans. Cell styling is dropped.
+function tableNodes(lines, ctx) {
+  const rows = []
+  let row = null
+  let caption = ''
+  let cell = null
+  const startRow = () => { row = []; rows.push(row) }
+  const finishCell = () => { if (cell) { cell.source = cell.source.join(' ').trim(); cell = null } }
+  const attribute = (attrs, name) => { const match = new RegExp(`${name}\\s*=\\s*"?(\\d+)`, 'i').exec(attrs); return match ? Number(match[1]) : 0 }
+  const open = (kind, raw) => {
+    // "attrs | content": a single pipe outside a link splits the cell's attributes from its content.
+    const split = /^([^|[\]{}]*?)\|(?!\|)(.*)$/.exec(raw)
+    const [attrs, source] = split ? [split[1], split[2]] : ['', raw]
+    finishCell()
+    if (!row) startRow()
+    cell = { kind, source: [source.trim()], colspan: attribute(attrs, 'colspan'), rowspan: attribute(attrs, 'rowspan') }
+    row.push(cell)
+  }
+  let depth = 0
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    if (line.startsWith('{|')) { depth++; if (depth > 1 && cell) cell.source.push('') ; continue }
+    if (line.startsWith('|}')) { depth--; continue }
+    if (depth > 1) { ctx.skipped('nested table'); continue }
+    if (line.startsWith('|+')) { finishCell(); caption = line.slice(2).replace(/^[^|[]*\|(?!\|)/, '').trim(); continue }
+    if (line.startsWith('|-')) { finishCell(); row = null; continue }
+    if (line.startsWith('!')) {
+      finishCell()
+      for (const part of line.slice(1).split('!!')) open('tableHeader', part)
+      continue
+    }
+    if (line.startsWith('|')) {
+      finishCell()
+      for (const part of line.slice(1).split('||')) open('tableCell', part)
+      continue
+    }
+    if (cell) cell.source.push(line.trim())
+  }
+  finishCell()
+  const used = rows.filter(entry => entry.length)
+  if (!used.length) return []
+  const nodes = []
+  if (caption) nodes.push({ type: 'paragraph', content: [{ type: 'text', text: inlineText(caption, ctx).trim() || caption, marks: [{ type: 'bold' }] }] })
+  nodes.push({
+    type: 'table',
+    content: used.map(entry => ({
+      type: 'tableRow',
+      content: entry.map(item => {
+        const content = inlineNodes(item.source.replace(/\{\{[^{}]*\}\}/g, ''), ctx).filter(node => node.type === 'text' || node.type === 'hardBreak' || node.type === 'footnote')
+        const attrs = { ...(item.colspan > 1 && { colspan: item.colspan }), ...(item.rowspan > 1 && { rowspan: item.rowspan }) }
+        return { type: item.kind, ...(Object.keys(attrs).length && { attrs }), content: [content.length ? { type: 'paragraph', content } : { type: 'paragraph' }] }
+      }),
+    })),
+  })
+  return nodes
+}
+
 function blocks(text, ctx) {
   const out = []
   let paragraph = []
@@ -208,9 +265,24 @@ function blocks(text, ctx) {
     if (content.some(node => node.text?.trim() || node.type === 'footnote')) out.push({ type: 'paragraph', content })
   }
   const flushList = () => { if (list.length) { out.push(listNode(list, ctx)); list = [] } }
-  for (const rawLine of text.split('\n')) {
-    const line = rawLine.replace(/\s+$/, '')
+  const lines = text.split('\n')
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at].replace(/\s+$/, '')
     let match
+    if (line.startsWith('{|')) {
+      flushParagraph(); flushList()
+      let depth = 0
+      const end = lines.findIndex((entry, index) => {
+        if (index < at) return false
+        if (entry.startsWith('{|')) depth++
+        if (entry.startsWith('|}')) depth--
+        return depth === 0
+      })
+      const last = end < 0 ? lines.length - 1 : end
+      out.push(...tableNodes(lines.slice(at, last + 1), ctx))
+      at = last
+      continue
+    }
     if (!line.trim()) { flushParagraph(); flushList(); continue }
     if ((match = /^(={2,6})\s*(.*?)\s*\1\s*$/.exec(line))) {
       flushParagraph(); flushList()
@@ -220,7 +292,6 @@ function blocks(text, ctx) {
     }
     if (/^-{4,}$/.test(line)) { flushParagraph(); flushList(); out.push({ type: 'horizontalRule' }); continue }
     if ((match = /^([*#]+)\s*(.*)$/.exec(line))) { flushParagraph(); if (list.length && list[0].marker[0] !== match[1][0]) flushList(); list.push({ marker: match[1], text: match[2] }); continue }
-    if (line.startsWith('{|') || line.startsWith('|}') || /^\|[-+}]?/.test(line) && !line.startsWith('|[')) { ctx.skipped('table'); continue }
     const file = fileBlock(line.trim(), ctx)
     if (file) { flushParagraph(); flushList(); if (file.node) out.push(file.node); continue }
     if (line.startsWith(' ')) { flushParagraph(); flushList() }
