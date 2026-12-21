@@ -2053,7 +2053,7 @@ export function MediaComposer({ mode, item, draft, compactTools, submit }) {
     <input type="hidden" name="images" defaultValue={images} />
     <input type="hidden" name="hidePreview" defaultValue={hidden ? '1' : '0'} />
     <input type="file" data-media-file accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
-    {submit ? <div className="composer-toolbar">{tools}{submit}</div> : tools}
+    {submit ? <div className="composer-toolbar">{tools}<div className="composer-submit">{submit}</div></div> : tools}
     <div className="media-drafts" data-media-drafts />
     <RecordingEditor mode={mode} id={draft?.recordingId ?? draft?.audioRecording ?? media?.recording_id}
       kind={draft?.recordingKind ?? media?.recording_kind} />

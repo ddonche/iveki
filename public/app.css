@@ -118,6 +118,9 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .composer-type:has(> span) select { padding-inline-start: 2rem; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-width: 0; }
 .composer-toolbar .media-tools { gap: .1rem; }
+.composer-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; margin-inline-start: auto; min-width: 0; }
+.composer-toolbar { flex-wrap: wrap; }
+.composer-toolbar .media-tools { flex-wrap: nowrap; }
 .composer-toolbar .reply-action { justify-content: center; min-width: 29px; min-height: 34px; border-radius: var(--ui-control-radius); }
 .composer-toolbar .reply-action:hover { background: var(--ui-surface-hover); }
 .composer-toolbar .button { min-height: 34px; }

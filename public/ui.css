@@ -4077,6 +4077,7 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .composer-blog-fields .notebook-cover-controls { min-width: 0; }
 .composer-blog-fields .notebook-cover-controls :is(strong, p.muted) { display: none; }
 @media (max-width: 700px) { .composer-blog-fields { grid-template-columns: minmax(0, 1fr); } }
+.composer-toolbar [data-composer-draft][hidden] { display: none; }
 .mention-field[hidden], .composer-rabbit-fields[hidden], .composer-long-fields[hidden], .composer-blog-fields[hidden] { display: none; }
 [data-rabbit-mode] .composer-toolbar .media-tools, [data-long-mode] .composer-toolbar .media-tools { display: none; }
 [data-rabbit-mode] [data-composer-long-toggle], [data-trivia-mode] [data-composer-long-toggle] { display: none; }
