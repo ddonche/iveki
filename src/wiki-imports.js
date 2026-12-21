@@ -1,6 +1,7 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
 import { discoverApi, listTitles, readPages, readRendered } from './mediawiki-source.js'
+import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { previewImport, runImport } from './mediawiki-import.js'
 import { uuidPattern } from './links.js'
 
@@ -59,28 +60,43 @@ async function loadPages(job, { get, onBatch, onStep, onLog, onRender }) {
   await onLog?.(`Reading the source of ${titles.length.toLocaleString('en')} pages, 40 at a time`)
   const pages = []
   for await (const page of readPages(job.api, titles, { get, onBatch: (done, total) => { onBatch?.(done, total); if (done % 400 === 0 || done === total) onLog?.(`Read ${done.toLocaleString('en')} of ${total.toLocaleString('en')} pages`) } })) pages.push(page)
-  // Ask the wiki to render each article, so its own templates and tables are expanded for us.
+  // Expand templates here, from the wiki's own template pages. Only an article that still contains a call that
+  // could not be expanded here (a missing template, Lua, another extension) is rendered by the wiki's server.
+  const library = templateLibrary(pages)
   const articles = pages.filter(page => page.namespace === 0 && !page.redirect)
-  await onLog?.(`Asking the wiki to render ${articles.length.toLocaleString('en')} articles (templates and tables expanded by the wiki itself)`)
+  await onStep?.('Expanding templates')
+  const needRender = []
+  const missing = new Map()
+  for (const page of articles) {
+    const { unresolved } = expandTemplates(page.text, { title: page.title, library })
+    if (unresolved.length) needRender.push(page)
+    for (const entry of unresolved) missing.set(entry.name, (missing.get(entry.name) ?? 0) + 1)
+  }
+  await onLog?.(`Templates expanded here for ${(articles.length - needRender.length).toLocaleString('en')} of ${articles.length.toLocaleString('en')} articles`)
+  if (missing.size) {
+    const top = [...missing].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, count]) => `${name.slice(0, 60)} (${count})`).join(', ')
+    await onLog?.(`${needRender.length.toLocaleString('en')} articles use something that cannot be expanded here: ${top}`)
+  }
+  if (needRender.length) await onLog?.(`Asking the wiki to render those ${needRender.length.toLocaleString('en')} articles`)
   const started = Date.now()
   let rendered = 0
   let failed = 0
   let next = 0
-  await onStep?.(`Rendering 0 of ${articles.length.toLocaleString('en')} articles`)
+  await onStep?.(`Rendering 0 of ${needRender.length.toLocaleString('en')} articles`)
   const worker = async () => {
-    while (next < articles.length) {
-      const page = articles[next++]
+    while (next < needRender.length) {
+      const page = needRender[next++]
       try { Object.assign(page, await readRendered(job.api, page.title, { get })) } catch (error) {
         failed += 1
         await onLog?.(`Could not render "${page.title}": ${error.message} (its source text will be used)`)
       }
       rendered += 1
-      onRender?.(rendered, articles.length)
-      if (rendered % 20 === 0 || rendered === articles.length) {
+      onRender?.(rendered, needRender.length)
+      if (rendered % 20 === 0 || rendered === needRender.length) {
         const rate = rendered / Math.max(1, (Date.now() - started) / 1000)
-        const left = rate ? Math.round((articles.length - rendered) / rate / 60) : 0
-        await onLog?.(`Rendered ${rendered.toLocaleString('en')} of ${articles.length.toLocaleString('en')} — latest: ${page.title}${rendered < articles.length ? ` — about ${left} min left` : ''}`)
-        await onStep?.(`Rendering ${rendered.toLocaleString('en')} of ${articles.length.toLocaleString('en')} articles`)
+        const left = rate ? Math.round((needRender.length - rendered) / rate / 60) : 0
+        await onLog?.(`Rendered ${rendered.toLocaleString('en')} of ${needRender.length.toLocaleString('en')} — latest: ${page.title}${rendered < needRender.length ? ` — about ${left} min left` : ''}`)
+        await onStep?.(`Rendering ${rendered.toLocaleString('en')} of ${needRender.length.toLocaleString('en')} articles`)
       }
     }
   }

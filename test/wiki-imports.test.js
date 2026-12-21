@@ -12,7 +12,7 @@ const get = async href => {
   if (url.searchParams.get('meta') === 'siteinfo') return reply({ query: { general: { sitename: 'Everwind', generator: 'MediaWiki 1.39' }, statistics: { pages: 2 } } })
   if (url.searchParams.get('list') === 'allpages') return reply({ query: { allpages: Number(url.searchParams.get('apnamespace')) === 0 ? [{ title: 'Ann Lee' }, { title: 'Annie' }] : [] } })
   if (url.searchParams.get('action') === 'parse') return reply({ parse: { text: '<table style="float:right"><tr><th>Race</th><td>Elf</td></tr></table><p>Ann is <b>here</b>.</p>', categories: [{ category: 'People' }] } })
-  if (url.searchParams.has('export')) return reply(`<mediawiki><page><title>Ann Lee</title><ns>0</ns><revision><text>'''Ann''' [[Category:People]]</text></revision></page><page><title>Annie</title><ns>0</ns><redirect title="Ann Lee" /><revision><text>#REDIRECT [[Ann Lee]]</text></revision></page></mediawiki>`)
+  if (url.searchParams.has('export')) return reply(`<mediawiki><page><title>Ann Lee</title><ns>0</ns><revision><text>{{Infobox person|race=Elf}} '''Ann''' [[Category:People]]</text></revision></page><page><title>Annie</title><ns>0</ns><redirect title="Ann Lee" /><revision><text>#REDIRECT [[Ann Lee]]</text></revision></page></mediawiki>`)
   throw new Error('unexpected ' + href)
 }
 
@@ -40,7 +40,7 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal(current.site_name, 'Everwind')
   const scanLog = await readImportLog(db, portal, job.id, 0)
   assert.ok(scanLog.lines.some(line => /Found "Everwind"/.test(line.text)))
-  assert.ok(scanLog.lines.some(line => /Rendered 1 of 1/.test(line.text)))
+  assert.ok(scanLog.lines.some(line => /Asking the wiki to render those 1 articles/.test(line.text)))
   assert.match(scanLog.lines.at(-1).text, /Scan finished/)
   assert.equal((await readImportLog(db, portal, job.id, scanLog.last)).lines.length, 0)
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 2)
@@ -55,7 +55,7 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.ok((await readImportLog(db, portal, job.id, 0, 1000)).lines.some(line => /Imported 1 of 1: Ann Lee/.test(line.text)))
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 0)
   assert.equal(current.result.aliases, 1)
-  assert.deepEqual(current.result.patterns, ['Imported infobox'])
+  assert.deepEqual(current.result.patterns, ['Infobox person'])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
 
   const failing = await startScan(db, owner, portal, 'https://nope.example', { get: async () => { throw new Error('down') }, run: false })

@@ -5,6 +5,8 @@ import { importWikiArticle } from './wiki.js'
 import { findWikiTag, saveWikiTag } from './wiki-tags.js'
 import { convertArticle, normalizeTitle, readTemplates, wikiLinkFor } from './mediawiki-convert.js'
 import { convertHtml } from './mediawiki-html.js'
+import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
+import { wikitextToHtml } from './mediawiki-wikitext.js'
 
 // Imports a MediaWiki export into a portal's wiki: patterns, tags, articles and aliases. Redirects become aliases,
 // categories become portal tags, infobox and navbox templates become portal patterns. Templates that cannot be
@@ -13,18 +15,46 @@ import { convertHtml } from './mediawiki-html.js'
 const isLinksFallback = label => label === 'Links'
 const isArticle = page => page.namespace === 0
 
+function stubFlag(result) {
+  if (result.categories.some(name => /\bstubs?\b/i.test(name))) result.status = 'stub'
+  return result
+}
+
+function convertPage(page, ctx, library, site, origin) {
+  try {
+    if (typeof page.html === 'string') {
+      const result = convertHtml({ title: page.title, html: page.html, text: page.text }, { ...ctx, origin })
+      result.categories = (page.categories ?? []).map(normalizeTitle)
+      return stubFlag(result)
+    }
+    const expanded = expandTemplates(page.text, { title: page.title, library, siteName: site?.name })
+    const rendered = wikitextToHtml(expanded.text)
+    const result = convertHtml({ title: page.title, html: rendered.html, text: page.text }, { ...ctx, origin })
+    result.categories = rendered.categories
+    // What could not be expanded stays in the article as quoted source, and is counted for the report.
+    const kept = new Map()
+    for (const raw of rendered.leftovers) {
+      const name = normalizeTitle(raw.slice(2).split(/[|}]/)[0].replace(/^[^:]*:(?=#)/, '').trim())
+      if (!kept.has(name)) kept.set(name, raw)
+    }
+    for (const [name, raw] of kept) {
+      result.log.push({ template: name, page: page.title })
+      result.document.content.push({ type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Original template (not converted): ${raw.replace(/\s+/g, ' ').slice(0, 500)}` }] }] })
+    }
+    return stubFlag(result)
+  } catch {
+    return convertArticle({ title: page.title, text: page.text }, ctx)
+  }
+}
+
 function prepare(pages, portalSlug, site, origin) {
   const { templates, infoboxes } = readTemplates(pages)
   const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(null), imageFor: () => null, templates, infoboxes }
   const articles = pages.filter(page => isArticle(page) && !page.redirect)
-  // Pages the wiki rendered for us are converted from that HTML; any other page falls back to its source text.
-  const converted = articles.map(page => {
-    if (typeof page.html !== 'string') return { page, result: convertArticle({ title: page.title, text: page.text }, ctx) }
-    const result = convertHtml({ title: page.title, html: page.html, text: page.text }, { ...ctx, origin })
-    result.categories = (page.categories ?? []).map(normalizeTitle)
-    if (result.categories.some(name => /\bstubs?\b/i.test(name))) result.status = 'stub'
-    return { page, result }
-  })
+  // A page is converted from HTML. That HTML is either what the wiki rendered for the page (when its templates
+  // could not all be expanded here) or what we get by expanding its templates from the wiki's own template pages.
+  const library = templateLibrary(pages)
+  const converted = articles.map(page => ({ page, result: convertPage(page, ctx, library, site, origin) }))
   const redirects = new Map()
   for (const page of pages.filter(page => isArticle(page) && page.redirect)) {
     const target = normalizeTitle(page.redirect.split('#')[0])

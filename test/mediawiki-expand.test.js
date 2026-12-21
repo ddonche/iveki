@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { expandTemplates, templateLibrary } from '../src/mediawiki-expand.js'
+import { wikitextToHtml } from '../src/mediawiki-wikitext.js'
+
+const template = (name, text) => ({ title: `Template:${name}`, text, namespace: 10 })
+const run = (text, templates = [], title = 'Page') => expandTemplates(text, { title, library: templateLibrary(templates) })
+
+test('Templates expand with positional and named arguments, defaults and nesting', () => {
+  const templates = [
+    template('Greet', '<noinclude>docs</noinclude><includeonly>Hello {{{1|friend}}}, {{{mood|fine}}}.</includeonly>'),
+    template('Wrap', '[{{Greet|{{{1}}}|mood=great}}]'),
+    template('Only', 'skip<onlyinclude>kept {{{x|}}}</onlyinclude>skip'),
+  ]
+  assert.equal(run('{{Greet}}', templates).text, 'Hello friend, fine.')
+  assert.equal(run('{{greet|Ann}}', templates).text, 'Hello Ann, fine.')
+  assert.equal(run('{{Wrap|Bo}}', templates).text, '[Hello Bo, great.]')
+  assert.equal(run('{{Only|x=1}}', templates).text, 'kept 1')
+  assert.equal(run('{{Greet|mood = calm }}', templates).text, 'Hello friend, calm.')
+})
+
+test('Parser functions: if, ifeq, switch, expr, string functions, magic words', () => {
+  assert.equal(run('{{#if:x|yes|no}} {{#if:|yes|no}}').text, 'yes no')
+  assert.equal(run('{{#ifeq:a|a|same|diff}} {{#ifeq:1|1.0|num|no}}').text, 'same num')
+  assert.equal(run('{{#switch: b | a = 1 | b = 2 | #default = 3}} {{#switch: z | a = 1 | other}}').text, '2 other')
+  assert.equal(run('{{#switch: a | a | b = shared | c = x}}').text, 'shared')
+  assert.equal(run('{{#expr: (2 + 3) * 4 / 5 }} {{#expr: 7 mod 3}} {{#expr: 1 < 2 and 3 > 2}}').text, '4 1 1')
+  assert.match(run('{{#expr: 2 +}}').text, /Expression error/)
+  assert.equal(run('{{#iferror: {{#expr: 2 +}} | bad | good}}').text, 'bad')
+  assert.equal(run('{{lc:ABC}}{{uc:def}}{{ucfirst:ghi}}').text, 'abcDEFGhi')
+  assert.equal(run('{{#replace:a,b,c|,| / }} {{#pos:abc|c}} {{#explode:a-b-c|-|1}} {{#len:four}}').text, 'a / b / c 2 b 4')
+  assert.equal(run('{{PAGENAME}} / {{FULLPAGENAME}}', [], 'Template:Thing').text, 'Thing / Template:Thing')
+  assert.equal(run('a{{!}}b').text, 'a|b')
+  assert.equal(run('{{#ifexist:Template:Greet|there|missing}}', [template('Greet', 'x')]).text, 'there')
+})
+
+test('Missing templates and extensions stay in the text and are reported, loops terminate', () => {
+  const result = run('Before {{Nope|a=1}} {{#invoke:Mod|run}} {{Loop}}', [template('Loop', 'x{{Loop}}')])
+  assert.ok(result.text.includes('{{Nope|a=1}}'))
+  assert.deepEqual(result.unresolved.map(entry => entry.name).sort(), ['#invoke', 'Nope'])
+  assert.ok(result.text.length < 100000)
+  const computed = run('{{Box{{#if:x|2|1}}|k}}', [])
+  assert.deepEqual(computed.unresolved.map(entry => entry.name), ['Box2'])
+  assert.ok(computed.text.includes('{{Box2|k}}'))
+})
+
+test('Expanded wikitext becomes HTML: structure, links, references, categories and leftovers', () => {
+  const { html, categories, leftovers } = wikitextToHtml(`Intro '''bold''' ''it'' [[Foo Bar|label]] and [[Baz]]s<ref name=a>Note [http://x.org site]</ref>.
+==Part==
+* one
+** two
+# three
+{| class="wikitable"
+|+ Cap
+! H1 !! H2
+|-
+| a || style="x" | b
+|}
+[[File:Pic one.png|thumb|A caption]] {{Gone|x}} [[Category:Things]]`)
+  assert.match(html, /<b>bold<\/b> <i>it<\/i>/)
+  assert.match(html, /<a href="\/wiki\/Foo_Bar" title="Foo Bar">label<\/a>/)
+  assert.match(html, />Bazs<\/a>/)
+  assert.match(html, /<sup id="cite_ref-1" class="reference"><a href="#cite_note-1">\[1\]<\/a><\/sup>/)
+  assert.match(html, /<ol class="references"><li id="cite_note-1"><span class="reference-text">Note <a class="external text" href="http:\/\/x.org">site<\/a><\/span>/)
+  assert.match(html, /<h2>Part<\/h2>/)
+  assert.match(html, /<ul><li>one<ul><li>two<\/li><\/ul><\/li><\/ul><ol><li>three<\/li><\/ol>/)
+  assert.match(html, /<table class="wikitable"><caption>Cap<\/caption><tr><th>[\s\S]*H1[\s\S]*<\/th><th>[\s\S]*H2/)
+  assert.match(html, /<img alt="Pic one.png" src="\/images\/Pic_one.png">/)
+  assert.deepEqual(categories, ['Things'])
+  assert.deepEqual(leftovers, ['{{Gone|x}}'])
+  assert.ok(!html.includes('{{'))
+})
