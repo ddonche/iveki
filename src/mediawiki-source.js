@@ -7,7 +7,15 @@ import { exportPages, parsePage } from './mediawiki-scan.js'
 
 const userAgent = 'Iveki wiki import'
 
-export async function safeGet(value, { maxBytes = 16 * 1024 * 1024, timeout = 30000, hops = 0 } = {}) {
+// The whole read, including the address lookup and the body, must finish inside the deadline.
+export function safeGet(value, options = {}) {
+  const timeout = options.timeout ?? 30000
+  let timer
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The site did not answer in time.')), timeout + 2000) })
+  return Promise.race([readAddress(value, { ...options, timeout }), deadline]).finally(() => clearTimeout(timer))
+}
+
+async function readAddress(value, { maxBytes = 16 * 1024 * 1024, timeout = 30000, hops = 0 } = {}) {
   let url
   try { url = new URL(value) } catch { throw new Error('That is not a web address.') }
   if (!/^https?:$/.test(url.protocol) || url.username || url.password || (url.port && !['80', '443'].includes(url.port)) || hops > 3) throw new Error('That address cannot be used.')
@@ -25,7 +33,7 @@ export async function safeGet(value, { maxBytes = 16 * 1024 * 1024, timeout = 30
   const { statusCode, headers } = response
   if ([301, 302, 303, 307, 308].includes(statusCode) && headers.location) {
     response.destroy()
-    return safeGet(new URL(headers.location, url).href, { maxBytes, timeout, hops: hops + 1 })
+    return readAddress(new URL(headers.location, url).href, { maxBytes, timeout, hops: hops + 1 })
   }
   if (statusCode !== 200) { response.destroy(); throw new Error(`The site answered ${statusCode}.`) }
   const chunks = []
@@ -50,13 +58,14 @@ export async function discoverApi(address, { get = safeGet } = {}) {
   let base
   try { base = new URL(/^https?:\/\//i.test(address) ? address : 'https://' + address) } catch { throw new Error('Enter the web address of the wiki.') }
   const candidates = []
+  const reasons = []
   if (/api\.php$/i.test(base.pathname)) candidates.push(base.href)
   else {
     try {
       const page = await get(base.href, { maxBytes: 1024 * 1024 })
       const rsd = /<link[^>]+rel="EditURI"[^>]+href="([^"]+)"/i.exec(page.bytes.toString('utf8'))?.[1]
       if (rsd) candidates.push(new URL(rsd.replace(/&amp;/g, '&'), base).href.replace(/\?.*$/, ''))
-    } catch { /* fall back to the usual locations */ }
+    } catch (error) { reasons.push(`home page: ${error.message}`) }
     for (const path of ['/api.php', '/w/api.php', '/mediawiki/api.php']) candidates.push(new URL(path, base.origin).href)
   }
   for (const api of [...new Set(candidates)]) {
@@ -66,9 +75,9 @@ export async function discoverApi(address, { get = safeGet } = {}) {
         return { api, name: info.query.general.sitename ?? base.hostname, generator: info.query.general.generator ?? '',
           statistics: info.query.statistics ?? {}, base: info.query.general.base ?? base.href }
       }
-    } catch { /* try the next location */ }
+    } catch (error) { reasons.push(`${new URL(api).pathname}: ${error.message}`) }
   }
-  throw new Error('Could not find a MediaWiki API at that address. Check the address, or upload an XML export instead.')
+  throw new Error('Could not find a MediaWiki API at that address (' + reasons.join('; ').slice(0, 250) + ').')
 }
 
 export async function listTitles(api, namespace, { get = safeGet } = {}) {

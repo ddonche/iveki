@@ -35,9 +35,13 @@ const touch = (db, id, fields) => {
     [id, ...keys.map(key => fields[key])])
 }
 
-async function loadPages(job, { get, onBatch }) {
+async function loadPages(job, { get, onBatch, onStep }) {
   const titles = []
-  for (const namespace of namespaces) titles.push(...await listTitles(job.api, namespace, { get }))
+  for (const namespace of namespaces) {
+    await onStep?.(`Listing pages (namespace ${namespace})`)
+    titles.push(...await listTitles(job.api, namespace, { get }))
+  }
+  await onStep?.(`Reading ${titles.length} pages`)
   const pages = []
   for await (const page of readPages(job.api, titles, { get, onBatch })) pages.push(page)
   return pages
@@ -50,12 +54,13 @@ export async function startScan(db, actor, portal, address, { get, run = true } 
   const { rows: [job] } = await db.query('INSERT INTO iveki.wiki_imports (portal_id, started_by, source) VALUES ($1, $2, $3) RETURNING *', [portal.id, actor.id, source])
   const work = async () => {
     try {
+      await touch(db, job.id, { step: 'Finding the wiki API' })
       const site = await discoverApi(source, { get })
       await touch(db, job.id, { site_name: String(site.name).slice(0, 120), api: site.api, total: Number(site.statistics.pages) || 0 })
       const current = { ...job, api: site.api }
-      const pages = await loadPages(current, { get, onBatch: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}) })
+      const pages = await loadPages(current, { get, onStep: step => touch(db, job.id, { step }), onBatch: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}) })
       const report = { ...previewImport(pages, { portalSlug: portal.slug }), pages: pages.length, generator: site.generator }
-      await touch(db, job.id, { status: 'ready', report: JSON.stringify(report), progress: pages.length, total: pages.length })
+      await touch(db, job.id, { status: 'ready', step: '', report: JSON.stringify(report), progress: pages.length, total: pages.length })
     } catch (error) {
       await touch(db, job.id, { status: 'failed', error: String(error.message ?? error).slice(0, 400) }).catch(() => {})
     }
@@ -72,7 +77,7 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, run 
   if (!rowCount) throw fail(409, 'This import has already started.')
   const work = async () => {
     try {
-      const pages = await loadPages(job, { get })
+      const pages = await loadPages(job, { get, onStep: step => touch(db, job.id, { step }) })
       const articles = pages.filter(page => page.namespace === 0 && !page.redirect).length
       await touch(db, job.id, { total: articles })
       const origin = job.api.replace(/api\.php.*$/, '')

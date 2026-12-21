@@ -2336,7 +2336,7 @@ export function WikiImportPage({ portal, job, error }) {
     <Panel className="form-card wiki-seed-card">
       <PageHeading title={t('wiki.importWiki')} description={t('wiki.importIntro')} />
       {error && <p className="form-error" role="alert">{error.message}</p>}
-      {(!job || job.status === 'failed' || job.status === 'done') && <form className="wiki-seed-form" method="post" action={action}>
+      {(!job || job.status !== 'importing') && <form className="wiki-seed-form" method="post" action={action}>
         <Field label={t('wiki.importAddress')} name="address" type="url" placeholder="https://" required maxLength={300} defaultValue={job?.source ?? ''} />
         <EditorActions>
           <Action type="submit" name="importAction" value="scan" tone="primary">{t('wiki.importScan')}</Action>
@@ -2348,6 +2348,7 @@ export function WikiImportPage({ portal, job, error }) {
             <h2>{job.site_name || job.source}</h2>
             <div className="wiki-seed-preview-stats">
               <span><Pill>{t('wiki.importStatus.' + job.status)}</Pill></span>
+              {running && job.step && <span>{job.step}</span>}
               {running && job.total > 0 && <span><strong>{count.format(job.progress)}</strong> / {count.format(job.total)}</span>}
             </div>
           </div>
