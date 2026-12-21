@@ -1833,5 +1833,6 @@
   "auth.emailVerifyInvalidTitle": "Enlace caducado",
   "auth.emailVerifyInvalidBody": "Ese enlace de confirmación no es válido o ya fue usado.",
   "auth.legalAgreementPrefix": "Al crear una cuenta, aceptas nuestros",
-  "auth.legalAgreementAnd": "y nuestra"
+  "auth.legalAgreementAnd": "y nuestra",
+  "wiki.importLog": "Registro"
 }

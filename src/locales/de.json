@@ -1833,5 +1833,6 @@
   "auth.emailVerifyInvalidTitle": "Bestätigungslink abgelaufen",
   "auth.emailVerifyInvalidBody": "Dieser Bestätigungslink ist ungültig oder wurde bereits verwendet.",
   "auth.legalAgreementPrefix": "Mit der Erstellung eines Kontos akzeptierst du unsere",
-  "auth.legalAgreementAnd": "und"
+  "auth.legalAgreementAnd": "und",
+  "wiki.importLog": "Protokoll"
 }

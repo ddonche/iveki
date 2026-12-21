@@ -1833,5 +1833,6 @@
   "auth.emailVerifyInvalidTitle": "Bekräftelselänken har gått ut",
   "auth.emailVerifyInvalidBody": "Denna bekräftelselänk är ogiltig eller har redan använts.",
   "auth.legalAgreementPrefix": "Genom att skapa ett konto godkänner du våra",
-  "auth.legalAgreementAnd": "och vår"
+  "auth.legalAgreementAnd": "och vår",
+  "wiki.importLog": "Logg"
 }

@@ -1833,5 +1833,6 @@
   "auth.emailVerifyInvalidTitle": "確認リンクの期限切れ",
   "auth.emailVerifyInvalidBody": "この確認リンクは無効か、すでに使用されています。",
   "auth.legalAgreementPrefix": "アカウントを作成することで、",
-  "auth.legalAgreementAnd": "および"
+  "auth.legalAgreementAnd": "および",
+  "wiki.importLog": "ログ"
 }

@@ -193,6 +193,8 @@ select { padding-inline-end: 27px; }
   font-weight: 600;
 }
 
+.ui-log { max-height: 22rem; margin: 0; padding: .65rem; overflow: auto; border-radius: var(--ui-control-radius); background: var(--ui-surface-inset); font-size: .82rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-log:empty { display: none; }
 .ui-pill { display: inline-flex; align-items: center; padding: .2rem .55rem; border: 1px solid var(--ui-border-light); border-radius: var(--ui-control-radius); background: var(--ui-surface-hover); color: var(--muted); font-size: .72rem; font-weight: 600; }
 .ui-count {
   display: inline-block;

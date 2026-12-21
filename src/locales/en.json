@@ -1833,5 +1833,6 @@
   "auth.emailVerifyInvalidTitle": "Verification link expired",
   "auth.emailVerifyInvalidBody": "That confirmation link is invalid or has already been used.",
   "auth.legalAgreementPrefix": "By creating an account, you agree to our",
-  "auth.legalAgreementAnd": "and"
+  "auth.legalAgreementAnd": "and",
+  "wiki.importLog": "Log"
 }

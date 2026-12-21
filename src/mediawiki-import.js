@@ -83,7 +83,7 @@ async function createPattern(db, actor, portal, name, fields, orientation, hasIm
   return { ref: `${pattern.id}/${pattern.revision}`, fields: pattern.fields }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, origin } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, onLog, origin } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const { converted, redirects, categoryParents } = prepare(pages, portal.slug, site, origin)
   const log = { created: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
@@ -106,7 +106,9 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     const fields = labels.filter(Boolean).length ? labels : ['Links']
     patternRefs.set(name, await createPattern(db, actor, portal, name, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`))
     log.patterns.push(name)
+    onLog?.(`Created ${kind === 'vertical' ? 'infobox' : 'navigation'} pattern "${name}" with ${fields.length} fields`)
   }
+  onLog?.(`Creating tags and importing ${converted.length.toLocaleString('en')} articles`)
 
   // Tags, then their parents from the category pages
   const tagIds = new Map()
@@ -165,11 +167,13 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
         aliases: (redirects.get(page.title) ?? []).join('\n'), tagIds: ids,
       })
       log.created += 1
+      onLog?.(`Imported ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')}: ${page.title}`)
       if (redirects.has(page.title)) log.aliases += redirects.get(page.title).length
       for (const entry of result.log) tally(log.unconverted, entry.template, page.title)
       for (const name of result.images) log.images.add(name)
     } catch (error) {
       log.failed.push({ title: page.title, message: error.message })
+      onLog?.(`FAILED ${page.title}: ${error.message}`)
     }
   }
   void findWikiTag

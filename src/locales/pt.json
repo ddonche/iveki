@@ -1833,5 +1833,6 @@
   "auth.emailVerifyInvalidTitle": "Link de confirmação expirado",
   "auth.emailVerifyInvalidBody": "Este link de confirmação é inválido ou já foi usado.",
   "auth.legalAgreementPrefix": "Ao criar uma conta, você concorda com nossos",
-  "auth.legalAgreementAnd": "e"
+  "auth.legalAgreementAnd": "e",
+  "wiki.importLog": "Registro"
 }

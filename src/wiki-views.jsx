@@ -5,7 +5,7 @@ import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCapt
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs } from './ui.jsx'
 import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
@@ -2324,7 +2324,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
   </div>
 }
 
-export function WikiImportPage({ portal, job, error }) {
+export function WikiImportPage({ portal, job, error, logLines = [] }) {
   const { t } = useI18n()
   const action = portalImportSettingsPath(portal.slug)
   const running = job && ['scanning', 'importing'].includes(job.status)
@@ -2342,14 +2342,14 @@ export function WikiImportPage({ portal, job, error }) {
           <Action type="submit" name="importAction" value="scan" tone="primary">{t('wiki.importScan')}</Action>
         </EditorActions>
       </form>}
-      {job && <section className="wiki-seed-preview" aria-live="polite" data-import-running={running ? job.id : undefined}>
+      {job && <section className="wiki-seed-preview">
         <div className="wiki-seed-preview-header">
           <div>
             <h2>{job.site_name || job.source}</h2>
             <div className="wiki-seed-preview-stats">
-              <span><Pill>{t('wiki.importStatus.' + job.status)}</Pill></span>
-              {running && job.step && <span>{job.step}</span>}
-              {running && job.total > 0 && <span><strong>{count.format(job.progress)}</strong> / {count.format(job.total)}</span>}
+              <span><Pill data-import-status>{t('wiki.importStatus.' + job.status)}</Pill></span>
+              {running && <span data-import-step>{job.step}</span>}
+              {running && <span data-import-count hidden={!(job.total > 0)}><strong>{count.format(job.progress)}</strong> / {count.format(job.total)}</span>}
             </div>
           </div>
           {job.status === 'ready' && <form method="post" action={action}>
@@ -2360,6 +2360,12 @@ export function WikiImportPage({ portal, job, error }) {
           </form>}
         </div>
         {job.status === 'failed' && <p className="form-error" role="alert">{job.error}</p>}
+        <div className="wiki-import-log-wrap">
+          <h3>{t('wiki.importLog')}</h3>
+          <LogPane
+            data-import-log={`${portalImportSettingsPath(portal.slug)}/${job.id}/log`} data-import-after={logLines.length ? logLines.at(-1).seq : 0}
+            data-import-status-now={job.status}>{logLines.map(line => `${line.at}  ${line.text}`).join('\n')}</LogPane>
+        </div>
         {report && <div className="wiki-seed-preview-stats">
           <span><strong>{count.format(report.articles)}</strong> {t('wiki.importArticles')}</span>
           <span><strong>{count.format(report.redirects)}</strong> {t('wiki.importRedirects')}</span>
@@ -2399,7 +2405,7 @@ export function WikiImportPage({ portal, job, error }) {
           <Action href={wikiPath(portal.slug)}>{t('wiki.importOpenWiki')}</Action>
         </div>}
       </section>}
-      {running && <script type="module" src="/assets/wiki-import.js" />}
+      {job && <script type="module" src="/assets/wiki-import.js" />}
     </Panel>
   </PortalSettingsShell>
 }

@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
-import { findImport, startImport, startScan } from '../src/wiki-imports.js'
+import { findImport, readImportLog, startImport, startScan } from '../src/wiki-imports.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
 const get = async href => {
@@ -38,6 +38,12 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal(current.report.articles, 1)
   assert.equal(current.report.redirects, 1)
   assert.equal(current.site_name, 'Everwind')
+  const scanLog = await readImportLog(db, portal, job.id, 0)
+  assert.ok(scanLog.lines.some(line => /Found "Everwind"/.test(line.text)))
+  assert.ok(scanLog.lines.some(line => /Rendered 1 of 1/.test(line.text)))
+  assert.match(scanLog.lines.at(-1).text, /Scan finished/)
+  assert.equal((await readImportLog(db, portal, job.id, scanLog.last)).lines.length, 0)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 2)
 
   await assert.rejects(startImport(db, other, portal, job.id, { get, run: false }), { status: 403 })
   const started = await startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, run: false })
@@ -46,6 +52,8 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   current = await findImport(db, portal, job.id)
   assert.equal(current.status, 'done')
   assert.equal(current.result.created, 1)
+  assert.ok((await readImportLog(db, portal, job.id, 0, 1000)).lines.some(line => /Imported 1 of 1: Ann Lee/.test(line.text)))
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 0)
   assert.equal(current.result.aliases, 1)
   assert.deepEqual(current.result.patterns, ['Imported infobox'])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)

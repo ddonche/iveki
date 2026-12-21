@@ -374,6 +374,11 @@ export function Pill({ href, children, ...props }) {
   return <a className="ui-pill" href={href} {...props}>{children}</a>
 }
 
+// A scrolling, monospaced log: lines are added to it as a job runs.
+export function LogPane({ className, children, ...props }) {
+  return <pre className={className ? `ui-log ${className}` : 'ui-log'} role="log" aria-live="off" tabIndex={0} {...props}>{children}</pre>
+}
+
 export function Count({ value, className, ...props }) {
   return <span className={className ? `ui-count ${className}` : 'ui-count'} {...props}>{Number(value).toLocaleString('en-US')}</span>
 }
