@@ -1,4 +1,5 @@
 import { fail, inputText } from './accounts.js'
+import { payCivicWork } from './economy.js'
 import { transaction } from './db.js'
 import { forumTags, forumWriting } from './forum-writing.js'
 import { blogPath, portalPath, profilePath, slugifyWikiTitle, uuidPattern } from './links.js'
@@ -6,6 +7,8 @@ import { attachForumImages } from './media.js'
 import { authorizeWrite, can, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { queueTringLinks } from './tring.js'
+
+export const blogPostPoints = 1
 
 export const blogLimits = { title: 150, summary: 280 }
 export const blogNewPath = '/blog/new'
@@ -142,8 +145,9 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
       portal = found
     }
     if (!id) {
-      const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, publication)
-        VALUES ('blog', $1, $1, $2) RETURNING id`, [actor.id, publishing ? 'published' : 'draft'])
+      const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, publication, participation_points)
+        VALUES ('blog', $1, $1, $2, $3) RETURNING id`, [actor.id, publishing ? 'published' : 'draft', publishing ? blogPostPoints : 0])
+      if (publishing) await payCivicWork(client, { accountId: actor.id, contributionId: content.id, mode: 'blog_post', points: blogPostPoints, memo: `Blog post: ${title || 'Untitled'}` })
       postId = content.id
       await client.query(`INSERT INTO iveki.blog_posts (content_id, portal_id, scope_id, slug, title, summary, body, rich_body, cover_image_id, published_at, tags)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10)`,
@@ -157,7 +161,8 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
       if (publishing && !published) {
         const { rows: [own] } = await client.query('SELECT scope_id FROM iveki.blog_posts WHERE content_id = $1', [postId])
         await client.query('UPDATE iveki.blog_posts SET slug = $2 WHERE content_id = $1', [postId, await uniqueSlug(client, own.scope_id, title)])
-        await client.query("UPDATE iveki.content SET publication = 'published' WHERE id = $1", [postId])
+        await client.query("UPDATE iveki.content SET publication = 'published', participation_points = $2 WHERE id = $1", [postId, blogPostPoints])
+        await payCivicWork(client, { accountId: actor.id, contributionId: postId, mode: 'blog_post', points: blogPostPoints, memo: `Blog post: ${title || 'Untitled'}` })
       }
       else if (published) await client.query('UPDATE iveki.content SET edited_at = now() WHERE id = $1', [postId])
     }

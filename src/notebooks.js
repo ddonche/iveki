@@ -1,5 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
+import { payCivicWork } from './economy.js'
 import { getForumTopicsById } from './forums.js'
 import { externalUrl, facebookEmbedText, postPath, splitReferences, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
@@ -8,6 +9,8 @@ import { getPostsById, publishPost } from './social.js'
 import { rabbitItems } from './rabbit-holes.js'
 import { publishTrivia } from './trivia.js'
 import { recordPublicNotebookSaveRep } from './reputation.js'
+
+export const notebookItemPoints = 1
 
 export const notebookAccents = Object.keys(portalAccents)
 
@@ -1081,11 +1084,12 @@ export async function addNotebookItem(db, actor, notebookId, input = {}, siteOri
       [folderId],
     )
     const { rows: [created] } = await client.query(
-      `INSERT INTO iveki.notebook_items (notebook_id, folder_id, added_by, item_type, target_url, target_id, title, note, images, position)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+      `INSERT INTO iveki.notebook_items (notebook_id, folder_id, added_by, item_type, target_url, target_id, title, note, images, position, participation_points)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
        RETURNING id, folder_id, item_type, target_url, target_id, title, note, images, position, created_at`,
-      [nb.id, folderId, actor.id, itemType, targetUrl, targetId, title, note, JSON.stringify(rawImages), maxPos.pos + 1],
+      [nb.id, folderId, actor.id, itemType, targetUrl, targetId, title, note, JSON.stringify(rawImages), maxPos.pos + 1, notebookItemPoints],
     )
+    await payCivicWork(client, { accountId: actor.id, contributionId: created.id, mode: 'notebook_item', points: notebookItemPoints, memo: `Notebook item: ${title}` })
     if (nb.visibility === 'public' && created.target_id) {
       await recordPublicNotebookSaveRep(client, actor.id, created.target_id)
     }

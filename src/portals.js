@@ -1,6 +1,7 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { portalSlugPattern, readActivityCursor, uuidPattern } from './links.js'
+import { payCivicWork } from './economy.js'
 import { authorizeWrite, publicContent, reachableReplies } from './policy.js'
 
 export const portalAccents = {
@@ -219,6 +220,8 @@ export async function changePortalFollow(db, actor, portal, follow) {
   })
 }
 
+export const portalCreationPoints = 10
+
 export function createPortal(db, actor, input) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'portal.create')
@@ -228,13 +231,14 @@ export function createPortal(db, actor, input) {
       throw fail(400, 'Use up to 60 letters or numbers separated by single hyphens.', 'slug')
     }
     const { rows } = await client.query(`
-      INSERT INTO iveki.portals (owner_id, slug, name, description, welcome, accent, portal_type)
-      VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (slug) DO NOTHING RETURNING slug`,
-    [actor.id, slug, name, description, welcome, accent, portalType ?? 'community'])
+      INSERT INTO iveki.portals (owner_id, slug, name, description, welcome, accent, portal_type, creation_points)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (slug) DO NOTHING RETURNING id, slug`,
+    [actor.id, slug, name, description, welcome, accent, portalType ?? 'community', portalCreationPoints])
     if (!rows.length) throw fail(409, 'That portal address is already in use.', 'slug')
     // Every forum starts with one category so members and site administrators can post before the owner sets the forum up.
     await client.query(`INSERT INTO iveki.forum_categories (portal_id, slug, name, accent, position)
       SELECT id, 'general', 'General', accent, 0 FROM iveki.portals WHERE slug = $1`, [slug])
+    await payCivicWork(client, { accountId: actor.id, contributionId: rows[0].id, mode: 'portal_create', points: portalCreationPoints, memo: `Portal created: ${name}`, metadata: { portalSlug: slug } })
     return slug
   })
 }

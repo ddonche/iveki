@@ -403,6 +403,8 @@ export const profilePointsSql = account => `(COALESCE((SELECT sum(points) FROM i
     + COALESCE((SELECT sum(source_points) FROM iveki.rabbit_facts WHERE source_added_by = ${account}), 0)
     + COALESCE((SELECT sum(participation_points) FROM iveki.content
       WHERE author_id = ${account} AND participation_points > 0), 0)
+    + COALESCE((SELECT sum(creation_points) FROM iveki.portals WHERE owner_id = ${account}), 0)
+    + COALESCE((SELECT sum(participation_points) FROM iveki.notebook_items WHERE added_by = ${account}), 0)
     + COALESCE((SELECT sum(signup_reward_points) FROM iveki.invitations
       WHERE inviter_id = ${account} AND signup_reward_paid_at IS NOT NULL), 0)
     + COALESCE((SELECT sum(reward_points) FROM iveki.invitations

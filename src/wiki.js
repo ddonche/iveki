@@ -654,6 +654,12 @@ export function editArticleSource(db, actor, item, { document, revision, summary
       preview: { set: false, document: null },
     }, siteOrigin, { articleStatus: article.article_status })
     await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, next])
+    // Source edits are paid like any other edit: new infobox facts are not touched here, but sections added in the source earn what the editor earns.
+    await rewardDirectWikiWork(client, actor, {
+      articleId: item.id, revision: next, portalId: item.origin_portal_id ?? null, categoryId: null, articleTitle: previous.title,
+      previous: { body: article.body ?? '', rich_body: previous.rich_body, infobox: previous.infobox }, prevStatus: article.article_status,
+      current: { body: writing.body, rich_body: writing.document, infobox: previous.infobox }, nextStatus: article.article_status,
+    })
     return next
   })
 }
