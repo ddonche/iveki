@@ -1,7 +1,8 @@
 import { articlePatterns, externalUrl, facebookEmbedText, splitReferences } from './links.js'
 
 const DEFAULT_TRING_URL = 'https://tring-provenance.fly.dev'
-const DEFAULT_TIMEOUT_MS = 3_000
+const DEFAULT_TIMEOUT_MS = 15_000
+const DEFAULT_RETRY_DELAY_MS = 1_000
 const MAX_URLS_PER_ITEM = 50
 
 const PRIVATE_HOSTNAME_RE = /^(?:localhost|.*\.local|.*\.internal)$/i
@@ -14,6 +15,7 @@ let runtimeConfig = {
   apiKey: null,
   fetchImpl: null,
   timeoutMs: DEFAULT_TIMEOUT_MS,
+  retryDelayMs: DEFAULT_RETRY_DELAY_MS,
   allowLocalUrls: false,
   enabled: true,
 }
@@ -37,6 +39,9 @@ function readEffectiveConfig() {
     apiKey,
     fetchImpl: runtimeConfig.fetchImpl || fetch,
     timeoutMs: runtimeConfig.timeoutMs || DEFAULT_TIMEOUT_MS,
+    retryDelayMs: Number.isFinite(runtimeConfig.retryDelayMs)
+      ? Math.max(0, runtimeConfig.retryDelayMs)
+      : DEFAULT_RETRY_DELAY_MS,
     allowLocalUrls:
       runtimeConfig.allowLocalUrls || process.env.TRING_ALLOW_LOCAL_URLS === '1',
   }
@@ -50,6 +55,7 @@ export function configureTring({
   apiKey = null,
   fetchImpl = null,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  retryDelayMs = DEFAULT_RETRY_DELAY_MS,
   allowLocalUrls = false,
   enabled = true,
 } = {}) {
@@ -58,6 +64,7 @@ export function configureTring({
     apiKey,
     fetchImpl,
     timeoutMs,
+    retryDelayMs,
     allowLocalUrls,
     enabled,
   }
@@ -70,6 +77,11 @@ export function configureTringFromEnv(env = process.env) {
   configureTring({
     baseUrl: env?.TRING_BASE_URL ?? null,
     apiKey: env?.TRING_API_KEY ?? null,
+    timeoutMs: env?.TRING_TIMEOUT_MS ? Number(env.TRING_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS : DEFAULT_TIMEOUT_MS,
+    retryDelayMs:
+      env?.TRING_RETRY_DELAY_MS !== undefined && env.TRING_RETRY_DELAY_MS !== ''
+        ? Number(env.TRING_RETRY_DELAY_MS)
+        : DEFAULT_RETRY_DELAY_MS,
     allowLocalUrls: env?.TRING_ALLOW_LOCAL_URLS === '1',
     enabled: env?.TRING_ENABLED !== '0',
   })
@@ -261,29 +273,46 @@ export function clearTringQueue(client) {
 }
 
 async function sendSingleUrlToTring(cfg, { url, contentKind, externalRef, visibility }) {
-  try {
-    await cfg.fetchImpl(`${cfg.baseUrl}/api/v1/discovery/url`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${cfg.apiKey}`,
-        'content-type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify({
-        url,
-        forceRefresh: false,
-        priority: 85,
-        context: {
-          visibility,
-          contentKind,
-          triggerMode: 'auto_post_link',
-          ...(externalRef ? { externalRef } : {}),
+  const payload = JSON.stringify({
+    url,
+    forceRefresh: false,
+    priority: 85,
+    context: {
+      visibility,
+      contentKind,
+      triggerMode: 'auto_post_link',
+      ...(externalRef ? { externalRef } : {}),
+    },
+  })
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await cfg.fetchImpl(`${cfg.baseUrl}/api/v1/discovery/url`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${cfg.apiKey}`,
+          'content-type': 'application/json',
+          accept: 'application/json',
         },
-      }),
-      signal: AbortSignal.timeout(cfg.timeoutMs),
-    })
-  } catch {
-    // Graceful non-blocking degradation: Iveki writes must never fail if Tring is unreachable.
+        body: payload,
+        signal: AbortSignal.timeout(cfg.timeoutMs),
+      })
+      await response.body?.cancel?.().catch(() => {})
+      if (response.ok) return
+      const shouldRetry = attempt === 0 && (response.status >= 500 || response.status === 429)
+      if (!shouldRetry) {
+        console.warn(`[tring] discovery rejected (${response.status}) for ${url} (${contentKind})`)
+        return
+      }
+    } catch (error) {
+      if (attempt > 0) {
+        console.warn(`[tring] discovery failed for ${url} (${contentKind}): ${error?.name || 'Error'}: ${error?.message || error}`)
+        return
+      }
+    }
+    if (cfg.retryDelayMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, cfg.retryDelayMs))
+    }
   }
 }
 
