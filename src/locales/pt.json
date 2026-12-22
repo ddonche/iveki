@@ -1834,5 +1834,6 @@
   "auth.emailVerifyInvalidBody": "Este link de confirmação é inválido ou já foi usado.",
   "auth.legalAgreementPrefix": "Ao criar uma conta, você concorda com nossos",
   "auth.legalAgreementAnd": "e",
-  "wiki.importLog": "Registro"
+  "wiki.importLog": "Registro",
+  "wiki.importLive": "As atualizações ao vivo pararam ({reason}). Recarregue a página para ver o mais recente."
 }

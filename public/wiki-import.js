@@ -7,6 +7,7 @@ if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
   const number = new Intl.NumberFormat('en')
   let after = Number(log.dataset.importAfter) || 0
   let failures = 0
+  let lastError = ''
   log.scrollTop = log.scrollHeight
 
   async function poll() {
@@ -31,9 +32,13 @@ if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
         setTimeout(() => location.reload(), 600)
         return
       }
-    } catch {
+    } catch (error) {
       failures += 1
-      if (failures > 20) return
+      lastError = error.message
+      if (failures > 20) {
+        log.append(document.createTextNode(`\n${(log.dataset.importLost ?? '').replace('{reason}', /^\d+$/.test(lastError) ? `HTTP ${lastError}` : lastError)}`))
+        return
+      }
     }
     setTimeout(poll, 1200)
   }

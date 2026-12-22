@@ -1834,5 +1834,6 @@
   "auth.emailVerifyInvalidBody": "この確認リンクは無効か、すでに使用されています。",
   "auth.legalAgreementPrefix": "アカウントを作成することで、",
   "auth.legalAgreementAnd": "および",
-  "wiki.importLog": "ログ"
+  "wiki.importLog": "ログ",
+  "wiki.importLive": "ライブ更新が停止しました（{reason}）。ページを再読み込みして最新の状態を確認してください。"
 }

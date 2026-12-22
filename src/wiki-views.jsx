@@ -2364,7 +2364,7 @@ export function WikiImportPage({ portal, job, error, logLines = [] }) {
           <h3>{t('wiki.importLog')}</h3>
           <LogPane
             data-import-log={`${portalImportSettingsPath(portal.slug)}/${job.id}/log`} data-import-after={logLines.length ? logLines.at(-1).seq : 0}
-            data-import-status-now={job.status}>{logLines.map(line => `${line.at}  ${line.text}`).join('\n')}</LogPane>
+            data-import-status-now={job.status} data-import-lost={t('wiki.importLive', { reason: '{reason}' })}>{logLines.map(line => `${line.at}  ${line.text}`).join('\n')}</LogPane>
         </div>
         {report && <div className="wiki-seed-preview-stats">
           <span><strong>{count.format(report.articles)}</strong> {t('wiki.importArticles')}</span>
@@ -2405,7 +2405,7 @@ export function WikiImportPage({ portal, job, error, logLines = [] }) {
           <Action href={wikiPath(portal.slug)}>{t('wiki.importOpenWiki')}</Action>
         </div>}
       </section>}
-      {job && <script type="module" src="/assets/wiki-import.js" />}
+      {job && <script type="module" src="/assets/wiki-import.js?v=3" />}
     </Panel>
   </PortalSettingsShell>
 }

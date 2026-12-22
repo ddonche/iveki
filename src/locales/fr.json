@@ -1834,5 +1834,6 @@
   "auth.emailVerifyInvalidBody": "Ce lien de confirmation est invalide ou a déjà été utilisé.",
   "auth.legalAgreementPrefix": "En créant un compte, vous acceptez nos",
   "auth.legalAgreementAnd": "et notre",
-  "wiki.importLog": "Journal"
+  "wiki.importLog": "Journal",
+  "wiki.importLive": "Les mises à jour en direct se sont arrêtées ({reason}). Rechargez la page pour voir la suite."
 }

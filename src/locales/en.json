@@ -1834,5 +1834,6 @@
   "auth.emailVerifyInvalidBody": "That confirmation link is invalid or has already been used.",
   "auth.legalAgreementPrefix": "By creating an account, you agree to our",
   "auth.legalAgreementAnd": "and",
-  "wiki.importLog": "Log"
+  "wiki.importLog": "Log",
+  "wiki.importLive": "Live updates stopped ({reason}). Reload the page to see the latest."
 }

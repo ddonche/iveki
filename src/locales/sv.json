@@ -1834,5 +1834,6 @@
   "auth.emailVerifyInvalidBody": "Denna bekräftelselänk är ogiltig eller har redan använts.",
   "auth.legalAgreementPrefix": "Genom att skapa ett konto godkänner du våra",
   "auth.legalAgreementAnd": "och vår",
-  "wiki.importLog": "Logg"
+  "wiki.importLog": "Logg",
+  "wiki.importLive": "Liveuppdateringarna stoppades ({reason}). Ladda om sidan för att se det senaste."
 }

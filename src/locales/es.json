@@ -1834,5 +1834,6 @@
   "auth.emailVerifyInvalidBody": "Ese enlace de confirmación no es válido o ya fue usado.",
   "auth.legalAgreementPrefix": "Al crear una cuenta, aceptas nuestros",
   "auth.legalAgreementAnd": "y nuestra",
-  "wiki.importLog": "Registro"
+  "wiki.importLog": "Registro",
+  "wiki.importLive": "Las actualizaciones en vivo se detuvieron ({reason}). Recarga la página para ver lo último."
 }
