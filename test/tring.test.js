@@ -112,12 +112,19 @@ test('dispatches queued links strictly after transaction commit and cancels on r
 test('automatically forwards every public link posted across Iveki posts, edits, replies, topics, wiki articles, blogs, rabbit holes & profiles to Tring without blocking', async t => {
   const receivedCalls = []
   let failTring = false
+  let failOnce = false
   const waiters = []
 
   const tringServer = createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/v1/discovery/url') {
       const chunks = []
       for await (const ch of req) chunks.push(ch)
+      if (failOnce) {
+        failOnce = false
+        res.writeHead(503, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'cold start' }))
+        return
+      }
       if (failTring) {
         res.writeHead(500, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: 'simulated outage' }))
@@ -175,6 +182,7 @@ test('automatically forwards every public link posted across Iveki posts, edits,
     env: {
       TRING_BASE_URL: tringBaseUrl,
       TRING_API_KEY: 'tring-live-secret',
+      TRING_RETRY_DELAY_MS: '0',
     },
     origin,
   }).listen(0, '127.0.0.1')
@@ -320,10 +328,20 @@ test('automatically forwards every public link posted across Iveki posts, edits,
   assert.ok(receivedCalls.some(c => c.body.url === 'https://example.org/rabbit-body-link' && c.body.context.contentKind === 'rabbit_fact'))
   assert.ok(receivedCalls.some(c => c.body.url === 'https://example.org/rabbit-source-link' && c.body.context.contentKind === 'rabbit_fact'))
 
-  // 9. Tring outage must never block Iveki posting
+  // 9. Transient 503 / cold-start retries automatically once
+  failOnce = true
+  const rRetry = await postForm('/posts', {
+    body: 'Retry check https://example.org/cold-start-retry',
+  })
+  assert.equal(rRetry.status, 303)
+  await waitForHits(12)
+  assert.ok(receivedCalls.some(c => c.body.url === 'https://example.org/cold-start-retry'))
+
+  // 10. Tring outage must never block Iveki posting
   failTring = true
   const rOutage = await postForm('/posts', {
     body: 'Post during Tring outage https://example.org/during-outage',
   })
   assert.equal(rOutage.status, 303)
+  await waitForTringSubmissions()
 })
