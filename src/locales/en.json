@@ -1839,5 +1839,7 @@
   "wiki.importedFrom": "Created {date} on {site} (edits: {count}, editors: {editors})",
   "wiki.originalEditors": "Original editors on {site}",
   "wiki.importEdits": "edits",
-  "wiki.importSince": "oldest article"
+  "wiki.importSince": "oldest article",
+  "wiki.importLiveOn": "Live: checking for new lines every second",
+  "wiki.importLiveAt": "Live: last checked {time}"
 }

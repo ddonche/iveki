@@ -1839,5 +1839,7 @@
   "wiki.importedFrom": "{site}で{date}に作成（編集：{count}、編集者：{editors}）",
   "wiki.originalEditors": "{site}の元の編集者",
   "wiki.importEdits": "編集",
-  "wiki.importSince": "最も古い記事"
+  "wiki.importSince": "最も古い記事",
+  "wiki.importLiveOn": "ライブ：1秒ごとに新しい行を確認しています",
+  "wiki.importLiveAt": "ライブ：最終確認 {time}"
 }

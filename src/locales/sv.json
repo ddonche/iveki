@@ -1839,5 +1839,7 @@
   "wiki.importedFrom": "Skapad {date} på {site} (redigeringar: {count}, redaktörer: {editors})",
   "wiki.originalEditors": "Ursprungliga redaktörer på {site}",
   "wiki.importEdits": "redigeringar",
-  "wiki.importSince": "äldsta artikeln"
+  "wiki.importSince": "äldsta artikeln",
+  "wiki.importLiveOn": "Live: letar efter nya rader varje sekund",
+  "wiki.importLiveAt": "Live: senast kontrollerad {time}"
 }
