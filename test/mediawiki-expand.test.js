@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { expandTemplates, templateLibrary } from '../src/mediawiki-expand.js'
-import { wikitextToHtml } from '../src/mediawiki-wikitext.js'
+import { wikitextToHtml } from '../src/wikitext-parser.js'
 
 const template = (name, text) => ({ title: `Template:${name}`, text, namespace: 10 })
 const run = (text, templates = [], title = 'Page') => expandTemplates(text, { title, library: templateLibrary(templates) })
@@ -63,8 +63,9 @@ test('Expanded wikitext becomes HTML: structure, links, references, categories a
   assert.match(html, /<sup id="cite_ref-1" class="reference"><a href="#cite_note-1">\[1\]<\/a><\/sup>/)
   assert.match(html, /<ol class="references"><li id="cite_note-1"><span class="reference-text">Note <a class="external text" href="http:\/\/x.org">site<\/a><\/span>/)
   assert.match(html, /<h2>Part<\/h2>/)
-  assert.match(html, /<ul><li>one<ul><li>two<\/li><\/ul><\/li><\/ul><ol><li>three<\/li><\/ol>/)
-  assert.match(html, /<table class="wikitable"><caption>Cap<\/caption><tr><th>[\s\S]*H1[\s\S]*<\/th><th>[\s\S]*H2/)
+  const flat = html.replace(/>\s+/g, '>').replace(/\s+</g, '<')
+  assert.match(flat, /<ul><li>one<ul><li>two<\/li><\/ul><\/li><\/ul><ol><li>three<\/li><\/ol>/)
+  assert.match(flat, /<table class="wikitable"><caption>Cap<\/caption><tr><th>H1<\/th><th>H2<\/th><\/tr>/)
   assert.match(html, /<img alt="Pic one.png" src="\/images\/Pic_one.png">/)
   assert.deepEqual(categories, ['Things'])
   assert.deepEqual(leftovers, ['{{Gone|x}}'])

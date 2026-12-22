@@ -6,7 +6,7 @@ import { findWikiTag, saveWikiTag } from './wiki-tags.js'
 import { normalizeTitle, wikiLinkFor } from './mediawiki-convert.js'
 import { convertHtml } from './mediawiki-html.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
-import { wikitextToHtml } from './mediawiki-wikitext.js'
+import { wikitextToHtml } from './wikitext-parser.js'
 
 // Imports a MediaWiki export into a portal's wiki: patterns, tags, articles and aliases. Redirects become aliases,
 // categories become portal tags, infobox and navbox templates become portal patterns. Templates that cannot be

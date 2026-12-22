@@ -1,0 +1,77 @@
+{
+  "note": "Which of MediaWiki's parser tests Iveki's wikitext reader is held to. A case is skipped only for a reason written here; see docs/wikitext.md for the rule behind each one.",
+  "options": [
+    [
+      "language=",
+      "other interface languages and language variants"
+    ],
+    [
+      "wgRawHtml|wgAllowExternalImages|wgEnableImageWhitelist|wgExternalLinkTarget|wgNoFollow|wgUseTidy|wgMaxTocLevel|wgExperimental|wgCapitalLinks|wgAllowDisplayTitle|wgMaxArticleSize|wgRestrictDisplayTitle|wgFragmentMode|wgSVGMaxSize|wgThumbLimits|wgMiserMode",
+      "site configuration that Iveki sets itself"
+    ],
+    [
+      "section=|replace=|preload|\\bmsg\\b|pre-save|\\bpst\\b|subpage|\\bcomment\\b|showtitle|\\bcat\\b|\\bill\\b|\\bdjvu\\b|thumbsize|noxml|local\\b|externallinktarget",
+      "editing, preloading and page-metadata behaviour, not content"
+    ]
+  ],
+  "features": [
+    {
+      "pattern": "\\{\\{\\s*(?:Special|MediaWiki|Project|Help|Category|User|Talk)\\s*:",
+      "reason": "transclusion of special pages and system messages of the host wiki"
+    },
+    {
+      "pattern": "__(?:TOC|FORCETOC|NOTOC|NOEDITSECTION|NOGALLERY|NEWSECTIONLINK|NONEWSECTIONLINK|HIDDENCAT|INDEX|NOINDEX|STATICREDIRECT|NOCONTENTCONVERT|NOTITLECONVERT|NOCC|NOTC|EXPECTUNUSEDCATEGORY)__",
+      "reason": "page controls (table of contents, indexing, section links): Iveki builds its own contents list"
+    },
+    {
+      "pattern": "\\{\\{\\s*#(?:invoke|tag|language|special|babel|property|time|timel|formatdate|dateformat|statements|rel2abs|interwikilink|interlanguagelink|speciale|related|lst|lsth|lstx)\\b",
+      "reason": "Lua and extension functions, dates and localisation: cannot run on an import"
+    },
+    {
+      "pattern": "\\{\\{\\s*(?:CURRENT|LOCAL|NUMBEROF|REVISION|SITENAME|SERVER|SCRIPTPATH|STYLEPATH|CONTENTLANG|CONTENTLANGUAGE|DIRMARK|DIRECTIONMARK|PAGESIZE|PROTECTIONLEVEL|PROTECTIONEXPIRY|DEFAULTSORT|DISPLAYTITLE|NAMESPACE|TALKSPACE|SUBJECTSPACE|ARTICLESPACE|TALKPAGENAME|SUBJECTPAGENAME|ARTICLEPAGENAME|PAGEID|PAGELANGUAGE|CASCADINGSOURCES|REVISION)",
+      "reason": "values that belong to the host wiki and the moment of rendering"
+    },
+    {
+      "pattern": "\\{\\{\\s*(?:ns|nse|int|msg|msgnw|raw|plural|gender|grammar|filepath|subst|safesubst|#ifexist|#expr|#ifexpr|#rel2abs|#titleparts|formatnum|numberofarticles|padleft|padright)\\s*[:|}]",
+      "reason": "message, namespace and localisation functions that depend on the host wiki"
+    },
+    {
+      "pattern": "<(?:math|chem|ce|timeline|score|imagemap|templatedata|categorytree|inputbox|hiero|indicator|charinsert|section|translate|languages|pagelist|pages|mapframe|maplink|graph|rss|quiz|dynamicpagelist|embedvideo|tabber|tabview)\\b",
+      "reason": "extensions Iveki does not provide (maths, timelines, maps, quizzes, tab views)"
+    },
+    {
+      "pattern": "\\[\\[\\s*:?(?:[a-z]{2,3}|[a-z]{2}-[a-z]+|wikipedia|wikt|wiktionary|commons|meatball|mw|w|s|n|q|b|v|species|incubator|metawikipedia|mediawikiwiki|wikipedia:[a-z]+|mw)\\s*:",
+      "reason": "interwiki and interlanguage links depend on the host wiki's interwiki table"
+    },
+    {
+      "pattern": "\\[\\[\\s*(?:special|media)\\s*:",
+      "reason": "special pages and media links belong to the host wiki"
+    },
+    {
+      "pattern": "\\b(?:ISBN|RFC|PMID)\\s+[\\dX]",
+      "reason": "automatic ISBN, RFC and PMID links"
+    },
+    {
+      "pattern": "-\\{",
+      "reason": "language converter markup"
+    },
+    {
+      "pattern": "<(?:tag|statictag|pre-tag|pf_hook|aaa|bbb|parsertest)\\b",
+      "reason": "fake extension tags that exist only inside MediaWiki's own test setup"
+    },
+    {
+      "pattern": "\\{\\{\\{\\{\\{|\\{\\{\\{\\s*\\|",
+      "reason": "parameter-name edge cases of the preprocessor"
+    }
+  ],
+  "names": [
+    {
+      "pattern": "parsoid|redirect|language converter|variant|ParserOutput|tidy|edit ?section|\\bTOC\\b|table of contents|numbered headings|\\bmagic link|\\bpre-?save|signature|\\bsubst\\b|\\{\\{!\\}\\} with|T\\d+ \\(security",
+      "reason": "behaviour of the host wiki or of a specific MediaWiki version, not content"
+    },
+    {
+      "pattern": "Nonexistent template|infinite loop|post-expand|max template depth|non-includable|Template loop",
+      "reason": "MediaWiki's own error output for broken or missing templates (Iveki reports them instead)"
+    }
+  ]
+}
