@@ -8,3 +8,7 @@
 /src/ui.jsx @ddonche
 /public/ui.css @ddonche
 /public/theme-*.css @ddonche
+/.claude/ @ddonche
+/scripts/ui-gate.mjs @ddonche
+/scripts/check-routes.mjs @ddonche
+/scripts/page-baseline.json @ddonche

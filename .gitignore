@@ -4,3 +4,6 @@ build/
 .env.*
 !.env.example
 .data/
+.claude/ui-plan.md
+.claude/.ui-plan-approved
+.claude/settings.local.json
