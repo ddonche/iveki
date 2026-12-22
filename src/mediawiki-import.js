@@ -1,7 +1,7 @@
 import { fail } from './accounts.js'
 import { can } from './policy.js'
 import { savePattern } from './wiki-patterns.js'
-import { findPortalArticleByTitle, importWikiArticle } from './wiki.js'
+import { findPortalArticleByTitle, importWikiArticle, replaceArticleFromImport } from './wiki.js'
 import { findWikiTag, saveWikiTag } from './wiki-tags.js'
 import { normalizeTitle, wikiLinkFor } from './mediawiki-convert.js'
 import { convertHtml } from './mediawiki-html.js'
@@ -158,11 +158,11 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, existing: onExisting = 'skip' } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
-  const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
+  const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
   // Patterns
   // A pattern's fields are every label its boxes use, in the order they first appear.
@@ -215,8 +215,10 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     done += 1
     onProgress?.(done, converted.length)
     try {
-      // Already in this wiki (an earlier run, or a page someone wrote): left exactly as it is.
-      if (await findPortalArticleByTitle(db, portal, page.title)) {
+      // Already in this wiki (an earlier run, or a page someone wrote). A wanted page is only a placeholder, so it is always filled in.
+      // Otherwise the portal owner chose: leave it exactly as it is, or replace its text with the source's as a new revision.
+      const present = await findPortalArticleByTitle(db, portal, page.title)
+      if (present && present.article_status !== 'wanted' && onExisting !== 'overwrite') {
         log.skipped += 1
         if (log.skipped <= 20 || log.skipped % 50 === 0) onLog?.(`Already here, left as it is (${log.skipped.toLocaleString('en')} so far): ${page.title}`)
         continue
@@ -248,14 +250,21 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       }
       if (slots.length) { input.articlePatterns = 'yes'; input.articlePatternSlot = slots }
       const ids = [...result.categories, ...result.tags].map(name => tagIds.get(name)).filter(Boolean)
-      await importWikiArticle(db, actor, portal, input, siteOrigin, {
+      const details = {
         articleStatus: result.status === 'stub' ? 'stub' : 'published',
         aliases: (redirects.get(page.title) ?? []).join('\n'), tagIds: ids,
-        origin: page.history?.created ? { site: site.name ?? 'MediaWiki', ...page.history } : null, history,
-      })
-      log.revisions += history.length
-      log.created += 1
-      onLog?.(`Imported ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')}: ${page.title}`)
+        origin: page.history?.created ? { site: site.name ?? 'MediaWiki', ...page.history } : null,
+      }
+      if (present) {
+        await replaceArticleFromImport(db, actor, portal, present, input, siteOrigin, details)
+        log.replaced += 1
+        onLog?.(`Replaced ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')} (a new revision, the old text stays in its history): ${page.title}`)
+      } else {
+        await importWikiArticle(db, actor, portal, input, siteOrigin, { ...details, history })
+        log.revisions += history.length
+        log.created += 1
+        onLog?.(`Imported ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')}: ${page.title}`)
+      }
       if (redirects.has(page.title)) log.aliases += redirects.get(page.title).length
       for (const entry of result.log) tally(log.unconverted, entry.template, page.title)
       for (const name of result.images) log.images.add(name)

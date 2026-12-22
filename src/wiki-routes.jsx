@@ -821,7 +821,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
           return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?removed=${removed}`)
         }
         const id = body.importAction === 'import'
-          ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin, store })).job.id
+          ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin, store, existing: body.existing })).job.id
           : (await startScan(db, actor, portal, body.address)).job.id
         return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?job=${id}`)
       } catch (failure) {

@@ -1854,5 +1854,9 @@
   "wiki.sourceHelp": "Articles are written in wikitext: == Heading ==, ''italic'', '''bold''', * bullets, # numbers, [[Article title|label]], [https://example.org label], {| tables |}, [[File:image-id|thumb|right|Caption]], <ref>footnote</ref>. The same syntax is what imports from MediaWiki and Fandom are read as.",
   "wiki.sourcePatterns": "Infobox patterns",
   "wiki.sourcePatternsHelp": "Shown for reference. Change infobox fields in the editor.",
-  "wiki.importLiveSlow": "Live: the server has not answered, reloading the page"
+  "wiki.importLiveSlow": "Live: the server has not answered, reloading the page",
+  "wiki.importExisting": "If an article is already in this wiki",
+  "wiki.importExistingHelp": "Replacing adds the source wiki’s text as a new revision on top of the article’s history; nothing is deleted. Empty “wanted” pages are always filled in.",
+  "wiki.importExistingSkip": "Leave it as it is",
+  "wiki.importExistingOverwrite": "Replace its text with the source wiki’s"
 }

@@ -1854,5 +1854,9 @@
   "wiki.sourceHelp": "記事はウィキテキストで書かれます: == 見出し ==、''斜体''、'''太字'''、* 箇条書き、# 番号、[[記事名|表示]]、[https://example.org 表示]、{| 表 |}、[[File:画像ID|thumb|right|キャプション]]、<ref>脚注</ref>。MediaWiki や Fandom からのインポートも同じ構文として読み込まれます。",
   "wiki.sourcePatterns": "インフォボックスのパターン",
   "wiki.sourcePatternsHelp": "参照用です。インフォボックスの項目はエディターで変更してください。",
-  "wiki.importLiveSlow": "ライブ：サーバーから応答がないため、ページを再読み込みします"
+  "wiki.importLiveSlow": "ライブ：サーバーから応答がないため、ページを再読み込みします",
+  "wiki.importExisting": "記事がすでにこのウィキにある場合",
+  "wiki.importExistingHelp": "置き換えると、元のウィキの本文が記事の履歴の上に新しい版として追加されます。何も削除されません。空の「作成依頼」ページは常に埋められます。",
+  "wiki.importExistingSkip": "そのままにする",
+  "wiki.importExistingOverwrite": "本文を元のウィキのものに置き換える"
 }

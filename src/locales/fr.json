@@ -1854,5 +1854,9 @@
   "wiki.sourceHelp": "Les articles sont écrits en wikitexte : == Titre ==, ''italique'', '''gras''', * puces, # numéros, [[Titre de l’article|libellé]], [https://example.org libellé], {| tableaux |}, [[File:id-image|thumb|right|Légende]], <ref>note</ref>. C’est la même syntaxe que celle des imports MediaWiki et Fandom.",
   "wiki.sourcePatterns": "Modèles d’infobox",
   "wiki.sourcePatternsHelp": "Affiché à titre indicatif. Modifiez les champs de l’infobox dans l’éditeur.",
-  "wiki.importLiveSlow": "En direct : le serveur ne répond pas, la page se recharge"
+  "wiki.importLiveSlow": "En direct : le serveur ne répond pas, la page se recharge",
+  "wiki.importExisting": "Si un article est déjà dans ce wiki",
+  "wiki.importExistingHelp": "Le remplacement ajoute le texte du wiki source comme nouvelle révision au-dessus de l’historique de l’article ; rien n’est supprimé. Les pages « demandées » vides sont toujours remplies.",
+  "wiki.importExistingSkip": "Le laisser tel quel",
+  "wiki.importExistingOverwrite": "Remplacer son texte par celui du wiki source"
 }

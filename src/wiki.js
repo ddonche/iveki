@@ -498,16 +498,40 @@ async function saveArticleOrigin(client, id, origin, revision = 1) {
 // The address is the title's slug, or the slug with a copy number, which is how an earlier run named a duplicate.
 export async function findPortalArticleByTitle(db, portal, title) {
   const slug = wikiTitleSlug(inputText(title)) || 'article'
-  const { rows: [found] } = await db.query(`SELECT a.content_id AS id, a.slug FROM iveki.wiki_articles a
+  const { rows: [found] } = await db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, a.article_status FROM iveki.wiki_articles a
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
     WHERE a.address_scope = $1 AND (a.slug = $2 OR a.slug ~ ('^' || $2 || '-[0-9]+$')) AND lower(r.title) = lower($3)
     ORDER BY a.slug LIMIT 1`, [portal.slug, slug, inputText(title)])
   return found ?? null
 }
 
+// Replaces an article that is already here with the source wiki's text, as a new revision on top of its history. Nothing is deleted:
+// the text it had stays in its history, and its address, creation date, discussion and other revisions are unchanged.
+export function replaceArticleFromImport(db, actor, portal, existing, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [], origin = null } = {}) {
+  return transaction(db, async client => {
+    const article = await lockWikiArticle(client, existing.id, {})
+    const writing = await articleDraft(client, portal.id, input)
+    const next = article.current_revision + 1
+    await saveRevision(client, actor, { id: existing.id, address_scope: existing.address_scope }, next, writing, siteOrigin, { articleStatus })
+    await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, article_status = $3 WHERE content_id = $1', [existing.id, next, articleStatus])
+    if (aliases) await saveArticleAliases(client, existing.id, existing.address_scope, aliases, existing.slug)
+    if (origin) {
+      const edited = new Date(origin.edited ?? origin.created)
+      if (!Number.isNaN(edited.getTime())) {
+        await client.query('INSERT INTO iveki.wiki_revision_origin (content_id, revision, editor, summary) VALUES ($1, $2, $3, $4)',
+          [existing.id, next, String(origin.editedBy ?? '').slice(0, 120), String(origin.editedSummary ?? '').slice(0, 500)])
+      }
+    }
+    for (const tagId of new Set(tagIds)) {
+      await client.query('INSERT INTO iveki.wiki_article_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [existing.id, tagId])
+    }
+    return { id: existing.id, slug: existing.slug, address_scope: existing.address_scope, replaced: true }
+  })
+}
+
 export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [], origin = null, history = [] } = {}) {
   return transaction(db, async client => {
-    // Importing again never makes a second copy and never overwrites: an article with this title is left as it is.
+    // An article with this title is never copied. Whether it is replaced is the importer's choice (replaceArticleFromImport); here it is left as it is.
     const existing = await findPortalArticleByTitle(client, portal, input.title)
     if (existing) return { id: existing.id, slug: existing.slug, address_scope: portal.slug, skipped: true }
     const writing = await articleDraft(client, portal.id, input)

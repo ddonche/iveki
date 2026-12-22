@@ -1854,5 +1854,9 @@
   "wiki.sourceHelp": "Os artigos são escritos em wikitexto: == Título ==, ''itálico'', '''negrito''', * marcadores, # números, [[Título do artigo|texto]], [https://example.org texto], {| tabelas |}, [[File:id-da-imagem|thumb|right|Legenda]], <ref>nota</ref>. É a mesma sintaxe usada para ler importações do MediaWiki e do Fandom.",
   "wiki.sourcePatterns": "Padrões de infobox",
   "wiki.sourcePatternsHelp": "Mostrado para referência. Altere os campos da infobox no editor.",
-  "wiki.importLiveSlow": "Ao vivo: o servidor não respondeu, recarregando a página"
+  "wiki.importLiveSlow": "Ao vivo: o servidor não respondeu, recarregando a página",
+  "wiki.importExisting": "Se um artigo já estiver nesta wiki",
+  "wiki.importExistingHelp": "Substituir adiciona o texto da wiki de origem como uma nova revisão sobre o histórico do artigo; nada é apagado. Páginas “desejadas” vazias são sempre preenchidas.",
+  "wiki.importExistingSkip": "Deixá-lo como está",
+  "wiki.importExistingOverwrite": "Substituir o texto pelo da wiki de origem"
 }

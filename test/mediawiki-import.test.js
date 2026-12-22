@@ -105,3 +105,41 @@ test('MediaWiki import: running it again skips what is already there, never copi
   assert.equal(third.skipped, 2)
   assert.equal(await count(), 3)
 })
+
+test('MediaWiki import: the owner can choose to replace existing articles; a replaced article keeps its history, and wanted pages are filled in either way', async t => {
+  const db = await setup(t)
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const options = { siteOrigin: 'http://127.0.0.1', site: { name: 'Everwind Wiki' } }
+  await runImport(db, owner, portal, pages, options)
+  const { findArticle } = await import('../src/wiki.js')
+  const before = await findArticle(db, { scope: slug, slug: 'bo-ray' })
+  assert.equal(before.current_revision, 1)
+
+  // The source wiki changed Bo Ray; skipping leaves the Iveki text, replacing adds a revision.
+  const changed = pages.map(entry => entry.title === 'Bo Ray' ? { ...entry, text: 'Bo is now a pilot.\n[[Category:Characters]]' } : entry)
+  const skipped = await runImport(db, owner, portal, changed, { ...options, existing: 'skip' })
+  assert.equal(skipped.replaced, 0)
+  assert.doesNotMatch(JSON.stringify((await findArticle(db, { scope: slug, slug: 'bo-ray' })).rich_body), /pilot/)
+
+  const replaced = await runImport(db, owner, portal, changed, { ...options, existing: 'overwrite' })
+  assert.equal(replaced.replaced, 2)
+  assert.equal(replaced.created, 0)
+  assert.equal(replaced.failed.length, 0)
+  const after = await findArticle(db, { scope: slug, slug: 'bo-ray' })
+  assert.equal(after.current_revision, 2)
+  assert.match(JSON.stringify(after.rich_body), /pilot/)
+  const { rows: revisions } = await db.query('SELECT revision, body FROM iveki.wiki_article_revisions WHERE content_id = $1 ORDER BY revision', [after.id])
+  assert.equal(revisions.length, 2, 'the earlier text stays in the history')
+  assert.doesNotMatch(revisions[0].body, /pilot/)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 2)
+
+  // A wanted placeholder with the same title is filled in even when the choice is to leave existing articles alone.
+  await db.query("UPDATE iveki.wiki_articles SET article_status = 'wanted' WHERE content_id = $1", [after.id])
+  const filled = await runImport(db, owner, portal, changed, { ...options, existing: 'skip' })
+  assert.equal(filled.replaced, 1)
+  assert.equal(filled.skipped, 1)
+  assert.equal((await findArticle(db, { scope: slug, slug: 'bo-ray' })).article_status, 'published')
+})

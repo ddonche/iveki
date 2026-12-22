@@ -2357,6 +2357,10 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
           </div>
           {job.status === 'ready' && <form method="post" action={action}>
             <input type="hidden" name="importId" value={job.id} />
+            <SelectField label={t('wiki.importExisting')} name="existing" defaultValue="skip" help={t('wiki.importExistingHelp')}>
+              <option value="skip">{t('wiki.importExistingSkip')}</option>
+              <option value="overwrite">{t('wiki.importExistingOverwrite')}</option>
+            </SelectField>
             <Action type="submit" name="importAction" value="import" tone="primary" icon="plus">
               {t('wiki.importStart', { count: count.format(report?.articles ?? 0) })}
             </Action>

@@ -277,11 +277,12 @@ async function loadRevisions(db, job, titles, expected, { get, onLog, onProgress
   await onLog?.(`Edit history read: ${read.toLocaleString('en')} edits`)
 }
 
-export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true } = {}) {
+export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true, existing = 'skip' } = {}) {
   await authorize(db, actor, portal)
   const job = await findImport(db, portal, id)
   if (!job) throw fail(404, 'That import could not be found.')
-  const { rowCount } = await db.query("UPDATE iveki.wiki_imports SET status = 'importing', progress = 0, updated_at = now() WHERE id = $1 AND status = 'ready'", [job.id])
+  job.on_existing = existing === 'overwrite' ? 'overwrite' : 'skip'
+  const { rowCount } = await db.query("UPDATE iveki.wiki_imports SET status = 'importing', progress = 0, on_existing = $2, updated_at = now() WHERE id = $1 AND status = 'ready'", [job.id, existing === 'overwrite' ? 'overwrite' : 'skip'])
   if (!rowCount) throw fail(409, 'This import has already started.')
   const work = async () => {
     try {
@@ -294,10 +295,15 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, stor
       const allArticlePages = pages.filter(page => page.namespace === 0 && !page.redirect)
       // Articles already in this wiki (an earlier run that stopped) are left alone, so their images and history are not fetched again.
       const articlePages = []
-      for (const page of allArticlePages) if (!await findPortalArticleByTitle(db, portal, page.title)) articlePages.push(page)
+      const overwrite = job.on_existing === 'overwrite'
+      for (const page of allArticlePages) {
+        const present = overwrite ? null : await findPortalArticleByTitle(db, portal, page.title)
+        if (!present || present.article_status === 'wanted') articlePages.push(page)
+      }
       if (articlePages.length < allArticlePages.length) {
         await log(`${(allArticlePages.length - articlePages.length).toLocaleString('en')} of ${allArticlePages.length.toLocaleString('en')} articles are already in this wiki and are left as they are; importing the other ${articlePages.length.toLocaleString('en')}`)
       }
+      if (overwrite) await log('Articles already in this wiki will be replaced with the source wiki\'s text, as a new revision; their earlier text stays in their history')
       const fresh = new Set(articlePages.map(page => page.title))
       const apiOrigin = new URL(job.api).origin
       let images = null
@@ -329,11 +335,11 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, stor
       await touch(db, job.id, { total: articles })
       const result = await runImport(db, actor, portal, pages, {
         siteOrigin, site: { name: job.site_name }, origin: new URL(job.api).origin,
-        onLog: log, images, revisionsFor,
+        onLog: log, images, revisionsFor, existing: job.on_existing,
         onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
       })
       await db.query('DELETE FROM iveki.wiki_import_revisions WHERE import_id = $1', [job.id])
-      await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.skipped.toLocaleString('en')} already there and left as they were, ${result.failed.length.toLocaleString('en')} failed`)
+      await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.replaced.toLocaleString('en')} replaced, ${result.skipped.toLocaleString('en')} already there and left as they were, ${result.failed.length.toLocaleString('en')} failed`)
       await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
       await touch(db, job.id, { status: 'done', result: JSON.stringify({ ...result, failed: result.failed.slice(0, 100), failedCount: result.failed.length }) })
     } catch (error) {
