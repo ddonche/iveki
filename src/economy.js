@@ -625,3 +625,63 @@ export function resolveEconomyReviewFlag(db, actor, flagId, input) {
     throw fail(400, 'Choose a valid review action.')
   })
 }
+
+
+// ---- Paying for earlier activity ----
+// Portals, blog posts and notebook items that earned points before Marks were paid for them. Each is paid once: a payment is
+// recorded against the item, so anything with a payment is left out, and new activity is paid when it happens.
+const retroactiveKinds = [
+  { mode: 'portal_create', type: 'portal', points: 'creation_points', memo: row => `Portal created: ${row.title}`,
+    sql: `SELECT p.id, p.owner_id AS account_id, p.name AS title, p.creation_points AS points FROM iveki.portals p
+      WHERE p.creation_points > 0 AND NOT p.is_official` },
+  { mode: 'blog_post', type: 'blog_post', memo: row => `Blog post: ${row.title}`,
+    sql: `SELECT c.id, c.author_id AS account_id, b.title, c.participation_points AS points FROM iveki.content c
+      JOIN iveki.blog_posts b ON b.content_id = c.id WHERE c.kind = 'blog' AND c.publication = 'published' AND c.participation_points > 0` },
+  { mode: 'notebook_item', type: 'notebook_item', memo: row => `Notebook item: ${row.title}`,
+    sql: `SELECT i.id, i.added_by AS account_id, i.title, i.participation_points AS points FROM iveki.notebook_items i
+      WHERE i.participation_points > 0` },
+]
+
+async function unpaidActivity(client, kind, onlyId = null) {
+  const { rows } = await client.query(`SELECT * FROM (${kind.sql}) found WHERE ($2::uuid IS NULL OR found.id = $2) AND NOT EXISTS (
+      SELECT 1 FROM iveki.bank_transactions t WHERE t.kind = 'civic_work' AND t.reference_type = $1 AND t.reference_id = found.id)`, [kind.type, onlyId])
+  return rows
+}
+
+export async function previewRetroactivePay(db) {
+  const { rows: rates } = await db.query("SELECT work_type, amount_milli, enabled FROM iveki.civic_work_rates WHERE work_type IN ('portal_create', 'blog_post', 'notebook_item')")
+  const rateOf = Object.fromEntries(rates.map(rate => [rate.work_type, rate.enabled ? toBigInt(rate.amount_milli) : 0n]))
+  const counts = {}
+  const accounts = new Set()
+  let totalMilli = 0n
+  for (const kind of retroactiveKinds) {
+    const rows = await unpaidActivity(db, kind)
+    counts[kind.mode] = rows.length
+    for (const row of rows) accounts.add(row.account_id)
+    totalMilli += BigInt(rows.length) * (rateOf[kind.mode] ?? 0n)
+  }
+  const treasury = await getSystemBankAccount(db, 'treasury')
+  return { counts, people: accounts.size, totalMilli, treasuryMilli: toBigInt(treasury.balance_milli) }
+}
+
+export async function payRetroactive(db, actor) {
+  if (!actor?.isSiteAdmin) throw fail(403, 'Only site administrators can pay for earlier activity.')
+  const result = { paid: 0, paidMilli: 0n, left: 0 }
+  let stopped = false
+  for (const kind of retroactiveKinds) {
+    for (const row of await unpaidActivity(db, kind)) {
+      if (stopped) { result.left += 1; continue }
+      await transaction(db, async client => {
+        // Two administrators pressing the button together must not pay the same item twice.
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('retroactive-civic-pay'))")
+        const [still] = await unpaidActivity(client, kind, row.id)
+        if (!still) return
+        const payout = await payCivicWork(client, { accountId: row.account_id, contributionId: row.id, mode: kind.mode, points: row.points,
+          memo: `${kind.memo(row)} (earlier activity)`, metadata: { retroactive: true } })
+        if (payout.paidMilli > 0n) { result.paid += 1; result.paidMilli += payout.paidMilli }
+        else { result.left += 1; if (payout.treasuryEmpty) stopped = true }
+      })
+    }
+  }
+  return result
+}

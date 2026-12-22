@@ -3,6 +3,8 @@ import { inputText } from './accounts.js'
 import {
   formatMarks,
   listEconomyReviewFlags,
+  payRetroactive,
+  previewRetroactivePay,
   memberBankOverview,
   resolveEconomyReviewFlag,
   transferMarks,
@@ -57,18 +59,21 @@ export function registerEconomyRoutes(app, { db, member, siteAdmin }) {
   })
 
   async function renderAdmin(req, res, { error = null } = {}) {
-    const [data, flags] = await Promise.all([
+    const [data, flags, retro] = await Promise.all([
       treasuryDashboard(db),
       listEconomyReviewFlags(db),
+      previewRetroactivePay(db),
     ])
     const saved = inputText(req.query.saved)
     const notice = saved === 'policy'
       ? 'Monetary policy and civic work compensation rates updated.'
-      : saved === 'flag'
+      : /^paid-\d{1,6}-\d{1,6}$/.test(saved)
+        ? `Paid ${saved.split('-')[1]} earlier items.${Number(saved.split('-')[2]) ? ` ${saved.split('-')[2]} could not be paid and stay waiting (treasury empty or payouts paused).` : ''}`
+        : saved === 'flag'
         ? 'Account review action recorded in the ledger.'
         : null
     return economyPage(res, 'Monetary Policy · Bank of Inora',
-      <EconomyAdminPage actor={res.locals.actor} data={data} flags={flags} notice={notice} error={error} />,
+      <EconomyAdminPage actor={res.locals.actor} data={data} flags={flags} retro={retro} notice={notice} error={error} />,
       error?.status ?? 200)
   }
 
@@ -84,6 +89,11 @@ export function registerEconomyRoutes(app, { db, member, siteAdmin }) {
       }
       throw failure
     }
+  })
+
+  app.post('/bank/admin/retroactive', member, siteAdmin, async (req, res) => {
+    const result = await payRetroactive(db, res.locals.actor)
+    return res.redirect(303, `/bank/admin?saved=paid-${result.paid}-${result.left}`)
   })
 
   app.post('/bank/admin/flags/:id', member, siteAdmin, async (req, res) => {

@@ -1854,5 +1854,11 @@
   "wiki.sourceHelp": "Les articles sont écrits en wikitexte : == Titre ==, ''italique'', '''gras''', * puces, # numéros, [[Titre de l’article|libellé]], [https://example.org libellé], {| tableaux |}, [[File:id-image|thumb|right|Légende]], <ref>note</ref>. C’est la même syntaxe que celle des imports MediaWiki et Fandom.",
   "wiki.sourcePatterns": "Modèles d’infobox",
   "wiki.sourcePatternsHelp": "Affiché à titre indicatif. Modifiez les champs de l’infobox dans l’éditeur.",
-  "wiki.importLiveSlow": "En direct : le serveur ne répond pas, la page se recharge"
+  "wiki.importLiveSlow": "En direct : le serveur ne répond pas, la page se recharge",
+  "economy.retroHeading": "Payer l’activité passée",
+  "economy.retroIntro": "Portails, articles de blog et éléments de carnet qui ont rapporté des points avant que des Marks soient versés. Chacun est payé une fois, aux tarifs actuels.",
+  "economy.retroNothing": "Tout ce qui a rapporté des points a été payé.",
+  "economy.retroSummary": "{portals} portails, {posts} articles de blog et {items} éléments de carnet de {people} membres : {amount} au total.",
+  "economy.retroTreasury": "Trésor : {amount}",
+  "economy.retroPay": "Payer maintenant"
 }

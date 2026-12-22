@@ -1854,5 +1854,11 @@
   "wiki.sourceHelp": "Articles are written in wikitext: == Heading ==, ''italic'', '''bold''', * bullets, # numbers, [[Article title|label]], [https://example.org label], {| tables |}, [[File:image-id|thumb|right|Caption]], <ref>footnote</ref>. The same syntax is what imports from MediaWiki and Fandom are read as.",
   "wiki.sourcePatterns": "Infobox patterns",
   "wiki.sourcePatternsHelp": "Shown for reference. Change infobox fields in the editor.",
-  "wiki.importLiveSlow": "Live: the server has not answered, reloading the page"
+  "wiki.importLiveSlow": "Live: the server has not answered, reloading the page",
+  "economy.retroHeading": "Pay for earlier activity",
+  "economy.retroIntro": "Portals, blog posts and notebook items that earned points before Marks were paid for them. Each is paid once, at the current rates.",
+  "economy.retroNothing": "Everything that earned points has been paid.",
+  "economy.retroSummary": "{portals} portals, {posts} blog posts and {items} notebook items from {people} members: {amount} in total.",
+  "economy.retroTreasury": "Treasury: {amount}",
+  "economy.retroPay": "Pay now"
 }

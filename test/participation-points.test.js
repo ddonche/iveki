@@ -90,3 +90,43 @@ test('Points: adding a section to a wiki article by editing, or by editing its s
     document: { type: 'doc', content: [paragraph(intro), heading('Later life'), paragraph('She moved to the capital and wrote more.')] } }, origin)
   assert.equal(await points(), afterSource)
 })
+
+test('Paying for earlier activity: each portal, post and notebook item is paid once, and only what has no payment yet', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const { payRetroactive, previewRetroactivePay } = await import('../src/economy.js')
+  const ann = { id: await register(db, { username: 'ann', displayName: 'Ann', password: 'local test passphrase' }) }
+  const origin = 'http://127.0.0.1'
+
+  // Activity from before payments existed: the points are there, the ledger has nothing.
+  await createPortal(db, ann, { name: 'Old', slug: 'old' })
+  const notebook = await createNotebook(db, ann, { title: 'Reading' })
+  await addNotebookItem(db, ann, notebook.id, { entryKind: 'note', title: 'First', note: 'a note' })
+  const draft = await saveBlogPost(db, ann, { input: { title: 'Tides', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
+  await db.query("DELETE FROM iveki.bank_transactions WHERE kind = 'civic_work'")
+  const marks = async () => Number((await db.query(`SELECT COALESCE(sum(e.amount_milli), 0) AS total FROM iveki.bank_entries e
+    JOIN iveki.bank_accounts a ON a.id = e.bank_account_id WHERE a.owner_account_id = $1`, [ann.id])).rows[0].total)
+  assert.equal(await marks(), 0)
+
+  const preview = await previewRetroactivePay(db)
+  assert.deepEqual(preview.counts, { portal_create: 1, blog_post: 1, notebook_item: 1 })
+  assert.equal(preview.people, 1)
+  assert.equal(preview.totalMilli, 120n)
+
+  await assert.rejects(payRetroactive(db, { id: ann.id, isSiteAdmin: false }), /Only site administrators/)
+  const result = await payRetroactive(db, { id: ann.id, isSiteAdmin: true })
+  assert.equal(result.paid, 3)
+  assert.equal(result.paidMilli, 120n)
+  assert.equal(await marks(), 120)
+
+  // Pressing it again pays nothing; the post is unchanged.
+  assert.equal((await payRetroactive(db, { id: ann.id, isSiteAdmin: true })).paid, 0)
+  assert.equal(await marks(), 120)
+  assert.equal((await previewRetroactivePay(db)).people, 0)
+  assert.ok(draft.id)
+})

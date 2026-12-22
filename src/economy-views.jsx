@@ -416,7 +416,7 @@ export function TreasuryPage({ actor, data }) {
   </div>
 }
 
-export function EconomyAdminPage({ actor, data, flags = [], notice = null, error = null }) {
+export function EconomyAdminPage({ actor, data, flags = [], retro = null, notice = null, error = null }) {
   const { t } = useI18n()
   return <div className="container ui-page-frame">
     <header className="economy-topbar">
@@ -465,6 +465,19 @@ export function EconomyAdminPage({ actor, data, flags = [], notice = null, error
           <Action type="submit" tone="primary">{t('economy.savePolicy')}</Action>
         </form>
       </Panel>
+
+      {retro && <Panel as="section" className="bank-panel" aria-labelledby="retro-title">
+        <h2 id="retro-title" className="ui-panel-heading">{t('economy.retroHeading')}</h2>
+        <p className="muted">{t('economy.retroIntro')}</p>
+        {retro.people === 0 ? <p>{t('economy.retroNothing')}</p> : <>
+          <p>{t('economy.retroSummary', { portals: count.format(retro.counts.portal_create), posts: count.format(retro.counts.blog_post),
+            items: count.format(retro.counts.notebook_item), people: count.format(retro.people), amount: formatMarks(retro.totalMilli) })}</p>
+          <p className={retro.treasuryMilli >= retro.totalMilli ? 'muted' : 'form-error'}>{t('economy.retroTreasury', { amount: formatMarks(retro.treasuryMilli) })}</p>
+          <form method="post" action="/bank/admin/retroactive">
+            <Action type="submit" tone="primary">{t('economy.retroPay')}</Action>
+          </form>
+        </>}
+      </Panel>}
 
       <Panel as="section" className="bank-panel" aria-labelledby="policy-flags-title">
         <h2 id="policy-flags-title" className="ui-panel-heading">
