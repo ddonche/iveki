@@ -1,24 +1,27 @@
 import React from 'react'
-import { portalPath, portalReference, wikiContributePath, wikiPath, wikiWantedPath } from './links.js'
+import { portalPath, portalReference, profilePath, wikiContributePath, wikiPath, wikiWantedPath } from './links.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
-import { Action, Badge, Count, Breadcrumbs, HelpTooltip, Panel, Pill } from './ui.jsx'
-import { CitationControls, Field, ForumEditor, SourcesButton, SourcesDrawer } from './views.jsx'
+import { Action, Badge, Breadcrumbs, HelpTooltip, Panel, Pill, SelectField, TextInputField } from './ui.jsx'
+import { Avatar, CitationControls, Field, ForumEditor, SourcesButton, SourcesDrawer } from './views.jsx'
 import { formatMarks, formatMarksRange } from './economy.js'
 import { triviaLimits, triviaMinePath, triviaPath, triviaPoints } from './trivia.js'
 import { TriviaFields } from './trivia-views.jsx'
 import { AchievementsWorkspace, InvitationsWorkspace } from './growth-views.jsx'
 import { citationDraft, emptyCitations } from './wiki-citations.js'
-import { contributionModes, DAILY_QUEST_GOAL } from './wiki-contribute.js'
+import { comboMultiplierForCount, contributionModes, DAILY_QUEST_GOAL, questRank } from './wiki-contribute.js'
 
 const count = new Intl.NumberFormat('en-US')
+const DAILY_RING_CIRCUMFERENCE = 163.36
 
-function contributeHref(base, { mode, category, field }) {
+function contributeHref(base, { mode, category, field, view, board } = {}) {
   const params = new URLSearchParams()
-  if (mode && mode !== 'infobox') params.set('mode', mode)
+  if (mode) params.set('mode', mode)
+  if (view === 'play' && !mode) params.set('view', 'play')
   if (category) params.set('category', category)
   if (field && (mode === 'infobox' || mode === 'section')) params.set('field', field)
+  if (board && board !== 'week') params.set('board', board)
   return params.size ? `${base}?${params}` : base
 }
 
@@ -62,9 +65,260 @@ function rewardLabel(task, rateMap) {
   return wage ? `${pts} · ${wage}` : pts
 }
 
+function RankShield({ level }) {
+  return <div className="ui-quest-shield" aria-hidden="true">
+    <svg viewBox="0 0 64 64">
+      <path d="M32 4 L54 12 V30 C54 45 43 55 32 60 C21 55 10 45 10 30 V12 Z"
+        fill="var(--ui-accent)" stroke="var(--ui-header-ink)" strokeWidth="2" opacity="0.92" />
+      <polygon points="32,15 36.2,23.8 46,25.2 38.8,32 40.5,41.6 32,37 23.5,41.6 25.2,32 18,25.2 27.8,23.8"
+        fill="var(--ui-on-accent)" />
+    </svg>
+    <span className="ui-quest-shield-level">LV.{level}</span>
+  </div>
+}
+
+function StreakFlameSvg() {
+  return <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 2c.3 3.4-2 5.4-2 8.2 0 1.4 1 2.4 2.3 2.4 1.5 0 2.4-1.3 2.2-3.4 2.6 1.7 4.5 4.4 4.5 7.4A7 7 0 1 1 5 16.6c0-4.6 3.7-7.7 7-14.6Z" />
+  </svg>
+}
+
+function QuestModeEmblem({ modeId }) {
+  const toneClass = modeId === 'intro' || modeId === 'invites' ? 'ui-quest-emblem tone-blue' : 'ui-quest-emblem'
+  if (modeId === 'infobox') {
+    return <span className={toneClass} aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polygon points="12 2 19 8.5 19 15.5 12 22 5 15.5 5 8.5 12 2" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    </span>
+  }
+  if (modeId === 'intro') {
+    return <span className={toneClass} aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      </svg>
+    </span>
+  }
+  if (modeId === 'section') {
+    return <span className={toneClass} aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="3" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+        <rect x="14" y="14" width="7" height="7" rx="1" />
+      </svg>
+    </span>
+  }
+  if (modeId === 'trivia') {
+    return <span className={toneClass} aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+      </svg>
+    </span>
+  }
+  if (modeId === 'invites') {
+    return <span className={toneClass} aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <line x1="19" y1="8" x2="19" y2="14" />
+        <line x1="22" y1="11" x2="16" y2="11" />
+      </svg>
+    </span>
+  }
+  return <span className={toneClass} aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+      <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+      <path d="M4 22h16" />
+      <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+      <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+      <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+    </svg>
+  </span>
+}
+
+function PlayerHeroBanner({ actor, stats, dailyGoal, todayDone, t }) {
+  const rank = stats?.rank ?? questRank(stats?.points ?? 0)
+  const weeklyDays = stats?.weeklyDays ?? []
+  const maxDayCount = Math.max(1, ...weeklyDays.map(d => d.count))
+  const dashOffset = DAILY_RING_CIRCUMFERENCE * (1 - Math.min(todayDone, dailyGoal) / Math.max(1, dailyGoal))
+
+  return <Panel as="section" className="ui-quest-hero" aria-label="Player progression and daily activity">
+    <div className="ui-quest-hero-rank">
+      <RankShield level={rank.level} />
+      <div className="ui-quest-xp-col">
+        <div className="ui-quest-xp-top">
+          <strong className="ui-quest-rank-name">{rank.title}</strong>
+          <span className="ui-quest-streak-tag" title="Consecutive UTC days with at least one completed quest">
+            <StreakFlameSvg />
+            {stats?.streakDays > 0
+              ? t('quests.streakDays', { count: stats.streakDays })
+              : t('quests.startStreak')}
+          </span>
+        </div>
+        <div className="ui-quest-xp-bar" aria-hidden="true">
+          <div className="ui-quest-xp-fill" style={{ width: `${rank.progressPct}%` }} />
+        </div>
+        <div className="ui-quest-xp-sub">
+          {rank.nextThreshold !== null
+            ? `${count.format(rank.points)} / ${count.format(rank.nextThreshold)} pts to Lv. ${rank.nextLevel} ${rank.nextTitle}`
+            : `${count.format(rank.points)} pts · Top rank reached`}
+        </div>
+      </div>
+    </div>
+
+    <div className="ui-quest-hero-mid">
+      <div className="ui-quest-ring" aria-label={`${t('quests.dailyGoal')}: ${todayDone} of ${dailyGoal}`}>
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle className="ui-quest-ring-track" cx="32" cy="32" r="26" />
+          <circle className="ui-quest-ring-fill" cx="32" cy="32" r="26"
+            strokeDasharray={String(DAILY_RING_CIRCUMFERENCE)}
+            strokeDashoffset={String(dashOffset.toFixed(2))} />
+        </svg>
+        <div className="ui-quest-ring-label">
+          <strong>{`${count.format(todayDone)}/${count.format(dailyGoal)}`}</strong>
+          <span>TODAY</span>
+        </div>
+      </div>
+
+      {actor ? (
+        <a className="ui-quest-wallet" href="/bank">
+          <span className="ui-quest-wallet-label">{t('quests.inoranMarks')}</span>
+          <span className="ui-quest-wallet-amount">{formatMarks(stats?.marksBalanceMilli ?? 0n)}</span>
+        </a>
+      ) : (
+        <div className="ui-quest-wallet">
+          <span className="ui-quest-wallet-label">Track rank &amp; Marks</span>
+          <Action href="/login" tone="primary" size="small">{t('header.signIn')}</Action>
+        </div>
+      )}
+    </div>
+
+    <div className="ui-quest-spark" aria-label="7-day quest activity">
+      <div className="ui-quest-spark-head">
+        <span>7-Day Quests</span>
+        <strong>{count.format(stats?.weeklyTotal ?? 0)} this week</strong>
+      </div>
+      <div className="ui-quest-spark-bars">
+        {weeklyDays.map(day => {
+          const heightPct = day.count > 0 ? Math.max(22, Math.round((day.count / maxDayCount) * 100)) : 12
+          return <div key={day.day}
+            className={`ui-quest-spark-day${day.count > 0 ? ' has-activity' : ''}${day.isToday ? ' is-today' : ''}`}
+            title={`${day.day}: ${day.count} quest${day.count === 1 ? '' : 's'}`}>
+            <div className="ui-quest-spark-bar" style={{ height: `${heightPct}%` }} />
+            <span>{day.label}</span>
+          </div>
+        })}
+      </div>
+    </div>
+  </Panel>
+}
+
+function LeaderboardPanel({ base, leaderboard, lbScope = 'week' }) {
+  const activeBoard = lbScope === 'all' ? leaderboard?.allTime : leaderboard?.week
+  const entries = activeBoard?.entries ?? []
+  const viewer = activeBoard?.viewer ?? null
+  const gapToNext = activeBoard?.gapToNext ?? null
+  const topPts = Math.max(1, entries[0]?.points ?? 1)
+  const podiumOrder = [entries[1], entries[0], entries[2]].filter(Boolean)
+  const podiumMedals = { 1: '#1', 2: '#2', 3: '#3' }
+
+  return <Panel as="aside" className="ui-quest-leaderboard" aria-label="Quests leaderboard">
+    <div className="ui-quest-lb-head">
+      <div className="ui-quest-lb-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M5 16 3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5Zm0 2h14v2H5v-2Z" />
+        </svg>
+        <div>
+          <h2>Leaderboard</h2>
+          <p>{lbScope === 'all' ? 'All-time contributors' : 'Weekly sprint (UTC)'}</p>
+        </div>
+      </div>
+      <nav className="ui-quest-lb-tabs" aria-label="Leaderboard timeframe">
+        <a className="ui-quest-lb-tab" href={contributeHref(base, { board: 'week' })}
+          aria-current={lbScope === 'week' ? 'page' : undefined}>Week</a>
+        <a className="ui-quest-lb-tab" href={contributeHref(base, { board: 'all' })}
+          aria-current={lbScope === 'all' ? 'page' : undefined}>All</a>
+      </nav>
+    </div>
+
+    {entries.length === 0 ? (
+      <div className="ui-quest-lb-foot">
+        <span>Complete a quest today to claim the #1 podium spot.</span>
+      </div>
+    ) : <>
+      {podiumOrder.length > 0 && <div className="ui-quest-podium">
+        {podiumOrder.map(person => {
+          const href = person.username ? profilePath(person.username) : undefined
+          return <div key={person.id} className={`ui-quest-podium-slot rank-${person.pos}`}>
+            <Avatar user={person} size="small" />
+            {href
+              ? <a className="ui-quest-podium-name" href={href}>{person.isViewer ? 'You' : person.display_name}</a>
+              : <span className="ui-quest-podium-name">{person.isViewer ? 'You' : person.display_name}</span>}
+            <div className="ui-quest-podium-block">
+              <span>{podiumMedals[person.pos] || `#${person.pos}`} · {count.format(person.points)}</span>
+            </div>
+          </div>
+        })}
+      </div>}
+
+      <div className="ui-quest-lb-rows">
+        {entries.slice(3).map(person => {
+          const pct = Math.max(6, Math.round((person.points / topPts) * 100))
+          const href = person.username ? profilePath(person.username) : undefined
+          return <div key={person.id} className={`ui-quest-lb-row${person.isViewer ? ' is-viewer' : ''}`}>
+            <div className="ui-quest-lb-row-top">
+              <div className="ui-quest-lb-user">
+                <span className="ui-quest-lb-pos">#{person.pos}</span>
+                <Avatar user={person} size="small" />
+                {href
+                  ? <a href={href}>{person.isViewer ? `You (${person.display_name})` : person.display_name}</a>
+                  : <span>{person.display_name}</span>}
+              </div>
+              <strong>{formatPoints(person.points)}</strong>
+            </div>
+            <div className="ui-quest-lb-bar" aria-hidden="true">
+              <div className="ui-quest-lb-bar-fill" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        })}
+
+        {viewer && viewer.pos > 7 && <div className="ui-quest-lb-row is-viewer">
+          <div className="ui-quest-lb-row-top">
+            <div className="ui-quest-lb-user">
+              <span className="ui-quest-lb-pos">#{viewer.pos}</span>
+              <Avatar user={viewer} size="small" />
+              <span>You ({viewer.display_name})</span>
+            </div>
+            <strong>{formatPoints(viewer.points)}</strong>
+          </div>
+          <div className="ui-quest-lb-bar" aria-hidden="true">
+            <div className="ui-quest-lb-bar-fill" style={{ width: `${Math.max(6, Math.round((viewer.points / topPts) * 100))}%` }} />
+          </div>
+        </div>}
+      </div>
+
+      {viewer && <div className="ui-quest-lb-foot">
+        <span>Your rank: #{viewer.pos}</span>
+        <strong>
+          {viewer.pos === 1
+            ? 'Leading the board!'
+            : gapToNext !== null
+              ? `${formatPoints(gapToNext)} behind #${viewer.pos - 1}`
+              : formatPoints(viewer.points)}
+        </strong>
+      </div>}
+    </>}
+  </Panel>
+}
+
 export function WikiContributePage({
   actor,
   portal = null,
+  view = 'play',
   mode = 'infobox',
   categories = [],
   activeCategory = null,
@@ -89,24 +343,26 @@ export function WikiContributePage({
   invitationsOverview = null,
   siteOrigin = '',
   growthNotice = null,
+  bounties = null,
+  leaderboard = null,
+  lbScope = 'week',
 }) {
   const { t } = useI18n()
   const base = wikiContributePath(portal?.slug)
   const enabledModes = Object.values(contributionModes).filter(
     entry => entry.enabled && (entry.id !== 'trivia' || triviaAvailable),
   )
-  const upcomingModes = Object.values(contributionModes).filter(entry => !entry.enabled)
   const rateMap = new Map(civicRates.map(row => [row.work_type, row]))
   const crumbs = [
     ...(portal ? [{ label: portalReference(portal.slug), href: portalPath(portal.slug), portal: portal.slug }] : []),
     { label: t('nav.wiki'), href: wikiPath(portal?.slug) },
-    { label: t('quests.title') },
+    ...(view === 'play' || mode === 'invites' || mode === 'achievements'
+      ? [{ label: t('quests.title'), href: base }, { label: mode === 'invites' ? t('quests.invitations') : mode === 'achievements' ? t('quests.achievements') : contributionModes[mode]?.questTitle || t('quests.title') }]
+      : [{ label: t('quests.title') }]),
   ]
   const modeTitle = id => t(`quests.mode.${id}.title`) !== `quests.mode.${id}.title` ? t(`quests.mode.${id}.title`) : (contributionModes[id]?.questTitle || contributionModes[id]?.label || id)
-  const modeSub = id => t(`quests.mode.${id}.sub`) !== `quests.mode.${id}.sub` ? t(`quests.mode.${id}.sub`) : (contributionModes[id]?.label || '')
   const modeDesc = id => t(`quests.mode.${id}.desc`) !== `quests.mode.${id}.desc` ? t(`quests.mode.${id}.desc`) : (contributionModes[id]?.description || '')
   const categorySlug = activeCategory?.slug ?? ''
-  const topCategoryMax = stats?.byCategory?.[0]?.total || 1
   const currentSourceUrl = draft?.sourceUrl ?? pinnedSourceUrl
   const currentKeepSource = draft ? draft.keepSource === '1' : keepSource
   const isRichMode = mode === 'intro' || mode === 'section'
@@ -116,8 +372,30 @@ export function WikiContributePage({
   const isNewcomer = !actor || (stats?.total ?? 0) < 5
   const dailyGoal = stats?.dailyGoal ?? DAILY_QUEST_GOAL
   const todayDone = stats?.todayUtcCount ?? stats?.todayCount ?? 0
-  const dailyGoalMet = todayDone >= dailyGoal
   const activeModeMeta = contributionModes[mode] ?? contributionModes.infobox
+  const comboCount = stats?.comboCount ?? 0
+  const comboMult = stats?.comboMultiplier ?? comboMultiplierForCount(comboCount)
+  const isSpotlightCategory = Boolean(
+    bounties?.spotlight && ((activeCategory && activeCategory.id === bounties.spotlight.id) || (task?.categoryId && task.categoryId === bounties.spotlight.id)),
+  )
+
+  const inviteRewardChip = (() => {
+    const signupPts = invitationsOverview?.policy?.invite_signup_points ?? 5
+    const actPts = invitationsOverview?.policy?.invite_reward_points ?? 25
+    const totalPts = signupPts + actPts
+    const signupMilli = rateMap.get('invite_signup')?.enabled ? rateMap.get('invite_signup').amountMilli : 0n
+    const actMilli = rateMap.get('invite_activation')?.enabled ? rateMap.get('invite_activation').amountMilli : 0n
+    const totalMilli = signupMilli + actMilli
+    const ptsPart = signupPts > 0 && totalPts > signupPts
+      ? `+${signupPts}–${totalPts} pts`
+      : `+${formatPoints(totalPts)}`
+    const imPart = signupMilli > 0n && totalMilli > signupMilli
+      ? ` · ${formatMarksRange(signupMilli, totalMilli, { signed: true })}`
+      : totalMilli > 0n
+        ? ` · ${formatMarks(totalMilli, { signed: true })}`
+        : ''
+    return `${ptsPart}${imPart}`
+  })()
 
   return <div className="container ui-page-frame wiki-contrib-page">
     <header className="wiki-contrib-topbar">
@@ -133,137 +411,237 @@ export function WikiContributePage({
       </div>
     </header>
 
-    <FeatureGuide feature="quests" defaultLevel={isNewcomer ? 'steps' : 'line'} />
+    <FeatureGuide feature="quests" defaultLevel={view === 'hub' && isNewcomer ? 'steps' : 'line'} />
 
-    <div className="wiki-contrib-workspace">
-      <Panel as="section" className="wiki-contrib-controls" aria-label="Quest selector and filters">
-        <div className="wiki-contrib-rail-heading">
-          <h2 className="ui-panel-heading">{t('quests.chooseQuest')}</h2>
-          <span className="wiki-contrib-help-anchor">
-            <HelpTooltip id="quest-modes-help" label="quest modes">
-              Each quest feeds you one bite-sized task at a time from real wiki articles that need help.
-            </HelpTooltip>
-          </span>
+    {view === 'hub' && mode !== 'invites' && mode !== 'achievements' ? (
+      <div className="ui-quest-hub">
+        <PlayerHeroBanner actor={actor} stats={stats} dailyGoal={dailyGoal} todayDone={todayDone} t={t} />
+
+        <div className="ui-quest-board-grid">
+          <div className="ui-quest-board-main">
+            {(bounties?.spotlight || bounties?.wantedSprint) && <section aria-label="Featured daily bounties">
+              <div className="ui-quest-section-head">
+                <h2 className="ui-quest-section-title">
+                  <Icon name="star" size={14} />
+                  <span>Featured Bounties &amp; Topic Packs</span>
+                </h2>
+                <span className="muted" style={{ fontSize: '.76rem' }}>Resets daily (UTC)</span>
+              </div>
+
+              <div className="ui-quest-bounties">
+                {bounties?.spotlight && <a className="ui-quest-bounty is-spotlight"
+                  href={contributeHref(base, { mode: 'infobox', category: bounties.spotlight.slug })}>
+                  <div className="ui-quest-bounty-art">
+                    <svg className="ui-quest-bounty-art-glyph" viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+                      <circle cx="50" cy="50" r="40" />
+                      <circle cx="50" cy="28" r="8" />
+                      <circle cx="72" cy="50" r="8" />
+                      <circle cx="50" cy="72" r="8" />
+                      <circle cx="28" cy="50" r="8" />
+                      <circle cx="50" cy="50" r="6" fill="currentColor" />
+                    </svg>
+                    <div className="ui-quest-bounty-art-copy">
+                      <span className="ui-quest-bounty-kicker">2× PTS BOUNTY · +{bounties.spotlight.packBonusPoints} PACK BONUS</span>
+                      <strong>{bounties.spotlight.name} Pack</strong>
+                    </div>
+                    <span className="ui-quest-bounty-go">Play →</span>
+                  </div>
+                  <div className="ui-quest-bounty-foot">
+                    <div className="ui-quest-bounty-meta">
+                      <span>Complete 5 quests in {bounties.spotlight.name}</span>
+                      <strong>{bounties.spotlight.done} / {bounties.spotlight.target} stamps</strong>
+                    </div>
+                    <div className="ui-quest-stamps ui-quest-stamps-5" aria-hidden="true">
+                      {Array.from({ length: 5 }, (_, idx) => (
+                        <span key={idx} className={`ui-quest-stamp${idx < bounties.spotlight.done ? ' is-filled' : ''}`}>
+                          {idx < bounties.spotlight.done ? '★' : '☆'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </a>}
+
+                {bounties?.wantedSprint && <a className="ui-quest-bounty"
+                  href={contributeHref(base, { mode: 'intro' })}>
+                  <div className="ui-quest-bounty-art">
+                    <svg className="ui-quest-bounty-art-glyph" viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+                      <circle cx="44" cy="44" r="28" />
+                      <line x1="64" y1="64" x2="88" y2="88" strokeWidth="6" strokeLinecap="round" />
+                      <path d="M44 26 v36 M26 44 h36" strokeWidth="2" />
+                    </svg>
+                    <div className="ui-quest-bounty-art-copy">
+                      <span className="ui-quest-bounty-kicker">WANTED SPRINT</span>
+                      <strong>Launch 3 Wanted Pages</strong>
+                    </div>
+                    <span className="ui-quest-bounty-go">Play →</span>
+                  </div>
+                  <div className="ui-quest-bounty-foot">
+                    <div className="ui-quest-bounty-meta">
+                      <span>Write 1–3 sentence opening stubs</span>
+                      <strong>{bounties.wantedSprint.done} / {bounties.wantedSprint.target} stamps</strong>
+                    </div>
+                    <div className="ui-quest-stamps ui-quest-stamps-3" aria-hidden="true">
+                      {Array.from({ length: 3 }, (_, idx) => (
+                        <span key={idx} className={`ui-quest-stamp${idx < bounties.wantedSprint.done ? ' is-filled' : ''}`}>
+                          {idx < bounties.wantedSprint.done ? '★' : '☆'}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </a>}
+              </div>
+            </section>}
+
+            <section aria-label={t('quests.chooseQuest')}>
+              <div className="ui-quest-section-head">
+                <h2 className="ui-quest-section-title">
+                  <Icon name="compass" size={14} />
+                  <span>{t('quests.chooseQuest')}</span>
+                </h2>
+              </div>
+
+              <div className="ui-quest-grid">
+                {enabledModes.map(entry => {
+                  const wage = wageForMode(entry.id, rateMap)
+                  const ptsText = entry.longBasePoints && entry.longBasePoints > entry.basePoints
+                    ? `+${entry.basePoints}–${entry.longBasePoints} pts`
+                    : `+${formatPoints(entry.basePoints)}`
+                  return <a key={entry.id} className="ui-quest-tile"
+                    href={contributeHref(base, { mode: entry.id })}>
+                    <div className="ui-quest-tile-top">
+                      <QuestModeEmblem modeId={entry.id} />
+                      <span className="ui-quest-reward-chip">{ptsText}{wage ? ` · ${wage}` : ''}</span>
+                    </div>
+                    <div className="ui-quest-tile-copy">
+                      <strong>{modeTitle(entry.id)}</strong>
+                      <span>{modeDesc(entry.id)}</span>
+                    </div>
+                    <div className="ui-quest-tile-foot">
+                      <span>{entry.id === 'trivia' ? 'Publishes to Trivia' : 'Combo streaks active'}</span>
+                      <span>Play →</span>
+                    </div>
+                  </a>
+                })}
+
+                {!portal && <>
+                  <a className="ui-quest-tile" href="/invitations">
+                    <div className="ui-quest-tile-top">
+                      <QuestModeEmblem modeId="invites" />
+                      <span className="ui-quest-reward-chip">{inviteRewardChip}</span>
+                    </div>
+                    <div className="ui-quest-tile-copy">
+                      <strong>{t('quests.invitations')}</strong>
+                      <span>{t('quests.invitationsDesc')}</span>
+                    </div>
+                    <div className="ui-quest-tile-foot">
+                      <span>{t('quests.invitationsSub')}</span>
+                      <span>Open →</span>
+                    </div>
+                  </a>
+
+                  <a className="ui-quest-tile" href="/achievements">
+                    <div className="ui-quest-tile-top">
+                      <QuestModeEmblem modeId="achievements" />
+                      <span className="ui-quest-reward-chip">{t('quests.pinToHome')}</span>
+                    </div>
+                    <div className="ui-quest-tile-copy">
+                      <strong>{t('quests.achievements')}</strong>
+                      <span>{t('quests.achievementsDesc')}</span>
+                    </div>
+                    <div className="ui-quest-tile-foot">
+                      <span>{t('quests.achievementsSub')}</span>
+                      <span>View →</span>
+                    </div>
+                  </a>
+                </>}
+              </div>
+            </section>
+          </div>
+
+          <LeaderboardPanel base={base} leaderboard={leaderboard} lbScope={lbScope} />
+        </div>
+      </div>
+    ) : (
+      <div className="ui-quest-play-shell">
+        <div className="ui-quest-play-top">
+          <a className="ui-quest-back-link" href={base}>← All Quests</a>
+          <div className="ui-quest-play-pills">
+            {mode !== 'invites' && mode !== 'achievements' && (
+              <span className="ui-quest-combo-pill">
+                <StreakFlameSvg />
+                Combo {comboMult}×{comboCount > 0 ? ` (${comboCount} streak)` : ''}
+              </span>
+            )}
+            {isSpotlightCategory && bounties?.spotlight && (
+              <Badge tone="info">2× Bounty · {bounties.spotlight.done}/{bounties.spotlight.target} ★</Badge>
+            )}
+            {actor && stats && (
+              <Pill>{count.format(stats.points)} pts · {formatMarks(stats.marksBalanceMilli)}</Pill>
+            )}
+          </div>
         </div>
 
-        <nav className="wiki-contrib-quest-deck" aria-label="Contribution modes">
-          {enabledModes.map(entry => {
-            const wage = wageForMode(entry.id, rateMap)
-            const ptsText = entry.longBasePoints && entry.longBasePoints > entry.basePoints
-              ? `+${entry.basePoints}–${entry.longBasePoints} pts`
-              : `+${formatPoints(entry.basePoints)}`
-            return <a key={entry.id}
-              className="wiki-contrib-quest-card"
-              href={contributeHref(base, { mode: entry.id, category: entry.id === 'trivia' ? '' : categorySlug })}
-              aria-current={entry.id === mode ? 'page' : undefined}>
-              <span className="wiki-contrib-quest-icon"><Icon name={entry.icon || 'star'} size={17} /></span>
-              <span className="wiki-contrib-quest-text">
-                <span className="wiki-contrib-quest-title">
-                  <strong>{modeTitle(entry.id)}</strong>
-                  <span className="wiki-contrib-quest-sub">{modeSub(entry.id)}</span>
-                </span>
-                <span className="wiki-contrib-quest-desc">{modeDesc(entry.id)}</span>
-                <span className="wiki-contrib-quest-reward">{ptsText}{wage ? ` · ${wage}` : ''}</span>
-              </span>
-            </a>
-          })}
-          {!portal && <>
-            <a className="wiki-contrib-quest-card" href="/invitations" aria-current={mode === 'invites' ? 'page' : undefined}>
-              <span className="wiki-contrib-quest-icon"><Icon name="members" size={17} /></span>
-              <span className="wiki-contrib-quest-text">
-                <span className="wiki-contrib-quest-title">
-                  <strong>{t('quests.invitations')}</strong>
-                  <span className="wiki-contrib-quest-sub">{t('quests.invitationsSub')}</span>
-                </span>
-                <span className="wiki-contrib-quest-desc">{t('quests.invitationsDesc')}</span>
-                <span className="wiki-contrib-quest-reward">
-                  {(() => {
-                    const signupPts = invitationsOverview?.policy?.invite_signup_points ?? 5
-                    const actPts = invitationsOverview?.policy?.invite_reward_points ?? 25
-                    const totalPts = signupPts + actPts
-                    const signupMilli = rateMap.get('invite_signup')?.enabled ? rateMap.get('invite_signup').amountMilli : 0n
-                    const actMilli = rateMap.get('invite_activation')?.enabled ? rateMap.get('invite_activation').amountMilli : 0n
-                    const totalMilli = signupMilli + actMilli
-                    const ptsPart = signupPts > 0 && totalPts > signupPts
-                      ? `+${signupPts}–${totalPts} pts`
-                      : `+${formatPoints(totalPts)}`
-                    const imPart = signupMilli > 0n && totalMilli > signupMilli
-                      ? ` · ${formatMarksRange(signupMilli, totalMilli, { signed: true })}`
-                      : totalMilli > 0n
-                        ? ` · ${formatMarks(totalMilli, { signed: true })}`
-                        : ''
-                    return `${ptsPart}${imPart}`
-                  })()}
-                </span>
-              </span>
-            </a>
-            <a className="wiki-contrib-quest-card" href="/achievements" aria-current={mode === 'achievements' ? 'page' : undefined}>
-              <span className="wiki-contrib-quest-icon"><Icon name="trophy" size={17} /></span>
-              <span className="wiki-contrib-quest-text">
-                <span className="wiki-contrib-quest-title">
-                  <strong>{t('quests.achievements')}</strong>
-                  <span className="wiki-contrib-quest-sub">{t('quests.achievementsSub')}</span>
-                </span>
-                <span className="wiki-contrib-quest-desc">{t('quests.achievementsDesc')}</span>
-                <span className="wiki-contrib-quest-reward">{t('quests.pinToHome')}</span>
-              </span>
-            </a>
-          </>}
-        </nav>
+        {actor && stats && mode !== 'invites' && mode !== 'achievements' && (
+          <div className="ui-quest-pips-wrap" aria-label="Daily quest run progress">
+            <div className="ui-quest-pips-meta">
+              <strong>{modeTitle(activeModeMeta.id)}</strong>
+              <span className="muted">{t('quests.dailyGoal')}: {count.format(todayDone)} / {count.format(dailyGoal)}</span>
+            </div>
+            <div className="ui-quest-pips" aria-hidden="true">
+              {Array.from({ length: dailyGoal }, (_, idx) => (
+                <div key={idx} className={`ui-quest-pip${idx < Math.min(todayDone, dailyGoal) ? ' is-lit' : ''}`} />
+              ))}
+            </div>
+          </div>
+        )}
 
-        {mode !== 'trivia' && mode !== 'invites' && mode !== 'achievements' && <form className="wiki-contrib-filters" method="get" action={base}>
-          {mode !== 'infobox' && <input type="hidden" name="mode" value={mode} />}
-          {currentKeepSource && currentSourceUrl && <>
-            <input type="hidden" name="keepSource" value="1" />
-            <input type="hidden" name="sourceUrl" value={currentSourceUrl} />
-          </>}
-          <label className="wiki-contrib-filter">
-            <span>{portal ? t('quests.portalCategory') : t('quests.topicCategory')}</span>
-            <select name="category" defaultValue={categorySlug} data-auto-submit-select="">
+        {mode !== 'trivia' && mode !== 'invites' && mode !== 'achievements' && (categories.length > 0 || fields.length > 0) && (
+          <form className="ui-quest-filter-strip" method="get" action={base}>
+            <input type="hidden" name="mode" value={mode} />
+            {currentKeepSource && currentSourceUrl && <>
+              <input type="hidden" name="keepSource" value="1" />
+              <input type="hidden" name="sourceUrl" value={currentSourceUrl} />
+            </>}
+            <SelectField label={portal ? t('quests.portalCategory') : t('quests.topicCategory')}
+              name="category" defaultValue={categorySlug} data-auto-submit-select="">
               <option value="">{t('quests.allCategories')}</option>
               {categories.map(cat => (
                 <option key={cat.slug} value={cat.slug}>
                   {cat.name} ({count.format(cat.total)})
                 </option>
               ))}
-            </select>
-          </label>
-          {(mode === 'infobox' || mode === 'section') && fields.length > 0 && <label className="wiki-contrib-filter">
-            <span>{mode === 'section' ? t('quests.sectionHeading') : t('quests.infoboxField')}</span>
-            <select name="field" defaultValue={activeField} data-auto-submit-select="">
-              <option value="">{mode === 'section' ? t('quests.allEmptySections') : t('quests.allMissingFields')}</option>
-              {fields.map(entry => (
-                <option key={entry.label} value={entry.label}>
-                  {entry.label} ({count.format(entry.total)})
-                </option>
-              ))}
-            </select>
-          </label>}
-          <div className="wiki-contrib-filter-actions">
+            </SelectField>
+            {(mode === 'infobox' || mode === 'section') && fields.length > 0 && (
+              <SelectField label={mode === 'section' ? t('quests.sectionHeading') : t('quests.infoboxField')}
+                name="field" defaultValue={activeField} data-auto-submit-select="">
+                <option value="">{mode === 'section' ? t('quests.allEmptySections') : t('quests.allMissingFields')}</option>
+                {fields.map(entry => (
+                  <option key={entry.label} value={entry.label}>
+                    {entry.label} ({count.format(entry.total)})
+                  </option>
+                ))}
+              </SelectField>
+            )}
             <noscript>
               <Action type="submit" size="small">{t('common.filter')}</Action>
             </noscript>
             {(activeCategory || activeField) && (
               <Action href={contributeHref(base, { mode })} size="small">{t('quests.resetFilters')}</Action>
             )}
+          </form>
+        )}
+
+        {!activeCategory && !activeField && quickPlay.length > 0 && (
+          <div className="wiki-contrib-quickplay" aria-label="Quick-play quests">
+            <span className="wiki-contrib-quickplay-label muted">{t('quests.quickPlay')}</span>
+            {quickPlay.map((item, idx) => (
+              <a key={idx} className="wiki-contrib-quickplay-pill"
+                href={contributeHref(base, { mode: item.mode, category: item.category, field: item.field })}>
+                <strong>{modeTitle(item.mode)}</strong> · {item.label}
+              </a>
+            ))}
           </div>
-        </form>}
-
-        {upcomingModes.length > 0 && <p className="wiki-contrib-upcoming muted">
-          {t('quests.comingNext')}: {upcomingModes.map(entry => entry.label).join(' · ')}
-        </p>}
-      </Panel>
-
-      <div className="wiki-contrib-main">
-        {!activeCategory && !activeField && quickPlay.length > 0 && <div className="wiki-contrib-quickplay" aria-label="Quick-play quests">
-          <span className="wiki-contrib-quickplay-label muted">{t('quests.quickPlay')}</span>
-          {quickPlay.map((item, idx) => (
-            <a key={idx} className="wiki-contrib-quickplay-pill"
-              href={contributeHref(base, { mode: item.mode, category: item.category, field: item.field })}>
-              <strong>{modeTitle(item.mode)}</strong> · {item.label}
-            </a>
-          ))}
-        </div>}
+        )}
 
         {communityProgress && <div className="wiki-contrib-coop-bar">
           <div className="wiki-contrib-coop-row">
@@ -276,7 +654,7 @@ export function WikiContributePage({
               </span>
               <span className="wiki-contrib-help-anchor">
                 <HelpTooltip id="coop-progress-help" label="community progress">
-                  Tracks everyone filling this topic together. Your personal daily goal is tracked separately in the sidebar.
+                  Tracks everyone filling this topic together.
                 </HelpTooltip>
               </span>
             </span>
@@ -287,6 +665,9 @@ export function WikiContributePage({
         {feedback && <Panel className="wiki-seed-summary-banner wiki-contrib-feedback" role="status">
           {feedback.action === 'submit' && <>
             <span className="wiki-contrib-feedback-pts">+{formatPoints(feedback.points)}</span>
+            {feedback.comboMultiplier > 1 && <Badge tone="info">{feedback.comboMultiplier}× Combo</Badge>}
+            {feedback.bountyMatched && <Badge tone="info">2× Bounty</Badge>}
+            {feedback.packCompleted && <Badge tone="info">Pack Complete (+5)</Badge>}
             {feedback.paidMilli > 0n && (
               <span className="wiki-contrib-feedback-marks">{formatMarks(feedback.paidMilli, { signed: true })}</span>
             )}
@@ -317,342 +698,265 @@ export function WikiContributePage({
             notice={growthNotice} error={error} draft={draft} />
         ) : mode === 'achievements' ? (
           <AchievementsWorkspace actor={actor} data={achievementsData} notice={growthNotice} />
-        ) : mode === 'trivia' ? <Panel as="section" className="wiki-contrib-card wiki-contrib-trivia-card" aria-labelledby="wiki-contrib-trivia-title">
-          <div className="wiki-contrib-card-meta">
-            <div className="wiki-contrib-card-badges">
-              <Badge tone="neutral">{modeTitle('trivia')}</Badge>
-              {portal && <Badge tone="info">{portalReference(portal.slug)}</Badge>}
-            </div>
-            <div className="wiki-contrib-card-status">
-              <span className="wiki-contrib-reward">
-                {rewardLabel({ mode: 'trivia', points: triviaPoints }, rateMap)}
-              </span>
-              <span className="wiki-contrib-help-anchor">
-                <HelpTooltip id="quest-trivia-reward-help" label="trivia quest rewards">
-                  Each original trivia question you publish enters Iveki’s trivia game and awards Participation Points plus spendable Inoran Marks from the National Treasury.
-                </HelpTooltip>
-              </span>
-            </div>
-          </div>
-
-          <div className="wiki-contrib-card-body">
-            <div className="wiki-contrib-article-row">
-              <h2 id="wiki-contrib-trivia-title">{t('quests.writeTriviaTitle')}</h2>
-              <div className="wiki-contrib-research-group">
+        ) : mode === 'trivia' ? (
+          <Panel as="section" className="ui-quest-collector" aria-labelledby="wiki-contrib-trivia-title">
+            <div className="ui-quest-collector-hero">
+              <div className="ui-quest-collector-hero-scrim" aria-hidden="true" />
+              <div className="ui-quest-collector-hero-copy">
+                <div className="ui-quest-collector-badges">
+                  <Badge tone="neutral">{modeTitle('trivia')}</Badge>
+                  {portal && <Badge tone="info">{portalReference(portal.slug)}</Badge>}
+                  <span className="ui-quest-reward-chip">{rewardLabel({ mode: 'trivia', points: triviaPoints }, rateMap)}</span>
+                </div>
+                <h2 id="wiki-contrib-trivia-title">{t('quests.writeTriviaTitle')}</h2>
+              </div>
+              <div className="ui-quest-collector-actions">
                 <Action href={triviaPath(undefined, portal?.slug)} size="small">{t('trivia.play')}</Action>
                 {!portal && actor && <Action href={triviaMinePath} size="small">{t('trivia.myQuestions')}</Action>}
               </div>
             </div>
 
-            <p className="wiki-contrib-prompt-help muted">
-              Write one clear multiple-choice question, pick the correct answer, and optionally attach tags, sources, or an image/video. Submitting publishes it and loads a fresh card right here.
-            </p>
+            <div className="wiki-contrib-card-body">
+              <p className="wiki-contrib-prompt-help muted">
+                Write one clear multiple-choice question, pick the correct answer, and optionally attach tags, sources, or an image/video.
+              </p>
 
-            {!actor ? (
-              <div className="wiki-contrib-footer">
-                <span className="muted">{t('wiki.signInWriteTriviaBody')}</span>
-                <Action href="/login" tone="primary">{t('wiki.signInWriteTrivia')}</Action>
-              </div>
-            ) : !canWriteTrivia ? (
-              <p className="muted">{t('trivia.canViewOnly')}</p>
-            ) : (
-              <form className="wiki-contrib-form wiki-contrib-trivia-form" method="post" action={base} data-trivia-compose>
-                <input type="hidden" name="mode" value="trivia" />
-                <input type="hidden" name="submissionKey" value={triviaKey} />
-                <Field name="prompt" label={t('trivia.questionLabel')} multiline rows={3} required maxLength={triviaLimits.prompt} defaultValue={draft?.prompt} />
-                <div className="media-tools" role="group" aria-label="Editor tools">
-                  <SourcesButton compact />
-                </div>
-                <SourcesDrawer draft={draft ?? {}} />
-                <TriviaFields draft={draft ?? {}} />
+              {!actor ? (
                 <div className="wiki-contrib-footer">
-                  <span className="muted">{t('wiki.answersShuffled')}</span>
-                  <div className="wiki-contrib-primary">
-                    <Action type="submit" tone="primary">{t('quests.publishWriteNext')}</Action>
-                  </div>
+                  <span className="muted">{t('wiki.signInWriteTriviaBody')}</span>
+                  <Action href="/login" tone="primary">{t('wiki.signInWriteTrivia')}</Action>
                 </div>
-              </form>
-            )}
-          </div>
-        </Panel> : task ? <Panel as="section" className="wiki-contrib-card" aria-labelledby="wiki-contrib-task-title">
-          <div className="wiki-contrib-card-meta">
-            <div className="wiki-contrib-card-badges">
-              <Badge tone="neutral">{modeTitle(activeModeMeta.id)}</Badge>
-              {task.categoryName && <Pill>{task.categoryName}</Pill>}
-              {task.patternName && <Badge tone="info">{task.patternName}</Badge>}
-              {!portal && task.portalSlug && <Badge tone="neutral">{portalReference(task.portalSlug)}</Badge>}
+              ) : !canWriteTrivia ? (
+                <p className="muted">{t('trivia.canViewOnly')}</p>
+              ) : (
+                <form className="wiki-contrib-form wiki-contrib-trivia-form" method="post" action={base} data-trivia-compose>
+                  <input type="hidden" name="mode" value="trivia" />
+                  <input type="hidden" name="submissionKey" value={triviaKey} />
+                  <Field name="prompt" label={t('trivia.questionLabel')} multiline rows={3} required maxLength={triviaLimits.prompt} defaultValue={draft?.prompt} />
+                  <div className="media-tools" role="group" aria-label="Editor tools">
+                    <SourcesButton compact />
+                  </div>
+                  <SourcesDrawer draft={draft ?? {}} />
+                  <TriviaFields draft={draft ?? {}} />
+                  <div className="wiki-contrib-footer">
+                    <span className="muted">{t('wiki.answersShuffled')}</span>
+                    <div className="wiki-contrib-primary">
+                      <Action type="submit" tone="primary">{t('quests.publishWriteNext')}</Action>
+                    </div>
+                  </div>
+                </form>
+              )}
             </div>
-            <div className="wiki-contrib-card-status">
-              <span className="wiki-contrib-remaining muted">{t('quests.leftCount', { count: count.format(remaining) })}</span>
-              <span className="wiki-contrib-reward">{rewardLabel(task, rateMap)}</span>
-              <span className="wiki-contrib-help-anchor">
-                <HelpTooltip id="quest-reward-help" label="quest rewards">
-                  Completing this quest awards lifetime Participation Points and pays spendable Inoran Marks directly from the National Treasury. Neither changes privilege-unlocking Reputation.
-                </HelpTooltip>
-              </span>
-            </div>
-          </div>
-
-          <div className="wiki-contrib-card-body">
-            <div className="wiki-contrib-article-row">
-              <h2 id="wiki-contrib-task-title">
-                <a href={task.href} target="_blank" rel="noopener noreferrer">{task.title}</a>
-              </h2>
-              <div className="wiki-contrib-research-group">
+          </Panel>
+        ) : task ? (
+          <Panel as="section" className="ui-quest-collector" aria-labelledby="wiki-contrib-task-title">
+            <div className="ui-quest-collector-hero">
+              {task.imageUrl && <img className="ui-quest-collector-hero-img" src={task.imageUrl} alt={task.imageAlt || ''} loading="lazy" />}
+              <div className="ui-quest-collector-hero-scrim" aria-hidden="true" />
+              <div className="ui-quest-collector-hero-copy">
+                <div className="ui-quest-collector-badges">
+                  <Badge tone="neutral">{modeTitle(activeModeMeta.id)}</Badge>
+                  {task.categoryName && <Pill>{task.categoryName}</Pill>}
+                  {task.patternName && <Badge tone="info">{task.patternName}</Badge>}
+                  {!portal && task.portalSlug && <Badge tone="neutral">{portalReference(task.portalSlug)}</Badge>}
+                  <span className="ui-quest-gems" aria-label={`Slot ${task.filledSlots ?? 0} of ${task.totalSlots ?? 1}`}>
+                    {'◆ '.repeat(Math.min(5, task.filledSlots ?? 0))}◇
+                  </span>
+                </div>
+                <h2 id="wiki-contrib-task-title">
+                  <a href={task.href} target="_blank" rel="noopener noreferrer">{task.title}</a>
+                </h2>
+              </div>
+              <div className="ui-quest-collector-actions">
+                <span className="ui-quest-reward-chip">{rewardLabel(task, rateMap)}</span>
                 <Action href={task.researchUrl} target="_blank" rel="noopener noreferrer" icon="search" size="small">
                   {t('quests.research')}
                 </Action>
-                <span className="wiki-contrib-help-anchor">
-                  <HelpTooltip id="quest-research-help" label="research button">
-                    Opens a Google search for this article and requested detail in a new tab so you can look up accurate facts quickly.
-                  </HelpTooltip>
-                </span>
               </div>
             </div>
 
-            {task.introExcerpt && <p className="wiki-contrib-excerpt muted">
-              <strong>{t('quests.currentIntro')}</strong> {task.introExcerpt}
-            </p>}
+            <div className="wiki-contrib-card-body">
+              {task.introExcerpt && <p className="wiki-contrib-excerpt muted">
+                <strong>{t('quests.currentIntro')}</strong> {task.introExcerpt}
+              </p>}
 
-            {task.contextFacts?.length > 0 && <dl className="wiki-contrib-context" aria-label="Known facts">
-              {task.contextFacts.map((fact, idx) => (
-                <div key={idx}>
-                  <dt>{fact.label}</dt>
-                  <dd>{fact.value}</dd>
-                </div>
-              ))}
-            </dl>}
-
-            {task.headings?.length > 0 && <div className="wiki-contrib-outline">
-              <span className="muted">{t('quests.sections')}</span>{' '}
-              <span>{task.headings.join(' · ')}</span>
-            </div>}
-
-            <form className="wiki-contrib-form" method="post" action={base}>
-              <input type="hidden" name="mode" value={mode} />
-              <input type="hidden" name="category" value={categorySlug} />
-              <input type="hidden" name="field" value={activeField} />
-              <input type="hidden" name="articleId" value={task.articleId} />
-              <input type="hidden" name="revision" value={String(task.revision)} />
-              <input type="hidden" name="targetKey" value={task.targetKey} />
-              {task.fieldLabel && !task.patternId && (
-                <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
-              )}
-              {task.patternId && <>
-                <input type="hidden" name="patternId" value={task.patternId} />
-                <input type="hidden" name="patternRevision" value={String(task.patternRevision)} />
-                <input type="hidden" name="fieldIndex" value={String(task.fieldIndex)} />
-                <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
-              </>}
-
-              <div className="wiki-contrib-answer-block">
-                <label htmlFor="wiki-contrib-value" className="wiki-contrib-prompt-label">
-                  {task.prompt}
-                </label>
-                {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
-
-                {isRichMode ? <div className="wiki-contrib-intro-editor"
-                  data-contrib-intro-wrap=""
-                  data-base-points={String(task.points)}
-                  data-mid-points={task.midPoints ? String(task.midPoints) : ''}
-                  data-mid-words={task.midWordThreshold ? String(task.midWordThreshold) : ''}
-                  data-long-points={String(task.maxPoints ?? task.points)}
-                  data-long-words={String(task.longWordThreshold ?? 100)}>
-                  <ForumEditor
-                    id="wiki-contrib-value"
-                    label={mode === 'section' ? task.fieldLabel : 'Introduction'}
-                    mode="post"
-                    previewLinks={false}
-                    compact
-                    body={draft?.body ?? draft?.value ?? ''}
-                    richDraft={draft?.richBody}
-                    invalid={Boolean(error && (error.field === 'value' || error.field === 'citations'))}
-                    placeholder={mode === 'section'
-                      ? `Write clear encyclopedic content for “${task.fieldLabel}” on ${task.title}…`
-                      : `Write 1–3 clear sentences introducing ${task.title}…`}
-                    citationControls={<CitationControls initial={introCitations} />}
-                  />
-                  <div className="wiki-contrib-word-meter muted" data-contrib-word-meter="">
-                    {mode === 'section'
-                      ? '5 pts under 100 words · 10 pts at 100+ words · 20 pts at 200+ words'
-                      : '5 pts under 100 words · 10 pts at 100+ words'}
+              {task.contextFacts?.length > 0 && <dl className="ui-quest-slots-table" aria-label="Completed card slots">
+                {task.contextFacts.map((fact, idx) => (
+                  <div key={idx} className="ui-quest-slot-row">
+                    <dt>{fact.label}</dt>
+                    <dd>{fact.value}</dd>
                   </div>
-                </div> : (
-                  <input id="wiki-contrib-value" className="wiki-contrib-input" name="value" maxLength={500} autoFocus
-                    placeholder={`Enter ${task.prompt.toLowerCase()}…`}
-                    defaultValue={draft?.value ?? ''} />
-                )}
-              </div>
+                ))}
+              </dl>}
 
-              <div className="wiki-contrib-source-row">
-                <span className="wiki-contrib-source-label-group">
-                  <label htmlFor="wiki-contrib-source" className="wiki-contrib-source-label">
-                    {isRichMode ? t('quests.quickUrl') : t('quests.sourceUrl')}
-                  </label>
-                  <span className="wiki-contrib-help-anchor">
-                    <HelpTooltip id="quest-source-help" label="source URL">
-                      {isRichMode
-                        ? 'Optional shortcut: paste one source link here, or use the book icon in the editor toolbar above to place multiple inline citations anywhere in your text.'
-                        : 'Optional: paste the webpage where you verified this fact. It is saved automatically as a clickable citation in the article’s References.'}
-                    </HelpTooltip>
+              {task.headings?.length > 0 && <div className="ui-quest-outline-pills" aria-label={t('quests.sections')}>
+                {task.headings.map((heading, idx) => {
+                  const isTarget = mode === 'section' && task.fieldLabel && heading.toLowerCase() === task.fieldLabel.toLowerCase()
+                  return <span key={idx} className={`ui-quest-outline-pill${isTarget ? ' is-target' : ''}`}>
+                    {isTarget ? `[ ? ] ${heading}` : heading}
                   </span>
-                </span>
-                <input id="wiki-contrib-source" type="url" name="sourceUrl" maxLength={2048}
-                  placeholder={isRichMode
-                    ? 'https://… (optional quick citation, or insert inline citations above)'
-                    : 'https://… (optional citation)'}
-                  defaultValue={currentSourceUrl} />
-                <input type="hidden" name="existingSourceId" value="" data-contrib-existing-source-id="" />
-                <label className="wiki-contrib-keep-source" title="Keep this source URL pre-filled on the next card">
-                  <input type="checkbox" name="keepSource" value="1" defaultChecked={currentKeepSource} />
-                  <span>{t('quests.keepUrl')}</span>
-                </label>
-              </div>
-
-              {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" aria-label="Reuse an existing source from this article">
-                <span className="muted">{t('quests.reuseOnArticle')}</span>
-                <div className="wiki-contrib-reuse-chips">
-                  {task.existingSources.map(src => (
-                    <button key={src.id} type="button" className="wiki-contrib-reuse-chip"
-                      aria-pressed={src.url && src.url === currentSourceUrl ? 'true' : 'false'}
-                      data-contrib-source-id={src.id}
-                      data-contrib-source-url={src.url ?? ''}
-                      title={src.url || src.label}>
-                      <strong>[{src.number}]</strong> <span>{src.label}</span>
-                    </button>
-                  ))}
-                </div>
+                })}
               </div>}
 
-              <div className="wiki-contrib-footer">
-                <div className="wiki-contrib-secondary">
-                  {actor && <>
-                    <Action type="submit" name="contributionAction" value="skip" size="small" formNoValidate>
-                      {t('quests.skip')}
-                    </Action>
-                    {(mode === 'infobox' || mode === 'section') && (
-                      <Action type="submit" name="contributionAction" value="not_applicable" size="small" formNoValidate
-                        title={mode === 'section' ? 'Mark this section as not applicable for this article' : 'Mark this field as not applicable for this article'}>
-                        {t('quests.na')}
-                      </Action>
-                    )}
-                    {mode === 'infobox' && (
-                      <Action type="submit" name="contributionAction" value="unknown" size="small" formNoValidate
-                        title="Mark this field as historically unknown">
-                        {t('quests.unknown')}
-                      </Action>
-                    )}
-                  </>}
-                </div>
-                <div className="wiki-contrib-primary">
-                  {actor ? (
-                    <Action type="submit" name="contributionAction" value="submit" tone="primary">
-                      {t('quests.submitNext')}
-                    </Action>
-                  ) : (
-                    <Action href="/login" tone="primary">{t('quests.signInToContribute')}</Action>
+              <form className="wiki-contrib-form" method="post" action={base}>
+                <input type="hidden" name="mode" value={mode} />
+                <input type="hidden" name="category" value={categorySlug} />
+                <input type="hidden" name="field" value={activeField} />
+                <input type="hidden" name="articleId" value={task.articleId} />
+                <input type="hidden" name="revision" value={String(task.revision)} />
+                <input type="hidden" name="targetKey" value={task.targetKey} />
+                {task.fieldLabel && !task.patternId && (
+                  <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
+                )}
+                {task.patternId && <>
+                  <input type="hidden" name="patternId" value={task.patternId} />
+                  <input type="hidden" name="patternRevision" value={String(task.patternRevision)} />
+                  <input type="hidden" name="fieldIndex" value={String(task.fieldIndex)} />
+                  <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
+                </>}
+
+                <div className="ui-quest-slot-active">
+                  <div className="ui-quest-slot-active-head">
+                    <label htmlFor="wiki-contrib-value">
+                      {mode === 'infobox' ? `Missing Slot: ${task.prompt}` : task.prompt}
+                    </label>
+                    <span className="muted" style={{ fontSize: '.76rem' }}>{t('quests.leftCount', { count: count.format(remaining) })}</span>
+                  </div>
+                  {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
+
+                  {isRichMode ? <div className="wiki-contrib-intro-editor"
+                    data-contrib-intro-wrap=""
+                    data-base-points={String(task.points)}
+                    data-mid-points={task.midPoints ? String(task.midPoints) : ''}
+                    data-mid-words={task.midWordThreshold ? String(task.midWordThreshold) : ''}
+                    data-long-points={String(task.maxPoints ?? task.points)}
+                    data-long-words={String(task.longWordThreshold ?? 100)}>
+                    <ForumEditor
+                      id="wiki-contrib-value"
+                      label={mode === 'section' ? task.fieldLabel : 'Introduction'}
+                      mode="post"
+                      previewLinks={false}
+                      compact
+                      body={draft?.body ?? draft?.value ?? ''}
+                      richDraft={draft?.richBody}
+                      invalid={Boolean(error && (error.field === 'value' || error.field === 'citations'))}
+                      placeholder={mode === 'section'
+                        ? `Write clear encyclopedic content for “${task.fieldLabel}” on ${task.title}…`
+                        : `Write 1–3 clear sentences introducing ${task.title}…`}
+                      citationControls={<CitationControls initial={introCitations} />}
+                    />
+                    <div className="wiki-contrib-word-meter muted" data-contrib-word-meter="">
+                      {mode === 'section'
+                        ? '5 pts under 100 words · 10 pts at 100+ words · 20 pts at 200+ words'
+                        : '5 pts under 100 words · 10 pts at 100+ words'}
+                    </div>
+                  </div> : (
+                    <TextInputField id="wiki-contrib-value" className="wiki-contrib-input" name="value" maxLength={500} autoFocus
+                      label="" placeholder={`Enter ${task.prompt.toLowerCase()}…`}
+                      defaultValue={draft?.value ?? ''} />
                   )}
                 </div>
-              </div>
 
-              {actor && <p className="wiki-contrib-action-legend muted">
-                {mode === 'infobox'
-                  ? 'Skip hides this card for you · N/A removes a field that doesn’t apply here · Unknown marks facts nobody knows historically.'
-                  : mode === 'section'
-                    ? 'Skip hides this section for you · N/A clears an outline heading that doesn’t apply to this article.'
-                    : 'Skip hides this article for you — you can restore skipped quests anytime.'}
-              </p>}
-            </form>
-          </div>
-        </Panel> : <Panel className="wiki-contrib-empty">
-          <h2>{t('quests.queueComplete')}</h2>
-          <p className="muted">
-            {activeCategory || activeField
-              ? 'No remaining tasks match this filter right now. Try another field, category, or quest mode.'
-              : mode === 'infobox'
-                ? 'No missing infobox fields are queued here yet. Attach infobox patterns to categories in Seed wiki or Category settings to populate this queue.'
-                : mode === 'section'
-                  ? 'No empty article outline sections are waiting in this scope right now.'
-                  : 'No articles are waiting for an introduction in this scope right now.'}
-          </p>
-          <div className="wiki-actions">
-            {(activeCategory || activeField) && (
-              <Action href={contributeHref(base, { mode })} tone="primary">{t('quests.showAllTasks')}</Action>
-            )}
-            {actor && skippedCount > 0 && <form method="post" action={base}>
-              <input type="hidden" name="mode" value={mode} />
-              <input type="hidden" name="category" value={categorySlug} />
-              <input type="hidden" name="field" value={activeField} />
-              <Action type="submit" name="contributionAction" value="reset_skips">
-                {t('quests.restoreSkipped', { count: count.format(skippedCount) })}
-              </Action>
-            </form>}
-            <Action href={contributeHref(base, { mode: mode === 'infobox' ? 'intro' : 'infobox', category: categorySlug })}>
-              {mode === 'infobox' ? modeSub('intro') : modeSub('infobox')}
-            </Action>
-          </div>
-        </Panel>}
-      </div>
+                <details className="ui-quest-source-details" open={Boolean(currentSourceUrl || currentKeepSource || task.existingSources?.length)}>
+                  <summary>+ Cite a source link (optional — saved straight to References &amp; Tring)</summary>
+                  <div className="wiki-contrib-source-row" style={{ marginTop: '.45rem' }}>
+                    <label htmlFor="wiki-contrib-source" className="wiki-contrib-source-label">
+                      {isRichMode ? t('quests.quickUrl') : t('quests.sourceUrl')}
+                    </label>
+                    <TextInputField id="wiki-contrib-source" type="url" name="sourceUrl" maxLength={2048} label=""
+                      placeholder={isRichMode
+                        ? 'https://… (optional quick citation, or insert inline citations above)'
+                        : 'https://… (optional citation)'}
+                      defaultValue={currentSourceUrl} />
+                    <input type="hidden" name="existingSourceId" value="" data-contrib-existing-source-id="" />
+                    <label className="wiki-contrib-keep-source" title="Keep this source URL pre-filled on the next card">
+                      <input type="checkbox" name="keepSource" value="1" defaultChecked={currentKeepSource} />
+                      <span>{t('quests.keepUrl')}</span>
+                    </label>
+                  </div>
 
-      {actor && stats && <Panel as="aside" className="wiki-contrib-stats-panel" aria-label="Your contribution stats">
-        <div className="wiki-contrib-points-banner">
-          <span>{t('quests.points')}</span>
-          <strong>{count.format(stats.points)}</strong>
-        </div>
-        <a className="wiki-contrib-bank-link" href="/bank">
-          <span>{t('quests.inoranMarks')}</span>
-          <strong>{formatMarks(stats.marksBalanceMilli)}</strong>
-        </a>
+                  {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" style={{ marginTop: '.45rem' }} aria-label="Reuse an existing source from this article">
+                    <span className="muted">{t('quests.reuseOnArticle')}</span>
+                    <div className="wiki-contrib-reuse-chips">
+                      {task.existingSources.map(src => (
+                        <Action key={src.id} type="button" size="small" className="wiki-contrib-reuse-chip"
+                          aria-pressed={src.url && src.url === currentSourceUrl ? 'true' : 'false'}
+                          data-contrib-source-id={src.id}
+                          data-contrib-source-url={src.url ?? ''}
+                          title={src.url || src.label}>
+                          <strong>[{src.number}]</strong> <span>{src.label}</span>
+                        </Action>
+                      ))}
+                    </div>
+                  </div>}
+                </details>
 
-        <div className={`wiki-contrib-daily-goal${dailyGoalMet ? ' is-complete' : ''}`}>
-          <div className="wiki-contrib-daily-row">
-            <span>
-              <strong>{t('quests.dailyGoal')}</strong> {count.format(todayDone)} / {count.format(dailyGoal)}
-            </span>
-            <span className="wiki-contrib-streak-pill" title="Consecutive UTC days with at least one completed quest">
-              {stats.streakDays > 0
-                ? t('quests.streakDays', { count: stats.streakDays })
-                : t('quests.startStreak')}
-            </span>
-          </div>
-          <progress className="wiki-contrib-progress" max={dailyGoal} value={Math.min(todayDone, dailyGoal)} aria-hidden="true" />
-        </div>
-
-        <div className="wiki-contrib-stats-grid">
-          <div className="wiki-contrib-score">
-            <strong>{count.format(stats.infoboxFields)}</strong>
-            <span>{t('quests.statInfoboxes')}</span>
-          </div>
-          <div className="wiki-contrib-score">
-            <strong>{count.format(stats.introductions)}</strong>
-            <span>{t('quests.statIntros')}</span>
-          </div>
-          <div className="wiki-contrib-score">
-            <strong>{count.format(stats.sections)}</strong>
-            <span>{t('quests.statSections')}</span>
-          </div>
-          <div className="wiki-contrib-score">
-            <strong>{count.format(stats.triviaQuestions ?? 0)}</strong>
-            <span>{t('quests.statTrivia')}</span>
-          </div>
-        </div>
-
-        {stats.byCategory?.length > 0 && <div className="wiki-contrib-breakdown">
-          <h2 className="ui-panel-heading">{t('quests.topCategories')}</h2>
-          <ul className="wiki-contrib-category-list">
-            {stats.byCategory.map(entry => (
-              <li key={entry.id}>
-                <div className="wiki-contrib-category-row">
-                  <span>{entry.name}</span>
-                  <span className="muted">{count.format(entry.total)} · {formatPoints(entry.points)}</span>
+                <div className="wiki-contrib-footer">
+                  <div className="wiki-contrib-secondary">
+                    {actor && <>
+                      <Action type="submit" name="contributionAction" value="skip" size="small" formNoValidate>
+                        {t('quests.skip')}
+                      </Action>
+                      {(mode === 'infobox' || mode === 'section') && (
+                        <details className="ui-quest-overflow">
+                          <summary>Can’t answer? ▾</summary>
+                          <div className="ui-quest-overflow-menu">
+                            <Action type="submit" name="contributionAction" value="not_applicable" size="small" formNoValidate>
+                              {t('quests.na')} — Doesn’t apply here
+                            </Action>
+                            {mode === 'infobox' && (
+                              <Action type="submit" name="contributionAction" value="unknown" size="small" formNoValidate>
+                                {t('quests.unknown')} — Historically unknown
+                              </Action>
+                            )}
+                          </div>
+                        </details>
+                      )}
+                    </>}
+                  </div>
+                  <div className="wiki-contrib-primary">
+                    {actor ? (
+                      <Action type="submit" name="contributionAction" value="submit" tone="primary">
+                        {t('quests.submitNext')}
+                      </Action>
+                    ) : (
+                      <Action href="/login" tone="primary">{t('quests.signInToContribute')}</Action>
+                    )}
+                  </div>
                 </div>
-                <progress className="wiki-contrib-progress" max={topCategoryMax} value={entry.total} aria-hidden="true" />
-              </li>
-            ))}
-          </ul>
-        </div>}
-      </Panel>}
-    </div>
+              </form>
+            </div>
+          </Panel>
+        ) : (
+          <Panel className="wiki-contrib-empty">
+            <h2>{t('quests.queueComplete')}</h2>
+            <p className="muted">
+              {activeCategory || activeField
+                ? 'No remaining tasks match this filter right now. Try another field, category, or quest mode.'
+                : mode === 'infobox'
+                  ? 'No missing infobox fields are queued here yet. Attach infobox patterns to categories in Seed wiki or Category settings to populate this queue.'
+                  : mode === 'section'
+                    ? 'No empty article outline sections are waiting in this scope right now.'
+                    : 'No articles are waiting for an introduction in this scope right now.'}
+            </p>
+            <div className="wiki-actions">
+              {(activeCategory || activeField) && (
+                <Action href={contributeHref(base, { mode })} tone="primary">{t('quests.showAllTasks')}</Action>
+              )}
+              {actor && skippedCount > 0 && <form method="post" action={base}>
+                <input type="hidden" name="mode" value={mode} />
+                <input type="hidden" name="category" value={categorySlug} />
+                <input type="hidden" name="field" value={activeField} />
+                <Action type="submit" name="contributionAction" value="reset_skips">
+                  {t('quests.restoreSkipped', { count: count.format(skippedCount) })}
+                </Action>
+              </form>}
+              <Action href={base}>← Back to Quests Hub</Action>
+            </div>
+          </Panel>
+        )}
+      </div>
+    )}
 
     <script type="module" src="/assets/wiki.js" />
   </div>

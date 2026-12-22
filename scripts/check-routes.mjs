@@ -40,7 +40,7 @@ async function* sourceFiles(directory) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const sources = {}
-  for await (const file of sourceFiles(join(root, 'src'))) sources[relative(root, file)] = await readFile(file, 'utf8')
+  for await (const file of sourceFiles(join(root, 'src'))) sources[relative(root, file).replaceAll('\\', '/')] = await readFile(file, 'utf8')
   const found = findPages(sources)
   if (process.argv.includes('--update')) {
     await writeFile(baselinePath, JSON.stringify(found, null, 2) + '\n')
