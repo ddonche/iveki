@@ -1,8 +1,10 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
-import { discoverApi, listTitles, readHistory, readPages, readRendered, safeGet } from './mediawiki-source.js'
+import { discoverApi, listImages, listTitles, readHistory, readPages, readRendered, readRevisionText, safeGet } from './mediawiki-source.js'
+import { maxImage, saveForumImage } from './media.js'
+import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
-import { previewImport, runImport } from './mediawiki-import.js'
+import { previewImport, referencedImages, runImport } from './mediawiki-import.js'
 import { uuidPattern } from './links.js'
 
 // Import jobs: scan a wiki's public API, show a report, then import after the portal owner confirms.
@@ -23,7 +25,9 @@ function traced(get = safeGet, log, { every = 8000 } = {}) {
     return `${url.host}${url.pathname === '/' && !what ? '' : url.pathname} ${what && !/ pages /.test(String(what)) ? `— ${what}${detail}` : `— ${what ?? 'home page'}`}`.trim()
   }
   return async (href, options) => {
-    const quiet = new URL(href).searchParams.get('action') === 'parse'
+    const target = new URL(href)
+    // Rendering articles, downloading image files and reading edit text happen hundreds of times; they log their own progress.
+    const quiet = target.searchParams.get('action') === 'parse' || !/api\.php$/.test(target.pathname) || /content/.test(target.searchParams.get('arvprop') ?? '')
     const label = describe(href)
     const started = Date.now()
     if (!quiet) await log(`Requesting ${label}`)
@@ -198,7 +202,69 @@ export async function startScan(db, actor, portal, address, { get, run = true } 
   return { job, work }
 }
 
-export async function startImport(db, actor, portal, id, { siteOrigin, get, run = true } = {}) {
+const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+// Downloads the image files the articles use and stores them as Iveki images. Returns file name -> { id }.
+async function importImages(db, store, actor, api, wanted, { get, onLog, onProgress }) {
+  const images = new Map()
+  if (!wanted.length) return images
+  await onLog?.(`Reading the wiki's file list to fetch ${wanted.length.toLocaleString('en')} images`)
+  const files = new Map((await listImages(api, { get })).map(file => [normalizeTitle(file.name), file]))
+  let done = 0
+  let skipped = 0
+  let next = 0
+  const started = Date.now()
+  const worker = async () => {
+    while (next < wanted.length) {
+      const name = wanted[next++]
+      const file = files.get(name)
+      try {
+        if (!file) throw new Error('not in the wiki\'s file list')
+        if (!imageTypes.has(file.mime)) throw new Error(`${file.mime || 'unknown type'} is not supported`)
+        if (file.size > maxImage) throw new Error('larger than 4 MB')
+        const { bytes } = await get(new URL(file.url, api).href, { maxBytes: maxImage + 1, timeout: 60000 })
+        images.set(name, { id: await saveForumImage(db, store, actor, 'article', bytes, file.mime) })
+      } catch (error) {
+        skipped += 1
+        await onLog?.(`Image skipped: ${name} (${error.message})`)
+      }
+      done += 1
+      onProgress?.(done, wanted.length)
+      if (done % 25 === 0 || done === wanted.length) {
+        const rate = done / Math.max(1, (Date.now() - started) / 1000)
+        await onLog?.(`Images ${done.toLocaleString('en')} of ${wanted.length.toLocaleString('en')}${done < wanted.length ? ` — about ${Math.ceil((wanted.length - done) / rate / 60)} min left` : ''}`)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker))
+  await onLog?.(`Images stored: ${images.size.toLocaleString('en')}${skipped ? `, skipped: ${skipped.toLocaleString('en')}` : ''}`)
+  return images
+}
+
+// Reads the text of every edit to the articles into a holding table, so each article can be written with its whole history.
+async function loadRevisions(db, job, titles, expected, { get, onLog, onProgress }) {
+  let read = 0
+  let batches = 0
+  const started = Date.now()
+  for await (const batch of readRevisionText(job.api, titles, { get })) {
+    batches += 1
+    if (batch.length) {
+      await db.query(`INSERT INTO iveki.wiki_import_revisions (import_id, title, at, editor, summary, text)
+        SELECT $1, t.title, t.at::timestamptz, t.editor, t.summary, t.text
+        FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS t(title, at, editor, summary, text)`,
+      [job.id, batch.map(r => r.title), batch.map(r => r.timestamp), batch.map(r => r.user), batch.map(r => r.comment.slice(0, 500)), batch.map(r => r.text)])
+    }
+    read += batch.length
+    onProgress?.(Math.min(read, expected), expected)
+    if (batches % 5 === 0) {
+      const rate = read / Math.max(1, (Date.now() - started) / 1000)
+      await onLog?.(`Edit history: ${read.toLocaleString('en')} of about ${expected.toLocaleString('en')} edits${rate && read < expected ? ` — about ${Math.ceil((expected - read) / rate / 60)} min left` : ''}`)
+    }
+  }
+  await onLog?.(`Edit history read: ${read.toLocaleString('en')} edits`)
+}
+
+export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true } = {}) {
   await authorize(db, actor, portal)
   const job = await findImport(db, portal, id)
   if (!job) throw fail(404, 'That import could not be found.')
@@ -212,16 +278,43 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, run 
       let pages = await savedPages(db, job.id)
       if (pages.length) await log(`Using the ${pages.length.toLocaleString('en')} pages saved by the scan`)
       else pages = await loadPages(job, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }) })
+      const articlePages = pages.filter(page => page.namespace === 0 && !page.redirect)
+      const apiOrigin = new URL(job.api).origin
+      let images = null
+      if (store) {
+        await touch(db, job.id, { step: 'Importing images', progress: 0 })
+        try {
+          const wanted = referencedImages(pages, { portalSlug: portal.slug, site: { name: job.site_name }, origin: apiOrigin })
+          images = await importImages(db, store, actor, job.api, wanted, { get: request, onLog: log, onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
+        } catch (error) { await log(`Images could not be imported (${error.message}); articles will be imported without them`) }
+      }
+      let revisionsFor = null
+      const expected = articlePages.reduce((sum, page) => sum + (page.history?.count ?? 0), 0)
+      if (expected > articlePages.length) {
+        await touch(db, job.id, { step: 'Reading edit history', progress: 0, total: expected })
+        try {
+          await loadRevisions(db, job, new Set(articlePages.map(page => page.title)), expected, { get: request, onLog: log, onProgress: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}) })
+          // the newest edit is the article's current text, which is written as the article itself
+          revisionsFor = async title => {
+            const { rows } = await db.query('SELECT at, editor, summary, text FROM iveki.wiki_import_revisions WHERE import_id = $1 AND title = $2 ORDER BY id', [job.id, title])
+            return rows.slice(0, -1).map(row => ({ timestamp: row.at, user: row.editor, comment: row.summary, text: row.text }))
+          }
+        } catch (error) {
+          await db.query('DELETE FROM iveki.wiki_import_revisions WHERE import_id = $1', [job.id])
+          await log(`Edit history could not be read (${error.message}); articles will be imported with their latest text only`)
+        }
+      }
       await touch(db, job.id, { step: 'Importing articles' })
-      const articles = pages.filter(page => page.namespace === 0 && !page.redirect).length
+      const articles = articlePages.length
       await touch(db, job.id, { total: articles })
       const origin = job.api.replace(/api\.php.*$/, '')
       const result = await runImport(db, actor, portal, pages, {
         siteOrigin, site: { name: job.site_name }, origin: new URL(job.api).origin,
         historyUrl: title => `${origin}index.php?title=${encodeURIComponent(title.replace(/ /g, '_'))}&action=history`,
-        onLog: log,
+        onLog: log, images, revisionsFor,
         onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
       })
+      await db.query('DELETE FROM iveki.wiki_import_revisions WHERE import_id = $1', [job.id])
       await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.failed.length.toLocaleString('en')} failed`)
       await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
       await touch(db, job.id, { status: 'done', result: JSON.stringify({ ...result, failed: result.failed.slice(0, 100), failedCount: result.failed.length }) })

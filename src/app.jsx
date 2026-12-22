@@ -1975,7 +1975,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.sendStatus(204)
   })
 
-  registerWikiRoutes(app, { db, member, origin, portalAt, preparePortalHeader, preparePostList })
+  registerWikiRoutes(app, { db, store, member, origin, portalAt, preparePortalHeader, preparePostList })
   registerEconomyRoutes(app, { db, member, siteAdmin })
   registerGrowthRoutes(app, { db, member, siteAdmin, origin })
   registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })

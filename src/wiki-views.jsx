@@ -40,7 +40,9 @@ function categoryBreadcrumbs(base, active, categories, local) {
   return ancestors.reverse()
 }
 
+// Imported revisions name the editor from the original wiki, who has no account here.
 function ArticleAuthor({ item }) {
+  if (item.origin_editor != null) return <span>{item.origin_editor || '—'}</span>
   return <a href={profilePath(item.username ?? item.account_id)}>{item.display_name}</a>
 }
 
@@ -2851,7 +2853,7 @@ function DiffSegments({ segments, fallback, kind }) {
 function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
   const { t } = useI18n()
   if (!diff || !previous) return null
-  const revAuthor = { account_id: current.revision_author_id, display_name: current.revision_author_name, username: current.revision_author_username }
+  const revAuthor = { account_id: current.revision_author_id, display_name: current.revision_author_name, username: current.revision_author_username, origin_editor: current.revision_origin_editor }
   const earlierRevisions = Array.from({ length: current.revision - 1 }, (_, i) => current.revision - 1 - i)
   return <Panel as="section" className="wiki-diff-panel" id="diff" aria-labelledby="wiki-diff-heading">
     <header className="wiki-diff-header">
@@ -2946,7 +2948,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
   const path = pathFor(item)
   const dated = date.format(new Date(item.revised_at))
   const archived = item.revision !== item.current_revision
-  const revAuthor = { account_id: item.revision_author_id ?? item.account_id, display_name: item.revision_author_name ?? item.display_name, username: item.revision_author_username ?? item.username }
+  const revAuthor = { account_id: item.revision_author_id ?? item.account_id, display_name: item.revision_author_name ?? item.display_name, username: item.revision_author_username ?? item.username, origin_editor: item.revision_origin_editor }
   const discussionLabel = discussionCount
     ? `${t('wiki.discussion')} (${discussionCount})`
     : t('wiki.discussion')
@@ -3049,6 +3051,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           {entry.revision === item.current_revision && <Badge tone="info">{t('wiki.current')}</Badge>}
           {entry.revision === 1 && <Badge tone="neutral">{t('wiki.initial')}</Badge>}
           <time dateTime={new Date(entry.created_at).toISOString()}>{date.format(new Date(entry.created_at))}</time>
+          {entry.origin_summary && <span className="muted">{entry.origin_summary}</span>}
         </div>
         <div className="wiki-history-actions">
           {entry.revision > 1 && <Action href={`${historyPath}/${entry.revision}#diff`} size="small">{t('wiki.viewDiff')}</Action>}

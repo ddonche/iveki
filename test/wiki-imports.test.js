@@ -1,19 +1,32 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { register } from '../src/accounts.js'
+import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
 import { findImport, readImportLog, startImport, startScan } from '../src/wiki-imports.js'
 import { findArticle } from '../src/wiki.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
 const get = async href => {
   const url = new URL(href)
+  if (url.pathname === '/images/Pic.png') return { bytes: png, type: 'image/png' }
+  if (url.searchParams.get('list') === 'allimages') return reply({ query: { allimages: [{ name: 'Pic.png', url: '/images/Pic.png', size: png.length, mime: 'image/png' }] } })
+  if (url.searchParams.get('list') === 'allrevisions' && /content/.test(url.searchParams.get('arvprop'))) {
+    return reply({ query: { allrevisions: [{ title: 'Ann Lee', revisions: [
+      { timestamp: '2010-03-04T05:06:07Z', user: 'Maren', comment: 'First draft', slots: { main: { content: "'''Ann''' first draft" } } },
+      { timestamp: '2012-01-02T03:04:05Z', user: 'Tobin', comment: 'Added section', slots: { main: { content: "'''Ann''' second draft\n== Life ==\nText" } } },
+      { timestamp: '2013-05-06T07:08:09Z', user: 'Maren', comment: 'Fix typo', slots: { main: { content: "'''Ann''' [[Category:People]]" } } }] }] } })
+  }
   if (url.searchParams.get('meta') === 'siteinfo') return reply({ query: { general: { sitename: 'Everwind', generator: 'MediaWiki 1.39' }, statistics: { pages: 2 } } })
   if (url.searchParams.get('list') === 'allpages') return reply({ query: { allpages: Number(url.searchParams.get('apnamespace')) === 0 ? [{ title: 'Ann Lee' }, { title: 'Annie' }] : [] } })
-  if (url.searchParams.get('list') === 'allrevisions') return reply({ query: { allrevisions: [{ title: 'Ann Lee', revisions: [{ timestamp: '2010-03-04T05:06:07Z', user: 'Maren' }, { timestamp: '2012-01-02T03:04:05Z', user: 'Tobin' }, { timestamp: '2013-05-06T07:08:09Z', user: 'Maren' }] }] } })
-  if (url.searchParams.get('action') === 'parse') return reply({ parse: { text: '<table style="float:right"><tr><th>Race</th><td>Elf</td></tr></table><p>Ann is <b>here</b>.</p>', categories: [{ category: 'People' }] } })
+  if (url.searchParams.get('list') === 'allrevisions') return reply({ query: { allrevisions: [{ title: 'Ann Lee', revisions: [{ timestamp: '2010-03-04T05:06:07Z', user: 'Maren', comment: 'First draft' }, { timestamp: '2012-01-02T03:04:05Z', user: 'Tobin', comment: 'Added section' }, { timestamp: '2013-05-06T07:08:09Z', user: 'Maren', comment: 'Fix typo' }] }] } })
+  if (url.searchParams.get('action') === 'parse') return reply({ parse: { text: '<table style="float:right"><tr><th>Race</th><td>Elf</td></tr></table><p>Ann is <b>here</b>.</p><div class="thumb tright"><div class="thumbinner"><a class="image" href="/wiki/File:Pic.png"><img src="/images/thumb/a/ab/Pic.png/200px-Pic.png"></a><div class="thumbcaption">A caption</div></div></div>', categories: [{ category: 'People' }] } })
   if (url.searchParams.has('export')) return reply(`<mediawiki><page><title>Ann Lee</title><ns>0</ns><revision><text>{{Infobox person|race=Elf}} '''Ann''' [[Category:People]]</text></revision></page><page><title>Annie</title><ns>0</ns><redirect title="Ann Lee" /><revision><text>#REDIRECT [[Ann Lee]]</text></revision></page></mediawiki>`)
   throw new Error('unexpected ' + href)
 }
@@ -48,8 +61,9 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 2)
 
   await assert.rejects(startImport(db, other, portal, job.id, { get, run: false }), { status: 403 })
-  const started = await startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, run: false })
-  await assert.rejects(startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, run: false }), { status: 409 })
+  const store = await mediaStore(await mkdtemp(join(tmpdir(), 'import-')))
+  const started = await startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, store, run: false })
+  await assert.rejects(startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, store, run: false }), { status: 409 })
   await started.work()
   current = await findImport(db, portal, job.id)
   assert.equal(current.status, 'done')
@@ -66,6 +80,16 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal(imported.origin_edits, 3)
   assert.equal(imported.origin_editors, 2)
   assert.deepEqual(imported.origin_editor_list, [['Maren', 2], ['Tobin', 1]])
+  assert.equal(imported.current_revision, 3)
+  const { rows: revisions } = await db.query(`SELECT r.revision, r.created_at, ro.editor, ro.summary FROM iveki.wiki_article_revisions r
+    JOIN iveki.wiki_revision_origin ro USING (content_id, revision) WHERE r.content_id = $1 ORDER BY r.revision`, [imported.id])
+  assert.deepEqual(revisions.map(row => [row.revision, new Date(row.created_at).toISOString().slice(0, 10), row.editor, row.summary]),
+    [[1, '2010-03-04', 'Maren', 'First draft'], [2, '2012-01-02', 'Tobin', 'Added section'], [3, '2013-05-06', 'Maren', 'Fix typo']])
+  const { rows: stored } = await db.query('SELECT id, content_id FROM iveki.forum_images')
+  assert.equal(stored.length, 1)
+  assert.equal(stored[0].content_id, imported.id)
+  assert.match(JSON.stringify(imported.rich_body), new RegExp(`/forum-images/${stored[0].id}`))
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_revisions')).rows[0].n, 0)
   assert.deepEqual(current.result.patterns, ['Infobox person'])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
 

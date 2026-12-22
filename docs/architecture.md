@@ -312,3 +312,21 @@ credit, image import, and the Tring queue after commit.
 ### MediaWiki import: rendered-HTML converter
 
 The import no longer depends on any wiki's templates. For each article the importer asks the wiki to render the page (`action=parse`), so its own templates, parser functions and tables are already expanded, and converts that HTML (`src/mediawiki-html.js`). Boxes are recognised by layout: a floated label/value table is an infobox (vertical pattern, named after the template call in the page's wikitext whose parameters match its labels, else the shared "Imported infobox"); a table of group/links rows or a `navbox` class is a navigation box (horizontal pattern, named by its title); any other table is a table block. Pages the wiki fails to render fall back to the wikitext converter in `src/mediawiki-convert.js`. Not yet: images, revision history, spoiler blocks.
+
+### MediaWiki import: how a run works (built)
+
+Scan (Portal settings → Wiki settings → Import, read-only): the wiki's API lists articles, templates and categories, reads the wikitext in
+batches of 40, reads each article's edit list (timestamps and editor names, no text), expands every template locally from the wiki's own
+Template pages (`src/mediawiki-expand.js`; no template names are known to the importer), renders the result to HTML
+(`src/mediawiki-wikitext.js`) and converts it with the layout-based converter (`src/mediawiki-html.js`). Only articles that still contain a
+call that cannot be expanded locally (a missing template, Lua, another extension) are rendered by the wiki's server. Every request is
+written to the job log (`wiki_import_log`), which the page polls.
+
+Import: downloads the image files the articles use (PNG, JPEG, WebP, GIF up to 4 MB) into Iveki images, reads the text of every edit
+into `wiki_import_revisions` (a holding table, cleared when the job ends), then writes each article with its whole history: earlier
+revisions are inserted directly with their original dates, the newest text goes through the normal revision path. The original editor
+names and edit summaries are kept in `wiki_revision_origin`; creation date, edit count and editors in `wiki_article_origin`. Articles
+take their original created date. An article holds at most 24 images; later ones are dropped and counted.
+
+Not built: upload of an exported XML file instead of reading the API (images would still need the API), template pages imported as
+articles, a template worklist ordered by pages affected beyond the report, spoiler blocks, Sheriff importer on this pipeline.

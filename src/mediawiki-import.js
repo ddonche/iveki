@@ -3,7 +3,7 @@ import { can } from './policy.js'
 import { savePattern } from './wiki-patterns.js'
 import { importWikiArticle } from './wiki.js'
 import { findWikiTag, saveWikiTag } from './wiki-tags.js'
-import { convertArticle, normalizeTitle, readTemplates, wikiLinkFor } from './mediawiki-convert.js'
+import { normalizeTitle, wikiLinkFor } from './mediawiki-convert.js'
 import { convertHtml } from './mediawiki-html.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { wikitextToHtml } from './mediawiki-wikitext.js'
@@ -20,6 +20,36 @@ function stubFlag(result) {
   return result
 }
 
+// Converts wikitext by expanding the wiki's templates here and rendering the result. Whatever could not be expanded
+// stays in the article as quoted source and is counted for the report.
+export function convertWikitext(title, text, ctx, library, site, origin) {
+  const expanded = expandTemplates(text, { title, library, siteName: site?.name })
+  const rendered = wikitextToHtml(expanded.text)
+  const result = convertHtml({ title, html: rendered.html, text }, { ...ctx, origin })
+  result.categories = rendered.categories
+  const kept = new Map()
+  for (const raw of rendered.leftovers) {
+    const head = raw.slice(2).trim()
+    const name = head.startsWith('#') ? head.split(/[:|}]/)[0].trim() : normalizeTitle(head.split(/[|}]/)[0].trim())
+    if (!kept.has(name)) kept.set(name, raw)
+  }
+  for (const [name, raw] of kept) {
+    result.log.push({ template: name, page: title })
+    result.document.content.push({ type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Original template (not converted): ${raw.replace(/\s+/g, ' ').slice(0, 500)}` }] }] })
+  }
+  return stubFlag(result)
+}
+
+// Used when a page cannot be converted at all: its source text, so nothing is lost.
+function sourceOnly(page, error) {
+  const lines = String(page.text ?? '').split('\n').filter(line => line.trim()).slice(0, 400)
+  return {
+    title: page.title, status: null, tags: [], collapsed: [], categories: (page.categories ?? []), infoboxes: [], navboxes: [], images: [], skipped: {},
+    log: [{ template: `conversion failed: ${error.message}`, page: page.title }],
+    document: { type: 'doc', content: lines.length ? lines.map(line => ({ type: 'paragraph', content: [{ type: 'text', text: line.slice(0, 2000) }] })) : [{ type: 'paragraph', content: [{ type: 'text', text: ' ' }] }] },
+  }
+}
+
 function convertPage(page, ctx, library, site, origin) {
   try {
     if (typeof page.html === 'string') {
@@ -27,30 +57,16 @@ function convertPage(page, ctx, library, site, origin) {
       result.categories = (page.categories ?? []).map(normalizeTitle)
       return stubFlag(result)
     }
-    const expanded = expandTemplates(page.text, { title: page.title, library, siteName: site?.name })
-    const rendered = wikitextToHtml(expanded.text)
-    const result = convertHtml({ title: page.title, html: rendered.html, text: page.text }, { ...ctx, origin })
-    result.categories = rendered.categories
-    // What could not be expanded stays in the article as quoted source, and is counted for the report.
-    const kept = new Map()
-    for (const raw of rendered.leftovers) {
-      const head = raw.slice(2).trim()
-      const name = head.startsWith('#') ? head.split(/[:|}]/)[0].trim() : normalizeTitle(head.split(/[|}]/)[0].trim())
-      if (!kept.has(name)) kept.set(name, raw)
-    }
-    for (const [name, raw] of kept) {
-      result.log.push({ template: name, page: page.title })
-      result.document.content.push({ type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Original template (not converted): ${raw.replace(/\s+/g, ' ').slice(0, 500)}` }] }] })
-    }
-    return stubFlag(result)
-  } catch {
-    return convertArticle({ title: page.title, text: page.text }, ctx)
+    return convertWikitext(page.title, page.text, ctx, library, site, origin)
+  } catch (error) {
+    return sourceOnly(page, error)
   }
 }
 
-function prepare(pages, portalSlug, site, origin) {
-  const { templates, infoboxes } = readTemplates(pages)
-  const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(null), imageFor: () => null, templates, infoboxes }
+function prepare(pages, portalSlug, site, origin, imageFor = () => null) {
+  const templates = new Map()
+  const infoboxes = new Map()
+  const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(null), imageFor, templates, infoboxes }
   const articles = pages.filter(page => isArticle(page) && !page.redirect)
   // A page is converted from HTML. That HTML is either what the wiki rendered for the page (when its templates
   // could not all be expanded here) or what we get by expanding its templates from the wiki's own template pages.
@@ -68,7 +84,7 @@ function prepare(pages, portalSlug, site, origin) {
     categoryParents.set(name, parents)
   }
   void site
-  return { ctx, converted, redirects, categoryParents, infoboxes, templates }
+  return { ctx, converted, redirects, categoryParents, infoboxes, templates, library }
 }
 
 const tally = (map, key, page) => { const entry = map.get(key) ?? { pages: 0, samples: [] }; entry.pages += 1; if (entry.samples.length < 5) entry.samples.push(page); map.set(key, entry) }
@@ -115,10 +131,29 @@ async function createPattern(db, actor, portal, name, fields, orientation, hasIm
   return { ref: `${pattern.id}/${pattern.revision}`, fields: pattern.fields }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, onLog, origin } = {}) {
+// Image file names the articles use, so they can be fetched before the import.
+export function referencedImages(pages, { portalSlug, site, origin } = {}) {
+  const names = new Set()
+  for (const { result } of prepare(pages, portalSlug, site, origin).converted) for (const name of result.images) names.add(normalizeTitle(name))
+  return [...names]
+}
+
+const maxArticleImages = 24
+
+// An article holds a limited number of images; later ones are dropped (and counted).
+function capImages(node, state) {
+  if (!node.content) return node
+  return { ...node, content: node.content.flatMap(child => {
+    if (child.type === 'image') { state.count += 1; return state.count > maxArticleImages ? (state.dropped += 1, []) : [child] }
+    return [capImages(child, state)]
+  }) }
+}
+
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, onLog, origin, images, revisionsFor } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
-  const { converted, redirects, categoryParents } = prepare(pages, portal.slug, site, origin)
-  const log = { created: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
+  const imageFor = name => images?.get(normalizeTitle(name))
+  const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
+  const log = { droppedImages: 0, revisions: 0, created: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
   // Patterns
   // A pattern's fields are every label its boxes use, in the order they first appear.
@@ -172,7 +207,10 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     onProgress?.(done, converted.length)
     try {
       const input = { title: page.title }
-      const content = [...result.document.content]
+      const capState = { count: 0, dropped: 0 }
+      const trimmed = capImages(result.document, capState)
+      log.droppedImages += capState.dropped
+      const content = [...trimmed.content]
       if (historyUrl) {
         content.push({ type: 'paragraph', content: [
           { type: 'text', text: `Imported from ${site.name ?? 'the original wiki'}. ` },
@@ -180,6 +218,13 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
         ] })
       }
       input.richBody = JSON.stringify({ type: 'doc', content })
+      const history = []
+      for (const old of (await revisionsFor?.(page.title)) ?? []) {
+        try {
+          const converted = convertWikitext(page.title, old.text, ctx, library, site, origin)
+          history.push({ timestamp: old.timestamp, editor: old.user, summary: old.comment, richBody: JSON.stringify(capImages(converted.document, { count: 0, dropped: 0 })) })
+        } catch { /* an earlier revision that cannot be converted is left out */ }
+      }
       const slots = []
       const boxes = [...result.infoboxes, ...result.navboxes]
       for (const box of boxes) {
@@ -197,8 +242,9 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       await importWikiArticle(db, actor, portal, input, siteOrigin, {
         articleStatus: result.status === 'stub' ? 'stub' : 'published',
         aliases: (redirects.get(page.title) ?? []).join('\n'), tagIds: ids,
-        origin: page.history?.created ? { site: site.name ?? 'MediaWiki', ...page.history } : null,
+        origin: page.history?.created ? { site: site.name ?? 'MediaWiki', ...page.history } : null, history,
       })
+      log.revisions += history.length
       log.created += 1
       onLog?.(`Imported ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')}: ${page.title}`)
       if (redirects.has(page.title)) log.aliases += redirects.get(page.title).length

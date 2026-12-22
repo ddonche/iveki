@@ -72,7 +72,7 @@ function inlineNodes(node, ctx, marks = []) {
   if (!node.tagName || isSkipped(node)) return []
   const { tagName } = node
   if (tagName === 'br') return [{ type: 'hardBreak' }]
-  if (tagName === 'img') { ctx.image(node); return [] }
+  if (tagName === 'img') { const image = ctx.image(node); return image ? [image] : [] }
   if (tagName === 'sup' && /(?:^|\s)reference(?:\s|$)/.test(classes(node))) {
     const target = attr(elements(node).find(child => child.tagName === 'a') ?? node, 'href').replace(/^#/, '')
     const text = ctx.notes.get(target)
@@ -82,7 +82,7 @@ function inlineNodes(node, ctx, marks = []) {
   const mark = markFor[tagName]
   if (mark && !marks.some(entry => entry.type === mark)) next = [...marks, { type: mark }]
   if (tagName === 'a') {
-    if (children(node).some(child => child.tagName === 'img') && /(?:^|\s)image(?:\s|$)/.test(classes(node))) { ctx.image(children(node).find(child => child.tagName === 'img')); return [] }
+    if (children(node).some(child => child.tagName === 'img') && /(?:^|\s)image(?:\s|$)/.test(classes(node))) { const image = ctx.image(children(node).find(child => child.tagName === 'img')); return image ? [image] : [] }
     const title = internalTitle(node, ctx.origin)
     const href = title ? ctx.linkFor(title) : /^https?:\/\//i.test(attr(node, 'href')) ? attr(node, 'href') : null
     if (href) next = [...marks.filter(entry => entry.type !== 'link'), { type: 'link', attrs: { href } }]
@@ -105,7 +105,17 @@ function tidy(nodes) {
   return merged.filter(node => node.type !== 'text' || node.text)
 }
 
-const paragraphOf = (nodes) => { const content = tidy(nodes); return content.length ? { type: 'paragraph', content } : null }
+// A run of inline nodes as paragraphs, with each image (a block in Iveki) standing on its own between them.
+function paragraphsOf(nodes) {
+  const blocks = []
+  let run = []
+  const flush = () => { const content = tidy(run); run = []; if (content.length) blocks.push({ type: 'paragraph', content }) }
+  for (const node of nodes) {
+    if (node.type === 'image') { flush(); blocks.push(node) } else run.push(node)
+  }
+  flush()
+  return blocks
+}
 
 function listItemBlocks(node, ctx) {
   const blocks = blocksFrom(children(node), ctx)
@@ -240,7 +250,7 @@ function dataTable(table, ctx) {
     type: 'tableRow',
     content: cellsOf(row).map(cell => {
       const content = tidy(children(cell).flatMap(child => child.tagName && blockTags.has(child.tagName) && child.tagName !== 'table'
-        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)))
+        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)).filter(node => node.type !== 'image'))
       const attrs = { ...(spanOf(cell, 'colspan') && { colspan: spanOf(cell, 'colspan') }), ...(spanOf(cell, 'rowspan') && { rowspan: spanOf(cell, 'rowspan') }) }
       return { type: cell.tagName === 'th' ? 'tableHeader' : 'tableCell', ...(Object.keys(attrs).length && { attrs }),
         content: [content.length ? { type: 'paragraph', content } : { type: 'paragraph' }] }
@@ -267,7 +277,7 @@ function tableBlocks(table, ctx) {
 function blocksFrom(nodes, ctx) {
   const out = []
   let run = []
-  const flush = () => { const block = paragraphOf(run); run = []; if (block) out.push(block) }
+  const flush = () => { const blocks = paragraphsOf(run); run = []; out.push(...blocks) }
   for (const node of nodes) {
     if (node.nodeName === '#text' || inlineTags.has(node.tagName)) { run.push(...inlineNodes(node, ctx)); continue }
     if (node.nodeName === '#comment' || !node.tagName) continue
@@ -282,11 +292,10 @@ function blocksFrom(nodes, ctx) {
       const list = listNode(node, ctx); if (list) out.push(list)
     } else if (tagName === 'dl') {
       for (const item of elements(node)) {
-        const block = paragraphOf(item.tagName === 'dt' ? inlineNodes(item, ctx, [{ type: 'bold' }]) : inlineNodes(item, ctx))
-        if (block) out.push(block)
+        out.push(...paragraphsOf(item.tagName === 'dt' ? inlineNodes(item, ctx, [{ type: 'bold' }]) : inlineNodes(item, ctx)))
       }
     } else if (tagName === 'p') {
-      const block = paragraphOf(inlineNodes(node, ctx)); if (block) out.push(block)
+      out.push(...paragraphsOf(inlineNodes(node, ctx)))
     } else if (tagName === 'blockquote') {
       const inner = blocksFrom(children(node), ctx); if (inner.length) out.push({ type: 'blockquote', content: inner })
     } else if (tagName === 'pre') {
@@ -296,9 +305,14 @@ function blocksFrom(nodes, ctx) {
     else if (tagName === 'table') out.push(...tableBlocks(node, ctx))
     else if (tagName === 'li' || tagName === 'dd' || tagName === 'dt') out.push(...blocksFrom(children(node), ctx))
     else if (tagName === 'figure' || /(?:^|\s)thumb(?:\s|$)/.test(classes(node))) {
-      for (const image of descendants(node)) if (image.tagName === 'img') ctx.image(image)
       const caption = [...descendants(node)].find(child => /thumbcaption/.test(classes(child)) || child.tagName === 'figcaption')
-      const block = caption && paragraphOf(inlineNodes(caption, ctx, [{ type: 'italic' }])); if (block) out.push(block)
+      const captionText = caption ? clean(textOf(caption)).slice(0, 500) : ''
+      const floated = /(?:^|\s)tright(?:\s|$)/.test(classes(node)) ? 'right' : /(?:^|\s)tleft(?:\s|$)/.test(classes(node)) ? 'left' : null
+      for (const image of descendants(node)) {
+        if (image.tagName !== 'img') continue
+        const block = ctx.image(image)
+        if (block) out.push({ ...block, attrs: { ...block.attrs, ...(captionText && { caption: captionText }), size: 'thumb', ...(floated && { align: floated }) } })
+      }
     } else out.push(...blocksFrom(children(node), ctx))
   }
   flush()
@@ -315,9 +329,11 @@ export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor,
     infoboxes: state.infoboxes, navboxes: state.navboxes,
     image(node) {
       const name = decodeURIComponent((/\/([^/]+?)(?:\/\d+px-[^/]*)?$/.exec(attr(node, 'src').split('?')[0])?.[1] ?? '')).replace(/_/g, ' ')
-      if (!name) return
+      if (!name) return null
       state.images.add(name)
-      if (!imageFor?.(name)) skipped(`image ${name} not available`)
+      const image = imageFor?.(name)
+      if (!image) { skipped(`image ${name} not available`); return null }
+      return { type: 'image', attrs: { src: `/forum-images/${image.id}`, alt: (image.alt ?? name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 160) } }
     },
   }
   const content = blocksFrom(children(root), ctx)

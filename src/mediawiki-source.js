@@ -49,7 +49,7 @@ async function readAddress(value, { maxBytes = 16 * 1024 * 1024, timeout = 30000
 const json = async (get, api, params, options = {}) => {
   const url = new URL(api)
   for (const [key, value] of Object.entries({ format: 'json', formatversion: 2, ...params })) url.searchParams.set(key, value)
-  const { bytes } = await get(url.href, { maxBytes: 8 * 1024 * 1024, ...options })
+  const { bytes } = await get(url.href, { maxBytes: options.maxBytes ?? 8 * 1024 * 1024, ...options })
   return JSON.parse(bytes.toString('utf8'))
 }
 
@@ -119,13 +119,13 @@ export async function readHistory(api, { get = safeGet, namespace = 0, onBatch }
   let cont = {}
   let revisions = 0
   do {
-    const result = await json(get, api, { action: 'query', list: 'allrevisions', arvnamespace: namespace, arvdir: 'newer', arvlimit: 'max', arvprop: 'timestamp|user', ...cont })
+    const result = await json(get, api, { action: 'query', list: 'allrevisions', arvnamespace: namespace, arvdir: 'newer', arvlimit: 'max', arvprop: 'timestamp|user|comment', ...cont })
     for (const page of result.query?.allrevisions ?? []) {
-      const entry = pages.get(page.title) ?? { created: null, createdBy: '', edited: null, editedBy: '', count: 0, editors: new Map() }
+      const entry = pages.get(page.title) ?? { created: null, createdBy: '', edited: null, editedBy: '', editedSummary: '', count: 0, editors: new Map() }
       for (const revision of page.revisions ?? []) {
         const who = revision.userhidden ? '' : String(revision.user ?? '')
         if (!entry.created || revision.timestamp < entry.created) { entry.created = revision.timestamp; entry.createdBy = who }
-        if (!entry.edited || revision.timestamp >= entry.edited) { entry.edited = revision.timestamp; entry.editedBy = who }
+        if (!entry.edited || revision.timestamp >= entry.edited) { entry.edited = revision.timestamp; entry.editedBy = who; entry.editedSummary = String(revision.comment ?? '').slice(0, 500) }
         entry.count += 1
         revisions += 1
         entry.editors.set(who, (entry.editors.get(who) ?? 0) + 1)
@@ -136,9 +136,30 @@ export async function readHistory(api, { get = safeGet, namespace = 0, onBatch }
     cont = result.continue ?? null
   } while (cont)
   return new Map([...pages].map(([title, entry]) => [title, {
-    created: entry.created, createdBy: entry.createdBy, edited: entry.edited, editedBy: entry.editedBy, count: entry.count,
+    created: entry.created, createdBy: entry.createdBy, edited: entry.edited, editedBy: entry.editedBy, editedSummary: entry.editedSummary, count: entry.count,
     editorCount: entry.editors.size, editors: [...entry.editors].sort((a, b) => b[1] - a[1]).slice(0, 50),
   }]))
+}
+
+// The text of every edit to the given articles, oldest first across the wiki, a batch at a time (the wiki allows 50 with text).
+// Each batch is a list of { title, timestamp, user, comment, text }.
+export async function* readRevisionText(api, titles, { get = safeGet, namespace = 0 } = {}) {
+  let cont = {}
+  do {
+    const result = await json(get, api, { action: 'query', list: 'allrevisions', arvnamespace: namespace, arvdir: 'newer', arvlimit: 50,
+      arvprop: 'timestamp|user|comment|content', arvslots: 'main', ...cont }, { timeout: 60000, maxBytes: 24 * 1024 * 1024 })
+    const batch = []
+    for (const page of result.query?.allrevisions ?? []) {
+      if (!titles.has(page.title)) continue
+      for (const revision of page.revisions ?? []) {
+        const text = revision.slots?.main?.content ?? revision.content ?? revision['*']
+        if (typeof text !== 'string' || revision.texthidden || revision.slots?.main?.texthidden) continue
+        batch.push({ title: page.title, timestamp: revision.timestamp, user: revision.userhidden ? '' : String(revision.user ?? ''), comment: String(revision.comment ?? ''), text })
+      }
+    }
+    yield batch
+    cont = result.continue ?? null
+  } while (cont)
 }
 
 export async function listImages(api, { get = safeGet } = {}) {

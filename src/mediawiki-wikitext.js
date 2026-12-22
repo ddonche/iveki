@@ -101,7 +101,8 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
     const image = `<a class="image" href="${escapeAttribute(wikiHref('File:' + name))}"><img alt="${escapeAttribute(name)}" src="${escapeAttribute(fileUrl(name))}"></a>`
     void link
     const framed = flags.some(flag => ['thumb', 'thumbnail', 'frame'].includes(flag))
-    if (framed || caption) return `<div class="thumb"><div class="thumbinner">${image}<div class="thumbcaption">${inline(caption)}</div></div></div>`
+    const side = flags.includes('right') ? ' tright' : flags.includes('left') ? ' tleft' : ''
+    if (framed || caption) return `<div class="thumb${side}"><div class="thumbinner">${image}<div class="thumbcaption">${inline(caption)}</div></div></div>`
     return image
   }
 

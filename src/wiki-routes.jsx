@@ -58,7 +58,7 @@ function categoryAt(categories, slug) {
   return category
 }
 
-export function registerWikiRoutes(app, { db, member, origin, portalAt, preparePortalHeader, preparePostList }) {
+export function registerWikiRoutes(app, { db, store, member, origin, portalAt, preparePortalHeader, preparePostList }) {
   const taxonomyPrivilege = 'wiki.category.edit'
 
   function useWikiOrigin(res, { portal_slug, portal_wiki_enabled }) {
@@ -815,7 +815,7 @@ export function registerWikiRoutes(app, { db, member, origin, portalAt, prepareP
       const body = req.body ?? {}
       try {
         const id = body.importAction === 'import'
-          ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin })).job.id
+          ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin, store })).job.id
           : (await startScan(db, actor, portal, body.address)).job.id
         return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?job=${id}`)
       } catch (failure) {

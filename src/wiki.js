@@ -474,7 +474,9 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
 }
 
 // The original creation date becomes the article's own created date; the last edit dates its one revision.
-async function saveArticleOrigin(client, id, origin) {
+const importedDate = value => { const date = new Date(value); return Number.isNaN(date.getTime()) || date.getTime() > Date.now() ? null : date }
+
+async function saveArticleOrigin(client, id, origin, revision = 1) {
   const now = Date.now()
   const created = new Date(origin.created)
   const edited = new Date(origin.edited ?? origin.created)
@@ -483,7 +485,8 @@ async function saveArticleOrigin(client, id, origin) {
   const name = value => String(value ?? '').slice(0, 120)
   const editors = (origin.editors ?? []).slice(0, 50).map(([who, count]) => [name(who), Math.max(1, Number(count) || 1)])
   await client.query('UPDATE iveki.content SET created_at = $2 WHERE id = $1', [id, created])
-  await client.query('UPDATE iveki.wiki_article_revisions SET created_at = $2 WHERE content_id = $1 AND revision = 1', [id, editedAt])
+  await client.query('UPDATE iveki.wiki_article_revisions SET created_at = $2 WHERE content_id = $1 AND revision = $3', [id, editedAt, revision])
+  await client.query('INSERT INTO iveki.wiki_revision_origin (content_id, revision, editor, summary) VALUES ($1, $2, $3, $4)', [id, revision, name(origin.editedBy), String(origin.editedSummary ?? '').slice(0, 500)])
   await client.query(`INSERT INTO iveki.wiki_article_origin (content_id, site, created_at, created_by, edited_at, edited_by, edit_count, editor_count, editors)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [id, name(origin.site), created, name(origin.createdBy), editedAt, name(origin.editedBy),
     Math.max(1, Number(origin.count) || 1), Math.max(1, Number(origin.editorCount) || editors.length || 1), JSON.stringify(editors)])
@@ -491,9 +494,15 @@ async function saveArticleOrigin(client, id, origin) {
 
 // Writes an article that already exists elsewhere (an import). It earns no reputation or rewards and needs no category.
 // The caller authorizes the import as a whole; every article still goes through the normal document, pattern and link checks.
-export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [], origin = null } = {}) {
+export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [], origin = null, history = [] } = {}) {
   return transaction(db, async client => {
     const writing = await articleDraft(client, portal.id, input)
+    // Earlier revisions from the source wiki, oldest first. One that does not pass the normal checks is left out.
+    const earlier = []
+    for (const old of history) {
+      try { earlier.push({ ...old, writing: await articleDraft(client, portal.id, { title: input.title, richBody: old.richBody }) }) } catch { /* skipped */ }
+    }
+    const currentRevision = earlier.length + 1
     const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
     const address_scope = portal.slug
     const preferred = wikiTitleSlug(writing.title) || 'article'
@@ -501,16 +510,26 @@ export function importWikiArticle(db, actor, portal, input, siteOrigin, { articl
     for (let copy = 2; ; copy++) {
       const inserted = await client.query(`INSERT INTO iveki.wiki_articles
         (content_id, slug, current_revision, origin_portal_id, address_scope, article_status)
-        VALUES ($1, $2, 1, $3, $4, $5) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal.id, address_scope, articleStatus])
+        VALUES ($1, $2, $6, $3, $4, $5) ON CONFLICT (address_scope, slug) DO NOTHING`, [id, slug, portal.id, address_scope, articleStatus, currentRevision])
       if (inserted.rowCount) break
       const suffix = `-${copy}`
       slug = preferred.slice(0, 80 - suffix.length).replace(/-$/, '') + suffix
     }
-    await saveRevision(client, actor, { id, address_scope }, 1, writing, siteOrigin, { articleStatus })
+    for (const [index, old] of earlier.entries()) {
+      await claimForumImages(client, actor.id, id, old.writing.imageIds, 'body', { allowPublicArticleImages: true })
+      const { images, videos } = wikiMediaCounts({ body: old.writing.body, rich_body: old.writing.document, infobox: old.writing.infobox }, siteOrigin)
+      await client.query(`INSERT INTO iveki.wiki_article_revisions
+        (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [id, index + 1, actor.id, old.writing.title, old.writing.body, old.writing.document, old.writing.infobox, old.writing.citations, images, videos, importedDate(old.timestamp) ?? new Date()])
+      await client.query('INSERT INTO iveki.wiki_revision_origin (content_id, revision, editor, summary) VALUES ($1, $2, $3, $4)',
+        [id, index + 1, String(old.editor ?? '').slice(0, 120), String(old.summary ?? '').slice(0, 500)])
+    }
+    await saveRevision(client, actor, { id, address_scope }, currentRevision, writing, siteOrigin, { articleStatus })
     await client.query(`INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id, sidebar_menu_mode, sidebar_menu_id)
       VALUES ($1, $2, $3, NULL, 'inherit', NULL)`, [portal.id, id, actor.id])
     if (aliases) await saveArticleAliases(client, id, address_scope, aliases, slug)
-    if (origin) await saveArticleOrigin(client, id, origin)
+    if (origin) await saveArticleOrigin(client, id, origin, currentRevision)
     for (const tagId of new Set(tagIds)) {
       await client.query('INSERT INTO iveki.wiki_article_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, tagId])
     }
@@ -703,12 +722,14 @@ async function readArticle(db, lookup, values, visibility) {
     r.revision, r.created_at AS revised_at,
     imp.site AS origin_site, imp.created_at AS origin_created_at, imp.created_by AS origin_created_by, imp.edited_by AS origin_edited_by,
     imp.edit_count AS origin_edits, imp.editor_count AS origin_editors, imp.editors AS origin_editor_list,
+    ro.editor AS revision_origin_editor, ro.summary AS revision_origin_summary,
     r.author_id AS revision_author_id, rev_p.display_name AS revision_author_name, rev_u.username AS revision_author_username
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE($2, a.current_revision)
     JOIN iveki.profiles rev_p ON rev_p.account_id = r.author_id
     LEFT JOIN iveki.usernames rev_u ON rev_u.account_id = r.author_id AND rev_u.is_current
     LEFT JOIN iveki.wiki_article_origin imp ON imp.content_id = a.content_id
+    LEFT JOIN iveki.wiki_revision_origin ro ON ro.content_id = r.content_id AND ro.revision = r.revision
     LEFT JOIN LATERAL (SELECT p.preview FROM iveki.wiki_article_revisions p
       WHERE p.content_id = a.content_id AND p.revision <= r.revision AND p.preview_set ORDER BY p.revision DESC LIMIT 1) pv ON true
     ${articleJoins}
@@ -719,8 +740,9 @@ async function readArticle(db, lookup, values, visibility) {
 export async function getArticleRevision(db, articleId, revision) {
   if (!uuidPattern.test(articleId) || !Number.isInteger(revision) || revision < 1) return null
   const { rows: [row] } = await db.query(`SELECT r.revision, r.title, r.body, r.rich_body, r.infobox, r.citations,
-    r.created_at, r.author_id AS account_id, p.display_name, u.username
+    r.created_at, r.author_id AS account_id, p.display_name, u.username, ro.editor AS origin_editor
     FROM iveki.wiki_article_revisions r
+    LEFT JOIN iveki.wiki_revision_origin ro ON ro.content_id = r.content_id AND ro.revision = r.revision
     JOIN iveki.content c ON c.id = r.content_id
     JOIN iveki.profiles p ON p.account_id = r.author_id
     LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
@@ -927,8 +949,10 @@ export async function recentWikiEdits(db, limit = 6) {
 }
 
 export async function articleHistory(db, id, before) {
-  const { rows } = await db.query(`SELECT r.revision, r.title, r.created_at, p.display_name, u.username, r.author_id AS account_id
+  const { rows } = await db.query(`SELECT r.revision, r.title, r.created_at, p.display_name, u.username, r.author_id AS account_id,
+      ro.editor AS origin_editor, ro.summary AS origin_summary
     FROM iveki.wiki_article_revisions r JOIN iveki.content c ON c.id = r.content_id
+    LEFT JOIN iveki.wiki_revision_origin ro ON ro.content_id = r.content_id AND ro.revision = r.revision
     JOIN iveki.profiles p ON p.account_id = r.author_id
     LEFT JOIN iveki.usernames u ON u.account_id = r.author_id AND u.is_current
     WHERE r.content_id = $1 AND ${publicContent('c')} AND ($2::int IS NULL OR r.revision < $2)

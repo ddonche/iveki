@@ -70,3 +70,15 @@ test('Expanded wikitext becomes HTML: structure, links, references, categories a
   assert.deepEqual(leftovers, ['{{Gone|x}}'])
   assert.ok(!html.includes('{{'))
 })
+
+test('Images in expanded wikitext become image blocks when the file was imported, and are noted when not', async () => {
+  const { convertWikitext } = await import('../src/mediawiki-import.js')
+  const { wikiLinkFor } = await import('../src/mediawiki-convert.js')
+  const ctx = { linkFor: wikiLinkFor('p'), referenceFor: wikiLinkFor(null), imageFor: name => (name === 'Pic one.png' ? { id: '11111111-1111-4111-8111-111111111111' } : null) }
+  const library = templateLibrary([])
+  const result = convertWikitext('Page', 'Before [[File:Pic one.png|thumb|right|A caption]] after [[File:Gone.png]].', ctx, library, {}, 'https://wiki.example')
+  const images = result.document.content.filter(node => node.type === 'image')
+  assert.equal(images.length, 1)
+  assert.deepEqual(images[0].attrs, { src: '/forum-images/11111111-1111-4111-8111-111111111111', alt: 'Pic one', caption: 'A caption', size: 'thumb', align: 'right' })
+  assert.deepEqual(result.skipped, { 'image Gone.png not available': 1 })
+})
