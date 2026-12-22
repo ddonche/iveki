@@ -133,7 +133,7 @@ function blockSource(node) {
   switch (node.type) {
     case 'paragraph': return plainInline(node.content)
     case 'heading': return `${node.attrs?.level === 3 ? '===' : '=='} ${plainInline(node.content)} ${node.attrs?.level === 3 ? '===' : '=='}`
-    case 'bulletList': case 'orderedList': return listSource(node, '').join('\n')
+    case 'bulletList': case 'orderedList': { const list = listSource(node, '').join('\n'); return node.attrs?.columns ? `<div data-columns="${node.attrs.columns}">\n${list}\n</div>` : list }
     case 'blockquote': return `<blockquote>\n${(node.content ?? []).map(blockSource).filter(Boolean).join('\n\n')}\n</blockquote>`
     case 'codeBlock': return `<pre>${(node.content ?? []).map(child => child.text).join('').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`
     case 'horizontalRule': return '----'

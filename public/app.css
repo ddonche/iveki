@@ -1075,6 +1075,12 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .forum-rich-body h2, .forum-editor h2 { font-size: 1.23em; }
 .forum-rich-body h3, .forum-editor h3 { font-size: 1.09em; }
 .forum-rich-body ul, .forum-rich-body ol, .forum-editor ul, .forum-editor ol { padding-inline-start: 1.4rem; }
+.forum-rich-body [data-columns], .forum-editor [data-columns] { column-gap: 2rem; }
+.forum-rich-body [data-columns] > li, .forum-editor [data-columns] > li { break-inside: avoid; }
+.forum-rich-body [data-columns="2"], .forum-editor [data-columns="2"] { column-count: 2; }
+.forum-rich-body [data-columns="3"], .forum-editor [data-columns="3"] { column-count: 3; }
+.forum-rich-body [data-columns="4"], .forum-editor [data-columns="4"] { column-count: 4; }
+@media (max-width: 700px) { .forum-rich-body [data-columns], .forum-editor [data-columns] { column-count: 1; } }
 .forum-rich-body blockquote, .forum-editor blockquote { padding-inline-start: .8rem; border-inline-start: 3px solid var(--line); color: var(--muted); }
 .forum-rich-body hr, .forum-editor .tiptap hr { margin-block: 1.5rem; border: 0; border-top: 1px solid var(--line); }
 .forum-editor .tiptap hr.ProseMirror-selectednode { border-top-color: var(--ui-accent); outline: 2px solid var(--ui-accent-soft); outline-offset: 4px; }

@@ -1,4 +1,4 @@
-import { Editor, getMarkRange } from '@tiptap/core'
+import { Editor, Extension, getMarkRange } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
@@ -204,6 +204,11 @@ function mountEditor(wrapper) {
         codeBlock: false, heading: { levels: [2, 3] }, strike: false,
         link: { openOnClick: false, isAllowedUri: url => Boolean(forumLink(url)) },
       }),
+      Extension.create({ name: 'listColumns', addGlobalAttributes() {
+        return [{ types: ['bulletList', 'orderedList'], attributes: { columns: { default: null,
+          parseHTML: element => Number(element.getAttribute('data-columns')) || null,
+          renderHTML: attributes => attributes.columns ? { 'data-columns': attributes.columns } : {} } } }]
+      } }),
       limits.wikiImages ? WikiImage.configure({ openEditor: openImageEditor }) : Image,
       Placeholder.configure({ placeholder: fallback.placeholder }),
       CodeBlockLowlight.configure({ lowlight }),

@@ -111,8 +111,11 @@ export function parseForumDocument(value, limits = discussionLimits) {
       const rowspan = span(node.attrs?.rowspan)
       if (colspan || rowspan) result.attrs = { ...(colspan && { colspan }), ...(rowspan && { rowspan }) }
     }
+    if ((type === 'bulletList' || type === 'orderedList') && Number.isSafeInteger(node.attrs?.columns) && node.attrs.columns >= 2 && node.attrs.columns <= 4) {
+      result.attrs = { ...result.attrs, columns: node.attrs.columns }
+    }
     if (type === 'orderedList' && Number.isSafeInteger(node.attrs?.start) && node.attrs.start > 1 && node.attrs.start <= 10000) {
-      result.attrs = { start: node.attrs.start }
+      result.attrs = { ...result.attrs, start: node.attrs.start }
     }
     if (type === 'codeBlock' && /^[a-z0-9_+-]{1,30}$/i.test(node.attrs?.language ?? '')) {
       result.attrs = { language: node.attrs.language }

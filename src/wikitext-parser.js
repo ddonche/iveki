@@ -273,11 +273,18 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
       else if (imageOptions.test(option) || option === '') flags.push(option.toLowerCase())
       else caption = option
     }
-    const image = `<a class="image" href="${escapeAttribute(wikiHref('File:' + name))}"><img alt="${escapeAttribute(alt)}" src="${escapeAttribute(fileUrl(name))}"></a>`
+    // an image's link: `link=Page` goes to that page, `link=` to nowhere, otherwise the file's own page
+    const linkOption = options.find(option => /^link=/i.test(option))?.slice(5).trim()
+    const target = linkOption === undefined ? wikiHref('File:' + name) : /^(?:https?:)?\/\//i.test(linkOption) ? linkOption : linkOption ? wikiHref(normalizeTitle(linkOption)) : null
+    const picture = `<img alt="${escapeAttribute(alt)}" src="${escapeAttribute(fileUrl(name))}">`
+    const image = target ? `<a class="image" href="${escapeAttribute(target)}">${picture}</a>` : picture
     const framed = flags.some(flag => ['thumb', 'thumbnail', 'frame'].includes(flag))
-    const size = flags.find(flag => flag.startsWith('size='))?.slice(5) ?? (framed ? 'thumb' : '')
+    // a width in pixels picks the nearest of Iveki's image sizes
+    const width = flags.map(flag => /^(\d+)(?:x\d+)?px$/.exec(flag)?.[1] ?? /^x(\d+)px$/.exec(flag)?.[1]).find(Boolean)
+    const fromWidth = width ? (Number(width) <= 48 ? 'icon' : Number(width) <= 110 ? 'mini' : Number(width) <= 300 ? 'thumb' : Number(width) <= 520 ? 'half' : 'full') : ''
+    const size = flags.find(flag => flag.startsWith('size='))?.slice(5) ?? (fromWidth || (framed ? 'thumb' : ''))
     const side = flags.includes('right') ? ' tright' : flags.includes('left') ? ' tleft' : flags.includes('center') ? ' tcenter' : ''
-    if (framed || caption || (native && (size || side))) return hold(`<div class="thumb${side}"${native && size ? ` data-size="${size}"` : ''}><div class="thumbinner">${image}<div class="thumbcaption">${restoreInline(caption)}</div></div></div>`, true)
+    if (framed || caption || size || side) return hold(`<div class="thumb${side}"${size ? ` data-size="${size}"` : ''}><div class="thumbinner">${image}<div class="thumbcaption">${restoreInline(caption)}</div></div></div>`, true)
     return hold(image)
   }
 

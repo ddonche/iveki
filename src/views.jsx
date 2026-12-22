@@ -616,7 +616,7 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
   if (node.type === 'tableHeader' || node.type === 'tableCell') {
     return <Tag colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}>{children()}</Tag>
   }
-  return Tag ? <Tag id={headingId} start={node.type === 'orderedList' ? node.attrs?.start : undefined}>
+  return Tag ? <Tag id={headingId} start={node.type === 'orderedList' ? node.attrs?.start : undefined} data-columns={node.attrs?.columns}>
     {children()}
   </Tag> : null
 }

@@ -22,6 +22,21 @@ const elements = node => children(node).filter(child => child.tagName)
 const isSkipped = node => Boolean(node.tagName) && (['style', 'script', 'noscript', 'link', 'meta', 'template'].includes(node.tagName) ||
   skipClasses.test(classes(node)) || skipIds.has(attr(node, 'id')) || /display\s*:\s*none/i.test(attr(node, 'style')))
 
+// Anything the converter cannot place in an Iveki document is counted here and shown in the import report. Nothing is dropped without a line.
+const droppedStyles = new Set(['display', 'visibility', 'margin', 'margin-left', 'margin-right', 'margin-top', 'margin-bottom', 'padding', 'padding-left', 'padding-right', 'padding-top', 'padding-bottom', 'clear', 'vertical-align', 'line-height', 'overflow', 'box-sizing', 'white-space', 'word-break', 'border-spacing', 'border-collapse'])
+function notePresentation(node, ctx) {
+  const style = attr(node, 'style')
+  if (style) {
+    for (const part of style.split(';')) {
+      const property = part.split(':')[0]?.trim().toLowerCase().replace(/^-(?:webkit|moz|o|ms)-/, '')
+      if (property && !droppedStyles.has(property) && !/^(?:column-count|columns)$/.test(property)) ctx.drop?.(`style ${property}`)
+    }
+  }
+  for (const name of ['align', 'bgcolor', 'width', 'height', 'valign', 'color', 'face', 'size', 'border', 'cellpadding', 'cellspacing']) {
+    if (attr(node, name) && !(name === 'width' && node.tagName === 'img') && !(name === 'height' && node.tagName === 'img')) ctx.drop?.(`attribute ${name}`)
+  }
+}
+
 function textOf(node) {
   if (node.nodeName === '#text') return node.value
   if (!node.childNodes || isSkipped(node)) return ''
@@ -53,12 +68,21 @@ function internalTitle(node, origin) {
   return title && !/^(?:special|file|image|category|media|help|talk|user|mediawiki|template)\s*:/i.test(title) ? title : null
 }
 
+// Footnote text is plain text in an Iveki document, so a link keeps its address in brackets after its words.
+function noteText(node) {
+  if (node.nodeName === '#text') return node.value
+  if (!node.childNodes || isSkipped(node)) return ''
+  const text = children(node).map(noteText).join('')
+  const href = node.tagName === 'a' ? attr(node, 'href') : ''
+  return /^https?:\/\//i.test(href) && clean(text) && clean(text) !== href ? `${text} (${href})` : text
+}
+
 function footnotesIn(root) {
   const notes = new Map()
   for (const node of descendants(root)) {
     if (node.tagName === 'li' && /^cite_note/.test(attr(node, 'id'))) {
       const body = elements(node).find(child => /reference-text/.test(classes(child))) ?? node
-      notes.set(attr(node, 'id'), clean(textOf(body)).slice(0, footnoteTextLimit))
+      notes.set(attr(node, 'id'), clean(noteText(body)).slice(0, footnoteTextLimit))
     }
   }
   return notes
@@ -81,6 +105,8 @@ function inlineNodes(node, ctx, marks = []) {
     const text = ctx.notes.get(target)
     return text ? [{ type: 'footnote', attrs: { text } }] : []
   }
+  notePresentation(node, ctx)
+  if (['sup', 'sub', 's', 'strike', 'del', 'small', 'big', 'font', 'mark', 'q', 'abbr', 'var', 'ruby'].includes(tagName)) ctx.drop?.(`formatting <${tagName}>`)
   let next = marks
   const mark = markFor[tagName]
   if (mark && !marks.some(entry => entry.type === mark)) next = [...marks, { type: mark }]
@@ -89,6 +115,11 @@ function inlineNodes(node, ctx, marks = []) {
     const title = internalTitle(node, ctx.origin)
     const raw = attr(node, 'href')
     const href = title ? ctx.linkFor(title) : /^https?:\/\//i.test(raw) || (ctx.keepRelative && /^\/(?!\/)/.test(raw)) ? raw : null
+    if (!href && raw && !raw.startsWith('#') && !/(?:^|\s)image(?:\s|$)/.test(classes(node)) && clean(textOf(node))) {
+      const namespace = /\/(?:wiki\/|index\.php\?title=)(special|file|image|category|media|help|talk|user|mediawiki|template|project)(?::|%3A)/i.exec(raw)?.[1]
+      ctx.drop?.(namespace ? `link to a ${namespace.toLowerCase()} page` : `link ${/^([a-z][a-z0-9+.-]*):/i.exec(raw)?.[1] ?? 'address'}`)
+    }
+    if (title && /#./.test(raw) && !raw.startsWith('#')) ctx.drop?.('link to a section of a page')
     if (href) next = [...marks.filter(entry => entry.type !== 'link'), { type: 'link', attrs: { href } }]
   }
   return children(node).flatMap(child => inlineNodes(child, ctx, next))
@@ -126,9 +157,22 @@ function listItemBlocks(node, ctx) {
   return blocks.length ? blocks : [{ type: 'paragraph' }]
 }
 
+// A column count written as `column-count:3`, `columns:3`, a width (`column-width:15em`), a class, or data-columns.
+function columnCount(node) {
+  const explicit = Number.parseInt(attr(node, 'data-columns'), 10)
+  const style = attr(node, 'style')
+  const count = /(?:^|[;\s])(?:-(?:webkit|moz)-)?column-count\s*:\s*(\d+)/i.exec(style)?.[1] ?? /(?:^|[;\s])(?:-(?:webkit|moz)-)?columns\s*:\s*(\d+)(?![\d.]*(?:em|px|rem|ch))/i.exec(style)?.[1]
+    ?? /(?:^|\s)(?:columns?-|column-count-|cols?-)(\d)(?:\s|$)/i.exec(classes(node))?.[1]
+  const width = /(?:^|[;\s])(?:-(?:webkit|moz)-)?column-width\s*:\s*([\d.]+)\s*(em|rem|ch|px)/i.exec(style) ?? /(?:^|[;\s])columns\s*:\s*([\d.]+)\s*(em|rem|ch|px)/i.exec(style)
+  let value = explicit || Number(count) || 0
+  if (!value && width) { const em = Number(width[1]) / (width[2] === 'px' ? 16 : 1); value = em >= 28 ? 2 : em >= 18 ? 3 : 4 }
+  return value >= 2 ? Math.min(value, 4) : 0
+}
+
 function listNode(node, ctx) {
   const items = elements(node).filter(child => child.tagName === 'li').map(item => ({ type: 'listItem', content: listItemBlocks(item, ctx) }))
-  return items.length ? { type: node.tagName === 'ol' ? 'orderedList' : 'bulletList', content: items } : null
+  const columns = columnCount(node)
+  return items.length ? { type: node.tagName === 'ol' ? 'orderedList' : 'bulletList', ...(columns && { attrs: { columns } }), content: items } : null
 }
 
 // ---- tables ----
@@ -164,7 +208,7 @@ function valueOf(node, ctx) {
         return
       }
     }
-    if (current.tagName === 'img') { ctx.image(current); return }
+    if (current.tagName === 'img') { ctx.image(current); ctx.drop?.('image inside a box value'); return }
     for (const child of children(current)) walk(child)
   }
   walk(node)
@@ -251,6 +295,7 @@ const spanOf = (cell, name) => {
 
 function dataTable(table, ctx) {
   const nodes = []
+  notePresentation(table, ctx)
   const caption = elements(table).find(child => child.tagName === 'caption')
   const captionText = caption ? clean(textOf(caption)) : ''
   if (captionText) nodes.push({ type: 'paragraph', content: [{ type: 'text', text: captionText, marks: [{ type: 'bold' }] }] })
@@ -258,7 +303,8 @@ function dataTable(table, ctx) {
     type: 'tableRow',
     content: cellsOf(row).map(cell => {
       const content = tidy(children(cell).flatMap(child => child.tagName && blockTags.has(child.tagName) && child.tagName !== 'table'
-        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)).filter(node => node.type !== 'image'))
+        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)).filter(node => { if (node.type === 'image') ctx.drop?.('image inside a table cell'); return node.type !== 'image' }))
+      notePresentation(cell, ctx)
       const attrs = { ...(spanOf(cell, 'colspan') && { colspan: spanOf(cell, 'colspan') }), ...(spanOf(cell, 'rowspan') && { rowspan: spanOf(cell, 'rowspan') }) }
       return { type: cell.tagName === 'th' ? 'tableHeader' : 'tableCell', ...(Object.keys(attrs).length && { attrs }),
         content: [content.length ? { type: 'paragraph', content } : { type: 'paragraph' }] }
@@ -333,13 +379,18 @@ function blocksFrom(nodes, ctx) {
     if (isSkipped(node)) continue
     flush()
     const { tagName } = node
+    notePresentation(node, ctx)
     if (/^h[1-6]$/.test(tagName)) {
-      const content = tidy(inlineNodes(node, ctx)).filter(child => child.type === 'text').map(child => ({ type: 'text', text: child.text }))
+      const all = tidy(inlineNodes(node, ctx))
+      const content = all.filter(child => child.type === 'text').map(child => ({ type: 'text', text: child.text }))
+      if (/^h[4-6]$/.test(tagName)) ctx.drop?.(`heading level ${tagName.slice(1)} written as level 3`)
+      if (all.some(child => child.type === 'text' && (child.marks?.length))) ctx.drop?.('heading formatting (bold, italic, links)')
       if (content.length) out.push({ type: 'heading', attrs: { level: tagName === 'h1' || tagName === 'h2' ? 2 : 3 }, content })
     } else if (tagName === 'ul' || tagName === 'ol') {
       if (/(?:^|\s)references(?:\s|$)/.test(classes(node))) continue
       const list = listNode(node, ctx); if (list) out.push(list)
     } else if (tagName === 'dl') {
+      ctx.drop?.('definition list written as bold term and paragraph')
       for (const item of elements(node)) {
         out.push(...paragraphsOf(item.tagName === 'dt' ? inlineNodes(item, ctx, [{ type: 'bold' }]) : inlineNodes(item, ctx)))
       }
@@ -352,7 +403,14 @@ function blocksFrom(nodes, ctx) {
       if (text.trim()) out.push({ type: 'codeBlock', content: [{ type: 'text', text }] })
     } else if (tagName === 'hr') out.push({ type: 'horizontalRule' })
     else if (tagName === 'table') out.push(...tableBlocks(node, ctx))
-    else if (tagName === 'aside' && /(?:^|\s)portable-infobox(?:\s|$)/.test(classes(node))) {
+    else if (tagName !== 'ul' && tagName !== 'ol' && tagName !== 'table' && columnCount(node)) {
+      const columns = columnCount(node)
+      const inner = blocksFrom(children(node), ctx)
+      let placed = false
+      for (const block of inner) if (block.type === 'bulletList' || block.type === 'orderedList') { block.attrs = { ...block.attrs, columns: block.attrs?.columns ?? columns }; placed = true }
+      if (!placed) ctx.drop?.('columns around content that is not a list')
+      out.push(...inner)
+    } else if (tagName === 'aside' && /(?:^|\s)portable-infobox(?:\s|$)/.test(classes(node))) {
       const box = readPortableInfobox(node, ctx)
       if (box.facts.length) ctx.infoboxes.push(box)
     } else if (/(?:^|\s)(?:wds-tabs__wrapper|tabber)(?:\s|$)/.test(classes(node))) out.push(...tabBlocks(node, ctx))
@@ -380,7 +438,7 @@ export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor,
   const skipped = what => state.skippedCount.set(what, (state.skippedCount.get(what) ?? 0) + 1)
   const ctx = {
     linkFor, referenceFor: referenceFor ?? linkFor, origin, keepRelative, useImageAttributes, notes: footnotesIn(root),
-    infoboxes: state.infoboxes, navboxes: state.navboxes,
+    infoboxes: state.infoboxes, navboxes: state.navboxes, drop: skipped,
     image(node) {
       const name = decodeURIComponent((/\/([^/]+?)(?:\/\d+px-[^/]*)?$/.exec(attr(node, 'src').split('?')[0])?.[1] ?? '')).replace(/_/g, ' ')
       if (!name) return null
