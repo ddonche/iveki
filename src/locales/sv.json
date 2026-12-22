@@ -1854,11 +1854,5 @@
   "wiki.sourceHelp": "Artiklar skrivs i wikitext: == Rubrik ==, ''kursiv'', '''fet''', * punkter, # nummer, [[Artikeltitel|text]], [https://example.org text], {| tabeller |}, [[File:bild-id|thumb|right|Bildtext]], <ref>fotnot</ref>. Samma syntax används när importer från MediaWiki och Fandom läses in.",
   "wiki.sourcePatterns": "Infoboxmönster",
   "wiki.sourcePatternsHelp": "Visas som referens. Ändra infoboxens fält i redigeraren.",
-  "wiki.importLiveSlow": "Live: servern svarar inte, sidan laddas om",
-  "economy.retroHeading": "Betala för tidigare aktivitet",
-  "economy.retroIntro": "Portaler, blogginlägg och anteckningsboksposter som gav poäng innan Marks betalades ut för dem. Varje post betalas en gång, enligt nuvarande taxor.",
-  "economy.retroNothing": "Allt som gav poäng har betalats.",
-  "economy.retroSummary": "{portals} portaler, {posts} blogginlägg och {items} anteckningsboksposter från {people} medlemmar: {amount} totalt.",
-  "economy.retroTreasury": "Statskassa: {amount}",
-  "economy.retroPay": "Betala nu"
+  "wiki.importLiveSlow": "Live: servern svarar inte, sidan laddas om"
 }

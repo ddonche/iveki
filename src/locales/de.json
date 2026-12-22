@@ -1854,11 +1854,5 @@
   "wiki.sourceHelp": "Artikel werden in Wikitext geschrieben: == Überschrift ==, ''kursiv'', '''fett''', * Aufzählung, # Nummerierung, [[Artikeltitel|Text]], [https://example.org Text], {| Tabellen |}, [[File:Bild-ID|thumb|right|Bildunterschrift]], <ref>Fußnote</ref>. Importe aus MediaWiki und Fandom werden in derselben Syntax gelesen.",
   "wiki.sourcePatterns": "Infobox-Muster",
   "wiki.sourcePatternsHelp": "Nur zur Ansicht. Infobox-Felder werden im Editor geändert.",
-  "wiki.importLiveSlow": "Live: Der Server antwortet nicht, die Seite wird neu geladen",
-  "economy.retroHeading": "Frühere Aktivität vergüten",
-  "economy.retroIntro": "Portale, Blogbeiträge und Notizbucheinträge, die Punkte brachten, bevor dafür Marks gezahlt wurden. Jeder wird einmal zu den aktuellen Sätzen vergütet.",
-  "economy.retroNothing": "Alles, was Punkte brachte, wurde vergütet.",
-  "economy.retroSummary": "{portals} Portale, {posts} Blogbeiträge und {items} Notizbucheinträge von {people} Mitgliedern: insgesamt {amount}.",
-  "economy.retroTreasury": "Staatskasse: {amount}",
-  "economy.retroPay": "Jetzt zahlen"
+  "wiki.importLiveSlow": "Live: Der Server antwortet nicht, die Seite wird neu geladen"
 }

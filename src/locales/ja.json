@@ -1854,11 +1854,5 @@
   "wiki.sourceHelp": "記事はウィキテキストで書かれます: == 見出し ==、''斜体''、'''太字'''、* 箇条書き、# 番号、[[記事名|表示]]、[https://example.org 表示]、{| 表 |}、[[File:画像ID|thumb|right|キャプション]]、<ref>脚注</ref>。MediaWiki や Fandom からのインポートも同じ構文として読み込まれます。",
   "wiki.sourcePatterns": "インフォボックスのパターン",
   "wiki.sourcePatternsHelp": "参照用です。インフォボックスの項目はエディターで変更してください。",
-  "wiki.importLiveSlow": "ライブ：サーバーから応答がないため、ページを再読み込みします",
-  "economy.retroHeading": "過去の活動への支払い",
-  "economy.retroIntro": "Marksが支払われる前にポイントを獲得したポータル、ブログ記事、ノートブック項目です。それぞれ現在のレートで一度だけ支払われます。",
-  "economy.retroNothing": "ポイントを獲得したものはすべて支払い済みです。",
-  "economy.retroSummary": "{people}人のメンバーのポータル{portals}件、ブログ記事{posts}件、ノートブック項目{items}件：合計{amount}。",
-  "economy.retroTreasury": "国庫：{amount}",
-  "economy.retroPay": "今すぐ支払う"
+  "wiki.importLiveSlow": "ライブ：サーバーから応答がないため、ページを再読み込みします"
 }

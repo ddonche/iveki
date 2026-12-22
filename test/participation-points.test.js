@@ -91,7 +91,7 @@ test('Points: adding a section to a wiki article by editing, or by editing its s
   assert.equal(await points(), afterSource)
 })
 
-test('Paying for earlier activity: each portal, post and notebook item is paid once, and only what has no payment yet', async t => {
+test('Paying for earlier activity: each portal, post and notebook item is paid once, on deploy, and only what has no payment yet', async t => {
   const postgres = new PGlite()
   t.after(() => postgres.close())
   const db = {
@@ -99,7 +99,7 @@ test('Paying for earlier activity: each portal, post and notebook item is paid o
     async connect() { return { query: db.query, release() {} } },
   }
   await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
-  const { payRetroactive, previewRetroactivePay } = await import('../src/economy.js')
+  const { payRetroactive } = await import('../src/economy.js')
   const ann = { id: await register(db, { username: 'ann', displayName: 'Ann', password: 'local test passphrase' }) }
   const origin = 'http://127.0.0.1'
 
@@ -113,20 +113,13 @@ test('Paying for earlier activity: each portal, post and notebook item is paid o
     JOIN iveki.bank_accounts a ON a.id = e.bank_account_id WHERE a.owner_account_id = $1`, [ann.id])).rows[0].total)
   assert.equal(await marks(), 0)
 
-  const preview = await previewRetroactivePay(db)
-  assert.deepEqual(preview.counts, { portal_create: 1, blog_post: 1, notebook_item: 1 })
-  assert.equal(preview.people, 1)
-  assert.equal(preview.totalMilli, 120n)
-
-  await assert.rejects(payRetroactive(db, { id: ann.id, isSiteAdmin: false }), /Only site administrators/)
-  const result = await payRetroactive(db, { id: ann.id, isSiteAdmin: true })
+  const result = await payRetroactive(db)
   assert.equal(result.paid, 3)
   assert.equal(result.paidMilli, 120n)
   assert.equal(await marks(), 120)
 
   // Pressing it again pays nothing; the post is unchanged.
-  assert.equal((await payRetroactive(db, { id: ann.id, isSiteAdmin: true })).paid, 0)
+  assert.equal((await payRetroactive(db)).paid, 0)
   assert.equal(await marks(), 120)
-  assert.equal((await previewRetroactivePay(db)).people, 0)
   assert.ok(draft.id)
 })

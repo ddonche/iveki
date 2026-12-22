@@ -648,24 +648,7 @@ async function unpaidActivity(client, kind, onlyId = null) {
   return rows
 }
 
-export async function previewRetroactivePay(db) {
-  const { rows: rates } = await db.query("SELECT work_type, amount_milli, enabled FROM iveki.civic_work_rates WHERE work_type IN ('portal_create', 'blog_post', 'notebook_item')")
-  const rateOf = Object.fromEntries(rates.map(rate => [rate.work_type, rate.enabled ? toBigInt(rate.amount_milli) : 0n]))
-  const counts = {}
-  const accounts = new Set()
-  let totalMilli = 0n
-  for (const kind of retroactiveKinds) {
-    const rows = await unpaidActivity(db, kind)
-    counts[kind.mode] = rows.length
-    for (const row of rows) accounts.add(row.account_id)
-    totalMilli += BigInt(rows.length) * (rateOf[kind.mode] ?? 0n)
-  }
-  const treasury = await getSystemBankAccount(db, 'treasury')
-  return { counts, people: accounts.size, totalMilli, treasuryMilli: toBigInt(treasury.balance_milli) }
-}
-
-export async function payRetroactive(db, actor) {
-  if (!actor?.isSiteAdmin) throw fail(403, 'Only site administrators can pay for earlier activity.')
+export async function payRetroactive(db) {
   const result = { paid: 0, paidMilli: 0n, left: 0 }
   let stopped = false
   for (const kind of retroactiveKinds) {
