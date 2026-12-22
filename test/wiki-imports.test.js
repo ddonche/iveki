@@ -62,3 +62,25 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   await failing.work()
   assert.equal((await findImport(db, portal, failing.job.id)).status, 'failed')
 })
+
+test('Wiki imports: the log shows each request, its timing and its failure as it happens', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const down = async () => { throw new Error('The site did not answer in time.') }
+  const { job, work } = await startScan(db, owner, portal, 'https://wiki.example', { get: down, run: false })
+  await work()
+  const { lines } = await readImportLog(db, portal, job.id, 0, 100)
+  const text = lines.map(line => line.text)
+  assert.ok(text.some(line => /^Requesting wiki\.example/.test(line)))
+  assert.ok(text.filter(line => /^No usable answer after .*did not answer in time/.test(line)).length >= 2)
+  assert.match(text.at(-1), /Scan failed: Could not find a MediaWiki API/)
+})

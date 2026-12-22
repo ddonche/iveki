@@ -46,10 +46,10 @@ async function readAddress(value, { maxBytes = 16 * 1024 * 1024, timeout = 30000
   return { bytes: Buffer.concat(chunks), type: (headers['content-type'] ?? '').split(';')[0].trim().toLowerCase(), url }
 }
 
-const json = async (get, api, params) => {
+const json = async (get, api, params, options = {}) => {
   const url = new URL(api)
   for (const [key, value] of Object.entries({ format: 'json', formatversion: 2, ...params })) url.searchParams.set(key, value)
-  const { bytes } = await get(url.href, { maxBytes: 8 * 1024 * 1024 })
+  const { bytes } = await get(url.href, { maxBytes: 8 * 1024 * 1024, ...options })
   return JSON.parse(bytes.toString('utf8'))
 }
 
@@ -62,7 +62,7 @@ export async function discoverApi(address, { get = safeGet } = {}) {
   if (/api\.php$/i.test(base.pathname)) candidates.push(base.href)
   else {
     try {
-      const page = await get(base.href, { maxBytes: 1024 * 1024 })
+      const page = await get(base.href, { maxBytes: 1024 * 1024, timeout: 15000 })
       const rsd = /<link[^>]+rel="EditURI"[^>]+href="([^"]+)"/i.exec(page.bytes.toString('utf8'))?.[1]
       if (rsd) candidates.push(new URL(rsd.replace(/&amp;/g, '&'), base).href.replace(/\?.*$/, ''))
     } catch (error) { reasons.push(`home page: ${error.message}`) }
@@ -70,7 +70,7 @@ export async function discoverApi(address, { get = safeGet } = {}) {
   }
   for (const api of [...new Set(candidates)]) {
     try {
-      const info = await json(get, api, { action: 'query', meta: 'siteinfo', siprop: 'general|statistics' })
+      const info = await json(get, api, { action: 'query', meta: 'siteinfo', siprop: 'general|statistics' }, { timeout: 15000 })
       if (info.query?.general) {
         return { api, name: info.query.general.sitename ?? base.hostname, generator: info.query.general.generator ?? '',
           statistics: info.query.statistics ?? {}, base: info.query.general.base ?? base.href }

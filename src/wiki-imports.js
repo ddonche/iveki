@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
-import { discoverApi, listTitles, readPages, readRendered } from './mediawiki-source.js'
+import { discoverApi, listTitles, readPages, readRendered, safeGet } from './mediawiki-source.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { previewImport, runImport } from './mediawiki-import.js'
 import { uuidPattern } from './links.js'
@@ -10,6 +10,34 @@ import { uuidPattern } from './links.js'
 
 const staleAfterMs = 10 * 60 * 1000
 const namespaces = [0, 10, 14]
+
+// Wraps the request function so the log shows every request as it happens: what is asked, how long the site takes
+// (a line every few seconds while waiting), and how it ended. Rendering one article at a time is logged per batch instead.
+function traced(get = safeGet, log, { every = 8000 } = {}) {
+  const describe = href => {
+    const url = new URL(href)
+    const params = url.searchParams
+    const titles = params.get('titles')
+    const what = params.get('list') ?? params.get('meta') ?? (titles ? `${titles.split('|').length} pages (export)` : params.get('action'))
+    const detail = params.get('apnamespace') ? ` namespace ${params.get('apnamespace')}` : ''
+    return `${url.host}${url.pathname === '/' && !what ? '' : url.pathname} ${what && !/ pages /.test(String(what)) ? `— ${what}${detail}` : `— ${what ?? 'home page'}`}`.trim()
+  }
+  return async (href, options) => {
+    const quiet = new URL(href).searchParams.get('action') === 'parse'
+    const label = describe(href)
+    const started = Date.now()
+    if (!quiet) await log(`Requesting ${label}`)
+    const timer = quiet ? null : setInterval(() => { log(`Still waiting for ${label} (${Math.round((Date.now() - started) / 1000)}s)`).catch(() => {}) }, every)
+    try {
+      const result = await get(href, options)
+      if (!quiet) await log(`Answered in ${((Date.now() - started) / 1000).toFixed(1)}s, ${(result.bytes.length / 1024).toFixed(0)} KB`)
+      return result
+    } catch (error) {
+      if (!quiet) await log(`No usable answer after ${((Date.now() - started) / 1000).toFixed(1)}s: ${error.message}`)
+      throw error
+    } finally { if (timer) clearInterval(timer) }
+  }
+}
 
 async function authorize(db, actor, portal) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
@@ -125,13 +153,14 @@ export async function startScan(db, actor, portal, address, { get, run = true } 
   const work = async () => {
     try {
       const log = text => logLine(db, job.id, text)
+      const request = traced(get, log)
       await touch(db, job.id, { step: 'Finding the wiki API' })
       await log(`Looking for the wiki API at ${source}`)
-      const site = await discoverApi(source, { get })
+      const site = await discoverApi(source, { get: request })
       await touch(db, job.id, { site_name: String(site.name).slice(0, 120), api: site.api, total: Number(site.statistics.pages) || 0 })
       await log(`Found "${site.name}" (${site.generator || 'MediaWiki'}), ${Number(site.statistics.pages || 0).toLocaleString('en')} pages — API at ${site.api}`)
       const current = { ...job, api: site.api }
-      const pages = await loadPages(current, { get, onLog: log, onStep: step => touch(db, job.id, { step }),
+      const pages = await loadPages(current, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }),
         onBatch: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}),
         onRender: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
       await log('Saving what was read so importing does not need to read the wiki again')
@@ -159,9 +188,10 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, run 
     try {
       const log = text => logLine(db, job.id, text)
       await log('Import started')
+      const request = traced(get, log)
       let pages = await savedPages(db, job.id)
       if (pages.length) await log(`Using the ${pages.length.toLocaleString('en')} pages saved by the scan`)
-      else pages = await loadPages(job, { get, onLog: log, onStep: step => touch(db, job.id, { step }) })
+      else pages = await loadPages(job, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }) })
       await touch(db, job.id, { step: 'Importing articles' })
       const articles = pages.filter(page => page.namespace === 0 && !page.redirect).length
       await touch(db, job.id, { total: articles })
