@@ -135,3 +135,29 @@ test('Wiki imports: the log shows each request, its timing and its failure as it
   assert.ok(text.filter(line => /^No usable answer after .*did not answer in time/.test(line)).length >= 2)
   assert.match(text.at(-1), /Scan failed: Could not find a MediaWiki API/)
 })
+
+test('Import jobs: one whose server stopped goes back to ready with its pages, and a scan that stopped fails', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  const portal = await findPortal(db, slug)
+  const job = async (status, withPages) => {
+    const { rows: [row] } = await db.query("INSERT INTO iveki.wiki_imports (portal_id, started_by, source, status, updated_at) VALUES ($1, $2, 'https://w.example', $3, now() - interval '20 minutes') RETURNING id", [portal.id, owner.id, status])
+    if (withPages) await db.query("INSERT INTO iveki.wiki_import_pages (import_id, title, page) VALUES ($1, 'Ann', '{\"title\":\"Ann\"}')", [row.id])
+    return row.id
+  }
+  const importing = await job('importing', true)
+  const resumed = await findImport(db, portal, importing)
+  assert.equal(resumed.status, 'ready')
+  assert.ok((await readImportLog(db, portal, importing, 0)).lines.some(line => /Press Import to carry on/.test(line.text)))
+  const scanning = await job('scanning', false)
+  assert.equal((await findImport(db, portal, scanning)).status, 'failed')
+  const lost = await job('importing', false)
+  assert.equal((await findImport(db, portal, lost)).status, 'failed')
+})

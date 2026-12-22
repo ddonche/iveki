@@ -5,6 +5,7 @@ import { maxImage, saveForumImage } from './media.js'
 import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { previewImport, referencedImages, runImport } from './mediawiki-import.js'
+import { findPortalArticleByTitle } from './wiki.js'
 import { uuidPattern } from './links.js'
 import { transaction } from './db.js'
 import { discardImage } from './media.js'
@@ -12,7 +13,7 @@ import { discardImage } from './media.js'
 // Import jobs: scan a wiki's public API, show a report, then import after the portal owner confirms.
 // Jobs run in this process. A job that stops updating (a restart) is reported as failed and can be started again.
 
-const staleAfterMs = 10 * 60 * 1000
+const staleAfterMs = 3 * 60 * 1000
 const namespaces = [0, 10, 14]
 
 // Wraps the request function so the log shows every request as it happens: what is asked, how long the site takes
@@ -53,6 +54,14 @@ export async function findImport(db, portal, id) {
   if (!uuidPattern.test(String(id))) return null
   const { rows: [job] } = await db.query('SELECT * FROM iveki.wiki_imports WHERE id = $1 AND portal_id = $2', [id, portal.id])
   if (job && ['scanning', 'importing'].includes(job.status) && Date.now() - new Date(job.updated_at).getTime() > staleAfterMs) {
+    // The process running it went away (a restart or deploy). An import whose pages are saved goes back to ready, so pressing Import
+    // carries on: articles that are already in the wiki are skipped.
+    const { rows: [{ saved }] } = await db.query('SELECT count(*)::int AS saved FROM iveki.wiki_import_pages WHERE import_id = $1', [id])
+    if (job.status === 'importing' && saved > 0) {
+      await db.query("UPDATE iveki.wiki_imports SET status = 'ready', step = '', error = '', updated_at = now() WHERE id = $1 AND status = 'importing'", [id])
+      await logLine(db, id, 'The import stopped before it finished (the server restarted). Press Import to carry on; articles already imported are skipped.')
+      return { ...job, status: 'ready', step: '', error: '' }
+    }
     await db.query("UPDATE iveki.wiki_imports SET status = 'failed', error = 'The import stopped before it finished. Scan again to retry.', updated_at = now() WHERE id = $1", [id])
     return { ...job, status: 'failed', error: 'The import stopped before it finished. Scan again to retry.' }
   }
@@ -64,8 +73,10 @@ export async function latestImport(db, portal) {
   return job ?? null
 }
 
+// Every line also shows the job is alive, so a busy import is never taken for a stopped one.
 export const logLine = (db, id, text) =>
-  db.query('INSERT INTO iveki.wiki_import_log (import_id, text) VALUES ($1, $2)', [id, String(text).slice(0, 500)]).catch(() => {})
+  db.query(`WITH line AS (INSERT INTO iveki.wiki_import_log (import_id, text) VALUES ($1, $2))
+    UPDATE iveki.wiki_imports SET updated_at = now() WHERE id = $1`, [id, String(text).slice(0, 500)]).catch(() => {})
 
 export async function readImportLog(db, portal, id, after = 0, limit = 400) {
   const job = await findImport(db, portal, id)
@@ -280,13 +291,20 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, stor
       let pages = await savedPages(db, job.id)
       if (pages.length) await log(`Using the ${pages.length.toLocaleString('en')} pages saved by the scan`)
       else pages = await loadPages(job, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }) })
-      const articlePages = pages.filter(page => page.namespace === 0 && !page.redirect)
+      const allArticlePages = pages.filter(page => page.namespace === 0 && !page.redirect)
+      // Articles already in this wiki (an earlier run that stopped) are left alone, so their images and history are not fetched again.
+      const articlePages = []
+      for (const page of allArticlePages) if (!await findPortalArticleByTitle(db, portal, page.title)) articlePages.push(page)
+      if (articlePages.length < allArticlePages.length) {
+        await log(`${(allArticlePages.length - articlePages.length).toLocaleString('en')} of ${allArticlePages.length.toLocaleString('en')} articles are already in this wiki and are left as they are; importing the other ${articlePages.length.toLocaleString('en')}`)
+      }
+      const fresh = new Set(articlePages.map(page => page.title))
       const apiOrigin = new URL(job.api).origin
       let images = null
       if (store) {
         await touch(db, job.id, { step: 'Importing images', progress: 0 })
         try {
-          const wanted = referencedImages(pages, { portalSlug: portal.slug, site: { name: job.site_name }, origin: apiOrigin })
+          const wanted = referencedImages(pages, { portalSlug: portal.slug, site: { name: job.site_name }, origin: apiOrigin, only: fresh })
           images = await importImages(db, store, actor, job.api, wanted, { get: request, onLog: log, onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
         } catch (error) { await log(`Images could not be imported (${error.message}); articles will be imported without them`) }
       }
@@ -315,7 +333,7 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, stor
         onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
       })
       await db.query('DELETE FROM iveki.wiki_import_revisions WHERE import_id = $1', [job.id])
-      await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.failed.length.toLocaleString('en')} failed`)
+      await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.skipped.toLocaleString('en')} already there and left as they were, ${result.failed.length.toLocaleString('en')} failed`)
       await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
       await touch(db, job.id, { status: 'done', result: JSON.stringify({ ...result, failed: result.failed.slice(0, 100), failedCount: result.failed.length }) })
     } catch (error) {

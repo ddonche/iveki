@@ -1,7 +1,7 @@
 import { fail } from './accounts.js'
 import { can } from './policy.js'
 import { savePattern } from './wiki-patterns.js'
-import { importWikiArticle } from './wiki.js'
+import { findPortalArticleByTitle, importWikiArticle } from './wiki.js'
 import { findWikiTag, saveWikiTag } from './wiki-tags.js'
 import { normalizeTitle, wikiLinkFor } from './mediawiki-convert.js'
 import { convertHtml } from './mediawiki-html.js'
@@ -138,9 +138,12 @@ async function createPattern(db, actor, portal, name, fields, orientation, hasIm
 }
 
 // Image file names the articles use, so they can be fetched before the import.
-export function referencedImages(pages, { portalSlug, site, origin } = {}) {
+export function referencedImages(pages, { portalSlug, site, origin, only = null } = {}) {
   const names = new Set()
-  for (const { result } of prepare(pages, portalSlug, site, origin).converted) for (const name of result.images) names.add(normalizeTitle(name))
+  for (const { page, result } of prepare(pages, portalSlug, site, origin).converted) {
+    if (only && !only.has(page.title)) continue
+    for (const name of result.images) names.add(normalizeTitle(name))
+  }
   return [...names]
 }
 
@@ -159,7 +162,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
-  const log = { droppedImages: 0, revisions: 0, created: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
+  const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
   // Patterns
   // A pattern's fields are every label its boxes use, in the order they first appear.
@@ -212,6 +215,12 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     done += 1
     onProgress?.(done, converted.length)
     try {
+      // Already in this wiki (an earlier run, or a page someone wrote): left exactly as it is.
+      if (await findPortalArticleByTitle(db, portal, page.title)) {
+        log.skipped += 1
+        if (log.skipped <= 20 || log.skipped % 50 === 0) onLog?.(`Already here, left as it is (${log.skipped.toLocaleString('en')} so far): ${page.title}`)
+        continue
+      }
       const input = { title: page.title }
       const capState = { count: 0, dropped: 0 }
       const trimmed = capImages(result.document, capState)

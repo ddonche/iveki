@@ -494,8 +494,22 @@ async function saveArticleOrigin(client, id, origin, revision = 1) {
 
 // Writes an article that already exists elsewhere (an import). It earns no reputation or rewards and needs no category.
 // The caller authorizes the import as a whole; every article still goes through the normal document, pattern and link checks.
+// The article in this portal's wiki that already has this title, if any. An earlier import's copy counts, as does a member's own page.
+// The address is the title's slug, or the slug with a copy number, which is how an earlier run named a duplicate.
+export async function findPortalArticleByTitle(db, portal, title) {
+  const slug = wikiTitleSlug(inputText(title)) || 'article'
+  const { rows: [found] } = await db.query(`SELECT a.content_id AS id, a.slug FROM iveki.wiki_articles a
+    JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    WHERE a.address_scope = $1 AND (a.slug = $2 OR a.slug ~ ('^' || $2 || '-[0-9]+$')) AND lower(r.title) = lower($3)
+    ORDER BY a.slug LIMIT 1`, [portal.slug, slug, inputText(title)])
+  return found ?? null
+}
+
 export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [], origin = null, history = [] } = {}) {
   return transaction(db, async client => {
+    // Importing again never makes a second copy and never overwrites: an article with this title is left as it is.
+    const existing = await findPortalArticleByTitle(client, portal, input.title)
+    if (existing) return { id: existing.id, slug: existing.slug, address_scope: portal.slug, skipped: true }
     const writing = await articleDraft(client, portal.id, input)
     // Earlier revisions from the source wiki, oldest first. One that does not pass the normal checks is left out.
     const earlier = []

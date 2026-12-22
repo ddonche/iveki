@@ -69,3 +69,39 @@ test('MediaWiki import: previews, then creates patterns, tags with parents, arti
   const { rows: tagged } = await db.query('SELECT count(*)::int AS n FROM iveki.wiki_article_tags at JOIN iveki.wiki_tags t ON t.id = at.tag_id WHERE t.portal_id = $1', [portal.id])
   assert.equal(tagged[0].n, 3)
 })
+
+test('MediaWiki import: running it again skips what is already there, never copies and never overwrites', async t => {
+  const db = await setup(t)
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const options = { siteOrigin: 'http://127.0.0.1', site: { name: 'Everwind Wiki' } }
+  const first = await runImport(db, owner, portal, pages, options)
+  assert.equal(first.created, 2)
+  const count = async () => (await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n
+  assert.equal(await count(), 2)
+
+  // Someone edits an imported article. A second run (a restart, or pressing Import again) must leave it exactly as it is.
+  const { editArticle, findArticle } = await import('../src/wiki.js')
+  const { rows: [{ id: categoryId }] } = await db.query("INSERT INTO iveki.wiki_categories (slug, name) VALUES ('people', 'People') RETURNING id")
+  const article = await findArticle(db, { scope: slug, slug: 'bo-ray' })
+  const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Bo was rewritten by a member after the import.' }] }] }
+  await editArticle(db, owner, article, { title: 'Bo Ray', categoryId, revision: String(article.current_revision), richBody: JSON.stringify(doc) }, 'http://127.0.0.1', portal)
+
+  const second = await runImport(db, owner, portal, pages, options)
+  assert.equal(second.created, 0)
+  assert.equal(second.skipped, 2)
+  assert.equal(second.failed.length, 0)
+  assert.equal(await count(), 2, 'no -2 copies')
+  const after = await findArticle(db, { scope: slug, slug: 'bo-ray' })
+  assert.match(JSON.stringify(after.rich_body), /rewritten by a member/)
+  assert.ok(!await findArticle(db, { scope: slug, slug: 'bo-ray-2' }))
+
+  // A page a member wrote by hand with the same title is not replaced either, and a new page next to them is still imported.
+  const added = [...pages, page('Cy Dun', 'Cy is new.')]
+  const third = await runImport(db, owner, portal, added, options)
+  assert.equal(third.created, 1)
+  assert.equal(third.skipped, 2)
+  assert.equal(await count(), 3)
+})
