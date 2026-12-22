@@ -7,7 +7,8 @@ import { normalizeTitle } from './mediawiki-convert.js'
 
 const maxDepth = 40
 const maxOutput = 2_000_000
-const maxCalls = 20_000
+const maxCalls = 600_000
+const maxMilliseconds = 8000
 
 const stripComments = text => text.replace(/<!--[\s\S]*?-->/g, '')
 
@@ -212,6 +213,8 @@ export function templateLibrary(pages) {
 export function expandTemplates(text, { title, library, siteName = '' }) {
   const unresolved = new Map()
   let calls = 0
+  const deadline = Date.now() + maxMilliseconds
+  let stopped = false
   const ctx = { title, siteName, exists: library.exists }
   const cache = new Map()
   const source = name => {
@@ -235,7 +238,7 @@ export function expandTemplates(text, { title, library, siteName = '' }) {
       const end = groupEnd(input, brace)
       if (end < 0) { out += input.slice(brace); break }
       const inner = input.slice(brace + (triple ? 3 : 2), end - (triple ? 3 : 2))
-      if (++calls > maxCalls || out.length > maxOutput) { out += input.slice(brace); break }
+      if (++calls > maxCalls || out.length > maxOutput || (calls % 500 === 0 && Date.now() > deadline)) { stopped = true; out += input.slice(brace); break }
       out += triple ? parameter(inner, frame, depth) : call(inner, input.slice(brace, end), frame, depth)
       i = end
     }
@@ -280,5 +283,6 @@ export function expandTemplates(text, { title, library, siteName = '' }) {
   }
 
   const text2 = expand(stripComments(text), null, 0)
+  if (stopped) unresolved.set('(expansion limit reached)', 1)
   return { text: text2, unresolved: [...unresolved].map(([name, count]) => ({ name, count })) }
 }

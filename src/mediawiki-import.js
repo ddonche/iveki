@@ -155,7 +155,7 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, historyUrl, onProgress, onLog, origin, images, revisionsFor } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
@@ -217,12 +217,6 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       const trimmed = capImages(result.document, capState)
       log.droppedImages += capState.dropped
       const content = [...trimmed.content]
-      if (historyUrl) {
-        content.push({ type: 'paragraph', content: [
-          { type: 'text', text: `Imported from ${site.name ?? 'the original wiki'}. ` },
-          { type: 'text', text: 'Original page history', marks: [{ type: 'link', attrs: { href: historyUrl(page.title) } }] },
-        ] })
-      }
       input.richBody = JSON.stringify({ type: 'doc', content })
       const history = []
       for (const old of (await revisionsFor?.(page.title)) ?? []) {

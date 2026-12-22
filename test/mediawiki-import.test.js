@@ -47,7 +47,7 @@ test('MediaWiki import: previews, then creates patterns, tags with parents, arti
   const stranger = { id: await register(db, { username: 'stranger', displayName: 'S', password: 'local test passphrase' }) }
   await assert.rejects(runImport(db, stranger, portal, pages, { siteOrigin: 'http://127.0.0.1' }), { status: 403 })
 
-  const result = await runImport(db, owner, portal, pages, { siteOrigin: 'http://127.0.0.1', site: { name: 'Everwind Wiki' }, historyUrl: title => `https://wiki.example/index.php?title=${encodeURIComponent(title)}&action=history` })
+  const result = await runImport(db, owner, portal, pages, { siteOrigin: 'http://127.0.0.1', site: { name: 'Everwind Wiki' } })
   assert.deepEqual(result.failed, [])
   assert.equal(result.created, 2)
   assert.equal(result.aliases, 1)

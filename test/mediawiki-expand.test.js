@@ -82,3 +82,11 @@ test('Images in expanded wikitext become image blocks when the file was imported
   assert.deepEqual(images[0].attrs, { src: '/forum-images/11111111-1111-4111-8111-111111111111', alt: 'Pic one', caption: 'A caption', size: 'thumb', align: 'right' })
   assert.deepEqual(result.skipped, { 'image Gone.png not available': 1 })
 })
+
+test('A page with very many template calls expands completely', () => {
+  const big = template('Big', '<includeonly>' + '{{#if:{{{1|}}}|x|y}}'.repeat(30000) + '</includeonly>')
+  const result = run('{{Big|a}}', [big])
+  assert.ok(!result.text.includes('{{'))
+  assert.equal(result.unresolved.length, 0)
+  assert.equal(result.text.length, 30000)
+})

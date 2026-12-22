@@ -309,10 +309,8 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, stor
       await touch(db, job.id, { step: 'Importing articles' })
       const articles = articlePages.length
       await touch(db, job.id, { total: articles })
-      const origin = job.api.replace(/api\.php.*$/, '')
       const result = await runImport(db, actor, portal, pages, {
         siteOrigin, site: { name: job.site_name }, origin: new URL(job.api).origin,
-        historyUrl: title => `${origin}index.php?title=${encodeURIComponent(title.replace(/ /g, '_'))}&action=history`,
         onLog: log, images, revisionsFor,
         onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
       })
