@@ -28,7 +28,7 @@ MediaWiki reads a page in layers. Iveki follows the same order, because the resu
 | 3. Inlines | Bold and italic quotes, internal links, external links and bare URLs, categories, files and images with their options, HTML character references, allowed inline HTML tags, `<ref>` and `<references>` | Content. |
 | 4. Extension tags | `<ref>`, `<references>`, `<nowiki>`, `<pre>`, `<gallery>`, `<poem>`, `<syntaxhighlight>`, `<code>` | `ref`, `references`, `nowiki`, `pre`, `code`, `gallery` (an image per item) and `poem` are read. `syntaxhighlight` becomes a code block. |
 | 5. Page controls | `__TOC__`, `__NOTOC__`, `#REDIRECT`, `{{DEFAULTSORT}}`, `{{DISPLAYTITLE}}` | `#REDIRECT` becomes an alias. Categories become tags. The rest is ignored; Iveki builds its own contents list. |
-| 6. Fandom | `<infobox>` (portable infobox), tabs, galleries, `{{#invoke}}` modules | Portable infoboxes become patterns. Tabs become sections. Modules are group 3. |
+| 6. Fandom | `<infobox>` (portable infobox), tabs, galleries, `{{#invoke}}` modules | **Built.** A template written as `<infobox>` XML is turned into Fandom's own HTML with the call's parameters (`portableInfobox` in `mediawiki-expand.js`) and converts to a pattern named after the template; server-rendered `aside.portable-infobox` converts the same way. Tab views (`wds-tabs`, Tabber) become one section per tab. `<gallery>` becomes one image per line. Modules (`#invoke`) are group 3. Tests: `test/fandom.test.js`. |
 
 ## What each construct becomes
 
@@ -89,9 +89,26 @@ Same corpus, same scope file, 308 in-scope cases: the old regular-expression rea
 error messages for loops and missing templates), plus a handful of exact-markup cases such as mismatched bold/italic across links. Those are
 tracked in the runner's output (`--show N`) and the baseline in `test/wikitext-baseline.json` only goes up.
 
+## Iveki's own source language
+
+Iveki articles are written in the same wikitext (`src/wiki-source.js`). Every article has **View source** (`/wiki/<article>/source`) and members who can edit it have
+**Edit source** (`/source/edit`). The writer turns the stored document into wikitext and the reader turns it back; `test/wiki-source.test.js` checks that a document
+survives the trip unchanged. Where Iveki needs more than MediaWiki has, it adds to the syntax:
+
+| Document | Source |
+| --- | --- |
+| image (id, alt, size, side, caption) | `[[File:<image id>\|thumb\|right\|alt=Alt\|Caption]]`, `size=full\|half\|thumb\|mini\|icon`, `left\|center\|right` |
+| citation (source id, locator) | `<ref cite="<source id>">locator</ref>` |
+| footnote | `<ref>text</ref>` |
+| link to a page of this portal's wiki | `[[Title\|label]]`; any other site address `[/p/portal/forum label]` |
+| infobox pattern | `{{Pattern name \| Label = value}}`, shown read-only in the source view; its fields are edited with the infobox form |
+
+Text that would read as markup is written with character references (`&#91;` for `[`), so what you see in the source reads back as the same text.
+Saving source keeps the article's title, infobox, categories and citations library, and refuses a form opened on an older revision.
+
 ## The reader
 
-The rewrite replaces the regular-expression renderer with a parser that follows MediaWiki's order of work and produces an Iveki document
+The reader replaced the regular-expression renderer with a parser that follows MediaWiki's order of work and produces an Iveki document
 directly, without going through HTML. The same parser reads the source view and, later, source editing.
 
 1. **Follow MediaWiki's passes** instead of independent regular expressions: protect literal text, clean HTML tags against an allow-list,

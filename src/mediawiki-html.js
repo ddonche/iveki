@@ -232,7 +232,7 @@ function readInfobox(table, ctx) {
 // A pattern needs a name. The template that produced an infobox is the call in the page's own wikitext whose
 // parameter names match the box's labels best; failing that, every such box shares one pattern, whose fields are all the labels those boxes use.
 function nameInfobox(facts, calls) {
-  const labels = new Set(facts.map(fact => fact.label.toLowerCase().replace(/[_\s]+/g, ' ')))
+  const labels = new Set(facts.flatMap(fact => [fact.label, fact.source].filter(Boolean).map(name => name.toLowerCase().replace(/[_\s]+/g, ' '))))
   let best = null
   let bestScore = 0
   for (const call of calls) {
@@ -280,6 +280,47 @@ function tableBlocks(table, ctx) {
   return dataTable(table, ctx)
 }
 
+// Fandom's portable infobox: a title, an image, and label/value rows (`pi-data`), each carrying the template parameter it came from.
+function readPortableInfobox(node, ctx) {
+  const facts = []
+  let image = ''
+  let title = ''
+  const has = (element, name) => new RegExp(`(?:^|\\s)${name}(?:\\s|$)`).test(classes(element))
+  for (const element of descendants(node)) {
+    if (!element.tagName) continue
+    if (has(element, 'pi-title') && !title) title = clean(textOf(element))
+    else if (element.tagName === 'figure' && has(element, 'pi-image')) {
+      const picture = [...descendants(element)].find(child => child.tagName === 'img')
+      if (picture && !image) { image = 'yes'; ctx.image(picture) }
+    } else if (has(element, 'pi-data')) {
+      const label = elements(element).find(child => has(child, 'pi-data-label'))
+      const value = elements(element).find(child => has(child, 'pi-data-value'))
+      const text = label ? clean(textOf(label)) : ''
+      if (text && value) facts.push({ label: text, value: valueOf(value, ctx), source: attr(element, 'data-source') })
+    }
+  }
+  return { facts, image, title }
+}
+
+// Tabs (Fandom's tab view, the Tabber extension) become one section per tab, in order.
+function tabBlocks(node, ctx) {
+  const labels = []
+  const panels = []
+  for (const element of descendants(node)) {
+    if (!element.tagName) continue
+    const cls = classes(element)
+    if (/(?:^|\s)wds-tabs__tab-label(?:\s|$)/.test(cls)) labels.push(clean(textOf(element)))
+    else if (/(?:^|\s)wds-tab__content(?:\s|$)/.test(cls)) panels.push(element)
+    else if (/(?:^|\s)tabbertab(?:\s|$)/.test(cls)) { labels.push(attr(element, 'title')); panels.push(element) }
+  }
+  const out = []
+  panels.forEach((panel, index) => {
+    if (labels[index]) out.push({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: labels[index].slice(0, 150) }] })
+    out.push(...blocksFrom(children(panel), ctx))
+  })
+  return out
+}
+
 // ---- blocks ----
 
 function blocksFrom(nodes, ctx) {
@@ -311,6 +352,10 @@ function blocksFrom(nodes, ctx) {
       if (text.trim()) out.push({ type: 'codeBlock', content: [{ type: 'text', text }] })
     } else if (tagName === 'hr') out.push({ type: 'horizontalRule' })
     else if (tagName === 'table') out.push(...tableBlocks(node, ctx))
+    else if (tagName === 'aside' && /(?:^|\s)portable-infobox(?:\s|$)/.test(classes(node))) {
+      const box = readPortableInfobox(node, ctx)
+      if (box.facts.length) ctx.infoboxes.push(box)
+    } else if (/(?:^|\s)(?:wds-tabs__wrapper|tabber)(?:\s|$)/.test(classes(node))) out.push(...tabBlocks(node, ctx))
     else if (tagName === 'li' || tagName === 'dd' || tagName === 'dt') out.push(...blocksFrom(children(node), ctx))
     else if (tagName === 'figure' || /(?:^|\s)thumb(?:\s|$)/.test(classes(node))) {
       const caption = [...descendants(node)].find(child => /thumbcaption/.test(classes(child)) || child.tagName === 'figcaption')

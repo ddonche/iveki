@@ -19,7 +19,7 @@ const tagAttributes = {
   td: ['colspan', 'rowspan', 'nowrap', 'width', 'height', 'bgcolor', 'align', 'valign', 'scope', 'abbr', 'axis', 'headers'],
   th: ['colspan', 'rowspan', 'nowrap', 'width', 'height', 'bgcolor', 'align', 'valign', 'scope', 'abbr', 'axis', 'headers'],
   tr: ['bgcolor', 'align', 'valign'], caption: ['align'], font: ['size', 'color', 'face'], ol: ['type', 'start', 'reversed'], li: ['type', 'value'],
-  ul: ['type'], hr: ['width'], p: ['align'], div: ['align'], center: [], h1: ['align'], h2: ['align'], h3: ['align'], h4: ['align'], h5: ['align'], h6: ['align'],
+  ul: ['type'], aside: [], figure: [], hr: ['width'], p: ['align'], div: ['align'], center: [], h1: ['align'], h2: ['align'], h3: ['align'], h4: ['align'], h5: ['align'], h6: ['align'],
   blockquote: ['cite'], q: ['cite'], del: ['cite', 'datetime'], ins: ['cite', 'datetime'], time: ['datetime'], data: ['value'], br: ['clear'],
 }
 const imageOptions = /^(?:thumb|thumbnail|frame|frameless|border|right|left|center|none|baseline|sub|super|top|text-top|middle|bottom|text-bottom|upright.*|\d*x?\d+px|link=.*|alt=.*|page=.*|class=.*|lang=.*|manualthumb=.*|size=(?:full|half|thumb|mini|icon))$/i
@@ -158,6 +158,11 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
   text = text.replace(/(\n[ \t]*)?<!--[\s\S]*?(?:-->|$)([ \t]*(?=\n))?/g, (all, before, after) => (before !== undefined && after !== undefined ? '' : before ?? ''))
   // read directly (not transcluded): noinclude and onlyinclude show their content, includeonly does not
   text = text.replace(/<includeonly\s*>[\s\S]*?(?:<\/includeonly\s*>|$)/gi, '').replace(/<\/?(?:noinclude|onlyinclude)\s*\/?>/gi, '')
+  // <gallery>: one image per line, `File:Name.png|caption`
+  text = text.replace(/<gallery\b[^>]*>([\s\S]*?)<\/gallery\s*>/gi, (_all, inner) => inner.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    const [file, ...caption] = line.split('|')
+    return renderFile(`File:${file.replace(/^(?:file|image):/i, '')}|thumb|${caption.join('|')}`)
+  }).join('\n'))
   text = text.replace(/<nowiki\s*\/>/gi, '')
   text = text.replace(/<nowiki(?:\s[^>]*)?>([\s\S]*?)<\/nowiki\s*>/gi, (_all, inner) => hold(escapeText(inner)))
   text = text.replace(/<pre(\s[^>]*)?>([\s\S]*?)<\/pre\s*>/gi, (_all, attributes = '', inner) => {
@@ -195,11 +200,18 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
   text = text.replace(/<references\b[^>]*\/?>(?:\s*<\/references\s*>)?/gi, '')
 
   // ---- 2. HTML tags: keep the allowed ones, escape the rest ----
+  const portableOpen = {}
   text = text.replace(/<(\/?)([a-z][a-z0-9]*)\b([^<>]*?)(\/?)>|[<>]/gi, (all, close, name, attributes, selfClose) => {
     if (all === '<') return '&lt;'
     if (all === '>') return '&gt;'
     const tag = name.toLowerCase()
-    if (tag === 'pre' || !inlineAndBlockTags.has(tag)) return all.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    // aside and figure are not wikitext; only the portable infobox the template expander writes uses them
+    let portable = false
+    if (tag === 'aside' || tag === 'figure') {
+      if (!close && /\bclass\s*=\s*"(?:portable-infobox|pi-image)"/.test(attributes)) { portableOpen[tag] = (portableOpen[tag] ?? 0) + 1; portable = true }
+      else if (close && portableOpen[tag] > 0) { portableOpen[tag] -= 1; portable = true }
+    }
+    if (tag === 'pre' || (!inlineAndBlockTags.has(tag) && !portable)) return all.replace(/</g, '&lt;').replace(/>/g, '&gt;')
     if (close) return voidTags.has(tag) ? (tag === 'br' ? '<br>' : '') : `</${tag}>`
     if (voidTags.has(tag)) return `<${tag}${cleanAttributes(tag, attributes)}>`
     return selfClose ? `<${tag}${cleanAttributes(tag, attributes)}></${tag}>` : `<${tag}${cleanAttributes(tag, attributes)}>`

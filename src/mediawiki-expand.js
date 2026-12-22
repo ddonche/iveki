@@ -12,12 +12,38 @@ const maxMilliseconds = 8000
 
 const stripComments = text => text.replace(/<!--[\s\S]*?-->/g, '')
 
+// Fandom's portable infoboxes are XML inside a template (<infobox><data source="race"><label>Race</label></data></infobox>).
+// Each element becomes the HTML Fandom itself produces, with the call's parameter in place of `source`, so a page that uses one
+// converts like any other infobox. A data row whose parameter is empty is left out, as on Fandom.
+export function portableInfobox(text) {
+  const attribute = (raw, name) => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(raw)?.[1]?.trim() ?? ''
+  const inner = (body, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i').exec(body ?? '')?.[1]?.trim() ?? ''
+  const element = /<title\b([^>]*?)(?:\/>|>([\s\S]*?)<\/title>)|<image\b([^>]*?)(?:\/>|>([\s\S]*?)<\/image>)|<data\b([^>]*?)(?:\/>|>([\s\S]*?)<\/data>)|<header\b[^>]*>([\s\S]*?)<\/header>/gi
+  return text.replace(/<infobox\b[^>]*>([\s\S]*?)<\/infobox\s*>/gi, (_all, body) => {
+    const parts = []
+    for (const match of body.matchAll(element)) {
+      if (match[0].startsWith('<title')) {
+        const source = attribute(match[1], 'source')
+        parts.push(`<h2 class="pi-title" data-source="${source}">{{{${source}|${inner(match[2], 'default') || '{{PAGENAME}}'}}}}</h2>`)
+      } else if (match[0].startsWith('<image')) {
+        const source = attribute(match[3], 'source')
+        parts.push(`{{#if:{{{${source}|}}}|<figure class="pi-image" data-source="${source}">[[File:{{#replace:{{{${source}}}}|File:|}}]]</figure>|}}`)
+      } else if (match[0].startsWith('<data')) {
+        const source = attribute(match[5], 'source')
+        const label = inner(match[6], 'label') || source
+        parts.push(`{{#if:{{{${source}|}}}|<div class="pi-data" data-source="${source}"><h3 class="pi-data-label">${label}</h3><div class="pi-data-value">{{{${source}}}}</div></div>|}}`)
+      } else parts.push(`<h2 class="pi-header">${match[7].trim()}</h2>`)
+    }
+    return `<aside class="portable-infobox">${parts.join('')}</aside>`
+  })
+}
+
 // The text of a template page as it is transcluded: onlyinclude wins, noinclude is dropped, includeonly is kept.
 export function transcludedText(text) {
   const clean = stripComments(text)
   const only = [...clean.matchAll(/<onlyinclude>([\s\S]*?)<\/onlyinclude>/gi)]
-  if (only.length) return only.map(match => match[1]).join('').replace(/<\/?includeonly>/gi, '')
-  return clean.replace(/<noinclude>[\s\S]*?<\/noinclude>/gi, '').replace(/<\/?includeonly>/gi, '')
+  if (only.length) return portableInfobox(only.map(match => match[1]).join('').replace(/<\/?includeonly>/gi, ''))
+  return portableInfobox(clean.replace(/<noinclude>[\s\S]*?<\/noinclude>/gi, '').replace(/<\/?includeonly>/gi, ''))
 }
 
 // Index of the end of the brace group that starts at `start` (a run of `{{` or `{{{`), or -1.

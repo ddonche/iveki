@@ -112,3 +112,76 @@ test('Source pages: anyone can view an article\'s source; only an editor can cha
 })
 
 function documentFor(text) { return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } }
+
+// Imported articles take part in embedding, forking and source editing like any other article.
+test('Imported articles: embed into another portal, fork, and edit source there keep authorship, history and links intact', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url))
+  const directory = await mkdtemp(join(tmpdir(), 'iveki-audit-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const origin = new URL('http://127.0.0.1')
+  const server = createApp({ db, store: mediaStore({ MEDIA_DIRECTORY: directory }), env: {}, origin }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  origin.port = String(server.address().port)
+  t.after(() => new Promise(resolve => server.close(resolve)))
+
+  const a = await register(db, { username: 'alpha', displayName: 'Alpha', password: 'Strong test password 123' })
+  const b = await register(db, { username: 'bravo', displayName: 'Bravo', password: 'Strong test password 123' })
+  await transaction(db, async client => {
+    for (const id of [a, b]) for (const action of ['article.create', 'article.edit']) await recordPrivilege(client, { accountId: id, action, decision: 'grant', reason: 'test' })
+  })
+  const first = await createPortal(db, { id: a }, { name: 'Alpha Wiki', slug: 'alpha-wiki' })
+  const second = await createPortal(db, { id: b }, { name: 'Bravo Wiki', slug: 'bravo-wiki' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = ANY($1)', [[first, second]])
+  const portalA = await findPortal(db, first)
+  const portalB = await findPortal(db, second)
+  const saved = await importWikiArticle(db, { id: a }, portalA, { title: 'Ann Lee', richBody: JSON.stringify(documentFor('Ann is from Kerith.')) }, origin.origin, {
+    origin: { site: 'Old Wiki', createdAt: '2010-03-04T05:06:07Z', createdBy: 'Maren', editedAt: '2013-05-06T07:08:09Z', editedBy: 'Tobin', editCount: 3, editorCount: 2, editors: ['Maren', 'Tobin'] },
+    history: [{ richBody: JSON.stringify(documentFor('First draft.')), timestamp: '2010-03-04T05:06:07Z', editor: 'Maren', summary: 'Start' }],
+  })
+  const bravo = `iveki_session=${await openSession(db, b, 'hb')}`
+  const get = (path, cookie) => fetch(new URL(path, origin), { headers: cookie ? { cookie } : {}, redirect: 'manual' })
+
+  // Embedding: Bravo's portal lists it, it keeps Alpha's address, authorship and history.
+  const { shareArticleToPortal, listArticleShares } = await import('../src/wiki-network.js')
+  await shareArticleToPortal(db, { id: b }, saved.id, { portalId: portalB.id, shareMode: 'latest' })
+  assert.deepEqual((await listArticleShares(db, saved.id)).map(share => share.portal_slug), ['bravo-wiki'])
+  const embedded = await get('/p/alpha-wiki/wiki/ann-lee?sharedBy=bravo-wiki', bravo)
+  assert.equal(embedded.status, 200)
+  assert.match(await embedded.text(), /Ann is from Kerith/)
+  const history = await get('/p/alpha-wiki/wiki/ann-lee/history')
+  assert.equal(history.status, 200)
+  assert.match(await history.text(), /Maren/)
+  assert.equal((await get('/p/bravo-wiki/wiki')).status, 200)
+
+  // Source of the embedded article opens from Bravo's side, and Bravo (not its owner) cannot change it.
+  assert.equal((await get('/p/alpha-wiki/wiki/ann-lee/source', bravo)).status, 200)
+  assert.equal((await get('/p/alpha-wiki/wiki/ann-lee/source/edit', bravo)).status, 403)
+
+  // Forking: the fork page offers the imported article's text and the destination portals.
+  const fork = await get(`/wiki/${saved.id}/fork`, bravo)
+  assert.equal(fork.status, 200)
+  assert.match(await fork.text(), /Bravo Wiki/)
+  const forkEditor = await get(`/p/bravo-wiki/wiki/new?fork=${saved.id}&rev=2`, bravo)
+  assert.equal(forkEditor.status, 200)
+  assert.match(await forkEditor.text(), /Ann is from Kerith/)
+
+  // A fork is a new article in Bravo's wiki that points back at the imported revision it started from.
+  const { rows: [{ id: categoryId }] } = await db.query("INSERT INTO iveki.wiki_categories (slug, name) VALUES ('people', 'People') RETURNING id")
+  const { publishArticle } = await import('../src/wiki.js')
+  const forked = await publishArticle(db, { id: b }, portalB, {
+    title: 'Ann Lee', richBody: JSON.stringify(documentFor('Ann is from Kerith, and Bravo added this.')), categoryId, forkSourceId: saved.id, forkSourceRevision: '2',
+  }, origin.origin)
+  const copy = await findArticle(db, { slug: 'ann-lee', scope: 'bravo-wiki' })
+  assert.equal(copy.forked_from_article_id, saved.id)
+  assert.equal(copy.forked_from_revision, 2)
+  assert.equal(copy.owner_id, b)
+  assert.ok(forked.id)
+  const { listArticleForks } = await import('../src/wiki-network.js')
+  assert.equal((await listArticleForks(db, saved.id)).total, 1)
+})
