@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "Remove imported articles",
   "wiki.importRemoveHelp": "Deletes the {count} articles an import created in this portal, with their history, aliases and images, so you can import again. Tags and patterns are kept.",
   "wiki.importRemoveConfirm": "I understand this deletes those articles",
-  "wiki.importRemoved": "Removed {count} imported articles."
+  "wiki.importRemoved": "Removed {count} imported articles.",
+  "wiki.source": "Source",
+  "wiki.viewSource": "View source",
+  "wiki.editSource": "Edit source",
+  "wiki.saveSource": "Save source",
+  "wiki.editWithEditor": "Edit in the editor",
+  "wiki.sourceHelp": "Articles are written in wikitext: == Heading ==, ''italic'', '''bold''', * bullets, # numbers, [[Article title|label]], [https://example.org label], {| tables |}, [[File:image-id|thumb|right|Caption]], <ref>footnote</ref>. The same syntax is what imports from MediaWiki and Fandom are read as.",
+  "wiki.sourcePatterns": "Infobox patterns",
+  "wiki.sourcePatternsHelp": "Shown for reference. Change infobox fields in the editor."
 }

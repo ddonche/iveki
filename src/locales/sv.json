@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "Ta bort importerade artiklar",
   "wiki.importRemoveHelp": "Tar bort de {count} artiklar som en import skapade i den här portalen, med historik, alias och bilder, så att du kan importera igen. Taggar och mönster behålls.",
   "wiki.importRemoveConfirm": "Jag förstår att detta tar bort artiklarna",
-  "wiki.importRemoved": "Tog bort {count} importerade artiklar."
+  "wiki.importRemoved": "Tog bort {count} importerade artiklar.",
+  "wiki.source": "Källa",
+  "wiki.viewSource": "Visa källa",
+  "wiki.editSource": "Redigera källa",
+  "wiki.saveSource": "Spara källa",
+  "wiki.editWithEditor": "Redigera i redigeraren",
+  "wiki.sourceHelp": "Artiklar skrivs i wikitext: == Rubrik ==, ''kursiv'', '''fet''', * punkter, # nummer, [[Artikeltitel|text]], [https://example.org text], {| tabeller |}, [[File:bild-id|thumb|right|Bildtext]], <ref>fotnot</ref>. Samma syntax används när importer från MediaWiki och Fandom läses in.",
+  "wiki.sourcePatterns": "Infoboxmönster",
+  "wiki.sourcePatternsHelp": "Visas som referens. Ändra infoboxens fält i redigeraren."
 }

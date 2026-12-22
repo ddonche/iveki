@@ -22,7 +22,7 @@ const tagAttributes = {
   ul: ['type'], hr: ['width'], p: ['align'], div: ['align'], center: [], h1: ['align'], h2: ['align'], h3: ['align'], h4: ['align'], h5: ['align'], h6: ['align'],
   blockquote: ['cite'], q: ['cite'], del: ['cite', 'datetime'], ins: ['cite', 'datetime'], time: ['datetime'], data: ['value'], br: ['clear'],
 }
-const imageOptions = /^(?:thumb|thumbnail|frame|frameless|border|right|left|center|none|baseline|sub|super|top|text-top|middle|bottom|text-bottom|upright.*|\d*x?\d+px|link=.*|alt=.*|page=.*|class=.*|lang=.*|manualthumb=.*)$/i
+const imageOptions = /^(?:thumb|thumbnail|frame|frameless|border|right|left|center|none|baseline|sub|super|top|text-top|middle|bottom|text-bottom|upright.*|\d*x?\d+px|link=.*|alt=.*|page=.*|class=.*|lang=.*|manualthumb=.*|size=(?:full|half|thumb|mini|icon))$/i
 
 const escapeText = value => value.replace(/&(?!#?[a-z0-9]+;)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escapeAttribute = value => value.replace(/&(?!#?[a-z0-9]+;)/gi, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -143,7 +143,7 @@ function doQuotes(line) {
 const blockMark = '\u0005'
 const markerPattern = /\u0002(\d+)\u0002/g
 
-export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIComponent(name.replace(/ /g, '_'))}` } = {}) {
+export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIComponent(name.replace(/ /g, '_'))}`, native = false } = {}) {
   const categories = new Set()
   const leftovers = []
   const references = []
@@ -181,6 +181,8 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
 
   // references become numbered markers; their text is read later
   text = text.replace(/<ref\b([^>]*?)(?:\/>|>([\s\S]*?)<\/ref\s*>)/gi, (_all, attributes, body) => {
+    const cite = native ? /\bcite\s*=\s*"([0-9a-f-]{36})"/i.exec(attributes)?.[1] : null
+    if (cite) return hold(`<sup class="reference" data-cite="${cite.toLowerCase()}" data-locator="${escapeAttribute((body ?? '').trim())}"></sup>`)
     const name = /name\s*=\s*"?([^"\s/>]+)"?/i.exec(attributes)?.[1]
     let number = name ? referenceNames.get(name) : undefined
     if (!number) {
@@ -252,15 +254,18 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
     const name = normalizeTitle(parts[0].replace(/^[^:]*:/, '').trim())
     const options = parts.slice(1).map(part => part.trim())
     let caption = ''
+    let alt = name
     const flags = []
     for (const option of options) {
-      if (imageOptions.test(option) || option === '') flags.push(option.toLowerCase())
+      if (/^alt=/i.test(option)) alt = option.slice(4)
+      else if (imageOptions.test(option) || option === '') flags.push(option.toLowerCase())
       else caption = option
     }
-    const image = `<a class="image" href="${escapeAttribute(wikiHref('File:' + name))}"><img alt="${escapeAttribute(name)}" src="${escapeAttribute(fileUrl(name))}"></a>`
+    const image = `<a class="image" href="${escapeAttribute(wikiHref('File:' + name))}"><img alt="${escapeAttribute(alt)}" src="${escapeAttribute(fileUrl(name))}"></a>`
     const framed = flags.some(flag => ['thumb', 'thumbnail', 'frame'].includes(flag))
-    const side = flags.includes('right') ? ' tright' : flags.includes('left') ? ' tleft' : ''
-    if (framed || caption) return hold(`<div class="thumb${side}"><div class="thumbinner">${image}<div class="thumbcaption">${restoreInline(caption)}</div></div></div>`, true)
+    const size = flags.find(flag => flag.startsWith('size='))?.slice(5) ?? (framed ? 'thumb' : '')
+    const side = flags.includes('right') ? ' tright' : flags.includes('left') ? ' tleft' : flags.includes('center') ? ' tcenter' : ''
+    if (framed || caption || (native && (size || side))) return hold(`<div class="thumb${side}"${native && size ? ` data-size="${size}"` : ''}><div class="thumbinner">${image}<div class="thumbcaption">${restoreInline(caption)}</div></div></div>`, true)
     return hold(image)
   }
 
@@ -284,7 +289,7 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
           if (rendered !== null) { out += rendered; i = end + (rendered.includes('class="image"') || rendered === '' ? 0 : trail.length); continue }
         }
       } else {
-        const external = /^\[((?:https?:|ftps?:|irc:|ircs:|mailto:|news:|gopher:|\/\/)[^\s\]<>"]+)(?:[ \t]+([^\]\n]*))?\]/i.exec(value.slice(open))
+        const external = (native ? /^\[((?:https?:|ftps?:|irc:|ircs:|mailto:|news:|gopher:|\/(?!\/))[^\s\]<>"]+)(?:[ \t]+([^\]\n]*))?\]/i : /^\[((?:https?:|ftps?:|irc:|ircs:|mailto:|news:|gopher:|\/\/)[^\s\]<>"]+)(?:[ \t]+([^\]\n]*))?\]/i).exec(value.slice(open))
         if (external) {
           const label = external[2] ? restoreInline(external[2]) : null
           out += hold(`<a class="external text" href="${escapeAttribute(external[1])}">${label ?? hold(`[${externalNumber()}]`)}</a>`)

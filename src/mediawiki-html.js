@@ -73,6 +73,9 @@ function inlineNodes(node, ctx, marks = []) {
   const { tagName } = node
   if (tagName === 'br') return [{ type: 'hardBreak' }]
   if (tagName === 'img') { const image = ctx.image(node); return image ? [image] : [] }
+  if (tagName === 'sup' && attr(node, 'data-cite')) {
+    return [{ type: 'citation', attrs: { sourceId: attr(node, 'data-cite'), locator: attr(node, 'data-locator').slice(0, 120) } }]
+  }
   if (tagName === 'sup' && /(?:^|\s)reference(?:\s|$)/.test(classes(node))) {
     const target = attr(elements(node).find(child => child.tagName === 'a') ?? node, 'href').replace(/^#/, '')
     const text = ctx.notes.get(target)
@@ -84,7 +87,8 @@ function inlineNodes(node, ctx, marks = []) {
   if (tagName === 'a') {
     if (children(node).some(child => child.tagName === 'img') && /(?:^|\s)image(?:\s|$)/.test(classes(node))) { const image = ctx.image(children(node).find(child => child.tagName === 'img')); return image ? [image] : [] }
     const title = internalTitle(node, ctx.origin)
-    const href = title ? ctx.linkFor(title) : /^https?:\/\//i.test(attr(node, 'href')) ? attr(node, 'href') : null
+    const raw = attr(node, 'href')
+    const href = title ? ctx.linkFor(title) : /^https?:\/\//i.test(raw) || (ctx.keepRelative && /^\/(?!\/)/.test(raw)) ? raw : null
     if (href) next = [...marks.filter(entry => entry.type !== 'link'), { type: 'link', attrs: { href } }]
   }
   return children(node).flatMap(child => inlineNodes(child, ctx, next))
@@ -311,11 +315,12 @@ function blocksFrom(nodes, ctx) {
     else if (tagName === 'figure' || /(?:^|\s)thumb(?:\s|$)/.test(classes(node))) {
       const caption = [...descendants(node)].find(child => /thumbcaption/.test(classes(child)) || child.tagName === 'figcaption')
       const captionText = caption ? clean(textOf(caption)).slice(0, 500) : ''
-      const floated = /(?:^|\s)tright(?:\s|$)/.test(classes(node)) ? 'right' : /(?:^|\s)tleft(?:\s|$)/.test(classes(node)) ? 'left' : null
+      const floated = /(?:^|\s)tright(?:\s|$)/.test(classes(node)) ? 'right' : /(?:^|\s)tleft(?:\s|$)/.test(classes(node)) ? 'left' : /(?:^|\s)tcenter(?:\s|$)/.test(classes(node)) ? 'center' : null
+      const sized = attr(node, 'data-size')
       for (const image of descendants(node)) {
         if (image.tagName !== 'img') continue
         const block = ctx.image(image)
-        if (block) out.push({ ...block, attrs: { ...block.attrs, ...(captionText && { caption: captionText }), size: 'thumb', ...(floated && { align: floated }) } })
+        if (block) out.push({ ...block, attrs: { ...block.attrs, ...(captionText && { caption: captionText }), size: ['full', 'half', 'thumb', 'mini', 'icon'].includes(sized) ? sized : 'thumb', ...(floated && { align: floated }) } })
       }
     } else out.push(...blocksFrom(children(node), ctx))
   }
@@ -324,12 +329,12 @@ function blocksFrom(nodes, ctx) {
 }
 
 // html: the rendered body. wikitext: the page's source, used only to name infoboxes. categories: names from the API.
-export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor, imageFor, origin = 'https://wiki.invalid' }) {
+export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor, imageFor, origin = 'https://wiki.invalid', keepRelative = false, useImageAttributes = false }) {
   const root = parseFragment(html)
   const state = { infoboxes: [], navboxes: [], images: new Set(), skippedCount: new Map() }
   const skipped = what => state.skippedCount.set(what, (state.skippedCount.get(what) ?? 0) + 1)
   const ctx = {
-    linkFor, referenceFor: referenceFor ?? linkFor, origin, notes: footnotesIn(root),
+    linkFor, referenceFor: referenceFor ?? linkFor, origin, keepRelative, useImageAttributes, notes: footnotesIn(root),
     infoboxes: state.infoboxes, navboxes: state.navboxes,
     image(node) {
       const name = decodeURIComponent((/\/([^/]+?)(?:\/\d+px-[^/]*)?$/.exec(attr(node, 'src').split('?')[0])?.[1] ?? '')).replace(/_/g, ' ')
@@ -337,7 +342,7 @@ export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor,
       state.images.add(name)
       const image = imageFor?.(name)
       if (!image) { skipped(`image ${name} not available`); return null }
-      return { type: 'image', attrs: { src: `/forum-images/${image.id}`, alt: (image.alt ?? name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 160) } }
+      return { type: 'image', attrs: { src: `/forum-images/${image.id}`, alt: ((ctx.useImageAttributes ? attr(node, 'alt') : image.alt) ?? name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 160) } }
     },
   }
   const content = blocksFrom(children(root), ctx)

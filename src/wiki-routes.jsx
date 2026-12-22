@@ -1,7 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiSourcePath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumTag } from './forum-document.js'
 import { can } from './policy.js'
 import { findPortal, savePortalWikiGuidelines } from './portals.js'
@@ -11,7 +11,7 @@ import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social
 import { ForumTopicForm, page, PortalForum } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
-import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, WikiImportPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
+import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, ArticleSourcePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, WikiImportPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
 import { deletePortalSidebarMenu, findPortalSidebarMenu, formatSidebarMenuChoice, listPortalSidebarMenus, resolveMenuForPortalContext, savePortalSidebarMenu } from './wiki-menus.js'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
@@ -21,12 +21,13 @@ import { communityProgress, contributeCategoryOptions, contributorStats, listEmp
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
 import { wikiStats } from './wiki-stats.js'
+import { articleSource, wikitextToDocument } from './wiki-source.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startScan } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
+import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, editArticleSource, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
 
 const earnedFlashCookie = 'iveki_wiki_earned'
 
@@ -1009,6 +1010,38 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     }
   }
 
+  // View source (anyone who can read the article) and Edit source (anyone who can edit it).
+  function articleSourcePage(editing) {
+    return async (req, res) => {
+      const address = { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }
+      const item = await findArticle(db, address)
+      if (!item) throw fail(404, 'That article is unavailable.')
+      const canonical = wikiSourcePath(item, editing)
+      if (req.path !== canonical) return res.redirect(308, canonical)
+      useWikiOrigin(res, item)
+      const actor = res.locals.actor
+      const canEdit = Boolean(actor && item.article_status !== 'wanted' && await can(db, actor, 'article.edit', { accountId: item.owner_id }))
+      if (editing && !canEdit) throw fail(403, 'You do not have permission to edit this article.')
+      const portalSlug = item.address_scope || null
+      let error
+      let value
+      if (editing && req.method === 'POST') {
+        value = typeof req.body?.source === 'string' ? req.body.source : ''
+        try {
+          const { document } = wikitextToDocument(value, { portalSlug })
+          await editArticleSource(db, actor, item, { document, revision: req.body.revision }, origin.origin)
+          return res.redirect(303, wikiArticlePath(item))
+        } catch (failure) {
+          if (!failure.field) throw failure
+          error = failure
+        }
+      }
+      res.locals.canonicalUrl = new URL(wikiSourcePath(item), origin).href
+      return wikiPage(res, `${editing ? 'Edit source' : 'Source'} · ${item.title}`,
+        <ArticleSourcePage {...{ item, source: articleSource(item, { portalSlug }), editing, canEdit, error, value }} />, error ? 400 : 200)
+    }
+  }
+
   function maintenanceList(status) {
     const pageSize = 2000
     return async (req, res) => {
@@ -1251,6 +1284,9 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
   app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)
   const articleReads = [`${siteWiki}/:articleSlug`, '/p/:slug/wiki/:articleSlug']
+  app.get(articleReads.map(path => `${path}/source`), articleSourcePage(false))
+  app.get(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
+  app.post(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
   app.get(articleReads.map(path => `${path}/shares`), articleNetwork('shares'))
   app.get(articleReads.map(path => `${path}/forks`), articleNetwork('forks'))
   const discussions = articleReads.map(path => `${path}/discussion`)

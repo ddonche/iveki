@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "インポートした記事を削除",
   "wiki.importRemoveHelp": "このポータルでインポートによって作成された{count}件の記事を、履歴・別名・画像とともに削除し、再インポートできるようにします。タグとパターンは残ります。",
   "wiki.importRemoveConfirm": "これらの記事が削除されることを理解しました",
-  "wiki.importRemoved": "インポートした記事を{count}件削除しました。"
+  "wiki.importRemoved": "インポートした記事を{count}件削除しました。",
+  "wiki.source": "ソース",
+  "wiki.viewSource": "ソースを表示",
+  "wiki.editSource": "ソースを編集",
+  "wiki.saveSource": "ソースを保存",
+  "wiki.editWithEditor": "エディターで編集",
+  "wiki.sourceHelp": "記事はウィキテキストで書かれます: == 見出し ==、''斜体''、'''太字'''、* 箇条書き、# 番号、[[記事名|表示]]、[https://example.org 表示]、{| 表 |}、[[File:画像ID|thumb|right|キャプション]]、<ref>脚注</ref>。MediaWiki や Fandom からのインポートも同じ構文として読み込まれます。",
+  "wiki.sourcePatterns": "インフォボックスのパターン",
+  "wiki.sourcePatternsHelp": "参照用です。インフォボックスの項目はエディターで変更してください。"
 }

@@ -50,6 +50,7 @@ export const wikiSubjectPath = slug => '/wiki/subject/' + slug
 export const wikiArticlePath = ({ address_scope, slug }) => `${wikiPath(address_scope)}/${slug}`
 export const wikiDiscussionPath = article => `${wikiArticlePath(article)}/discussion`
 export const wikiSharesPath = article => `${wikiArticlePath(article)}/shares`
+export const wikiSourcePath = (article, edit = false) => `${wikiArticlePath(article)}/source${edit ? '/edit' : ''}`
 export const wikiForksPath = article => `${wikiArticlePath(article)}/forks`
 export const wikiPatternsPath = portal => `${wikiPath(portal)}/patterns`
 export const wikiPatternPath = (pattern, revision) =>

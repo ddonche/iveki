@@ -628,6 +628,36 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
   })
 }
 
+// Saves an article body written as source (wikitext). The title, infobox patterns, categories and everything else stay as they were.
+export function editArticleSource(db, actor, item, { document, revision, summary = '' }, siteOrigin) {
+  return transaction(db, async client => {
+    await authorizeWrite(client, actor, 'article.edit', { accountId: item.owner_id })
+    const article = await lockWikiArticle(client, item.id, {})
+    if (article.article_status === 'wanted') throw fail(409, 'Write this article in the editor first.')
+    if (!hasOwnershipAccess(actor, article.owner_id)) throw fail(403, 'You do not have permission to edit this article.')
+    if (inputText(revision) !== String(article.current_revision)) {
+      throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
+    }
+    const { rows: [previous] } = await client.query(
+      'SELECT title, rich_body, infobox, citations FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
+      [item.id, article.current_revision])
+    const writing = forumWriting({ richBody: JSON.stringify(document) }, 'article')
+    let citations
+    try {
+      citations = readArticleCitations(writing.document, undefined, previous.citations ?? emptyCitations, previous.rich_body, previous.infobox)
+    } catch (error) {
+      throw fail(400, error.message, 'source')
+    }
+    const next = article.current_revision + 1
+    await saveRevision(client, actor, item, next, {
+      title: previous.title, ...writing, citations, infobox: previous.infobox,
+      preview: { set: false, document: null },
+    }, siteOrigin, { articleStatus: article.article_status })
+    await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, next])
+    return next
+  })
+}
+
 export function classifyArticle(db, actor, id, input) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'wiki.category.edit')

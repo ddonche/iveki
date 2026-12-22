@@ -1,11 +1,11 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiSourcePath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField } from './ui.jsx'
 import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
@@ -2734,6 +2734,38 @@ function ForkTree({ nodes }) {
   </ul>
 }
 
+export function ArticleSourcePage({ item, source, editing, canEdit, error, value }) {
+  const { t } = useI18n()
+  const path = pathFor(item)
+  const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
+  const form = editing ? { method: 'post', action: wikiSourcePath(item, true) } : {}
+  const Wrapper = editing ? 'form' : 'div'
+  return <div className="container narrow wiki-layout wiki-network-page">
+    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: t('wiki.source') }]} />
+    <PageHeading title={item.title} description={editing ? t('wiki.editSource') : t('wiki.viewSource')}
+      actions={<div className="wiki-actions">
+        <Action href={path}>{t('wiki.backToArticle')}</Action>
+        {canEdit && !editing && <Action href={wikiSourcePath(item, true)} icon="codeBlock">{t('wiki.editSource')}</Action>}
+        {canEdit && <Action href={articleActionPath(item, 'edit')} icon="edit">{t('wiki.editWithEditor')}</Action>}
+      </div>} />
+    <Panel className="wiki-network-note"><p>{t('wiki.sourceHelp')}</p></Panel>
+    {error && <p className="form-error" role="alert">{error.message}</p>}
+    <Wrapper {...form}>
+      {source.patterns && <TextAreaField label={t('wiki.sourcePatterns')} help={t('wiki.sourcePatternsHelp')}
+        rows={Math.min(14, source.patterns.split('\n').length + 1)} readOnly spellCheck={false} defaultValue={source.patterns} />}
+      <TextAreaField label={t('wiki.source')} name={editing ? 'source' : undefined} rows={28} readOnly={!editing} spellCheck={false}
+        maxLength={editing ? 200000 : undefined} defaultValue={value ?? source.body} />
+      {editing && <>
+        <input type="hidden" name="revision" value={item.current_revision} />
+        <EditorActions>
+          <Action href={wikiSourcePath(item)}>{t('common.cancel')}</Action>
+          <Action type="submit" tone="primary">{t('wiki.saveSource')}</Action>
+        </EditorActions>
+      </>}
+    </Wrapper>
+  </div>
+}
+
 export function ArticleNetworkPage({ item, tab, shares, forks, actor, canCreate }) {
   const { t } = useI18n()
   const path = pathFor(item)
@@ -3120,6 +3152,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
             {!archived && !revisionView && !canEdit && canClassify && (
               <Action href={articleActionPath(item, 'category')} size="small" icon="edit">{t('wiki.category')}</Action>
             )}
+            <Action href={wikiSourcePath(item)} size="small" icon="codeBlock">{t('wiki.viewSource')}</Action>
             {revisionView ? (
               <Action href={path} size="small" icon="arrowLeft">{t('wiki.currentArticle')}</Action>
             ) : (

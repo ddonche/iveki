@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "Quitar los artículos importados",
   "wiki.importRemoveHelp": "Elimina los {count} artículos que creó una importación en este portal, con su historial, alias e imágenes, para poder importar de nuevo. Se conservan las etiquetas y los patrones.",
   "wiki.importRemoveConfirm": "Entiendo que esto elimina esos artículos",
-  "wiki.importRemoved": "Se quitaron {count} artículos importados."
+  "wiki.importRemoved": "Se quitaron {count} artículos importados.",
+  "wiki.source": "Código fuente",
+  "wiki.viewSource": "Ver código fuente",
+  "wiki.editSource": "Editar código fuente",
+  "wiki.saveSource": "Guardar código fuente",
+  "wiki.editWithEditor": "Editar en el editor",
+  "wiki.sourceHelp": "Los artículos se escriben en wikitexto: == Título ==, ''cursiva'', '''negrita''', * viñetas, # números, [[Título del artículo|texto]], [https://example.org texto], {| tablas |}, [[File:id-de-imagen|thumb|right|Pie]], <ref>nota</ref>. Es la misma sintaxis con la que se leen las importaciones de MediaWiki y Fandom.",
+  "wiki.sourcePatterns": "Patrones de ficha",
+  "wiki.sourcePatternsHelp": "Se muestran como referencia. Cambia los campos de la ficha en el editor."
 }

@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "Remover artigos importados",
   "wiki.importRemoveHelp": "Exclui os {count} artigos que uma importação criou neste portal, com histórico, apelidos e imagens, para que você possa importar de novo. Tags e padrões são mantidos.",
   "wiki.importRemoveConfirm": "Entendo que isso exclui esses artigos",
-  "wiki.importRemoved": "{count} artigos importados removidos."
+  "wiki.importRemoved": "{count} artigos importados removidos.",
+  "wiki.source": "Código-fonte",
+  "wiki.viewSource": "Ver código-fonte",
+  "wiki.editSource": "Editar código-fonte",
+  "wiki.saveSource": "Salvar código-fonte",
+  "wiki.editWithEditor": "Editar no editor",
+  "wiki.sourceHelp": "Os artigos são escritos em wikitexto: == Título ==, ''itálico'', '''negrito''', * marcadores, # números, [[Título do artigo|texto]], [https://example.org texto], {| tabelas |}, [[File:id-da-imagem|thumb|right|Legenda]], <ref>nota</ref>. É a mesma sintaxe usada para ler importações do MediaWiki e do Fandom.",
+  "wiki.sourcePatterns": "Padrões de infobox",
+  "wiki.sourcePatternsHelp": "Mostrado para referência. Altere os campos da infobox no editor."
 }

@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "Supprimer les articles importés",
   "wiki.importRemoveHelp": "Supprime les {count} articles créés par une importation dans ce portail, avec leur historique, alias et images, pour pouvoir réimporter. Les tags et modèles sont conservés.",
   "wiki.importRemoveConfirm": "Je comprends que cela supprime ces articles",
-  "wiki.importRemoved": "{count} articles importés supprimés."
+  "wiki.importRemoved": "{count} articles importés supprimés.",
+  "wiki.source": "Source",
+  "wiki.viewSource": "Voir la source",
+  "wiki.editSource": "Modifier la source",
+  "wiki.saveSource": "Enregistrer la source",
+  "wiki.editWithEditor": "Modifier dans l’éditeur",
+  "wiki.sourceHelp": "Les articles sont écrits en wikitexte : == Titre ==, ''italique'', '''gras''', * puces, # numéros, [[Titre de l’article|libellé]], [https://example.org libellé], {| tableaux |}, [[File:id-image|thumb|right|Légende]], <ref>note</ref>. C’est la même syntaxe que celle des imports MediaWiki et Fandom.",
+  "wiki.sourcePatterns": "Modèles d’infobox",
+  "wiki.sourcePatternsHelp": "Affiché à titre indicatif. Modifiez les champs de l’infobox dans l’éditeur."
 }

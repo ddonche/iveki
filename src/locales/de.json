@@ -1845,5 +1845,13 @@
   "wiki.importRemove": "Importierte Artikel entfernen",
   "wiki.importRemoveHelp": "Löscht die {count} Artikel, die ein Import in diesem Portal erstellt hat, samt Verlauf, Aliasen und Bildern, damit du erneut importieren kannst. Tags und Muster bleiben erhalten.",
   "wiki.importRemoveConfirm": "Ich verstehe, dass dadurch diese Artikel gelöscht werden",
-  "wiki.importRemoved": "{count} importierte Artikel entfernt."
+  "wiki.importRemoved": "{count} importierte Artikel entfernt.",
+  "wiki.source": "Quelltext",
+  "wiki.viewSource": "Quelltext anzeigen",
+  "wiki.editSource": "Quelltext bearbeiten",
+  "wiki.saveSource": "Quelltext speichern",
+  "wiki.editWithEditor": "Im Editor bearbeiten",
+  "wiki.sourceHelp": "Artikel werden in Wikitext geschrieben: == Überschrift ==, ''kursiv'', '''fett''', * Aufzählung, # Nummerierung, [[Artikeltitel|Text]], [https://example.org Text], {| Tabellen |}, [[File:Bild-ID|thumb|right|Bildunterschrift]], <ref>Fußnote</ref>. Importe aus MediaWiki und Fandom werden in derselben Syntax gelesen.",
+  "wiki.sourcePatterns": "Infobox-Muster",
+  "wiki.sourcePatternsHelp": "Nur zur Ansicht. Infobox-Felder werden im Editor geändert."
 }
