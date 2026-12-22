@@ -14,7 +14,6 @@ import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { recordPrivilege, recordReputation } from '../src/policy.js'
 import { createPortal, findPortal } from '../src/portals.js'
-import { createForumCategory } from '../src/forums.js'
 import {
   configureTring,
   extractExternalLinks,
@@ -246,7 +245,6 @@ test('automatically forwards every public link posted across Iveki posts, edits,
   // 4. Forum topic with rich link mark & citation URL
   const portalSlug = await createPortal(db, { id: actorId }, { name: 'Proof Portal', slug: 'proof-portal' })
   const portal = await findPortal(db, portalSlug)
-  await createForumCategory(db, { id: actorId }, portal, { name: 'General', description: 'General' })
   const citeId = randomUUID()
   const rTopic = await postForm('/p/proof-portal/forum/new', {
     category: 'general',

@@ -232,6 +232,9 @@ export function createPortal(db, actor, input) {
       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (slug) DO NOTHING RETURNING slug`,
     [actor.id, slug, name, description, welcome, accent, portalType ?? 'community'])
     if (!rows.length) throw fail(409, 'That portal address is already in use.', 'slug')
+    // Every forum starts with one category so members and site administrators can post before the owner sets the forum up.
+    await client.query(`INSERT INTO iveki.forum_categories (portal_id, slug, name, accent, position)
+      SELECT id, 'general', 'General', accent, 0 FROM iveki.portals WHERE slug = $1`, [slug])
     return slug
   })
 }
