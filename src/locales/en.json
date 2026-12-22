@@ -1841,5 +1841,9 @@
   "wiki.importEdits": "edits",
   "wiki.importSince": "oldest article",
   "wiki.importLiveOn": "Live: checking for new lines every second",
-  "wiki.importLiveAt": "Live: last checked {time}"
+  "wiki.importLiveAt": "Live: last checked {time}",
+  "wiki.importRemove": "Remove imported articles",
+  "wiki.importRemoveHelp": "Deletes the {count} articles an import created in this portal, with their history, aliases and images, so you can import again. Tags and patterns are kept.",
+  "wiki.importRemoveConfirm": "I understand this deletes those articles",
+  "wiki.importRemoved": "Removed {count} imported articles."
 }

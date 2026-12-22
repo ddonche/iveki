@@ -23,7 +23,7 @@ import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChil
 import { wikiStats } from './wiki-stats.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
-import { findImport, latestImport, readImportLog, startImport, startScan } from './wiki-imports.js'
+import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startScan } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
@@ -814,6 +814,11 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     if (req.method === 'POST') {
       const body = req.body ?? {}
       try {
+        if (body.importAction === 'remove') {
+          if (body.confirm !== 'yes') throw fail(400, 'Tick the box to confirm.')
+          const removed = await removeImportedArticles(db, store, actor, portal)
+          return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?removed=${removed}`)
+        }
         const id = body.importAction === 'import'
           ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin, store })).job.id
           : (await startScan(db, actor, portal, body.address)).job.id
@@ -825,7 +830,9 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     }
     const job = (req.query.job ? await findImport(db, portal, String(req.query.job)) : null) ?? (error ? null : await latestImport(db, portal).then(last => last && findImport(db, portal, last.id)))
     const logLines = job ? (await readImportLog(db, portal, job.id, 0, 300))?.lines ?? [] : []
-    return wikiPage(res, 'Import wiki', <WikiImportPage {...{ portal, job, error, logLines }} />, error?.status)
+    const importedCount = await importedArticleCount(db, portal)
+    const removed = /^\d{1,6}$/.test(String(req.query.removed ?? '')) ? Number(req.query.removed) : null
+    return wikiPage(res, 'Import wiki', <WikiImportPage {...{ portal, job, error, logLines, importedCount, removed }} />, error?.status)
   }
   app.get('/p/:slug/settings/wiki/import/:id/log', member, async (req, res) => {
     const actor = res.locals.actor

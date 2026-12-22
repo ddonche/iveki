@@ -154,7 +154,11 @@ function valueOf(node, ctx) {
     if (current.tagName === 'a') {
       const title = internalTitle(current, ctx.origin)
       const reference = title ? ctx.referenceFor(title) : null
-      if (reference) { parts.push(`[[${reference.replace(/^\//, '')}]]`); return }
+      if (reference) {
+        const label = clean(textOf(current)).replace(/[[\]|]/g, '').slice(0, 120)
+        parts.push(label ? `[[${reference.replace(/^\//, '')}|${label}]]` : `[[${reference.replace(/^\//, '')}]]`)
+        return
+      }
     }
     if (current.tagName === 'img') { ctx.image(current); return }
     for (const child of children(current)) walk(child)

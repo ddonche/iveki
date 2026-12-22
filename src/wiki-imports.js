@@ -6,6 +6,8 @@ import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { previewImport, referencedImages, runImport } from './mediawiki-import.js'
 import { uuidPattern } from './links.js'
+import { transaction } from './db.js'
+import { discardImage } from './media.js'
 
 // Import jobs: scan a wiki's public API, show a report, then import after the portal owner confirms.
 // Jobs run in this process. A job that stops updating (a restart) is reported as failed and can be started again.
@@ -325,4 +327,37 @@ export async function startImport(db, actor, portal, id, { siteOrigin, get, stor
   }
   if (run) setImmediate(work)
   return { job, work }
+}
+
+// Articles in this portal that an import created.
+export async function importedArticleCount(db, portal) {
+  const { rows: [{ n }] } = await db.query(`SELECT count(*)::int AS n FROM iveki.wiki_article_origin o
+    JOIN iveki.wiki_articles a ON a.content_id = o.content_id WHERE a.origin_portal_id = $1`, [portal.id])
+  return n
+}
+
+// Removes every article an import created in this portal, with its revisions, aliases and images, so an import can be run again.
+// Tags and patterns stay (a new import reuses them). Articles other people have discussed or built on cannot be removed.
+export async function removeImportedArticles(db, store, actor, portal) {
+  await authorize(db, actor, portal)
+  const running = await db.query("SELECT 1 FROM iveki.wiki_imports WHERE portal_id = $1 AND status IN ('scanning', 'importing') AND updated_at > now() - interval '10 minutes'", [portal.id])
+  if (running.rowCount) throw fail(409, 'An import is running. Wait for it to finish first.')
+  let images = []
+  let removed = 0
+  try {
+    await transaction(db, async client => {
+      const { rows } = await client.query(`SELECT o.content_id AS id FROM iveki.wiki_article_origin o
+        JOIN iveki.wiki_articles a ON a.content_id = o.content_id WHERE a.origin_portal_id = $1`, [portal.id])
+      const ids = rows.map(row => row.id)
+      if (!ids.length) return
+      images = (await client.query('DELETE FROM iveki.forum_images WHERE content_id = ANY($1::uuid[]) RETURNING id', [ids])).rows.map(row => row.id)
+      await client.query('DELETE FROM iveki.content WHERE id = ANY($1::uuid[])', [ids])
+      removed = ids.length
+    })
+  } catch (error) {
+    if (error.code === '23503') throw fail(409, 'Some imported articles have discussions or forks and cannot be removed.')
+    throw error
+  }
+  await Promise.all(images.map(id => discardImage(store, id).catch(() => {})))
+  return removed
 }

@@ -8,7 +8,7 @@ import { register } from '../src/accounts.js'
 import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
-import { findImport, readImportLog, startImport, startScan } from '../src/wiki-imports.js'
+import { findImport, importedArticleCount, readImportLog, removeImportedArticles, startImport, startScan } from '../src/wiki-imports.js'
 import { findArticle } from '../src/wiki.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
@@ -92,6 +92,22 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_revisions')).rows[0].n, 0)
   assert.deepEqual(current.result.patterns, ['Infobox person'])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
+  // removing what the import created, so it can be run again
+  assert.equal(await importedArticleCount(db, portal), 1)
+  await assert.rejects(removeImportedArticles(db, store, other, portal), { status: 403 })
+  assert.equal(await removeImportedArticles(db, store, owner, portal), 1)
+  assert.equal(await importedArticleCount(db, portal), 0)
+  for (const table of ['wiki_articles', 'wiki_article_revisions', 'wiki_article_origin', 'wiki_revision_origin', 'forum_images']) {
+    assert.equal((await db.query(`SELECT count(*)::int AS n FROM iveki.${table}`)).rows[0].n, 0, table)
+  }
+  const patternsBefore = (await db.query('SELECT count(*)::int AS n FROM iveki.wiki_patterns WHERE portal_id = $1', [portal.id])).rows[0].n
+  const second = await startScan(db, owner, portal, 'https://wiki.example', { get, run: false })
+  await second.work()
+  const again = await startImport(db, owner, portal, second.job.id, { siteOrigin: 'http://127.0.0.1', get, store, run: false })
+  await again.work()
+  assert.equal((await findImport(db, portal, second.job.id)).status, 'done')
+  assert.equal(await importedArticleCount(db, portal), 1)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_patterns WHERE portal_id = $1', [portal.id])).rows[0].n, patternsBefore)
 
   const failing = await startScan(db, owner, portal, 'https://nope.example', { get: async () => { throw new Error('down') }, run: false })
   await failing.work()

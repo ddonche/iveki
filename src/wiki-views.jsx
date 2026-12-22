@@ -2326,7 +2326,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
   </div>
 }
 
-export function WikiImportPage({ portal, job, error, logLines = [] }) {
+export function WikiImportPage({ portal, job, error, logLines = [], importedCount = 0, removed = null }) {
   const { t } = useI18n()
   const action = portalImportSettingsPath(portal.slug)
   const running = job && ['scanning', 'importing'].includes(job.status)
@@ -2338,6 +2338,7 @@ export function WikiImportPage({ portal, job, error, logLines = [] }) {
     <Panel className="form-card wiki-seed-card">
       <PageHeading title={t('wiki.importWiki')} description={t('wiki.importIntro')} />
       {error && <p className="form-error" role="alert">{error.message}</p>}
+      {removed !== null && <p role="status">{t('wiki.importRemoved', { count: count.format(removed) })}</p>}
       {(!job || job.status !== 'importing') && <form className="wiki-seed-form" method="post" action={action}>
         <Field label={t('wiki.importAddress')} name="address" type="url" placeholder="https://" required maxLength={300} defaultValue={job?.source ?? ''} />
         <EditorActions>
@@ -2410,6 +2411,17 @@ export function WikiImportPage({ portal, job, error, logLines = [] }) {
           <Action href={wikiPath(portal.slug)}>{t('wiki.importOpenWiki')}</Action>
         </div>}
       </section>}
+      {importedCount > 0 && !running && <form className="wiki-seed-form" method="post" action={action}>
+        <h3>{t('wiki.importRemove')}</h3>
+        <p className="muted">{t('wiki.importRemoveHelp', { count: count.format(importedCount) })}</p>
+        <label className="wiki-pattern-check">
+          <input type="checkbox" name="confirm" value="yes" required />
+          {t('wiki.importRemoveConfirm')}
+        </label>
+        <EditorActions>
+          <Action type="submit" name="importAction" value="remove" tone="danger">{t('wiki.importRemove')}</Action>
+        </EditorActions>
+      </form>}
       {job && <script type="module" src="/assets/wiki-import.js?v=4" />}
     </Panel>
   </PortalSettingsShell>

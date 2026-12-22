@@ -1841,5 +1841,9 @@
   "wiki.importEdits": "Bearbeitungen",
   "wiki.importSince": "ältester Artikel",
   "wiki.importLiveOn": "Live: neue Zeilen werden jede Sekunde abgefragt",
-  "wiki.importLiveAt": "Live: zuletzt geprüft {time}"
+  "wiki.importLiveAt": "Live: zuletzt geprüft {time}",
+  "wiki.importRemove": "Importierte Artikel entfernen",
+  "wiki.importRemoveHelp": "Löscht die {count} Artikel, die ein Import in diesem Portal erstellt hat, samt Verlauf, Aliasen und Bildern, damit du erneut importieren kannst. Tags und Muster bleiben erhalten.",
+  "wiki.importRemoveConfirm": "Ich verstehe, dass dadurch diese Artikel gelöscht werden",
+  "wiki.importRemoved": "{count} importierte Artikel entfernt."
 }

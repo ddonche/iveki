@@ -1841,5 +1841,9 @@
   "wiki.importEdits": "編集",
   "wiki.importSince": "最も古い記事",
   "wiki.importLiveOn": "ライブ：1秒ごとに新しい行を確認しています",
-  "wiki.importLiveAt": "ライブ：最終確認 {time}"
+  "wiki.importLiveAt": "ライブ：最終確認 {time}",
+  "wiki.importRemove": "インポートした記事を削除",
+  "wiki.importRemoveHelp": "このポータルでインポートによって作成された{count}件の記事を、履歴・別名・画像とともに削除し、再インポートできるようにします。タグとパターンは残ります。",
+  "wiki.importRemoveConfirm": "これらの記事が削除されることを理解しました",
+  "wiki.importRemoved": "インポートした記事を{count}件削除しました。"
 }

@@ -66,7 +66,7 @@ function convertPage(page, ctx, library, site, origin) {
 function prepare(pages, portalSlug, site, origin, imageFor = () => null) {
   const templates = new Map()
   const infoboxes = new Map()
-  const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(null), imageFor, templates, infoboxes }
+  const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(portalSlug), imageFor, templates, infoboxes }
   const articles = pages.filter(page => isArticle(page) && !page.redirect)
   // A page is converted from HTML. That HTML is either what the wiki rendered for the page (when its templates
   // could not all be expanded here) or what we get by expanding its templates from the wiki's own template pages.
@@ -125,6 +125,12 @@ async function createPattern(db, actor, portal, name, fields, orientation, hasIm
     for (let n = 2; labels.some(existing => existing.toLowerCase() === label.toLowerCase()); n += 1) label = `${String(field).slice(0, 76)} ${n}`
     labels.push(label)
   }
+  // An earlier import into this portal may already have made this pattern with the same fields; use it again.
+  const { rows: [earlier] } = await db.query(`SELECT p.id, r.revision, r.fields FROM iveki.wiki_patterns p
+    JOIN iveki.wiki_pattern_revisions r ON r.pattern_id = p.id AND r.revision = p.current_revision
+    WHERE p.portal_id = $1 AND lower(r.name) = lower($2) AND r.description LIKE 'Imported from%' ORDER BY p.id LIMIT 1`, [portal.id, name.slice(0, 80)])
+  const labelOf = field => String(typeof field === 'string' ? field : field?.label ?? '')
+  if (earlier && JSON.stringify(earlier.fields.map(labelOf)) === JSON.stringify(labels.slice(0, 24))) return { ref: `${earlier.id}/${earlier.revision}`, fields: earlier.fields }
   const pattern = await savePattern(db, actor, portal, null, {
     name: name.slice(0, 80), description, fieldLabel: labels.slice(0, 24), orientation, hasImage: hasImage ? 'yes' : 'no', shared: 'no',
   })

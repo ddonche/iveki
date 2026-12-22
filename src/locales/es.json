@@ -1841,5 +1841,9 @@
   "wiki.importEdits": "ediciones",
   "wiki.importSince": "artículo más antiguo",
   "wiki.importLiveOn": "En vivo: buscando líneas nuevas cada segundo",
-  "wiki.importLiveAt": "En vivo: última comprobación {time}"
+  "wiki.importLiveAt": "En vivo: última comprobación {time}",
+  "wiki.importRemove": "Quitar los artículos importados",
+  "wiki.importRemoveHelp": "Elimina los {count} artículos que creó una importación en este portal, con su historial, alias e imágenes, para poder importar de nuevo. Se conservan las etiquetas y los patrones.",
+  "wiki.importRemoveConfirm": "Entiendo que esto elimina esos artículos",
+  "wiki.importRemoved": "Se quitaron {count} artículos importados."
 }

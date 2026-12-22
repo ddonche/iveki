@@ -1841,5 +1841,9 @@
   "wiki.importEdits": "modifications",
   "wiki.importSince": "article le plus ancien",
   "wiki.importLiveOn": "En direct : recherche de nouvelles lignes chaque seconde",
-  "wiki.importLiveAt": "En direct : dernière vérification {time}"
+  "wiki.importLiveAt": "En direct : dernière vérification {time}",
+  "wiki.importRemove": "Supprimer les articles importés",
+  "wiki.importRemoveHelp": "Supprime les {count} articles créés par une importation dans ce portail, avec leur historique, alias et images, pour pouvoir réimporter. Les tags et modèles sont conservés.",
+  "wiki.importRemoveConfirm": "Je comprends que cela supprime ces articles",
+  "wiki.importRemoved": "{count} articles importés supprimés."
 }
