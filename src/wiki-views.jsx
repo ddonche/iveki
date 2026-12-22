@@ -2368,7 +2368,7 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
           <LogPane
             data-import-log={`${portalImportSettingsPath(portal.slug)}/${job.id}/log`} data-import-after={logLines.length ? logLines.at(-1).seq : 0}
             data-import-status-now={job.status} data-import-lost={t('wiki.importLive', { reason: '{reason}' })}>{logLines.map(line => `${line.at}  ${line.text}`).join('\n')}</LogPane>
-          {['scanning', 'importing'].includes(job.status) && <p className="muted" data-import-live data-import-live-at={t('wiki.importLiveAt', { time: '{time}' })}>{t('wiki.importLiveOn')}</p>}
+          {['scanning', 'importing'].includes(job.status) && <p className="muted" data-import-live data-import-live-at={t('wiki.importLiveAt', { time: '{time}' })} data-import-live-slow={t('wiki.importLiveSlow')}>{t('wiki.importLiveOn')}</p>}
         </div>
         {report && <div className="wiki-seed-preview-stats">
           <span><strong>{count.format(report.articles)}</strong> {t('wiki.importArticles')}</span>
@@ -2422,7 +2422,7 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
           <Action type="submit" name="importAction" value="remove" tone="danger">{t('wiki.importRemove')}</Action>
         </EditorActions>
       </form>}
-      {job && <script type="module" src="/assets/wiki-import.js?v=4" />}
+      {job && <script type="module" src="/assets/wiki-import.js?v=5" />}
     </Panel>
   </PortalSettingsShell>
 }

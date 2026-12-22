@@ -1853,5 +1853,6 @@
   "wiki.editWithEditor": "Im Editor bearbeiten",
   "wiki.sourceHelp": "Artikel werden in Wikitext geschrieben: == Überschrift ==, ''kursiv'', '''fett''', * Aufzählung, # Nummerierung, [[Artikeltitel|Text]], [https://example.org Text], {| Tabellen |}, [[File:Bild-ID|thumb|right|Bildunterschrift]], <ref>Fußnote</ref>. Importe aus MediaWiki und Fandom werden in derselben Syntax gelesen.",
   "wiki.sourcePatterns": "Infobox-Muster",
-  "wiki.sourcePatternsHelp": "Nur zur Ansicht. Infobox-Felder werden im Editor geändert."
+  "wiki.sourcePatternsHelp": "Nur zur Ansicht. Infobox-Felder werden im Editor geändert.",
+  "wiki.importLiveSlow": "Live: Der Server antwortet nicht, die Seite wird neu geladen"
 }

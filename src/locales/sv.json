@@ -1853,5 +1853,6 @@
   "wiki.editWithEditor": "Redigera i redigeraren",
   "wiki.sourceHelp": "Artiklar skrivs i wikitext: == Rubrik ==, ''kursiv'', '''fet''', * punkter, # nummer, [[Artikeltitel|text]], [https://example.org text], {| tabeller |}, [[File:bild-id|thumb|right|Bildtext]], <ref>fotnot</ref>. Samma syntax används när importer från MediaWiki och Fandom läses in.",
   "wiki.sourcePatterns": "Infoboxmönster",
-  "wiki.sourcePatternsHelp": "Visas som referens. Ändra infoboxens fält i redigeraren."
+  "wiki.sourcePatternsHelp": "Visas som referens. Ändra infoboxens fält i redigeraren.",
+  "wiki.importLiveSlow": "Live: servern svarar inte, sidan laddas om"
 }

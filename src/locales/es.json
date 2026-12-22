@@ -1853,5 +1853,6 @@
   "wiki.editWithEditor": "Editar en el editor",
   "wiki.sourceHelp": "Los artículos se escriben en wikitexto: == Título ==, ''cursiva'', '''negrita''', * viñetas, # números, [[Título del artículo|texto]], [https://example.org texto], {| tablas |}, [[File:id-de-imagen|thumb|right|Pie]], <ref>nota</ref>. Es la misma sintaxis con la que se leen las importaciones de MediaWiki y Fandom.",
   "wiki.sourcePatterns": "Patrones de ficha",
-  "wiki.sourcePatternsHelp": "Se muestran como referencia. Cambia los campos de la ficha en el editor."
+  "wiki.sourcePatternsHelp": "Se muestran como referencia. Cambia los campos de la ficha en el editor.",
+  "wiki.importLiveSlow": "En vivo: el servidor no responde, se recarga la página"
 }

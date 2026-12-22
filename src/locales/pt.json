@@ -1853,5 +1853,6 @@
   "wiki.editWithEditor": "Editar no editor",
   "wiki.sourceHelp": "Os artigos são escritos em wikitexto: == Título ==, ''itálico'', '''negrito''', * marcadores, # números, [[Título do artigo|texto]], [https://example.org texto], {| tabelas |}, [[File:id-da-imagem|thumb|right|Legenda]], <ref>nota</ref>. É a mesma sintaxe usada para ler importações do MediaWiki e do Fandom.",
   "wiki.sourcePatterns": "Padrões de infobox",
-  "wiki.sourcePatternsHelp": "Mostrado para referência. Altere os campos da infobox no editor."
+  "wiki.sourcePatternsHelp": "Mostrado para referência. Altere os campos da infobox no editor.",
+  "wiki.importLiveSlow": "Ao vivo: o servidor não respondeu, recarregando a página"
 }

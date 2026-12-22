@@ -1,4 +1,4 @@
-// Fills in the import log as the job runs. The page itself is never reloaded until the job has finished.
+// Fills in the import log as the job runs. The page is reloaded only when the job has finished or polling keeps failing.
 const log = document.querySelector('[data-import-log]')
 if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
   const status = document.querySelector('[data-import-status]')
@@ -13,7 +13,11 @@ if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
 
   async function poll() {
     try {
-      const response = await fetch(`${log.dataset.importLog}?after=${after}`, { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+      // A request that never answers must not stall the log: give up after 10 seconds and count it as a failure.
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 10000)
+      const response = await fetch(`${log.dataset.importLog}?after=${after}&_=${Date.now()}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        .finally(() => clearTimeout(timer))
       if (!response.ok) throw new Error(String(response.status))
       const data = await response.json()
       failures = 0
@@ -37,7 +41,9 @@ if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
     } catch (error) {
       failures += 1
       lastError = error.message
-      if (live) live.textContent = `${error.message}`
+      if (live) live.textContent = error.name === 'AbortError' ? (live.dataset.importLiveSlow ?? error.message) : `${error.message}`
+      // Polling is not getting through: show what the server has by reloading, which is what pressing refresh does.
+      if (failures >= 3) { setTimeout(() => location.reload(), 2000); return }
       if (failures > 20) {
         log.append(document.createTextNode(`\n${(log.dataset.importLost ?? '').replace('{reason}', /^\d+$/.test(lastError) ? `HTTP ${lastError}` : lastError)}`))
         return
