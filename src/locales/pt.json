@@ -1835,5 +1835,9 @@
   "auth.legalAgreementPrefix": "Ao criar uma conta, você concorda com nossos",
   "auth.legalAgreementAnd": "e",
   "wiki.importLog": "Registro",
-  "wiki.importLive": "As atualizações ao vivo pararam ({reason}). Recarregue a página para ver o mais recente."
+  "wiki.importLive": "As atualizações ao vivo pararam ({reason}). Recarregue a página para ver o mais recente.",
+  "wiki.importedFrom": "Criado em {date} em {site} (edições: {count}, editores: {editors})",
+  "wiki.originalEditors": "Editores originais em {site}",
+  "wiki.importEdits": "edições",
+  "wiki.importSince": "artigo mais antigo"
 }

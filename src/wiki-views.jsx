@@ -2370,6 +2370,8 @@ export function WikiImportPage({ portal, job, error, logLines = [] }) {
           <span><strong>{count.format(report.articles)}</strong> {t('wiki.importArticles')}</span>
           <span><strong>{count.format(report.redirects)}</strong> {t('wiki.importRedirects')}</span>
           <span><strong>{count.format(report.tags ?? 0)}</strong> {t('wiki.importTags')}</span>
+          {report.history && <span><strong>{count.format(report.history.edits)}</strong> {t('wiki.importEdits')}</span>}
+          {report.history?.oldest && <span><strong>{report.history.oldest.slice(0, 4)}</strong> {t('wiki.importSince')}</span>}
           <span><strong>{count.format(report.images ?? 0)}</strong> {t('wiki.importImages')}</span>
         </div>}
         {(report?.patterns?.infobox?.length > 0 || report?.patterns?.navbox?.length > 0) && <div className="wiki-seed-preview-group">
@@ -3036,6 +3038,10 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
         <Action href={wikiDiscussionPath(item)} size="small">{t('wiki.suggestEditsUpstream')}</Action>
       </div>
     </Panel>}
+    {history && item.origin_site && <Panel>
+      <strong>{t('wiki.originalEditors', { site: item.origin_site })}</strong>
+      <p>{(item.origin_editor_list ?? []).map(([who, edits]) => `${who || '—'} (${edits})`).join(', ')}{Number(item.origin_editors) > (item.origin_editor_list ?? []).length ? ' …' : ''}</p>
+    </Panel>}
     {history ? <Panel as="ol" className="wiki-history">
       {history.items.map(entry => <li key={entry.revision} className="wiki-history-row">
         <div className="wiki-history-main">
@@ -3072,6 +3078,8 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
       {revisionView && diff && <RevisionDiff diff={diff} previous={previousRevision} current={item} historyPath={historyPath} awards={revisionAwards} actor={actor} />}
       <div className="wiki-byline">
         <AvatarStack participants={contributors} label="Contributors" />
+        {item.origin_site && <span>{t('wiki.importedFrom', { date: date.format(new Date(item.origin_created_at)), site: item.origin_site,
+          count: Number(item.origin_edits).toLocaleString('en'), editors: Number(item.origin_editors).toLocaleString('en') })}</span>}
         <span className="wiki-article-date">
           {revisionView ? `Rev ${item.revision}` : t('wiki.lastUpdated')}{' '}
           <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time>

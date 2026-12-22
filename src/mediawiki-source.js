@@ -112,6 +112,35 @@ export async function readRendered(api, title, { get = safeGet } = {}) {
   return { html: text, categories: (result.parse.categories ?? []).filter(entry => !entry.hidden).map(entry => String(entry.category ?? entry['*']).replace(/_/g, ' ')) }
 }
 
+// Every edit to every article, oldest first, summarised per article: first and latest edit, number of edits and who made them.
+// Reads the wiki's revision list only (no text), 500 edits a request.
+export async function readHistory(api, { get = safeGet, namespace = 0, onBatch } = {}) {
+  const pages = new Map()
+  let cont = {}
+  let revisions = 0
+  do {
+    const result = await json(get, api, { action: 'query', list: 'allrevisions', arvnamespace: namespace, arvdir: 'newer', arvlimit: 'max', arvprop: 'timestamp|user', ...cont })
+    for (const page of result.query?.allrevisions ?? []) {
+      const entry = pages.get(page.title) ?? { created: null, createdBy: '', edited: null, editedBy: '', count: 0, editors: new Map() }
+      for (const revision of page.revisions ?? []) {
+        const who = revision.userhidden ? '' : String(revision.user ?? '')
+        if (!entry.created || revision.timestamp < entry.created) { entry.created = revision.timestamp; entry.createdBy = who }
+        if (!entry.edited || revision.timestamp >= entry.edited) { entry.edited = revision.timestamp; entry.editedBy = who }
+        entry.count += 1
+        revisions += 1
+        entry.editors.set(who, (entry.editors.get(who) ?? 0) + 1)
+      }
+      pages.set(page.title, entry)
+    }
+    onBatch?.(revisions, pages.size)
+    cont = result.continue ?? null
+  } while (cont)
+  return new Map([...pages].map(([title, entry]) => [title, {
+    created: entry.created, createdBy: entry.createdBy, edited: entry.edited, editedBy: entry.editedBy, count: entry.count,
+    editorCount: entry.editors.size, editors: [...entry.editors].sort((a, b) => b[1] - a[1]).slice(0, 50),
+  }]))
+}
+
 export async function listImages(api, { get = safeGet } = {}) {
   const images = []
   let cont = {}

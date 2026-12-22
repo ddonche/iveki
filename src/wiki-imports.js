@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
-import { discoverApi, listTitles, readPages, readRendered, safeGet } from './mediawiki-source.js'
+import { discoverApi, listTitles, readHistory, readPages, readRendered, safeGet } from './mediawiki-source.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { previewImport, runImport } from './mediawiki-import.js'
 import { uuidPattern } from './links.js'
@@ -88,6 +88,26 @@ async function loadPages(job, { get, onBatch, onStep, onLog, onRender }) {
   await onLog?.(`Reading the source of ${titles.length.toLocaleString('en')} pages, 40 at a time`)
   const pages = []
   for await (const page of readPages(job.api, titles, { get, onBatch: (done, total) => { onBatch?.(done, total); if (done % 400 === 0 || done === total) onLog?.(`Read ${done.toLocaleString('en')} of ${total.toLocaleString('en')} pages`) } })) pages.push(page)
+  // When each article was first written and who has edited it.
+  await onStep?.('Reading edit history')
+  try {
+    const history = await readHistory(job.api, { get })
+    let attached = 0
+    let oldest = null
+    let edits = 0
+    for (const page of pages) {
+      const entry = page.namespace === 0 ? history.get(page.title) : null
+      if (!entry) continue
+      page.history = entry
+      attached += 1
+      edits += entry.count
+      if (!oldest || entry.created < oldest) oldest = entry.created
+    }
+    await onLog?.(`Edit history read: ${edits.toLocaleString('en')} edits across ${attached.toLocaleString('en')} articles${oldest ? `, oldest article first written ${oldest.slice(0, 10)}` : ''}`)
+  } catch (error) {
+    await onLog?.(`Edit history could not be read (${error.message}); articles will be dated from the import`)
+  }
+
   // Expand templates here, from the wiki's own template pages. Only an article that still contains a call that
   // could not be expanded here (a missing template, Lua, another extension) is rendered by the wiki's server.
   const library = templateLibrary(pages)

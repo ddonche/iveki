@@ -1835,5 +1835,9 @@
   "auth.legalAgreementPrefix": "Al crear una cuenta, aceptas nuestros",
   "auth.legalAgreementAnd": "y nuestra",
   "wiki.importLog": "Registro",
-  "wiki.importLive": "Las actualizaciones en vivo se detuvieron ({reason}). Recarga la página para ver lo último."
+  "wiki.importLive": "Las actualizaciones en vivo se detuvieron ({reason}). Recarga la página para ver lo último.",
+  "wiki.importedFrom": "Creado el {date} en {site} (ediciones: {count}, editores: {editors})",
+  "wiki.originalEditors": "Editores originales en {site}",
+  "wiki.importEdits": "ediciones",
+  "wiki.importSince": "artículo más antiguo"
 }

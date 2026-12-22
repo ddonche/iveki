@@ -1835,5 +1835,9 @@
   "auth.legalAgreementPrefix": "Genom att skapa ett konto godkänner du våra",
   "auth.legalAgreementAnd": "och vår",
   "wiki.importLog": "Logg",
-  "wiki.importLive": "Liveuppdateringarna stoppades ({reason}). Ladda om sidan för att se det senaste."
+  "wiki.importLive": "Liveuppdateringarna stoppades ({reason}). Ladda om sidan för att se det senaste.",
+  "wiki.importedFrom": "Skapad {date} på {site} (redigeringar: {count}, redaktörer: {editors})",
+  "wiki.originalEditors": "Ursprungliga redaktörer på {site}",
+  "wiki.importEdits": "redigeringar",
+  "wiki.importSince": "äldsta artikeln"
 }

@@ -5,12 +5,14 @@ import { register } from '../src/accounts.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
 import { findImport, readImportLog, startImport, startScan } from '../src/wiki-imports.js'
+import { findArticle } from '../src/wiki.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
 const get = async href => {
   const url = new URL(href)
   if (url.searchParams.get('meta') === 'siteinfo') return reply({ query: { general: { sitename: 'Everwind', generator: 'MediaWiki 1.39' }, statistics: { pages: 2 } } })
   if (url.searchParams.get('list') === 'allpages') return reply({ query: { allpages: Number(url.searchParams.get('apnamespace')) === 0 ? [{ title: 'Ann Lee' }, { title: 'Annie' }] : [] } })
+  if (url.searchParams.get('list') === 'allrevisions') return reply({ query: { allrevisions: [{ title: 'Ann Lee', revisions: [{ timestamp: '2010-03-04T05:06:07Z', user: 'Maren' }, { timestamp: '2012-01-02T03:04:05Z', user: 'Tobin' }, { timestamp: '2013-05-06T07:08:09Z', user: 'Maren' }] }] } })
   if (url.searchParams.get('action') === 'parse') return reply({ parse: { text: '<table style="float:right"><tr><th>Race</th><td>Elf</td></tr></table><p>Ann is <b>here</b>.</p>', categories: [{ category: 'People' }] } })
   if (url.searchParams.has('export')) return reply(`<mediawiki><page><title>Ann Lee</title><ns>0</ns><revision><text>{{Infobox person|race=Elf}} '''Ann''' [[Category:People]]</text></revision></page><page><title>Annie</title><ns>0</ns><redirect title="Ann Lee" /><revision><text>#REDIRECT [[Ann Lee]]</text></revision></page></mediawiki>`)
   throw new Error('unexpected ' + href)
@@ -55,6 +57,15 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.ok((await readImportLog(db, portal, job.id, 0, 1000)).lines.some(line => /Imported 1 of 1: Ann Lee/.test(line.text)))
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 0)
   assert.equal(current.result.aliases, 1)
+  assert.equal(current.report.history.edits, 3)
+  assert.equal(current.report.history.oldest, '2010-03-04T05:06:07Z')
+  const imported = await findArticle(db, { scope: 'everwind', slug: 'ann-lee' })
+  assert.equal(new Date(imported.created_at).toISOString(), '2010-03-04T05:06:07.000Z')
+  assert.equal(new Date(imported.revised_at).toISOString(), '2013-05-06T07:08:09.000Z')
+  assert.equal(imported.origin_site, 'Everwind')
+  assert.equal(imported.origin_edits, 3)
+  assert.equal(imported.origin_editors, 2)
+  assert.deepEqual(imported.origin_editor_list, [['Maren', 2], ['Tobin', 1]])
   assert.deepEqual(current.result.patterns, ['Infobox person'])
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
 

@@ -1835,5 +1835,9 @@
   "auth.legalAgreementPrefix": "En créant un compte, vous acceptez nos",
   "auth.legalAgreementAnd": "et notre",
   "wiki.importLog": "Journal",
-  "wiki.importLive": "Les mises à jour en direct se sont arrêtées ({reason}). Rechargez la page pour voir la suite."
+  "wiki.importLive": "Les mises à jour en direct se sont arrêtées ({reason}). Rechargez la page pour voir la suite.",
+  "wiki.importedFrom": "Créé le {date} sur {site} (modifications : {count}, éditeurs : {editors})",
+  "wiki.originalEditors": "Éditeurs d’origine sur {site}",
+  "wiki.importEdits": "modifications",
+  "wiki.importSince": "article le plus ancien"
 }

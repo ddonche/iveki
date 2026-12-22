@@ -473,9 +473,25 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
   })
 }
 
+// The original creation date becomes the article's own created date; the last edit dates its one revision.
+async function saveArticleOrigin(client, id, origin) {
+  const now = Date.now()
+  const created = new Date(origin.created)
+  const edited = new Date(origin.edited ?? origin.created)
+  if (Number.isNaN(created.getTime()) || Number.isNaN(edited.getTime()) || created.getTime() > now) return
+  const editedAt = edited.getTime() > now || edited < created ? created : edited
+  const name = value => String(value ?? '').slice(0, 120)
+  const editors = (origin.editors ?? []).slice(0, 50).map(([who, count]) => [name(who), Math.max(1, Number(count) || 1)])
+  await client.query('UPDATE iveki.content SET created_at = $2 WHERE id = $1', [id, created])
+  await client.query('UPDATE iveki.wiki_article_revisions SET created_at = $2 WHERE content_id = $1 AND revision = 1', [id, editedAt])
+  await client.query(`INSERT INTO iveki.wiki_article_origin (content_id, site, created_at, created_by, edited_at, edited_by, edit_count, editor_count, editors)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [id, name(origin.site), created, name(origin.createdBy), editedAt, name(origin.editedBy),
+    Math.max(1, Number(origin.count) || 1), Math.max(1, Number(origin.editorCount) || editors.length || 1), JSON.stringify(editors)])
+}
+
 // Writes an article that already exists elsewhere (an import). It earns no reputation or rewards and needs no category.
 // The caller authorizes the import as a whole; every article still goes through the normal document, pattern and link checks.
-export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [] } = {}) {
+export function importWikiArticle(db, actor, portal, input, siteOrigin, { articleStatus = 'published', aliases = '', tagIds = [], origin = null } = {}) {
   return transaction(db, async client => {
     const writing = await articleDraft(client, portal.id, input)
     const { rows: [{ id }] } = await client.query("INSERT INTO iveki.content (kind, author_id, owner_id) VALUES ('article', $1, $1) RETURNING id", [actor.id])
@@ -494,6 +510,7 @@ export function importWikiArticle(db, actor, portal, input, siteOrigin, { articl
     await client.query(`INSERT INTO iveki.wiki_portal_articles (portal_id, content_id, added_by, category_id, sidebar_menu_mode, sidebar_menu_id)
       VALUES ($1, $2, $3, NULL, 'inherit', NULL)`, [portal.id, id, actor.id])
     if (aliases) await saveArticleAliases(client, id, address_scope, aliases, slug)
+    if (origin) await saveArticleOrigin(client, id, origin)
     for (const tagId of new Set(tagIds)) {
       await client.query('INSERT INTO iveki.wiki_article_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, tagId])
     }
@@ -684,11 +701,14 @@ async function readArticle(db, lookup, values, visibility) {
   const { rows: [item] } = await db.query(`SELECT ${articleColumns}, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
     r.title, r.body, r.rich_body, r.infobox, r.citations, pv.preview,
     r.revision, r.created_at AS revised_at,
+    imp.site AS origin_site, imp.created_at AS origin_created_at, imp.created_by AS origin_created_by, imp.edited_by AS origin_edited_by,
+    imp.edit_count AS origin_edits, imp.editor_count AS origin_editors, imp.editors AS origin_editor_list,
     r.author_id AS revision_author_id, rev_p.display_name AS revision_author_name, rev_u.username AS revision_author_username
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE($2, a.current_revision)
     JOIN iveki.profiles rev_p ON rev_p.account_id = r.author_id
     LEFT JOIN iveki.usernames rev_u ON rev_u.account_id = r.author_id AND rev_u.is_current
+    LEFT JOIN iveki.wiki_article_origin imp ON imp.content_id = a.content_id
     LEFT JOIN LATERAL (SELECT p.preview FROM iveki.wiki_article_revisions p
       WHERE p.content_id = a.content_id AND p.revision <= r.revision AND p.preview_set ORDER BY p.revision DESC LIMIT 1) pv ON true
     ${articleJoins}

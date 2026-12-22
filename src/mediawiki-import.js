@@ -34,7 +34,8 @@ function convertPage(page, ctx, library, site, origin) {
     // What could not be expanded stays in the article as quoted source, and is counted for the report.
     const kept = new Map()
     for (const raw of rendered.leftovers) {
-      const name = normalizeTitle(raw.slice(2).split(/[|}]/)[0].replace(/^[^:]*:(?=#)/, '').trim())
+      const head = raw.slice(2).trim()
+      const name = head.startsWith('#') ? head.split(/[:|}]/)[0].trim() : normalizeTitle(head.split(/[|}]/)[0].trim())
       if (!kept.has(name)) kept.set(name, raw)
     }
     for (const [name, raw] of kept) {
@@ -94,6 +95,7 @@ export function previewImport(pages, { portalSlug = 'portal', origin } = {}) {
     redirects: [...redirects.values()].reduce((sum, list) => sum + list.length, 0),
     tags: tags.size,
     images: images.size,
+    history: pages.some(page => page.history) ? { edits: pages.reduce((sum, page) => sum + (page.history?.count ?? 0), 0), oldest: pages.map(page => page.history?.created).filter(Boolean).sort()[0] ?? null } : null,
     patterns: { infobox: [...patterns.infobox].map(([name, pages]) => ({ name, pages })), navbox: [...patterns.navbox].map(([name, pages]) => ({ name, pages })) },
     unconverted: [...unconverted].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.pages - a.pages),
     notices: [...skipped].map(([what, count]) => ({ what, count })).sort((a, b) => b.count - a.count).slice(0, 20),
@@ -195,6 +197,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       await importWikiArticle(db, actor, portal, input, siteOrigin, {
         articleStatus: result.status === 'stub' ? 'stub' : 'published',
         aliases: (redirects.get(page.title) ?? []).join('\n'), tagIds: ids,
+        origin: page.history?.created ? { site: site.name ?? 'MediaWiki', ...page.history } : null,
       })
       log.created += 1
       onLog?.(`Imported ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')}: ${page.title}`)
