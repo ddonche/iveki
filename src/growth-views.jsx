@@ -333,7 +333,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
     </Panel>
   }
   const {
-    policy, acceptedCount, activatedCount, totalPoints, totalMilli,
+    policy, referral, acceptedCount, activatedCount, totalPoints, totalMilli,
     rewardMilliPerSignup = 0n, rewardMilliPerActivation = 0n, invitations,
   } = overview
   const signupParts = []
@@ -354,6 +354,8 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
       { label: t('invites.activeContributors'), value: count.format(activatedCount) },
       { label: t('invites.earned'), value: totalMilli > 0n ? `${count.format(totalPoints)} pts · ${formatMarks(totalMilli)}` : `${count.format(totalPoints)} pts` },
     ]} />
+
+    <ReferralPanel referral={referral} />
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="create-invite-heading">
       <div className="growth-section-head">

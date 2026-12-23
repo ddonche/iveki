@@ -1,7 +1,6 @@
 import React from 'react'
 import express from 'express'
 import helmet from 'helmet'
-import { memberReferral } from './referral.js'
 import { fileURLToPath } from 'node:url'
 import { accountSettings, authenticate, changePassword, changeProfile, closeSession, completePasswordReset,
   createEmailVerificationToken, createPasswordResetToken, directoryProfiles, fail, findAccountProfile, findProfile,
@@ -1650,8 +1649,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}
       notebooks={notebooks}
       repHistory={repHistory} privileges={privileges} ladder={ladder} contribStats={contribStats} playerTrivia={playerTrivia}
-      badgeSummary={badgeSummary} achievementsData={achievementsData} achievementsNotice={achievementsNotice}
-      referral={ownProfile && !direction ? await memberReferral(db, profile.id, origin.origin) : null} />)
+      badgeSummary={badgeSummary} achievementsData={achievementsData} achievementsNotice={achievementsNotice} />)
   }
 
   app.get('/u/:address', (req, res) => showProfile(req, res))

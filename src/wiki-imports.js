@@ -314,8 +314,9 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     // From here the articles are read from the saved pages a chunk at a time, so a very large wiki is never all in memory.
     const source = await pageSource(db, job.id)
     const origin = api ? new URL(api).origin : undefined
+    if (!job.report) await touch(db, job.id, { report: JSON.stringify({ articles: source.count, redirects: source.fixed.filter(page => page.redirect).length, tags: 0, images: 0, patterns: { infobox: [], navbox: [] }, unconverted: [], notices: [], history: null, pages: source.count + source.fixed.length, generator: api ? 'MediaWiki' : 'MediaWiki export' }) })
     const overwrite = job.on_existing === 'overwrite'
-    await touch(db, job.id, job.analysis ? { status: 'importing', step: 'Importing articles', progress: 0, total: source.count } : { step: 'Reading the articles', progress: 0, total: source.count })
+    await touch(db, job.id, { status: 'importing', step: 'Importing articles', progress: 0, total: source.count })
     await log(overwrite
       ? 'Articles already in this wiki will be replaced with the source wiki\'s text, as a new revision; their earlier text stays in their history'
       : 'Articles already in this wiki are left as they are')
@@ -348,13 +349,7 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     }
     const result = await runImport(db, actor, portal, source, {
       siteOrigin, site: { name: job.site_name }, origin,
-      onLog: log, images, onChunk, shouldStop, existing: job.on_existing, analysis: job.analysis,
-      onAnalyzed: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}),
-      onAnalysis: async found => {
-        await touch(db, job.id, { analysis: JSON.stringify(found), progress: 0, total: source.count })
-        if (!job.report) await touch(db, job.id, { report: JSON.stringify({ ...found.report, pages: saved, generator: 'MediaWiki export' }) })
-        await touch(db, job.id, { status: 'importing', step: 'Importing articles' })
-      },
+      onLog: log, images, onChunk, shouldStop, existing: job.on_existing,
       // the newest edit is the article's current text, which is written as the article itself
       revisionsFor: async title => (histories.get(title) ?? []).slice(0, -1),
       onProgress: (done, total) => { if (done % 5 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },

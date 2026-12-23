@@ -144,20 +144,16 @@ test('MediaWiki import: the owner can choose to replace existing articles; a rep
   assert.equal((await findArticle(db, { scope: slug, slug: 'bo-ray' })).article_status, 'published')
 })
 
-test('MediaWiki import: a pass that already found the patterns and tags is not repeated', async t => {
+test('MediaWiki import: nothing is read ahead; patterns and tags are made as the articles need them', async t => {
   const db = await setup(t)
   const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
   const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
   await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
   const portal = await findPortal(db, slug)
-  let kept = null
-  const first = []
-  await runImport(db, owner, portal, pages, { siteOrigin: 'http://127.0.0.1', onLog: line => first.push(line), onAnalysis: found => { kept = JSON.parse(JSON.stringify(found)) } })
-  assert.ok(first.some(line => /to work out patterns and tags/.test(line)))
-  assert.ok(kept.patternFields.length && kept.tags.length)
-  const second = []
-  const result = await runImport(db, owner, portal, pages, { siteOrigin: 'http://127.0.0.1', onLog: line => second.push(line), analysis: kept })
-  assert.ok(second.some(line => /already worked out/.test(line)))
-  assert.ok(!second.some(line => /to work out patterns and tags/.test(line)))
+  const lines = []
+  const result = await runImport(db, owner, portal, pages, { siteOrigin: 'http://127.0.0.1', onLog: line => lines.push(line) })
+  assert.ok(!lines.some(line => /Reading .* articles|work out patterns/.test(line)))
   assert.equal(result.failed.length, 0)
+  assert.ok(result.created > 0)
+  assert.ok(result.tags > 0 && result.patterns.length > 0)
 })

@@ -1,4 +1,5 @@
 import React from 'react'
+import { memberReferral } from './referral.js'
 import { inputText } from './accounts.js'
 import { listAccountAchievements, setFeaturedBadge, setTrackedAchievement } from './achievements.js'
 import { listCivicWorkRates } from './economy.js'
@@ -64,7 +65,7 @@ export function registerGrowthRoutes(app, { db, member, siteAdmin, origin }) {
   async function renderInvitations(req, res, { error = null, draft = null } = {}) {
     const actor = res.locals.actor
     const [overview, stats, civicRates] = await Promise.all([
-      actor ? memberInvitationsOverview(db, actor.id) : null,
+      actor ? memberInvitationsOverview(db, actor.id).then(async result => ({ ...result, referral: await memberReferral(db, actor.id, origin.origin) })) : null,
       contributorStats(db, actor?.id),
       listCivicWorkRates(db),
     ])
@@ -78,9 +79,9 @@ export function registerGrowthRoutes(app, { db, member, siteAdmin, origin }) {
         : saved === 'created'
           ? `Invitation link created (${createdCode}). Copy and share it with a friend.`
           : saved === 'revoked'
-            ? 'Invitation revoked and slot returned to your balance.'
+            ? 'Invitation revoked.'
             : saved === 'deleted_refunded'
-              ? 'Invitation deleted and slot returned to your balance.'
+              ? 'Invitation deleted.'
               : saved === 'deleted'
                 ? 'Invitation deleted.'
                 : null

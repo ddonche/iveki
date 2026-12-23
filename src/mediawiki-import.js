@@ -172,40 +172,27 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, analysis: saved = null, onAnalysis, onAnalyzed, existing: onExisting = 'skip' } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, existing: onExisting = 'skip' } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const source = Array.isArray(pages) ? arraySource(pages) : pages
   const { ctx, library, redirects, categoryParents } = prepareFixed(source, portal.slug, site, origin, imageFor)
   const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
-  // Reading every article once, one at a time, to learn the patterns and tags before any article is written. What it finds is kept
-  // (onAnalysis), so an import that restarts does not read every article again.
-  let found = saved
-  if (!found) {
-    onLog?.(`Reading ${source.count.toLocaleString('en')} articles to work out patterns and tags (nothing is written yet)`)
-    const analysis = newAnalysis()
-    let read = 0
-    for await (const chunk of source.chunks(50)) {
-      for (const page of chunk) analysis.add(page, convertPage(page, ctx, library, site, origin))
-      read += chunk.length
-      if (read % 2000 < chunk.length || read === source.count) {
-        onAnalyzed?.(read, source.count)
-        onLog?.(`Read ${read.toLocaleString('en')} of ${source.count.toLocaleString('en')} articles (memory ${Math.round(process.memoryUsage().rss / 1048576)} MB)`)
-      }
-    }
-    found = { patternFields: [...analysis.patternFields], tags: [...analysis.tags], report: analysis.report(redirects, categoryParents) }
-    await onAnalysis?.(found)
-  } else onLog?.('Patterns and tags were already worked out; carrying on to the articles')
-  const patternFields = new Map(found.patternFields)
+  // Nothing is read ahead of time: each article's pattern and tags are created the first time an article uses them.
   const patternRefs = new Map()
-  for (const [name, { kind, labels }] of patternFields) {
-    const fields = labels.filter(Boolean).length ? labels : ['Links']
-    patternRefs.set(name, await createPattern(db, actor, portal, name, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`))
-    log.patterns.push(name)
-    onLog?.(`Created ${kind === 'vertical' ? 'infobox' : 'navigation'} pattern "${name}" with ${fields.length} fields`)
+  const patternFor = async box => {
+    if (patternRefs.has(box.pattern)) return patternRefs.get(box.pattern)
+    const kind = box.facts ? 'vertical' : 'horizontal'
+    const labels = (box.facts ?? box.groups).map(item => item.label.slice(0, 80)).filter(Boolean)
+    const fields = labels.length ? labels : ['Links']
+    const ref = await createPattern(db, actor, portal, box.pattern, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`)
+    patternRefs.set(box.pattern, ref)
+    log.patterns.push(box.pattern)
+    onLog?.(`Created ${kind === 'vertical' ? 'infobox' : 'navigation'} pattern "${box.pattern}" with ${fields.length} fields`)
+    return ref
   }
-  onLog?.(`Creating tags and importing ${source.count.toLocaleString('en')} articles`)
+  onLog?.(`Importing ${source.count.toLocaleString('en')} articles`)
 
   // Tags, then their parents from the category pages
   const tagIds = new Map()
@@ -220,7 +207,6 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     log.tags += 1
     return id
   }
-  for (const name of found.tags) await tagFor(name)
   for (const name of categoryParents.keys()) await tagFor(name)
   for (const [name, parents] of categoryParents) {
     const parentIds = (await Promise.all(parents.map(tagFor))).filter(Boolean)
@@ -280,7 +266,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       const slots = []
       const boxes = [...result.infoboxes, ...result.navboxes]
       for (const box of boxes) {
-        const ref = patternRefs.get(box.pattern)
+        const ref = await patternFor(box)
         const entries = box.facts ?? box.groups
         const values = ref.fields.map((label) => (entries.find(entry => entry.label.slice(0, 80).toLowerCase() === label.toLowerCase()) ?? (isLinksFallback(label) ? entries[0] : null))?.value ?? '')
         if (!values.some(Boolean) || slots.length >= 12) continue
@@ -290,7 +276,8 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
         input['pattern.' + slot + '.infoboxValue'] = values.map(value => value.slice(0, 20000))
       }
       if (slots.length) { input.articlePatterns = 'yes'; input.articlePatternSlot = slots }
-      const ids = [...result.categories, ...result.tags].map(name => tagIds.get(name)).filter(Boolean)
+      const ids = []
+      for (const name of new Set([...result.categories, ...result.tags])) { const id = await tagFor(name); if (id) ids.push(id) }
       const details = {
         articleStatus: result.status === 'stub' ? 'stub' : 'published',
         aliases: (redirects.get(page.title) ?? []).join('\n'), tagIds: ids,
