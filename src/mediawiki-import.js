@@ -177,7 +177,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   const imageFor = name => images?.get(normalizeTitle(name))
   const source = Array.isArray(pages) ? arraySource(pages) : pages
   const { ctx, library, redirects, categoryParents } = prepareFixed(source, portal.slug, site, origin, imageFor)
-  const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
+  const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set(), leftovers: [], leftoverCount: 0 }
 
   // Nothing is read ahead of time: each article's pattern and tags are created the first time an article uses them.
   const patternRefs = new Map()
@@ -287,6 +287,8 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       if (redirects.has(page.title)) log.aliases += redirects.get(page.title).length
       for (const entry of result.log) tally(log.unconverted, entry.template, page.title)
       for (const name of result.images) log.images.add(name)
+      // Template syntax that is still in the article's text means a template did not convert; counted so it can be found without opening every page.
+      if (/\{\{|\}\}/.test(JSON.stringify(result.document))) { log.leftoverCount += 1; if (log.leftovers.length < 25) log.leftovers.push(page.title) }
     } catch (error) {
       log.failed.push({ title: page.title, message: error.message })
       onLog?.(`FAILED ${page.title}: ${error.message}`)
@@ -309,6 +311,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   }
 
   }
+  if (log.leftoverCount) onLog?.(`${log.leftoverCount.toLocaleString('en')} imported articles still contain template syntax ({{ or }}), for example: ${log.leftovers.slice(0, 8).join('; ')}`)
   void findWikiTag
   return { ...log, unconverted: [...log.unconverted].map(([name, entry]) => ({ name, ...entry })), images: [...log.images] }
 }

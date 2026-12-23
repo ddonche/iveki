@@ -107,3 +107,15 @@ test('Links to the same page in another language are left out of the text', () =
   assert.ok(!/Pistola/.test(html) && !/手槍/.test(html))
   assert.match(html, /Weapon/)
 })
+
+test('Brace runs are matched as MediaWiki does: parameters with parameter defaults, call names from parameters, literal braces', () => {
+  const templates = [template('T', 'x'), template('Wrap', '{{{{{1}}}}}')]
+  assert.equal(run('{{Wrap|T}}', templates).text, 'x')
+  assert.equal(run('{{{{{1|T}}}}}', templates).text, 'x')
+  assert.equal(run('{{{a|{{{b|d}}}}}}').text, 'd')
+  assert.equal(run('{{{a|{{{b|{{{c|deep}}}}}}}}}').text, 'deep')
+  assert.equal(run('{{#if:1|{{{p|}}}}}after').text, 'after')
+  assert.equal(run('{{{{a}}}} z').text, '{} z')
+  assert.equal(run('{{#if:1|}}}}} done').text, '}}} done')
+  assert.equal(run('{{#if:1|[[a|b]]}}').text, '[[a|b]]')
+})

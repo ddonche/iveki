@@ -47,17 +47,43 @@ export function transcludedText(text) {
 }
 
 // Index of the end of the brace group that starts at `start` (a run of `{{` or `{{{`), or -1.
-function groupEnd(text, start) {
+// Finds the first complete {{...}} or {{{...}}} group that starts in the run of braces at `start`, the way MediaWiki matches them:
+// an opening run is matched from its right end, three braces at a time when both sides have three or more, so {{{{{1}}}|x}} is a
+// call whose name is a parameter, and {{{{a}}}} is a parameter inside literal braces. Returns { start, end, size } or null.
+function scanGroup(text, start) {
   const stack = []
-  for (let i = start; i < text.length; i += 1) {
-    if (text.startsWith('<nowiki>', i)) { const close = text.indexOf('</nowiki>', i); if (close < 0) return -1; i = close + 8; continue }
-    if (text.startsWith('{{{', i) && text[i + 3] !== '{') { stack.push(3); i += 2; continue }
-    if (text.startsWith('{{', i)) { stack.push(2); i += 1; continue }
-    if (text.startsWith('}}}', i) && stack.at(-1) === 3) { stack.pop(); i += 2; if (!stack.length) return i + 1; continue }
-    if (text.startsWith('}}', i) && stack.at(-1) === 2) { stack.pop(); i += 1; if (!stack.length) return i + 1; continue }
-    if (text.startsWith('}}', i) && stack.at(-1) === 3) { stack.pop(); i += 1; if (!stack.length) return i + 1; continue }
+  let i = start
+  while (i < text.length) {
+    if (text.startsWith('<nowiki>', i)) { const close = text.indexOf('</nowiki>', i); if (close < 0) return null; i = close + 9; continue }
+    if (text[i] === '{') {
+      let n = 0
+      while (text[i + n] === '{') n += 1
+      if (n >= 2) stack.push({ at: i, open: n })
+      i += n
+      continue
+    }
+    if (text[i] === '}' && stack.length) {
+      let n = 0
+      while (text[i + n] === '}') n += 1
+      let left = n
+      while (left >= 2 && stack.length) {
+        const top = stack.at(-1)
+        const take = Math.min(top.open, left, 3)
+        if (take < 2) break
+        top.open -= take
+        left -= take
+        i += take
+        if (top.open < 2) {
+          stack.pop()
+          if (!stack.length) return { start: top.at + top.open, end: i, size: take }
+        }
+      }
+      i += left
+      continue
+    }
+    i += 1
   }
-  return -1
+  return null
 }
 
 // Splits at top-level `|`.
@@ -261,12 +287,14 @@ export function expandTemplates(text, { title, library, siteName = '' }) {
       out += input.slice(i, brace)
       if (input.startsWith('<nowiki>', brace)) { out += '{'; i = brace + 1; continue }
       if (!input.startsWith('{{', brace)) { out += '{'; i = brace + 1; continue }
-      const triple = input.startsWith('{{{', brace) && input[brace + 3] !== '{'
-      const end = groupEnd(input, brace)
-      if (end < 0) { out += input.slice(brace); break }
-      const inner = input.slice(brace + (triple ? 3 : 2), end - (triple ? 3 : 2))
-      if (++calls > maxCalls || out.length > maxOutput || (calls % 500 === 0 && Date.now() > deadline)) { stopped = true; out += input.slice(brace); break }
-      out += triple ? parameter(inner, frame, depth) : call(inner, input.slice(brace, end), frame, depth)
+      const group = scanGroup(input, brace)
+      if (!group) { out += input.slice(brace); break }
+      out += input.slice(brace, group.start)
+      const triple = group.size === 3
+      const end = group.end
+      const inner = input.slice(group.start + group.size, end - group.size)
+      if (++calls > maxCalls || out.length > maxOutput || (calls % 500 === 0 && Date.now() > deadline)) { stopped = true; out += input.slice(group.start); break }
+      out += triple ? parameter(inner, frame, depth) : call(inner, input.slice(group.start, end), frame, depth)
       i = end
     }
     return out
