@@ -5125,6 +5125,7 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   width: 100%;
 }
 .ui-quest-play-shell[data-wide] { max-width: none; }
+.invite-card { height: auto; object-fit: contain; border-radius: var(--ui-control-radius); }
 .ui-quest-play-top {
   display: flex;
   flex-wrap: wrap;

@@ -162,7 +162,7 @@ export function ReferralPanel({ referral }) {
     <div className="ui-panel-heading-row">
       <h2 className="ui-panel-heading" id="profile-referral-title">{t('profile.referralTitle')}</h2>
     </div>
-    <img data-invite-card alt={t('invites.cardAlt', { name: referral.name })} width="540" height="675"
+    <img className="invite-card" data-invite-card alt={t('invites.cardAlt', { name: referral.name })} width="540" height="675"
       data-labels={JSON.stringify(labels)} data-qr={referral.svg} data-link={referral.link}
       data-display={`${referral.host}${path}`} />
     <p className="muted">{t('profile.referralHelp')}</p>
@@ -465,19 +465,6 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
         })}
       </ul> : <p className="muted">{t('invites.noneSent')}</p>}
     </Panel>
-  </div>
-
-  const aside = <div className="growth-workspace">
-    <ReferralPanel referral={referral} />
-
-    <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="invite-earn-heading">
-      <h2 id="invite-earn-heading" className="ui-panel-heading">{t('invites.earnTitle')}</h2>
-      <ul className="invite-list">
-        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnJoin')}</strong><span className="muted">{joinReward}</span></div></li>
-        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnActive')}</strong><span className="muted">{rewardSummary}</span></div></li>
-        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnAchievements')}</strong><span className="muted">{t('invites.earnAchievementsBody')}</span></div></li>
-      </ul>
-    </Panel>
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="invite-people-heading">
       <h2 id="invite-people-heading" className="ui-panel-heading">{t('invites.peopleTitle')}<Count value={people.length} /></h2>
@@ -492,10 +479,23 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
     </Panel>
   </div>
 
+  const aside = <div className="growth-workspace">
+    <ReferralPanel referral={referral} />
+
+    <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="invite-earn-heading">
+      <h2 id="invite-earn-heading" className="ui-panel-heading">{t('invites.earnTitle')}</h2>
+      <ul className="invite-list">
+        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnJoin')}</strong><span className="muted">{joinReward}</span></div></li>
+        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnActive')}</strong><span className="muted">{rewardSummary}</span></div></li>
+        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnAchievements')}</strong><span className="muted">{t('invites.earnAchievementsBody')}</span></div></li>
+      </ul>
+    </Panel>
+  </div>
+
   return <div className="growth-workspace">
     {notice && <Panel className="ui-panel-inset growth-notice" role="status">{notice}</Panel>}
     {error && <p className="form-error" role="alert">{error.message}</p>}
-    <PageColumns aside={aside}>{main}</PageColumns>
+    <PageColumns aside={aside} asideBeforeMain>{main}</PageColumns>
   </div>
 }
 
