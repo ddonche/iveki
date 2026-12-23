@@ -54,6 +54,9 @@ if (shell) {
       if (saved) status.textContent = 'Settings saved.' 
       setupPatternBuilders(workspace)
       document.dispatchEvent(new CustomEvent('iveki:settings-workspace', { detail: workspace }))
+      // Scripts in swapped-in markup do not run, so a page's own module scripts are loaded here. A module runs once per address;
+      // after that it follows later swaps through the event above.
+      for (const script of workspace.querySelectorAll('script[type="module"][src]')) void import(script.src)
       const heading = workspace.querySelector('[role="alert"]:not([hidden])') ?? workspace.querySelector('h1')
       heading?.setAttribute('tabindex', '-1')
       heading?.focus({ preventScroll: true })

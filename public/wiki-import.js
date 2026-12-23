@@ -1,17 +1,23 @@
 // Fills in the import log as the job runs. The page is reloaded only when the job has finished or polling keeps failing.
-const log = document.querySelector('[data-import-log]')
-if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
-  const status = document.querySelector('[data-import-status]')
-  const step = document.querySelector('[data-import-step]')
-  const count = document.querySelector('[data-import-count]')
-  const live = document.querySelector('[data-import-live]')
-  const number = new Intl.NumberFormat('en')
+// The portal settings shell swaps pages in without reloading, so this sets up on load and again after each swap.
+const number = new Intl.NumberFormat('en')
+
+function watch(root) {
+  const log = root.querySelector('[data-import-log]')
+  if (!log || log.dataset.importWatching || !['scanning', 'importing'].includes(log.dataset.importStatusNow)) return
+  log.dataset.importWatching = 'yes'
+  const status = root.querySelector('[data-import-status]')
+  const step = root.querySelector('[data-import-step]')
+  const count = root.querySelector('[data-import-count]')
+  const live = root.querySelector('[data-import-live]')
   let after = Number(log.dataset.importAfter) || 0
   let failures = 0
   let lastError = ''
   log.scrollTop = log.scrollHeight
 
   async function poll() {
+    // The page moved on (another settings section was opened): stop.
+    if (!log.isConnected) return
     try {
       // A request that never answers must not stall the log: give up after 10 seconds and count it as a failure.
       const controller = new AbortController()
@@ -53,3 +59,6 @@ if (log && ['scanning', 'importing'].includes(log.dataset.importStatusNow)) {
   }
   setTimeout(poll, 600)
 }
+
+watch(document)
+document.addEventListener('iveki:settings-workspace', event => watch(event.detail))
