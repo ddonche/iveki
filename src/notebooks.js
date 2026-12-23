@@ -389,7 +389,7 @@ export async function loadNotebookWorkspace(db, actorId, ownerAddress, slug, req
   if (!notebook) return null
 
   const { rows: folders } = await db.query(
-    `SELECT f.id, f.notebook_id, f.title, f.description, f.sort_mode, f.position, f.created_at,
+    `SELECT f.id, f.slug, f.notebook_id, f.title, f.description, f.sort_mode, f.position, f.created_at,
             (SELECT count(*)::int FROM iveki.notebook_items i WHERE i.folder_id = f.id) AS item_count
      FROM iveki.notebook_folders f
      WHERE f.notebook_id = $1
@@ -398,8 +398,8 @@ export async function loadNotebookWorkspace(db, actorId, ownerAddress, slug, req
   )
 
   let activeFolder = null
-  if (requestedFolderId && uuidPattern.test(requestedFolderId)) {
-    activeFolder = folders.find(f => f.id === requestedFolderId) ?? null
+  if (requestedFolderId) {
+    activeFolder = folders.find(f => f.id === requestedFolderId || f.slug === String(requestedFolderId).toLowerCase()) ?? null
   }
   if (!activeFolder) activeFolder = folders[0] ?? null
 
@@ -437,7 +437,7 @@ export async function listFollowedNotebooksFeed(db, actorId, { limit = 30 } = {}
             p.default_avatar AS author_default_avatar, m.object_id AS author_avatar_id,
             n.slug AS notebook_slug, n.title AS notebook_title, n.owner_id AS notebook_owner_id,
             np.display_name AS notebook_owner_name, nu.username AS notebook_owner_username,
-            fl.title AS folder_title
+            fl.title AS folder_title, fl.slug AS folder_slug
      FROM iveki.notebook_follows nf
      JOIN iveki.notebooks n ON n.id = nf.notebook_id AND n.visibility = 'public'
      JOIN iveki.notebook_items i ON i.notebook_id = n.id

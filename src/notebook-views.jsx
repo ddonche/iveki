@@ -227,7 +227,7 @@ export function NotebooksDirectoryPage({
         <div className="notebooks-following-feed">
           <ol className="notebook-feed-list">
             {feedItems.map(item => {
-              const nbHref = `${notebookPath(item.notebook_owner_username ?? item.notebook_owner_id, item.notebook_slug)}?folder=${item.folder_id}`
+              const nbHref = `${notebookPath(item.notebook_owner_username ?? item.notebook_owner_id, item.notebook_slug)}?folder=${item.folder_slug ?? item.folder_id}`
               const curatorNote = (item.hydratedPost || item.hydratedTopic || item.hydratedWiki) ? (item.note || '').trim() : ''
               return <li key={item.id} className="notebook-feed-entry">
                 <div className="notebook-entry-bar">
@@ -411,7 +411,7 @@ export function NotebookDetailPage({
             {folders.map((folder, index) => {
               const active = activeFolder?.id === folder.id
               return <div key={folder.id} className={`notebook-folder-row${active ? ' is-active' : ''}`}>
-                <NavLink href={`${baseHref}?folder=${folder.id}`} current={active}>
+                <NavLink href={`${baseHref}?folder=${folder.slug}`} current={active}>
                   <Icon name={folder.sort_mode === 'manual' ? 'orderedList' : 'folder'} size={16} />
                   <span className="notebook-folder-name">{folder.title}</span>
                   <Count value={folder.item_count ?? 0} />

@@ -97,6 +97,12 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
       <NotebooksDirectoryPage actor={actor} notebooks={notebooks} profile={profile} />)
   })
 
+  // A folder in an address is its slug; its id stays internal.
+  async function folderRef(id) {
+    const { rows: [folder] } = await db.query('SELECT slug FROM iveki.notebook_folders WHERE id = $1', [id])
+    return folder?.slug ?? id
+  }
+
   async function renderNotebook(req, res, { folderId = null, notice = null, error = null } = {}) {
     res.locals.triviaPortalColors = true
     res.locals.triviaStyles = true
@@ -200,7 +206,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     if (!notebook || notebook.owner_id !== actor.id) return res.status(404).send('Notebook not found.')
     try {
       const folder = await createFolder(db, actor, notebook.id, req.body ?? {})
-      return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${folder.id}&saved=folder`)
+      return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${folder.slug ?? await folderRef(folder.id)}&saved=folder`)
     } catch (error) {
       if (error.status && error.status < 500) return renderNotebook(req, res, { error })
       throw error
@@ -213,7 +219,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     if (!notebook || notebook.owner_id !== actor.id) return res.status(404).send('Notebook not found.')
     try {
       await updateFolder(db, actor, notebook.id, req.params.folderId, req.body ?? {})
-      return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${req.params.folderId}`)
+      return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${await folderRef(req.params.folderId)}`)
     } catch (error) {
       if (error.status && error.status < 500) return renderNotebook(req, res, { folderId: req.params.folderId, error })
       throw error
@@ -225,7 +231,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     const notebook = await findNotebookByOwnerAndSlug(db, actor.id, req.params.address, req.params.slug)
     if (!notebook || notebook.owner_id !== actor.id) return res.status(404).send('Notebook not found.')
     await moveFolder(db, actor, notebook.id, req.params.folderId, inputText(req.body?.direction))
-    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${req.params.folderId}`)
+    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${await folderRef(req.params.folderId)}`)
   })
 
   app.post('/u/:address/notebooks/:slug/folders/:folderId/delete', member, async (req, res) => {
@@ -248,7 +254,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     const json = req.accepts(['html', 'json']) === 'json'
     try {
       const created = await addNotebookItem(db, actor, notebook.id, req.body ?? {}, origin.origin)
-      const location = `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${created.folder_id}&saved=item`
+      const location = `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${await folderRef(created.folder_id)}&saved=item`
       return json ? res.status(201).json({ location }) : res.redirect(303, location)
     } catch (error) {
       if (error.status && error.status < 500) {
@@ -264,7 +270,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     const notebook = await findNotebookByOwnerAndSlug(db, actor.id, req.params.address, req.params.slug)
     if (!notebook || notebook.owner_id !== actor.id) return res.status(404).send('Notebook not found.')
     const updated = await updateNotebookItem(db, actor, notebook.id, req.params.itemId, req.body ?? {})
-    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${updated.folderId}`)
+    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}?folder=${await folderRef(updated.folderId)}`)
   })
 
   app.post('/u/:address/notebooks/:slug/items/:itemId/move', member, async (req, res) => {
@@ -272,7 +278,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     const notebook = await findNotebookByOwnerAndSlug(db, actor.id, req.params.address, req.params.slug)
     if (!notebook || notebook.owner_id !== actor.id) return res.status(404).send('Notebook not found.')
     const folderId = await moveNotebookItem(db, actor, notebook.id, req.params.itemId, inputText(req.body?.direction))
-    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}${folderId ? `?folder=${folderId}` : ''}`)
+    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}${folderId ? `?folder=${await folderRef(folderId)}` : ''}`)
   })
 
   app.post('/u/:address/notebooks/:slug/items/:itemId/delete', member, async (req, res) => {
@@ -280,7 +286,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
     const notebook = await findNotebookByOwnerAndSlug(db, actor.id, req.params.address, req.params.slug)
     if (!notebook || notebook.owner_id !== actor.id) return res.status(404).send('Notebook not found.')
     const folderId = await deleteNotebookItem(db, actor, notebook.id, req.params.itemId)
-    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}${folderId ? `?folder=${folderId}` : ''}`)
+    return res.redirect(303, `${notebookPath(actor.username ?? actor.id, notebook.slug)}${folderId ? `?folder=${await folderRef(folderId)}` : ''}`)
   })
 
   // Lightweight JSON API for the one-click "Save to notebook" dialog
@@ -324,7 +330,7 @@ export function registerNotebookRoutes(app, { db, member, origin, preparePostLis
       const counts = item.target_id ? await notebookCountsForTargets(db, [item.target_id], actor.id) : null
       return res.json({
         ok: true,
-        href: `${notebookPath(actor.username ?? actor.id, slug)}?folder=${item.folder_id}`,
+        href: `${notebookPath(actor.username ?? actor.id, slug)}?folder=${await folderRef(item.folder_id)}`,
         itemId: item.id,
         targetId: item.target_id ?? null,
         notebookCount: item.target_id ? (counts?.get(item.target_id) ?? 1) : null,

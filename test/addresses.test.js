@@ -130,3 +130,25 @@ test('Trivia questions are addressed by a slug from the prompt; the id address r
     assert.deepEqual(await (await fetch(`${base}/trivia/${reserved}`)).json(), { url: `/trivia/${reserved}` }, `/trivia/${reserved} stays a page of its own`)
   }
 })
+
+test('Notebook folders are addressed by a slug from their title, unique within the notebook', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const ann = { id: await register(db, { username: 'ann', displayName: 'Ann', password: 'local test passphrase' }) }
+  const { ensureDefaultBookmarksNotebook, createFolder, loadNotebookWorkspace } = await import('../src/notebooks.js')
+  const notebook = await ensureDefaultBookmarksNotebook(db, ann.id)
+  const first = await createFolder(db, ann, notebook.id, { title: 'Fallout Reading List' })
+  const second = await createFolder(db, ann, notebook.id, { title: 'Fallout Reading List' })
+  const slugs = (await db.query('SELECT id, slug FROM iveki.notebook_folders WHERE notebook_id = $1', [notebook.id])).rows
+  assert.equal(slugs.find(row => row.id === first.id).slug, 'fallout-reading-list')
+  assert.equal(slugs.find(row => row.id === second.id).slug, 'fallout-reading-list-2')
+  const bySlug = await loadNotebookWorkspace(db, ann.id, 'ann', notebook.slug, 'fallout-reading-list-2')
+  assert.equal(bySlug.activeFolder?.id ?? bySlug.folder?.id, second.id, 'the folder opens by its slug')
+  const byId = await loadNotebookWorkspace(db, ann.id, 'ann', notebook.slug, first.id)
+  assert.equal(byId.activeFolder?.id ?? byId.folder?.id, first.id, 'an id from an older link still opens it')
+})
