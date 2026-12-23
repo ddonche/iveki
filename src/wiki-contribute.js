@@ -3,7 +3,7 @@ import { fail, inputText } from './accounts.js'
 import { syncAccountAchievements } from './achievements.js'
 import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
-import { documentLimits, forumLink, parseForumDocument } from './forum-document.js'
+import { documentLimits, forumImagePath, forumLink, forumMedia, parseForumDocument } from './forum-document.js'
 import { articlePatterns, uuidPattern, wikiArticlePath } from './links.js'
 import { authorizeWrite, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
@@ -225,7 +225,207 @@ function computeStreakDays(dayStrings) {
   return streak
 }
 
+export const QUEST_RANKS = [
+  { level: 1, title: 'Explorer', minPoints: 0 },
+  { level: 2, title: 'Scout', minPoints: 10 },
+  { level: 3, title: 'Pathfinder', minPoints: 35 },
+  { level: 4, title: 'Chronicler', minPoints: 85 },
+  { level: 5, title: 'Archivist', minPoints: 160 },
+  { level: 6, title: 'Loremaster', minPoints: 300 },
+  { level: 7, title: 'Curator', minPoints: 500 },
+  { level: 8, title: 'Luminary', minPoints: 800 },
+]
+
+export function questRank(points = 0) {
+  const safe = Math.max(0, Number(points) || 0)
+  let current = QUEST_RANKS[0]
+  let next = QUEST_RANKS[1] ?? null
+  for (let i = 0; i < QUEST_RANKS.length; i++) {
+    if (safe >= QUEST_RANKS[i].minPoints) {
+      current = QUEST_RANKS[i]
+      next = QUEST_RANKS[i + 1] ?? null
+    }
+  }
+  const span = next ? Math.max(1, next.minPoints - current.minPoints) : 1
+  const progressPct = next ? Math.min(100, Math.max(0, Math.round(((safe - current.minPoints) / span) * 100))) : 100
+  return {
+    level: current.level,
+    title: current.title,
+    points: safe,
+    currentFloor: current.minPoints,
+    nextThreshold: next ? next.minPoints : null,
+    nextTitle: next ? next.title : null,
+    nextLevel: next ? next.level : null,
+    remainingToNext: next ? Math.max(0, next.minPoints - safe) : 0,
+    progressPct,
+  }
+}
+
+export function comboMultiplierForCount(comboCount = 0) {
+  const count = Math.max(0, Number(comboCount) || 0)
+  if (count >= 3) return 2
+  if (count === 2) return 1.5
+  return 1
+}
+
+function emptyWeeklyDays() {
+  const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const now = new Date()
+  const days = []
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset))
+    days.push({
+      day: d.toISOString().slice(0, 10),
+      label: offset === 0 ? 'Today' : labels[d.getUTCDay()].slice(0, 1),
+      count: 0,
+      points: 0,
+      isToday: offset === 0,
+    })
+  }
+  return days
+}
+
+async function readTodayComboCount(dbOrClient, accountId) {
+  if (!accountId) return 0
+  const { rows: [row] } = await dbOrClient.query(
+    `WITH today_start AS (
+       SELECT (now() AT TIME ZONE 'UTC')::date::timestamp AT TIME ZONE 'UTC' AS start_at
+     ),
+     last_skip AS (
+       SELECT COALESCE(max(created_at), (SELECT start_at FROM today_start)) AS cutoff
+       FROM iveki.wiki_contribution_skips
+       WHERE account_id = $1 AND created_at >= (SELECT start_at FROM today_start)
+     )
+     SELECT count(*)::int AS total
+     FROM iveki.wiki_contributions
+     WHERE account_id = $1
+       AND action = 'submit'
+       AND created_at >= (SELECT start_at FROM today_start)
+       AND created_at > (SELECT cutoff FROM last_skip)`,
+    [accountId],
+  )
+  return row?.total ?? 0
+}
+
+function utcDateSeed() {
+  const now = new Date()
+  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
+}
+
+export async function questDailyBounties(dbOrClient, { portal = null, accountId = null, categories = [] } = {}) {
+  const eligible = categories.filter(cat => (cat.total ?? 0) > 0)
+  const spotlightCat = eligible.length
+    ? eligible[utcDateSeed() % eligible.length]
+    : null
+
+  let spotlightDone = 0
+  let wantedDone = 0
+  if (accountId) {
+    const { rows } = await dbOrClient.query(
+      `SELECT mode, category_id, count(*)::int AS total
+       FROM iveki.wiki_contributions
+       WHERE account_id = $1
+         AND action = 'submit'
+         AND (created_at AT TIME ZONE 'UTC')::date = (now() AT TIME ZONE 'UTC')::date
+         AND ($2::uuid IS NULL OR portal_id = $2)
+       GROUP BY mode, category_id`,
+      [accountId, portal?.id ?? null],
+    )
+    for (const row of rows) {
+      if (row.mode === 'intro') wantedDone += row.total
+      if (spotlightCat && row.category_id === spotlightCat.id) spotlightDone += row.total
+    }
+  }
+
+  return {
+    spotlight: spotlightCat ? {
+      id: spotlightCat.id,
+      slug: spotlightCat.slug,
+      name: spotlightCat.name,
+      done: Math.min(5, spotlightDone),
+      rawDone: spotlightDone,
+      target: 5,
+      multiplier: 2,
+      packBonusPoints: 5,
+      completed: spotlightDone >= 5,
+    } : null,
+    wantedSprint: {
+      done: Math.min(3, wantedDone),
+      rawDone: wantedDone,
+      target: 3,
+      bonusLabel: '+5–10 pts/card',
+      completed: wantedDone >= 3,
+    },
+  }
+}
+
+export async function questLeaderboard(db, { portal = null, accountId = null } = {}) {
+  async function loadBoard(sinceWeek) {
+    const timeFilterWc = sinceWeek ? `AND wc.created_at >= date_trunc('week', now() AT TIME ZONE 'UTC')` : ''
+    const timeFilterTr = sinceWeek ? `AND c.created_at >= date_trunc('week', now() AT TIME ZONE 'UTC')` : ''
+    const portalFilterWc = `AND ($1::uuid IS NULL OR wc.portal_id = $1::uuid)`
+    const includeTrivia = !portal
+
+    const { rows } = await db.query(
+      `WITH scores AS (
+         SELECT wc.account_id, sum(wc.points)::int AS pts, count(*)::int AS quests
+         FROM iveki.wiki_contributions wc
+         WHERE wc.action = 'submit' AND wc.points > 0 ${portalFilterWc} ${timeFilterWc}
+         GROUP BY wc.account_id
+         ${includeTrivia ? `UNION ALL
+         SELECT c.author_id AS account_id, sum(q.points)::int AS pts, count(*)::int AS quests
+         FROM iveki.trivia_questions q
+         JOIN iveki.content c ON c.id = q.content_id
+         WHERE q.points > 0 ${timeFilterTr}
+         GROUP BY c.author_id` : ''}
+       ), totals AS (
+         SELECT account_id, sum(pts)::int AS points, sum(quests)::int AS quests
+         FROM scores
+         GROUP BY account_id
+       ), ranked AS (
+         SELECT t.account_id, t.points, t.quests,
+           row_number() OVER (ORDER BY t.points DESC, t.quests DESC, t.account_id ASC)::int AS pos,
+           p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id
+         FROM totals t
+         JOIN iveki.profiles p ON p.account_id = t.account_id
+         LEFT JOIN iveki.usernames u ON u.account_id = t.account_id AND u.is_current
+         LEFT JOIN iveki.profile_media m ON m.account_id = t.account_id AND m.slot = 'avatar'
+       )
+       SELECT account_id, points, quests, pos, display_name, default_avatar, username, avatar_id,
+         ($2::uuid IS NOT NULL AND account_id = $2) AS is_viewer
+       FROM ranked
+       WHERE pos <= 7 OR ($2::uuid IS NOT NULL AND account_id = $2)
+       ORDER BY pos ASC`,
+      [portal?.id ?? null, accountId ?? null],
+    )
+
+    const entries = rows.map(r => ({
+      id: r.account_id,
+      pos: r.pos,
+      points: r.points,
+      quests: r.quests,
+      display_name: r.display_name,
+      username: r.username,
+      default_avatar: r.default_avatar,
+      avatar_id: r.avatar_id,
+      rank: questRank(r.points),
+      isViewer: Boolean(r.is_viewer),
+    }))
+    const top = entries.slice(0, 7)
+    const viewer = accountId ? entries.find(e => e.isViewer) ?? null : null
+    const nextAbove = viewer && viewer.pos > 1
+      ? entries.find(e => e.pos === viewer.pos - 1) ?? null
+      : null
+    const gapToNext = nextAbove && viewer ? Math.max(0, nextAbove.points - viewer.points) : null
+    return { entries: top, viewer, gapToNext }
+  }
+
+  const [week, allTime] = await Promise.all([loadBoard(true), loadBoard(false)])
+  return { week, allTime }
+}
+
 export async function contributorStats(db, accountId) {
+  const emptyDays = emptyWeeklyDays()
   if (!accountId) {
     return {
       points: 0,
@@ -244,10 +444,16 @@ export async function contributorStats(db, accountId) {
       todayUtcCount: 0,
       dailyGoal: DAILY_QUEST_GOAL,
       streakDays: 0,
+      comboCount: 0,
+      comboMultiplier: 1,
+      weeklyDays: emptyDays,
+      weeklyTotal: 0,
+      weeklyPoints: 0,
+      rank: questRank(0),
       byCategory: [],
     }
   }
-  const [{ rows: [totals] }, { rows: [triviaTotals] }, { rows: byCategory }, { rows: dayRows }, marksBalanceMilli] = await Promise.all([
+  const [{ rows: [totals] }, { rows: [triviaTotals] }, { rows: byCategory }, { rows: dayRows }, { rows: weekRows }, comboCount, marksBalanceMilli] = await Promise.all([
     db.query(`SELECT
         COALESCE(sum(points), 0)::int AS points,
         count(*) FILTER (WHERE action = 'submit')::int AS total,
@@ -291,11 +497,33 @@ export async function contributorStats(db, accountId) {
         WHERE c.author_id = $1 AND q.points > 0 AND c.created_at >= now() - interval '365 days'
       ) days
       ORDER BY day DESC`, [accountId]),
+    db.query(`SELECT day, sum(cnt)::int AS count, sum(pts)::int AS points FROM (
+        SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cnt, COALESCE(sum(points), 0)::int AS pts
+        FROM iveki.wiki_contributions
+        WHERE account_id = $1 AND action = 'submit' AND created_at >= (now() AT TIME ZONE 'UTC')::date - 6
+        GROUP BY 1
+        UNION ALL
+        SELECT to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cnt, COALESCE(sum(q.points), 0)::int AS pts
+        FROM iveki.trivia_questions q
+        JOIN iveki.content c ON c.id = q.content_id
+        WHERE c.author_id = $1 AND q.points > 0 AND c.created_at >= (now() AT TIME ZONE 'UTC')::date - 6
+        GROUP BY 1
+      ) recent
+      GROUP BY day`, [accountId]),
+    readTodayComboCount(db, accountId),
     memberMarksBalance(db, accountId),
   ])
+  const weekByDay = new Map(weekRows.map(r => [r.day, r]))
+  const weeklyDays = emptyDays.map(entry => {
+    const match = weekByDay.get(entry.day)
+    return match ? { ...entry, count: match.count, points: match.points } : entry
+  })
+  const weeklyTotal = weeklyDays.reduce((sum, d) => sum + d.count, 0)
+  const weeklyPoints = weeklyDays.reduce((sum, d) => sum + d.points, 0)
   const triviaQuestions = triviaTotals?.total ?? 0
+  const points = (totals?.points ?? 0) + (triviaTotals?.points ?? 0)
   return {
-    points: (totals?.points ?? 0) + (triviaTotals?.points ?? 0),
+    points,
     marksBalanceMilli,
     total: (totals?.total ?? 0) + triviaQuestions,
     infoboxFields: totals?.infobox_fields ?? 0,
@@ -311,6 +539,12 @@ export async function contributorStats(db, accountId) {
     todayUtcCount: (totals?.today_utc_count ?? 0) + (triviaTotals?.today_utc_count ?? 0),
     dailyGoal: DAILY_QUEST_GOAL,
     streakDays: computeStreakDays(dayRows.map(row => row.day)),
+    comboCount,
+    comboMultiplier: comboMultiplierForCount(comboCount),
+    weeklyDays,
+    weeklyTotal,
+    weeklyPoints,
+    rank: questRank(points),
     byCategory,
   }
 }
@@ -411,6 +645,14 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
   [slot.content_id, portal?.id ?? null, slot.pattern_id ?? null, slot.pattern_revision ?? null, slot.slot_order ?? 0])
   if (!row) return { task: null, remaining: 0, skippedCount }
 
+  const patternImage = articlePatterns(row.infobox).find(box => box.imageId)
+  const docMedia = forumMedia(row.rich_body).images[0] ?? null
+  const taskImage = patternImage
+    ? { url: forumImagePath(patternImage.imageId), alt: patternImage.alt || row.title }
+    : docMedia
+      ? { url: docMedia.href, alt: docMedia.alt || row.title }
+      : { url: null, alt: '' }
+
   if (mode === 'intro') {
     const existingFacts = articlePatterns(row.infobox)
       .flatMap(box => box.facts ?? [])
@@ -426,12 +668,18 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         revision: row.current_revision,
         title: row.title,
         href: wikiArticlePath(row),
+        categoryId: row.local_category_id || row.category_id || null,
         categoryName: row.local_category_name || row.category_name || null,
+        categorySlug: row.local_category_slug || row.category_slug || null,
         portalSlug: row.portal_slug || null,
+        imageUrl: taskImage.url,
+        imageAlt: taskImage.alt,
         targetKey: 'intro',
         prompt: 'Write a short introduction',
         help: `Summarize what ${row.title} is in 1–3 clear sentences. This replaces the starter placeholder and moves the page to Stub.`,
         contextFacts: existingFacts,
+        filledSlots: existingFacts.length,
+        totalSlots: Math.max(1, existingFacts.length + 1),
         existingSources: taskExistingSources(row.citations),
         citations: row.citations ?? emptyCitations,
         headings,
@@ -466,14 +714,20 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         revision: row.current_revision,
         title: row.title,
         href: wikiArticlePath(row),
+        categoryId: row.local_category_id || row.category_id || null,
         categoryName: row.local_category_name || row.category_name || null,
+        categorySlug: row.local_category_slug || row.category_slug || null,
         portalSlug: row.portal_slug || null,
+        imageUrl: taskImage.url,
+        imageAlt: taskImage.alt,
         fieldLabel: slot.field_label,
         targetKey: slot.target_key,
         prompt: `Write the “${slot.field_label}” section`,
         help: `Add 1 or more clear, encyclopedic paragraphs under the “${slot.field_label}” heading on ${row.title}.`,
         introExcerpt,
         contextFacts: existingFacts,
+        filledSlots: Math.max(0, headings.length - 1),
+        totalSlots: Math.max(1, headings.length),
         existingSources: taskExistingSources(row.citations),
         citations: row.citations ?? emptyCitations,
         headings,
@@ -504,8 +758,12 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       revision: row.current_revision,
       title: row.title,
       href: wikiArticlePath(row),
+      categoryId: row.local_category_id || row.category_id || null,
       categoryName: row.local_category_name || row.category_name || null,
+      categorySlug: row.local_category_slug || row.category_slug || null,
       portalSlug: row.portal_slug || null,
+      imageUrl: taskImage.url,
+      imageAlt: taskImage.alt,
       patternId: slot.pattern_id,
       patternRevision: slot.pattern_revision,
       patternName: row.pattern_name,
@@ -515,6 +773,8 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       prompt: slot.field_label,
       help: row.field_help || `Enter the ${slot.field_label} for ${row.title}.`,
       contextFacts,
+      filledSlots: contextFacts.length,
+      totalSlots: Math.max(1, contextFacts.length + 1),
       existingSources: taskExistingSources(row.citations),
       researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${slot.field_label}`)}`,
       points: contributionModes.infobox.basePoints,
@@ -1004,17 +1264,28 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     await client.query(`DELETE FROM iveki.wiki_contribution_skips WHERE account_id = $1 AND content_id = $2 AND mode = $3 AND target_key = $4`,
       [actor.id, articleId, mode, targetKey])
 
+    const prevComboCount = await readTodayComboCount(client, actor.id)
+    const nextComboCount = prevComboCount + 1
+    const comboMultiplier = comboMultiplierForCount(nextComboCount)
+    const basePoints = points
+    const categoryOptions = await contributeCategoryOptions(client, { portal, mode: 'infobox', accountId: actor.id })
+    const bounties = await questDailyBounties(client, { portal, accountId: actor.id, categories: categoryOptions })
+    const bountyMatched = Boolean(bounties.spotlight && trackingCategoryId && bounties.spotlight.id === trackingCategoryId)
+    const packCompleted = Boolean(bountyMatched && bounties.spotlight.rawDone === 4)
+    const totalMultiplier = comboMultiplier * (bountyMatched ? bounties.spotlight.multiplier : 1)
+    const awardedPoints = Math.min(60, Math.max(basePoints, Math.round(basePoints * totalMultiplier)) + (packCompleted ? bounties.spotlight.packBonusPoints : 0))
+
     const { rows: [recorded] } = await client.query(`INSERT INTO iveki.wiki_contributions
         (account_id, content_id, revision, portal_id, category_id, mode, action, target_key, points, has_source)
       VALUES ($1, $2, $3, $4, $5, $6, 'submit', $7, $8, $9)
       RETURNING id`,
-    [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, points, usedSource])
+    [actor.id, articleId, nextRevision, current.origin_portal_id ?? null, trackingCategoryId, mode, targetKey, awardedPoints, usedSource])
 
     const payout = await payCivicWork(client, {
       accountId: actor.id,
       contributionId: recorded.id,
       mode,
-      points,
+      points: basePoints,
       memo: mode === 'intro'
         ? `Wiki introduction: ${current.title}`
         : mode === 'section'
@@ -1025,6 +1296,9 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
         articleTitle: current.title,
         fieldLabel: summaryLabel,
         targetKey,
+        comboMultiplier,
+        bountyMatched,
+        packCompleted,
       },
     })
 
@@ -1033,7 +1307,12 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
 
     return {
       action: 'submit',
-      points,
+      points: awardedPoints,
+      basePoints,
+      comboMultiplier,
+      comboCount: nextComboCount,
+      bountyMatched,
+      packCompleted,
       paidMilli: payout.paidMilli,
       hasSource: usedSource,
       articleTitle: current.title,

@@ -17,7 +17,7 @@ import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from '.
 import { WikiContributePage } from './wiki-contribute-views.jsx'
 import { listCivicWorkRates } from './economy.js'
 import { publishTrivia, triviaPath, triviaPoints } from './trivia.js'
-import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, quickPlaySuggestions, resolveContributionMode, submitContribution } from './wiki-contribute.js'
+import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, questDailyBounties, questLeaderboard, quickPlaySuggestions, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
 import { wikiStats } from './wiki-stats.js'
@@ -1153,7 +1153,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       try {
         const result = await submitContribution(db, actor, req.body ?? {}, origin.origin, { portal })
         const params = new URLSearchParams()
-        if (mode !== 'infobox') params.set('mode', mode)
+        params.set('mode', mode)
         if (rawCategory) params.set('category', rawCategory)
         if (rawField) params.set('field', rawField)
         if (keepSource && pinnedSourceUrl) {
@@ -1163,6 +1163,9 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         if (result.action === 'submit') {
           params.set('done', 'submit')
           params.set('pts', String(result.points))
+          if (result.comboMultiplier > 1) params.set('combo', String(result.comboMultiplier))
+          if (result.bountyMatched) params.set('bounty', '1')
+          if (result.packCompleted) params.set('pack', '1')
           if (result.paidMilli && result.paidMilli > 0n) params.set('doneMilli', result.paidMilli.toString())
           params.set('doneField', result.fieldLabel)
           params.set('doneTitle', result.articleTitle)
@@ -1188,6 +1191,9 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     const feedback = !isPost && req.query.done ? {
       action: inputText(req.query.done),
       points: Number(req.query.pts) || 0,
+      comboMultiplier: Number(req.query.combo) || 1,
+      bountyMatched: req.query.bounty === '1',
+      packCompleted: req.query.pack === '1',
       paidMilli: /^\d+$/.test(inputText(req.query.doneMilli)) ? BigInt(inputText(req.query.doneMilli)) : 0n,
       field: inputText(req.query.doneField).slice(0, 80),
       title: inputText(req.query.doneTitle).slice(0, 150),
@@ -1195,34 +1201,57 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       diff: inputText(req.query.doneDiff).startsWith('/') ? inputText(req.query.doneDiff) : null,
     } : null
 
+    const view = (isPost || rawMode || rawCategory || rawField || req.query.done || inputText(req.query.view) === 'play')
+      ? 'play'
+      : 'hub'
+    const lbScope = inputText(req.query.board) === 'all' ? 'all' : 'week'
+
+    if (view === 'hub') {
+      const [categoryOptions, stats, civicRates, leaderboard] = await Promise.all([
+        contributeCategoryOptions(db, { portal, mode: 'infobox', accountId: actor?.id }),
+        contributorStats(db, actor?.id),
+        listCivicWorkRates(db),
+        questLeaderboard(db, { portal, accountId: actor?.id }),
+      ])
+      const bounties = await questDailyBounties(db, { portal, accountId: actor?.id, categories: categoryOptions })
+      return wikiPage(res, portal ? `Quests · ${portalReference(portal.slug)} Wiki` : 'Quests · Iveki',
+        <WikiContributePage {...{
+          actor, portal, view: 'hub', mode, categories: categoryOptions,
+          stats, feedback, civicRates, triviaAvailable, bounties, leaderboard, lbScope,
+        }} />, 200)
+    }
+
     if (mode === 'trivia') {
-      const [stats, civicRates, canCreateTrivia, canCreatePost] = await Promise.all([
+      const [stats, civicRates, canCreateTrivia, canCreatePost, categoryOptions] = await Promise.all([
         contributorStats(db, actor?.id),
         listCivicWorkRates(db),
         actor ? can(db, actor, 'trivia.create') : false,
         actor ? can(db, actor, 'post.create') : false,
+        contributeCategoryOptions(db, { portal, mode: 'infobox', accountId: actor?.id }),
       ])
+      const bounties = await questDailyBounties(db, { portal, accountId: actor?.id, categories: categoryOptions })
       res.locals.triviaStyles = true
       res.locals.triviaPortalColors = true
       return wikiPage(res, portal ? `Quests · ${portalReference(portal.slug)} Wiki` : 'Quests · Iveki',
         <WikiContributePage {...{
-          actor, portal, mode, stats, feedback, draft, error, civicRates,
+          actor, portal, view: 'play', mode, stats, feedback, draft, error, civicRates, bounties,
           triviaAvailable,
           canWriteTrivia: Boolean(actor && canCreateTrivia && canCreatePost),
           triviaKey: triviaKey ?? randomUUID(),
         }} />, error?.status ?? 200)
     }
 
-    const [allCategories, categoryOptions, stats, civicRates, quickPlay] = await Promise.all([
+    const [allCategories, categoryOptions, stats, civicRates, quickPlay, bountyCategories] = await Promise.all([
       wikiCategories(db, portal),
       contributeCategoryOptions(db, { portal, mode, accountId: actor?.id }),
       contributorStats(db, actor?.id),
       listCivicWorkRates(db),
       (!rawCategory && !rawField) ? quickPlaySuggestions(db, { portal, accountId: actor?.id }) : [],
+      mode === 'infobox' ? null : contributeCategoryOptions(db, { portal, mode: 'infobox', accountId: actor?.id }),
     ])
     const activeCategory = rawCategory ? allCategories.find(cat => cat.slug === rawCategory) ?? null : null
     const local = Boolean(portal)
-    const [fields, queue, progress] = await Promise.all([
+    const [fields, queue, progress, bounties] = await Promise.all([
       mode === 'infobox'
         ? listMissingInfoboxFields(db, { portal, category: activeCategory, local, accountId: actor?.id })
         : mode === 'section'
@@ -1230,6 +1259,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
           : [],
       nextContributionTask(db, { portal, mode, category: activeCategory, local, field: rawField, accountId: actor?.id }),
       communityProgress(db, { portal, mode, category: activeCategory, local, field: rawField }),
+      questDailyBounties(db, { portal, accountId: actor?.id, categories: bountyCategories ?? categoryOptions }),
     ])
     const activeField = (mode === 'infobox' || mode === 'section') && rawField
       ? (fields.find(entry => entry.label.toLowerCase() === rawField.toLowerCase())?.label ?? rawField)
@@ -1242,10 +1272,10 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
 
     return wikiPage(res, portal ? `Quests · ${portalReference(portal.slug)} Wiki` : 'Quests · Iveki',
       <WikiContributePage {...{
-        actor, portal, mode, categories: categoryOptions, activeCategory, fields, activeField,
+        actor, portal, view: 'play', mode, categories: categoryOptions, activeCategory, fields, activeField,
         task: queue.task, remaining: queue.remaining, skippedCount: queue.skippedCount,
         stats, feedback, draft, error, keepSource, pinnedSourceUrl,
-        civicRates, quickPlay, communityProgress: progress, triviaAvailable,
+        civicRates, quickPlay, communityProgress: progress, triviaAvailable, bounties,
       }} />, error?.status ?? 200)
   }
 
