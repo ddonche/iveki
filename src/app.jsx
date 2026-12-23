@@ -1,4 +1,5 @@
 import React from 'react'
+import { registerAddressRoutes } from './addresses.js'
 import express from 'express'
 import helmet from 'helmet'
 import { fileURLToPath } from 'node:url'
@@ -960,6 +961,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (input.source === 'needs-reply') return res.redirect(303, discoverPath(isQuestion ? 'questions' : 'needs-reply'))
     res.redirect(303, ['discover', 'latest'].includes(input.source) ? discoverPath('latest') : postPath(id))
   })
+  registerAddressRoutes(app, { db })
   registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader })
   const postRoute = '/post/:id'
   const blogRoute = '/blog/:id'

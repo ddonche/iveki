@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import express from 'express'
+import { PGlite } from '@electric-sql/pglite'
+import { register } from '../src/accounts.js'
+import { registerAddressRoutes } from '../src/addresses.js'
+import { publishForumTopic } from '../src/forums.js'
+import { migrate } from '../src/migrations.js'
+import { createPortal, findPortal } from '../src/portals.js'
+import { publishReply } from '../src/replies.js'
+import { publishPost } from '../src/social.js'
+
+test('Readable addresses: posts, topics and replies get slugs and numbers; id addresses redirect; readable ones resolve to ids', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const ann = { id: await register(db, { username: 'ann', displayName: 'Ann', password: 'local test passphrase' }) }
+  const bob = { id: await register(db, { username: 'bobby', displayName: 'Bob', password: 'local test passphrase' }) }
+  const origin = 'http://127.0.0.1'
+
+  const first = await publishPost(db, ann, { designation: 'post', body: 'I can also be found on storygraph, a reading platform!' }, origin)
+  const second = await publishPost(db, ann, { designation: 'post', body: 'I can also be found on storygraph, a reading platform!' }, origin)
+  const plain = await publishPost(db, bob, { designation: 'post', body: '🙂🙂🙂' }, origin)
+  const slugs = (await db.query('SELECT content_id, slug FROM iveki.posts')).rows
+  const slugOf = id => slugs.find(row => row.content_id === id).slug
+  assert.equal(slugOf(first), 'i-can-also-be-found-on-storygraph-a-reading-platform')
+  assert.equal(slugOf(second), 'i-can-also-be-found-on-storygraph-a-reading-platform-2', 'a repeat by the same member gets a suffix')
+  assert.equal(slugOf(plain), 'post', 'a post with no usable words falls back to a plain word')
+
+  const r1 = await publishReply(db, bob, { id: first, kind: 'post' }, { body: 'one' }, origin)
+  const r2 = await publishReply(db, ann, { id: first, kind: 'post' }, { body: 'two' }, origin)
+  const other = await publishReply(db, bob, { id: second, kind: 'post' }, { body: 'elsewhere' }, origin)
+  const numbers = new Map((await db.query('SELECT content_id, number FROM iveki.replies')).rows.map(row => [row.content_id, row.number]))
+  assert.deepEqual([numbers.get(r1), numbers.get(r2), numbers.get(other)], [1, 2, 1], 'numbers count within each discussion')
+
+  const portalSlug = await createPortal(db, ann, { name: 'Fresh', slug: 'fresh' })
+  const portal = await findPortal(db, portalSlug)
+  const topic = await publishForumTopic(db, ann, portal, 'general', { title: 'New Vegas mods?', body: 'Which ones do you use?' }, origin)
+  const topicReply = await publishReply(db, bob, { id: topic.id, kind: 'topic' }, { body: 'Plenty.' }, origin)
+  assert.equal((await db.query('SELECT slug FROM iveki.forum_topics WHERE content_id = $1', [topic.id])).rows[0].slug, 'new-vegas-mods')
+
+  const app = express()
+  registerAddressRoutes(app, { db })
+  app.use((req, res) => res.json({ url: req.url }))
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  const get = path => fetch(base + path, { redirect: 'manual', headers: { accept: 'text/html' } })
+
+  let response = await get(`/post/${first}`)
+  assert.equal(response.status, 301)
+  assert.equal(response.headers.get('location'), '/u/ann/post/i-can-also-be-found-on-storygraph-a-reading-platform')
+  response = await get(`/post/${first}/reply/${r2}?order=newest`)
+  assert.equal(response.headers.get('location'), '/u/ann/post/i-can-also-be-found-on-storygraph-a-reading-platform/reply/2?order=newest')
+  response = await get('/u/ann/post/i-can-also-be-found-on-storygraph-a-reading-platform/reply/2')
+  assert.deepEqual(await response.json(), { url: `/post/${first}/reply/${r2}` })
+  response = await get('/u/ann/post/i-can-also-be-found-on-storygraph-a-reading-platform-2')
+  assert.deepEqual(await response.json(), { url: `/post/${second}` })
+  assert.equal((await get('/u/ann/post/nothing-here')).status, 404)
+
+  response = await get(`/p/fresh/forum/general/topic/${topic.id}/reply/${topicReply}`)
+  assert.equal(response.headers.get('location'), '/p/fresh/forum/general/topic/new-vegas-mods/reply/1')
+  response = await get('/p/fresh/forum/general/topic/new-vegas-mods')
+  assert.deepEqual(await response.json(), { url: `/p/fresh/forum/general/topic/${topic.id}` })
+  // Actions that post to an id address are left alone.
+  response = await fetch(`${base}/post/${first}/replies`, { method: 'POST', redirect: 'manual' })
+  assert.equal(response.status, 200)
+})
