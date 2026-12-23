@@ -63,59 +63,91 @@ function convertPage(page, ctx, library, site, origin) {
   }
 }
 
-function prepare(pages, portalSlug, site, origin, imageFor = () => null) {
+const tally = (map, key, page) => { const entry = map.get(key) ?? { pages: 0, samples: [] }; entry.pages += 1; if (entry.samples.length < 5) entry.samples.push(page); map.set(key, entry) }
+
+// The pages an import reads from: the ones kept in memory (templates, category pages and redirects, which the converter needs
+// while it works on any article) and the articles themselves, handed over a chunk at a time so a large wiki never sits in memory.
+export function arraySource(pages) {
+  const fixed = pages.filter(page => !isArticle(page) || page.redirect)
+  const articles = pages.filter(page => isArticle(page) && !page.redirect)
+  return { fixed, titles: articles.map(page => page.title), count: articles.length,
+    async *chunks(size) { for (let at = 0; at < articles.length; at += size) yield articles.slice(at, at + size) } }
+}
+
+function prepareFixed(source, portalSlug, site, origin, imageFor = () => null) {
   const templates = new Map()
   const infoboxes = new Map()
   const ctx = { linkFor: wikiLinkFor(portalSlug), referenceFor: wikiLinkFor(portalSlug), imageFor, templates, infoboxes }
-  const articles = pages.filter(page => isArticle(page) && !page.redirect)
-  // A page is converted from HTML. That HTML is either what the wiki rendered for the page (when its templates
-  // could not all be expanded here) or what we get by expanding its templates from the wiki's own template pages.
-  const library = templateLibrary(pages)
-  const converted = articles.map(page => ({ page, result: convertPage(page, ctx, library, site, origin) }))
+  // The article titles are known to the template library (for "does this page exist") without their text.
+  const library = templateLibrary([...source.fixed, ...source.titles.map(title => ({ title, namespace: 0, text: '' }))])
   const redirects = new Map()
-  for (const page of pages.filter(page => isArticle(page) && page.redirect)) {
+  for (const page of source.fixed.filter(page => isArticle(page) && page.redirect)) {
     const target = normalizeTitle(page.redirect.split('#')[0])
     redirects.set(target, [...(redirects.get(target) ?? []), page.title])
   }
   const categoryParents = new Map()
-  for (const page of pages.filter(page => page.namespace === 14)) {
+  for (const page of source.fixed.filter(page => page.namespace === 14)) {
     const name = normalizeTitle(page.title.replace(/^[^:]*:/, ''))
     const parents = [...page.text.matchAll(/\[\[\s*Category\s*:\s*([^\]|]+)/gi)].map(match => normalizeTitle(match[1]))
     categoryParents.set(name, parents)
   }
-  void site
-  return { ctx, converted, redirects, categoryParents, infoboxes, templates, library }
+  return { ctx, library, redirects, categoryParents }
 }
 
-const tally = (map, key, page) => { const entry = map.get(key) ?? { pages: 0, samples: [] }; entry.pages += 1; if (entry.samples.length < 5) entry.samples.push(page); map.set(key, entry) }
+// What the converter found across the articles: pattern fields, tags and the report, collected one article at a time.
+function newAnalysis() {
+  const found = { articles: 0, unconverted: new Map(), skipped: new Map(), patterns: { infobox: new Map(), navbox: new Map() }, tags: new Set(), images: new Set(), edits: 0, hasHistory: false, oldest: null, patternFields: new Map() }
+  found.add = (page, result) => {
+    found.articles += 1
+    for (const entry of result.log) tally(found.unconverted, entry.template, page.title)
+    for (const [what, count] of Object.entries(result.skipped)) found.skipped.set(what.replace(/ (?:not available|[^ ]+\.(?:png|jpe?g|gif|svg|webp))$/i, ''), (found.skipped.get(what) ?? 0) + count)
+    for (const box of result.infoboxes) found.patterns.infobox.set(box.pattern, (found.patterns.infobox.get(box.pattern) ?? 0) + 1)
+    for (const box of result.navboxes) found.patterns.navbox.set(box.pattern, (found.patterns.navbox.get(box.pattern) ?? 0) + 1)
+    for (const name of [...result.categories, ...result.tags]) found.tags.add(name)
+    for (const name of result.images) found.images.add(name)
+    if (page.history) { found.hasHistory = true; found.edits += page.history.count ?? 0; if (page.history.created && (!found.oldest || page.history.created < found.oldest)) found.oldest = page.history.created }
+    // A pattern's fields are every label its boxes use, in the order they first appear.
+    for (const [kind, boxes] of [['vertical', result.infoboxes], ['horizontal', result.navboxes]]) {
+      for (const box of boxes) {
+        const entry = found.patternFields.get(box.pattern) ?? { kind, labels: [] }
+        for (const label of (box.facts ?? box.groups).map(item => item.label)) if (!entry.labels.some(known => known.toLowerCase() === label.slice(0, 80).toLowerCase())) entry.labels.push(label.slice(0, 80))
+        found.patternFields.set(box.pattern, entry)
+      }
+    }
+  }
+  found.report = (redirects, categoryParents) => {
+    const tags = new Set(found.tags)
+    for (const name of categoryParents.keys()) tags.add(name)
+    return {
+      articles: found.articles,
+      redirects: [...redirects.values()].reduce((sum, list) => sum + list.length, 0),
+      tags: tags.size,
+      images: found.images.size,
+      history: found.hasHistory ? { edits: found.edits, oldest: found.oldest } : null,
+      patterns: { infobox: [...found.patterns.infobox].map(([name, pages]) => ({ name, pages })), navbox: [...found.patterns.navbox].map(([name, pages]) => ({ name, pages })) },
+      unconverted: [...found.unconverted].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.pages - a.pages),
+      notices: [...found.skipped].map(([what, count]) => ({ what, count })).sort((a, b) => b.count - a.count).slice(0, 20),
+    }
+  }
+  return found
+}
+
 
 // What an import would do, without writing anything.
 export function previewImport(pages, { portalSlug = 'portal', origin } = {}) {
-  const { converted, redirects, categoryParents } = prepare(pages, portalSlug, undefined, origin)
-  const unconverted = new Map()
-  const skipped = new Map()
-  const patterns = { infobox: new Map(), navbox: new Map() }
-  const tags = new Set()
-  const images = new Set()
-  for (const { page, result } of converted) {
-    for (const entry of result.log) tally(unconverted, entry.template, page.title)
-    for (const [what, count] of Object.entries(result.skipped)) skipped.set(what.replace(/ (?:not available|[^ ]+\.(?:png|jpe?g|gif|svg|webp))$/i, ''), (skipped.get(what) ?? 0) + count)
-    for (const box of result.infoboxes) patterns.infobox.set(box.pattern, (patterns.infobox.get(box.pattern) ?? 0) + 1)
-    for (const box of result.navboxes) patterns.navbox.set(box.pattern, (patterns.navbox.get(box.pattern) ?? 0) + 1)
-    for (const name of [...result.categories, ...result.tags]) tags.add(name)
-    for (const name of result.images) images.add(name)
-  }
-  for (const name of categoryParents.keys()) tags.add(name)
-  return {
-    articles: converted.length,
-    redirects: [...redirects.values()].reduce((sum, list) => sum + list.length, 0),
-    tags: tags.size,
-    images: images.size,
-    history: pages.some(page => page.history) ? { edits: pages.reduce((sum, page) => sum + (page.history?.count ?? 0), 0), oldest: pages.map(page => page.history?.created).filter(Boolean).sort()[0] ?? null } : null,
-    patterns: { infobox: [...patterns.infobox].map(([name, pages]) => ({ name, pages })), navbox: [...patterns.navbox].map(([name, pages]) => ({ name, pages })) },
-    unconverted: [...unconverted].map(([name, entry]) => ({ name, ...entry })).sort((a, b) => b.pages - a.pages),
-    notices: [...skipped].map(([what, count]) => ({ what, count })).sort((a, b) => b.count - a.count).slice(0, 20),
-  }
+  const source = arraySource(pages)
+  const { ctx, library, redirects, categoryParents } = prepareFixed(source, portalSlug, undefined, origin)
+  const found = newAnalysis()
+  for (const page of pages.filter(page => isArticle(page) && !page.redirect)) found.add(page, convertPage(page, ctx, library, undefined, origin))
+  return found.report(redirects, categoryParents)
+}
+
+// The same, read from a source a chunk at a time.
+export async function analyzeSource(source, { portalSlug = 'portal', site, origin } = {}) {
+  const { ctx, library, redirects, categoryParents } = prepareFixed(source, portalSlug, site, origin)
+  const found = newAnalysis()
+  for await (const chunk of source.chunks(50)) for (const page of chunk) found.add(page, convertPage(page, ctx, library, site, origin))
+  return found.report(redirects, categoryParents)
 }
 
 async function createPattern(db, actor, portal, name, fields, orientation, hasImage, description) {
@@ -137,16 +169,6 @@ async function createPattern(db, actor, portal, name, fields, orientation, hasIm
   return { ref: `${pattern.id}/${pattern.revision}`, fields: pattern.fields }
 }
 
-// Image file names the articles use, so they can be fetched before the import.
-export function referencedImages(pages, { portalSlug, site, origin, only = null } = {}) {
-  const names = new Set()
-  for (const { page, result } of prepare(pages, portalSlug, site, origin).converted) {
-    if (only && !only.has(page.title)) continue
-    for (const name of result.images) names.add(normalizeTitle(name))
-  }
-  return [...names]
-}
-
 const maxArticleImages = 24
 
 // An article holds a limited number of images; later ones are dropped (and counted).
@@ -161,30 +183,23 @@ function capImages(node, state) {
 export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, existing: onExisting = 'skip' } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
-  const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
+  const source = Array.isArray(pages) ? arraySource(pages) : pages
+  const { ctx, library, redirects, categoryParents } = prepareFixed(source, portal.slug, site, origin, imageFor)
   const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
-  // Patterns
-  // A pattern's fields are every label its boxes use, in the order they first appear.
+  // Reading every article once, one at a time, to learn the patterns and tags before any article is written.
+  onLog?.(`Reading ${source.count.toLocaleString('en')} articles to work out patterns and tags`)
+  const analysis = newAnalysis()
+  for await (const chunk of source.chunks(50)) for (const page of chunk) analysis.add(page, convertPage(page, ctx, library, site, origin))
+  const patternFields = analysis.patternFields
   const patternRefs = new Map()
-  const patternFields = new Map()
-  for (const { result } of converted) {
-    for (const [kind, boxes] of [['vertical', result.infoboxes], ['horizontal', result.navboxes]]) {
-      for (const box of boxes) {
-        const labels = (box.facts ?? box.groups).map(entry => entry.label)
-        const entry = patternFields.get(box.pattern) ?? { kind, labels: [] }
-        for (const label of labels) if (!entry.labels.some(known => known.toLowerCase() === label.slice(0, 80).toLowerCase())) entry.labels.push(label.slice(0, 80))
-        patternFields.set(box.pattern, entry)
-      }
-    }
-  }
   for (const [name, { kind, labels }] of patternFields) {
     const fields = labels.filter(Boolean).length ? labels : ['Links']
     patternRefs.set(name, await createPattern(db, actor, portal, name, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`))
     log.patterns.push(name)
     onLog?.(`Created ${kind === 'vertical' ? 'infobox' : 'navigation'} pattern "${name}" with ${fields.length} fields`)
   }
-  onLog?.(`Creating tags and importing ${converted.length.toLocaleString('en')} articles`)
+  onLog?.(`Creating tags and importing ${source.count.toLocaleString('en')} articles`)
 
   // Tags, then their parents from the category pages
   const tagIds = new Map()
@@ -199,7 +214,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     log.tags += 1
     return id
   }
-  for (const { result } of converted) for (const name of [...result.categories, ...result.tags]) await tagFor(name)
+  for (const name of analysis.tags) await tagFor(name)
   for (const name of categoryParents.keys()) await tagFor(name)
   for (const [name, parents] of categoryParents) {
     const parentIds = (await Promise.all(parents.map(tagFor))).filter(Boolean)
@@ -214,13 +229,12 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   // Articles are written in chunks. Before each chunk, the importer's onChunk fetches what only that chunk needs (its images and edit
   // history) and the chunk is converted again with those images. An article that is already here is not fetched for at all.
   const chunkSize = 25
-  let index = -1
-  for (const entry of converted) {
-    index += 1
-    if (shouldStop && index % chunkSize === 0 && await shouldStop()) { log.stopped = true; break }
-    if (onChunk && index % chunkSize === 0) {
+  for await (const chunk of source.chunks(chunkSize)) {
+    if (shouldStop && await shouldStop()) { log.stopped = true; break }
+    const entries = chunk.map(page => ({ page, result: convertPage(page, ctx, library, site, origin) }))
+    if (onChunk) {
       const todo = []
-      for (const candidate of converted.slice(index, index + chunkSize)) {
+      for (const candidate of entries) {
         const there = await findPortalArticleByTitle(db, portal, candidate.page.title)
         if (!there || there.article_status === 'wanted' || onExisting === 'overwrite') todo.push(candidate)
       }
@@ -231,9 +245,10 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
         } catch (error) { onLog?.(`Could not fetch the images and history for ${todo.length} articles (${error.message}); they are imported without them`) }
       }
     }
+    for (const entry of entries) {
     const { page, result } = entry
     done += 1
-    onProgress?.(done, converted.length)
+    onProgress?.(done, source.count)
     try {
       // Already in this wiki (an earlier run, or a page someone wrote). A wanted page is only a placeholder, so it is always filled in.
       // Otherwise the portal owner chose: leave it exactly as it is, or replace its text with the source's as a new revision.
@@ -278,12 +293,12 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       if (present) {
         await replaceArticleFromImport(db, actor, portal, present, input, siteOrigin, details)
         log.replaced += 1
-        onLog?.(`Replaced ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')} (a new revision, the old text stays in its history): ${page.title}`)
+        onLog?.(`Replaced ${done.toLocaleString('en')} of ${source.count.toLocaleString('en')} (a new revision, the old text stays in its history): ${page.title}`)
       } else {
         await importWikiArticle(db, actor, portal, input, siteOrigin, { ...details, history })
         log.revisions += history.length
         log.created += 1
-        onLog?.(`Imported ${done.toLocaleString('en')} of ${converted.length.toLocaleString('en')}: ${page.title}`)
+        onLog?.(`Imported ${done.toLocaleString('en')} of ${source.count.toLocaleString('en')}: ${page.title}`)
       }
       if (redirects.has(page.title)) log.aliases += redirects.get(page.title).length
       for (const entry of result.log) tally(log.unconverted, entry.template, page.title)
@@ -292,6 +307,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       log.failed.push({ title: page.title, message: error.message })
       onLog?.(`FAILED ${page.title}: ${error.message}`)
     }
+  }
   }
   void findWikiTag
   return { ...log, unconverted: [...log.unconverted].map(([name, entry]) => ({ name, ...entry })), images: [...log.images] }

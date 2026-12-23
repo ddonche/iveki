@@ -22,6 +22,8 @@ const server = app.listen(port, env.HOST || (env.NODE_ENV === 'production' ? '0.
   configureImports({ store, siteOrigin: origin.origin, superAdminId: env.IVEKI_SUPER_ADMIN_ID })
   resumeImports(db).then(count => { if (count) console.log(`Resumed ${count} wiki import${count === 1 ? '' : 's'}`) }, error => console.error('Could not resume wiki imports', error.message))
 })
+// Uploading a large wiki export takes longer than the default five minutes a request may last.
+server.requestTimeout = 60 * 60 * 1000
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => server.close(() => void db.end()))
 }

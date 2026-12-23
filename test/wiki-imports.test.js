@@ -4,11 +4,13 @@ import { PGlite } from '@electric-sql/pglite'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { gzipSync } from 'node:zlib'
 import { register } from '../src/accounts.js'
 import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
-import { configureImports, continueImport, findImport, stopImport, importedArticleCount, readImportLog, removeImportedArticles, resumeImports, startImport, startScan, startWikiImport } from '../src/wiki-imports.js'
+import { configureImports, continueImport, findImport, startFileImport, stopImport, importedArticleCount, readImportLog, removeImportedArticles, resumeImports, startImport, startScan, startWikiImport } from '../src/wiki-imports.js'
 import { findArticle } from '../src/wiki.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
@@ -247,4 +249,68 @@ test('Wiki imports: the owner can stop a running import and continue it; nothing
   current = await findImport(db, portal, started.job.id)
   assert.equal(current.status, 'done')
   assert.equal(current.result.created, 1)
+})
+
+const dump = `<mediawiki><siteinfo><sitename>Dump Wiki</sitename></siteinfo>
+<page><title>Template:Infobox person</title><ns>10</ns><revision><timestamp>2020-01-01T00:00:00Z</timestamp><contributor><username>Maren</username></contributor><text>{| class="infobox"\n|-\n! Race\n| {{{race|}}}\n|}</text></revision></page>
+<page><title>Ann Lee</title><ns>0</ns>
+<revision><timestamp>2010-03-04T05:06:07Z</timestamp><contributor><username>Maren</username></contributor><comment>First draft</comment><text>first</text></revision>
+<revision><timestamp>2013-05-06T07:08:09Z</timestamp><contributor><username>Tobin</username></contributor><comment>Fix typo</comment><text>{{Infobox person|race=Elf}} &apos;&apos;&apos;Ann&apos;&apos;&apos; is here. [[Category:People]]</text></revision></page>
+<page><title>Annie</title><ns>0</ns><redirect title="Ann Lee" /><revision><timestamp>2011-01-01T00:00:00Z</timestamp><contributor><username>Maren</username></contributor><text>#REDIRECT [[Ann Lee]]</text></revision></page>
+<page><title>Bo Ray</title><ns>0</ns><revision><timestamp>2012-02-02T00:00:00Z</timestamp><contributor><ip>10.0.0.1</ip></contributor><text>Bo is a sailor with a long tale, café ☕. [[Ann Lee]]</text></revision></page>
+<page><title>User:Someone</title><ns>2</ns><revision><text>not imported</text></revision></page>
+</mediawiki>`
+
+test('Wiki imports: an uploaded export file (plain or gzip) is read as it arrives, saved, then imported with its history dates', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const other = { id: await register(db, { username: 'other', displayName: 'Other', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const store = await mediaStore(await mkdtemp(join(tmpdir(), 'import-')))
+  const options = { siteOrigin: 'http://127.0.0.1', store, run: false }
+  // split in odd places, including inside a multi-byte character, the way a network delivers it
+  const pieces = buffer => { const out = []; for (let at = 0; at < buffer.length; at += 97) out.push(buffer.subarray(at, at + 97)); return out }
+
+  await assert.rejects(startFileImport(db, other, portal, Readable.from(pieces(Buffer.from(dump))), { ...options, name: 'a.xml' }), { status: 403 })
+  await assert.rejects(startFileImport(db, owner, portal, Readable.from([Buffer.from('x')]), { ...options, name: 'a.7z' }), { status: 400 })
+  await assert.rejects(startFileImport(db, owner, portal, Readable.from([Buffer.from('this is not an export')]), { ...options, name: 'bad.xml' }), { status: 400 })
+  const { rows: [bad] } = await db.query("SELECT status, error FROM iveki.wiki_imports WHERE source = 'bad.xml'")
+  assert.equal(bad.status, 'failed')
+  assert.match(bad.error, /No pages were found/)
+
+  const { job, work } = await startFileImport(db, owner, portal, Readable.from(pieces(gzipSync(Buffer.from(dump)))), { ...options, name: 'dump.xml.gz' })
+  assert.equal(job.site_name, 'Dump Wiki')
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 4, 'templates, articles and redirects are kept; user pages are not')
+  await work()
+  const current = await findImport(db, portal, job.id)
+  assert.equal(current.status, 'done')
+  assert.equal(current.report.articles, 2)
+  assert.equal(current.result.created, 2)
+  const ann = await findArticle(db, { scope: 'everwind', slug: 'ann-lee' })
+  assert.equal(new Date(ann.created_at).toISOString(), '2010-03-04T05:06:07.000Z')
+  assert.equal(ann.origin_edits, 2)
+  assert.match(JSON.stringify(ann.rich_body), /is here/)
+  const bo = await findArticle(db, { scope: 'everwind', slug: 'bo-ray' })
+  assert.match(JSON.stringify(bo.rich_body), /café ☕/)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_article_aliases a JOIN iveki.wiki_articles w ON w.content_id = a.content_id WHERE w.origin_portal_id = $1', [portal.id])).rows[0].n, 1)
+
+  // An upload that stopped half-way cannot be mistaken for a whole file: it is not carried on.
+  const half = await db.query("INSERT INTO iveki.wiki_imports (portal_id, started_by, source, kind, step, status) VALUES ($1, $2, 'half.xml', 'file', 'Reading the file', 'importing') RETURNING id", [portal.id, owner.id])
+  await db.query('INSERT INTO iveki.wiki_import_pages (import_id, title, page) VALUES ($1, $2, $3)', [half.rows[0].id, 'Cut Off', JSON.stringify({ title: 'Cut Off', namespace: 0, text: 'x', redirect: '' })])
+  await db.query("UPDATE iveki.wiki_imports SET updated_at = now() - interval '10 minutes' WHERE id = $1", [half.rows[0].id])
+  t.after(() => configureImports(null))
+  configureImports({ ...options })
+  await resumeImports(db)
+  for (let tries = 0; tries < 100 && (await db.query('SELECT status FROM iveki.wiki_imports WHERE id = $1', [half.rows[0].id])).rows[0].status === 'importing'; tries += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  const { rows: [stopped] } = await db.query('SELECT status, error FROM iveki.wiki_imports WHERE id = $1', [half.rows[0].id])
+  assert.equal(stopped.status, 'failed')
+  assert.match(stopped.error, /upload did not finish/)
 })

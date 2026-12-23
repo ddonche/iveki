@@ -1,10 +1,14 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
+import { createGunzip } from 'node:zlib'
+import { pipeline, Transform } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
+import { exportPages, pageHistory, parsePage } from './mediawiki-scan.js'
 import { discoverApi, listImages, listTitles, readArticleRevisions, readHistory, readPages, readRendered, safeGet } from './mediawiki-source.js'
 import { maxImage, saveForumImage } from './media.js'
 import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
-import { previewImport, runImport } from './mediawiki-import.js'
+import { analyzeSource, previewImport, runImport } from './mediawiki-import.js'
 import { findPortal } from './portals.js'
 import { uuidPattern } from './links.js'
 import { transaction } from './db.js'
@@ -181,9 +185,22 @@ async function savePages(db, id, pages) {
   }
 }
 
-async function savedPages(db, id) {
-  const { rows } = await db.query('SELECT page FROM iveki.wiki_import_pages WHERE import_id = $1', [id])
-  return rows.map(row => row.page)
+const isArticleRow = "(page->>'namespace')::int = 0 AND coalesce(page->>'redirect', '') = ''"
+
+// The saved pages as an import source: templates, categories and redirects in memory, articles a chunk at a time.
+async function pageSource(db, id) {
+  const { rows: fixed } = await db.query(`SELECT page FROM iveki.wiki_import_pages WHERE import_id = $1 AND NOT (${isArticleRow})`, [id])
+  const { rows: titles } = await db.query(`SELECT title FROM iveki.wiki_import_pages WHERE import_id = $1 AND ${isArticleRow} ORDER BY title`, [id])
+  const list = titles.map(row => row.title)
+  return { fixed: fixed.map(row => row.page), titles: list, count: list.length,
+    async *chunks(size) {
+      for (let at = 0; at < list.length; at += size) {
+        const slice = list.slice(at, at + size)
+        const { rows } = await db.query('SELECT title, page FROM iveki.wiki_import_pages WHERE import_id = $1 AND title = ANY($2::text[])', [id, slice])
+        const byTitle = new Map(rows.map(row => [row.title, row.page]))
+        yield slice.map(title => byTitle.get(title)).filter(Boolean)
+      }
+    } }
 }
 
 export async function startScan(db, actor, portal, address, { get, run = true } = {}) {
@@ -263,10 +280,16 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
   try {
     await checkStop()
     const request = traced(get, log)
-    let pages = await savedPages(db, job.id)
+    const { rows: [{ saved }] } = await db.query('SELECT count(*)::int AS saved FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
     let api = job.api
-    if (pages.length) {
-      await log(`Using the ${pages.length.toLocaleString('en')} pages already read; articles already written are not fetched again`)
+    if (job.kind === 'file' && job.step === 'Reading the file') {
+      await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
+      throw new Error('The upload did not finish. Upload the file again.')
+    }
+    if (saved > 0) {
+      await log(`Using the ${saved.toLocaleString('en')} pages already read; articles already written are not fetched again`)
+    } else if (job.kind === 'file') {
+      throw new Error('The uploaded file is no longer here. Upload it again.')
     } else {
       await touch(db, job.id, { status: 'scanning', step: 'Finding the wiki API', progress: 0 })
       await log(`Looking for the wiki API at ${job.source}`)
@@ -274,7 +297,7 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
       api = site.api
       await touch(db, job.id, { site_name: String(site.name).slice(0, 120), api, total: Number(site.statistics.pages) || 0 })
       await log(`Found "${site.name}" (${site.generator || 'MediaWiki'}), ${Number(site.statistics.pages || 0).toLocaleString('en')} pages — API at ${api}`)
-      pages = await loadPages({ ...job, api }, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }),
+      const pages = await loadPages({ ...job, api }, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }),
         onBatch: async (done, total) => { await checkStop(); touch(db, job.id, { progress: done, total }).catch(() => {}) },
         onRender: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
       await checkStop()
@@ -285,9 +308,17 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     }
 
     await checkStop()
-    const articles = pages.filter(page => page.namespace === 0 && !page.redirect)
+    // From here the articles are read from the saved pages a chunk at a time, so a very large wiki is never all in memory.
+    const source = await pageSource(db, job.id)
+    const origin = api ? new URL(api).origin : undefined
+    if (!job.report) {
+      await touch(db, job.id, { step: 'Reading the articles' })
+      await log(`Reading ${source.count.toLocaleString('en')} articles to see what will convert`)
+      const report = { ...await analyzeSource(source, { portalSlug: portal.slug, site: { name: job.site_name }, origin }), pages: saved, generator: 'MediaWiki export' }
+      await touch(db, job.id, { report: JSON.stringify(report) })
+    }
     const overwrite = job.on_existing === 'overwrite'
-    await touch(db, job.id, { status: 'importing', step: 'Importing articles', progress: 0, total: articles.length })
+    await touch(db, job.id, { status: 'importing', step: 'Importing articles', progress: 0, total: source.count })
     await log(overwrite
       ? 'Articles already in this wiki will be replaced with the source wiki\'s text, as a new revision; their earlier text stays in their history'
       : 'Articles already in this wiki are left as they are')
@@ -295,7 +326,7 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     let files = null
     const histories = new Map()
     const onChunk = async (chunkPages, results) => {
-      if (store) {
+      if (store && api) {
         const wanted = [...new Set(results.flatMap(result => result.images.map(normalizeTitle)))].filter(name => !images.has(name))
         if (wanted.length) {
           if (!files) {
@@ -306,7 +337,7 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
         }
       }
       histories.clear()
-      const need = chunkPages.filter(page => (page.history?.count ?? 0) > 1)
+      const need = api ? chunkPages.filter(page => (page.history?.count ?? 0) > 1) : []
       let next = 0
       const worker = async () => {
         while (next < need.length) {
@@ -318,8 +349,8 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
       }
       await Promise.all(Array.from({ length: 4 }, worker))
     }
-    const result = await runImport(db, actor, portal, pages, {
-      siteOrigin, site: { name: job.site_name }, origin: new URL(api).origin,
+    const result = await runImport(db, actor, portal, source, {
+      siteOrigin, site: { name: job.site_name }, origin,
       onLog: log, images, onChunk, shouldStop, existing: job.on_existing,
       // the newest edit is the article's current text, which is written as the article itself
       revisionsFor: async title => (histories.get(title) ?? []).slice(0, -1),
@@ -368,6 +399,83 @@ export async function resumeImports(db, { quietFor = 15 } = {}) {
   let resumed = 0
   for (const { id } of rows) if (await resumeImport(db, id, { quietFor })) resumed += 1
   return resumed
+}
+
+const maxDumpBytes = 2 * 1024 ** 3
+const maxDumpText = 12 * 1024 ** 3
+const dumpNamespaces = new Set([0, 10, 14])
+
+// The text of an uploaded export, decompressed if it is gzip, with a limit on how much is read.
+function dumpText(stream, { gzip, onHead }) {
+  let sent = 0
+  const counter = new Transform({ transform(chunk, _encoding, done) {
+    sent += chunk.length
+    done(sent > maxDumpBytes ? new Error('That file is larger than 2 GB.') : null, chunk)
+  } })
+  const bytes = gzip ? pipeline(stream, counter, createGunzip(), () => {}) : pipeline(stream, counter, () => {})
+  return (async function* () {
+    const decoder = new StringDecoder('utf8')
+    let head = ''
+    let total = 0
+    for await (const chunk of bytes) {
+      const text = decoder.write(chunk)
+      total += text.length
+      if (total > maxDumpText) throw new Error('That file is too large once unpacked.')
+      if (head !== null) { head += text; const at = head.indexOf('<page>'); if (at >= 0 || head.length > 200000) { onHead(head.slice(0, at >= 0 ? at : undefined)); head = null } }
+      yield text
+    }
+  })()
+}
+
+// Reads an uploaded export file into the job's saved pages as it arrives, so a restart carries on from the pages and not the file.
+async function ingestDump(db, job, stream, { gzip }) {
+  const log = text => logLine(db, job.id, text)
+  let siteName = ''
+  const text = dumpText(stream, { gzip, onHead: head => { siteName = (head.match(/<sitename>([^<]*)<\/sitename>/)?.[1] ?? '').slice(0, 120) } })
+  let batch = []
+  let pages = 0
+  let articles = 0
+  const flush = async () => { if (batch.length) { await savePages(db, job.id, batch); batch = [] } }
+  for await (const xml of exportPages(text)) {
+    const raw = parsePage(xml)
+    if (!dumpNamespaces.has(raw.namespace) || !raw.title) continue
+    const page = { title: raw.title, namespace: raw.namespace, text: raw.text, redirect: raw.redirect }
+    if (raw.namespace === 0 && !raw.redirect) { page.history = pageHistory(xml); articles += 1 }
+    batch.push(page)
+    pages += 1
+    if (batch.length >= 200) await flush()
+    if (pages % 2000 === 0) {
+      await log(`Read ${pages.toLocaleString('en')} pages so far (${articles.toLocaleString('en')} articles)`)
+      await touch(db, job.id, { progress: pages })
+    }
+  }
+  await flush()
+  if (!pages) throw new Error('No pages were found in that file. It should be a MediaWiki export (.xml or .xml.gz).')
+  await log(`Read ${pages.toLocaleString('en')} pages from the file: ${articles.toLocaleString('en')} articles`)
+  return { pages, articles, siteName }
+}
+
+// One step from a file: reads the upload into saved pages, then imports them like any other job.
+export async function startFileImport(db, actor, portal, stream, { name = 'export.xml', siteOrigin, get, store, run = true, existing = 'skip' } = {}) {
+  await authorize(db, actor, portal)
+  const fileName = inputText(name).slice(0, 200) || 'export.xml'
+  if (/\.7z$|\.zip$|\.bz2$/i.test(fileName)) throw fail(400, 'Unpack that file first: Iveki reads .xml and .xml.gz exports.')
+  const { rows: [job] } = await db.query("INSERT INTO iveki.wiki_imports (portal_id, started_by, source, kind, on_existing, step) VALUES ($1, $2, $3, 'file', $4, 'Reading the file') RETURNING *",
+    [portal.id, actor.id, fileName, existing === 'overwrite' ? 'overwrite' : 'skip'])
+  await logLine(db, job.id, `Receiving ${fileName}`)
+  live.add(job.id)
+  try {
+    const { siteName, pages } = await ingestDump(db, job, stream, { gzip: /\.gz$/i.test(fileName) })
+    await touch(db, job.id, { site_name: siteName || fileName, step: 'Reading the articles', progress: pages, total: pages })
+  } catch (error) {
+    await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
+    await reportStopped(db, job.id, `The file could not be read: ${String(error.message ?? error).slice(0, 300)}`)
+    throw fail(400, String(error.message ?? error).slice(0, 300))
+  } finally { live.delete(job.id) }
+  const ready = (await db.query('SELECT * FROM iveki.wiki_imports WHERE id = $1', [job.id])).rows[0]
+  const work = () => runJob(db, actor, portal, ready, { siteOrigin, get, store })
+  if (run) setImmediate(work)
+  return { job: ready, work }
 }
 
 // Stops a running import after the article it is on. Everything written so far stays.

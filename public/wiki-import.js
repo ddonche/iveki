@@ -62,3 +62,38 @@ function watch(root) {
 
 watch(document)
 document.addEventListener('iveki:settings-workspace', event => watch(event.detail))
+
+// Sends a chosen export file as the raw request body, with the percentage sent, then opens the job it started.
+function watchUpload(root) {
+  const form = root.querySelector('[data-import-upload]')
+  if (!form || form.dataset.importUploadWatching) return
+  form.dataset.importUploadWatching = 'yes'
+  const status = form.querySelector('[data-import-upload-status]')
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    const file = form.elements.file.files[0]
+    if (!file) return
+    const button = form.querySelector('button[type="submit"]')
+    const request = new XMLHttpRequest()
+    const url = new URL(form.action)
+    url.searchParams.set('file', file.name)
+    url.searchParams.set('existing', form.elements.existing.value)
+    request.open('POST', url)
+    request.setRequestHeader('Content-Type', 'application/octet-stream')
+    button.disabled = true
+    const failed = message => { status.textContent = message || form.dataset.importUploadFailed; button.disabled = false }
+    request.upload.onprogress = progress => {
+      if (progress.lengthComputable) status.textContent = form.dataset.importUploadSending.replace('{percent}', String(Math.floor(progress.loaded / progress.total * 100)))
+    }
+    request.onerror = () => failed()
+    request.onload = () => {
+      let data = null
+      try { data = JSON.parse(request.responseText) } catch { /* not JSON: the request failed */ }
+      if (request.status === 200 && data?.url) location.assign(data.url)
+      else failed(data?.message)
+    }
+    request.send(file)
+  })
+}
+watchUpload(document)
+document.addEventListener('iveki:settings-workspace', event => watchUpload(event.detail))

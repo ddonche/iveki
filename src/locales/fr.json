@@ -1862,5 +1862,10 @@
   "wiki.importGo": "Importer le wiki",
   "wiki.importStop": "Arrêter l’import",
   "wiki.importContinue": "Reprendre l’import",
-  "wiki.importStatus.stopped": "Arrêté"
+  "wiki.importStatus.stopped": "Arrêté",
+  "wiki.importFile": "Ou téléversez un fichier d’export (.xml ou .xml.gz)",
+  "wiki.importFileHelp": "Par exemple une sauvegarde de la base depuis la page Special:Statistics du wiki. Les images ne sont pas dans une sauvegarde : les articles sont importés sans elles.",
+  "wiki.importFileGo": "Importer le fichier",
+  "wiki.importUploading": "Envoi du fichier : {percent} %",
+  "wiki.importUploadFailed": "Le fichier n’a pas pu être envoyé. Vérifiez votre connexion et réessayez."
 }

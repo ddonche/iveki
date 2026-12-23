@@ -37,6 +37,24 @@ export function parsePage(xml) {
   }
 }
 
+// Who edited a page and when, from the revisions in a dump: the same summary the live importer reads from the wiki's revision list.
+export function pageHistory(xml) {
+  const revisions = xml.split('<revision>').slice(1)
+  if (!revisions.length) return null
+  let created = null; let createdBy = ''; let edited = null; let editedBy = ''; let editedSummary = ''
+  const editors = new Map()
+  for (const revision of revisions) {
+    const at = tag(revision, 'timestamp')
+    const who = tag(revision, 'username') || tag(revision, 'ip')
+    if (!at) continue
+    if (!created || at < created) { created = at; createdBy = who }
+    if (!edited || at >= edited) { edited = at; editedBy = who; editedSummary = tag(revision, 'comment').slice(0, 500) }
+    editors.set(who, (editors.get(who) ?? 0) + 1)
+  }
+  if (!created) return null
+  return { created, createdBy, edited, editedBy, editedSummary, count: revisions.length, editorCount: editors.size, editors: [...editors].sort((a, b) => b[1] - a[1]).slice(0, 50) }
+}
+
 const normalizeName = name => {
   const clean = name.replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
   return clean.charAt(0).toUpperCase() + clean.slice(1)

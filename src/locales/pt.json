@@ -1862,5 +1862,10 @@
   "wiki.importGo": "Importar wiki",
   "wiki.importStop": "Parar importação",
   "wiki.importContinue": "Continuar importação",
-  "wiki.importStatus.stopped": "Parada"
+  "wiki.importStatus.stopped": "Parada",
+  "wiki.importFile": "Ou envie um arquivo de exportação (.xml ou .xml.gz)",
+  "wiki.importFileHelp": "Por exemplo, um despejo do banco de dados da página Special:Statistics da wiki. Os despejos não incluem imagens, então os artigos são importados sem elas.",
+  "wiki.importFileGo": "Importar arquivo",
+  "wiki.importUploading": "Enviando o arquivo: {percent}%",
+  "wiki.importUploadFailed": "Não foi possível enviar o arquivo. Verifique sua conexão e tente novamente."
 }

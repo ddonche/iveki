@@ -1862,5 +1862,10 @@
   "wiki.importGo": "Importar wiki",
   "wiki.importStop": "Detener importación",
   "wiki.importContinue": "Continuar importación",
-  "wiki.importStatus.stopped": "Detenida"
+  "wiki.importStatus.stopped": "Detenida",
+  "wiki.importFile": "O sube un archivo de exportación (.xml o .xml.gz)",
+  "wiki.importFileHelp": "Por ejemplo, un volcado de la base de datos desde la página Special:Statistics de la wiki. Los volcados no incluyen imágenes, así que los artículos se importan sin ellas.",
+  "wiki.importFileGo": "Importar archivo",
+  "wiki.importUploading": "Enviando el archivo: {percent} %",
+  "wiki.importUploadFailed": "No se pudo enviar el archivo. Comprueba tu conexión e inténtalo de nuevo."
 }

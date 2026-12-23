@@ -1862,5 +1862,10 @@
   "wiki.importGo": "Wiki importieren",
   "wiki.importStop": "Import stoppen",
   "wiki.importContinue": "Import fortsetzen",
-  "wiki.importStatus.stopped": "Gestoppt"
+  "wiki.importStatus.stopped": "Gestoppt",
+  "wiki.importFile": "Oder lade eine Exportdatei hoch (.xml oder .xml.gz)",
+  "wiki.importFileHelp": "Zum Beispiel ein Datenbank-Dump von der Seite Special:Statistics des Wikis. Bilder sind nicht im Dump, die Artikel werden daher ohne sie importiert.",
+  "wiki.importFileGo": "Datei importieren",
+  "wiki.importUploading": "Datei wird gesendet: {percent} %",
+  "wiki.importUploadFailed": "Die Datei konnte nicht gesendet werden. Prüfe deine Verbindung und versuche es erneut."
 }

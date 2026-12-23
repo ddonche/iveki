@@ -2339,7 +2339,7 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
       <PageHeading title={t('wiki.importWiki')} description={t('wiki.importIntro')} />
       {error && <p className="form-error" role="alert">{error.message}</p>}
       {removed !== null && <p role="status">{t('wiki.importRemoved', { count: count.format(removed) })}</p>}
-      {(!job || job.status !== 'importing') && <form className="wiki-seed-form" method="post" action={action}>
+      {!running && <form className="wiki-seed-form" method="post" action={action}>
         <Field label={t('wiki.importAddress')} name="address" type="url" placeholder="https://" required maxLength={300} defaultValue={job?.source ?? ''} />
         <SelectField label={t('wiki.importExisting')} name="existing" defaultValue="skip" help={t('wiki.importExistingHelp')}>
           <option value="skip">{t('wiki.importExistingSkip')}</option>
@@ -2347,6 +2347,17 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
         </SelectField>
         <EditorActions>
           <Action type="submit" name="importAction" value="start" tone="primary" icon="plus">{t('wiki.importGo')}</Action>
+        </EditorActions>
+      </form>}
+      {!running && <form className="wiki-seed-form" method="post" action={action} data-import-upload data-import-upload-sending={t('wiki.importUploading', { percent: '{percent}' })} data-import-upload-failed={t('wiki.importUploadFailed')}>
+        <Field label={t('wiki.importFile')} name="file" type="file" accept=".xml,.gz,.xml.gz,application/xml,text/xml,application/gzip" required />
+        <SelectField label={t('wiki.importExisting')} name="existing" defaultValue="skip">
+          <option value="skip">{t('wiki.importExistingSkip')}</option>
+          <option value="overwrite">{t('wiki.importExistingOverwrite')}</option>
+        </SelectField>
+        <p className="muted" data-import-upload-status role="status">{t('wiki.importFileHelp')}</p>
+        <EditorActions>
+          <Action type="submit" tone="primary" icon="plus">{t('wiki.importFileGo')}</Action>
         </EditorActions>
       </form>}
       {job && <section className="wiki-seed-preview">
@@ -2436,7 +2447,7 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
           <Action type="submit" name="importAction" value="remove" tone="danger">{t('wiki.importRemove')}</Action>
         </EditorActions>
       </form>}
-      {job && <script type="module" src="/assets/wiki-import.js?v=5" />}
+      <script type="module" src="/assets/wiki-import.js?v=6" />
     </Panel>
   </PortalSettingsShell>
 }

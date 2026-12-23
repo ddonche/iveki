@@ -1862,5 +1862,10 @@
   "wiki.importGo": "Importera wiki",
   "wiki.importStop": "Stoppa importen",
   "wiki.importContinue": "Fortsätt importen",
-  "wiki.importStatus.stopped": "Stoppad"
+  "wiki.importStatus.stopped": "Stoppad",
+  "wiki.importFile": "Eller ladda upp en exportfil (.xml eller .xml.gz)",
+  "wiki.importFileHelp": "Till exempel en databasdump från wikins sida Special:Statistics. Bilder ingår inte i en dump, så artiklarna importeras utan dem.",
+  "wiki.importFileGo": "Importera fil",
+  "wiki.importUploading": "Skickar filen: {percent} %",
+  "wiki.importUploadFailed": "Filen kunde inte skickas. Kontrollera anslutningen och försök igen."
 }

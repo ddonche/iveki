@@ -24,7 +24,7 @@ import { wikiStats } from './wiki-stats.js'
 import { articleSource, wikitextToDocument } from './wiki-source.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
-import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startWikiImport, stopImport, continueImport } from './wiki-imports.js'
+import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startWikiImport, stopImport, continueImport, startFileImport } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, editArticleSource, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
@@ -812,6 +812,18 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     if (!portal || !actor || !await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
     if (!portal.wiki_enabled) return wikiPage(res, 'Import wiki', <PortalWikiDisabled portal={portal} wikiPanel="import" title="Import wiki" />)
     let error
+    // An export file arrives as the raw request body (sent by script) and is read as it comes, so a large file is never held in memory.
+    if (req.method === 'POST' && req.query.file !== undefined) {
+      try {
+        const name = String(req.query.file || 'export.xml')
+        const gzip = /gzip/.test(req.get('content-type') ?? '') && !/\.gz$/i.test(name)
+        const { job } = await startFileImport(db, actor, portal, req, { name: gzip ? `${name}.gz` : name, siteOrigin: origin.origin, store, existing: req.query.existing })
+        return res.json({ url: `${portalImportSettingsPath(portal.slug)}?job=${job.id}` })
+      } catch (failure) {
+        if (!failure.status || failure.status >= 500) throw failure
+        return res.status(failure.status).json({ message: failure.message })
+      }
+    }
     if (req.method === 'POST') {
       const body = req.body ?? {}
       try {
