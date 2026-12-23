@@ -15,7 +15,7 @@ import { migrate } from '../src/migrations.js'
 import { recordPrivilege, recordReputation } from '../src/policy.js'
 import { changePortalWiki, createPortal, findPortal } from '../src/portals.js'
 import { savePattern } from '../src/wiki-patterns.js'
-import { comboMultiplierForCount, questRank, researchQuestTopic } from '../src/wiki-contribute.js'
+import { comboMultiplierForCount, previewQuestSource, questRank, researchQuestTopic } from '../src/wiki-contribute.js'
 
 test('researchQuestTopic extracts Wikipedia summaries, Wikidata aliases, and optional Google SERP results cleanly', async () => {
   const mockFetch = async url => {
@@ -134,6 +134,31 @@ test('researchQuestTopic uses canonical names & portal context to filter out unr
   assert.equal(res.overview?.title, 'Combatives')
   assert.ok(!res.sources.some(s => /Portchester|Turkmenistan/i.test(s.title)))
   assert.ok(res.suggestions.some(s => s.value.includes("Air Force's combatives") && !s.value.includes('&#039;')))
+})
+
+test('previewQuestSource reads full Wikipedia extracts/infoboxes cleanly and blocks private hosts', async () => {
+  const priv = await previewQuestSource({ url: 'http://127.0.0.1:8080/secret' })
+  assert.equal(priv.blocked, true)
+
+  const wiki = await previewQuestSource({
+    url: 'https://en.wikipedia.org/wiki/Angampora',
+    fetchImpl: async () => new Response(JSON.stringify({
+      query: {
+        pages: {
+          1: {
+            title: 'Angampora',
+            fullurl: 'https://en.wikipedia.org/wiki/Angampora',
+            extract: 'Angampora is a Sinhalese martial art.\n\nIt includes hand-to-hand combat and traditional weapons.',
+            revisions: [{ slots: { main: { '*': '| focus = [[Striking]], [[Grappling]]\n| country = Sri Lanka' } } }],
+          },
+        },
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  })
+  assert.equal(wiki.blocked, false)
+  assert.equal(wiki.title, 'Angampora')
+  assert.equal(wiki.paragraphs.length, 2)
+  assert.ok(wiki.facts.some(f => f.label === 'Country' && f.value === 'Sri Lanka'))
 })
 
 test('questRank and comboMultiplierForCount return accurate RPG tiers and combo scaling', () => {

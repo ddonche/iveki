@@ -902,27 +902,116 @@ function setupQuestResearch(root = document) {
       return node
     }
 
+    const openLinkAnchor = (href, text = 'Open ↗', cls = 'button secondary small ui-action') => {
+      const a = el('a', cls, text)
+      a.href = href
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+      return a
+    }
+
+    let lastSearchData = null
+
+    const openReader = async (url, titleHint = '') => {
+      if (!url) return
+      resultsBox.replaceChildren(el('p', 'ui-quest-res-loading muted', `Loading ${titleHint || url}…`))
+      try {
+        const params = new URLSearchParams({ research: '1', preview: url })
+        const res = await fetch(`${endpoint}?${params}`, { headers: { Accept: 'application/json' } })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const page = await res.json()
+        const reader = el('div', 'ui-quest-reader')
+        const head = el('div', 'ui-quest-reader-head')
+        const headLeft = el('div', 'ui-quest-reader-left')
+        if (lastSearchData) {
+          const backBtn = el('button', 'button secondary small ui-action', '← Back to results')
+          backBtn.type = 'button'
+          backBtn.addEventListener('click', () => renderResults(lastSearchData))
+          headLeft.append(backBtn)
+        }
+        const titleEl = page.url
+          ? openLinkAnchor(page.url, `${page.title || titleHint || 'Source Page'} ↗`, 'ui-quest-reader-title')
+          : el('strong', 'ui-quest-reader-title', page.title || titleHint)
+        headLeft.append(titleEl)
+
+        const headBtns = el('div', 'ui-quest-res-actions')
+        if (page.url) {
+          const citeBtn = el('button', 'button secondary small ui-action', 'Cite this page')
+          citeBtn.type = 'button'
+          citeBtn.addEventListener('click', () => {
+            setCitedUrl(page.url)
+            citeBtn.textContent = 'Cited ✓'
+          })
+          headBtns.append(citeBtn, openLinkAnchor(page.url, 'Open in tab ↗'))
+        }
+        head.append(headLeft, headBtns)
+        reader.append(head)
+
+        if (Array.isArray(page.facts) && page.facts.length > 0) {
+          const factsBox = el('dl', 'ui-quest-reader-facts')
+          for (const fact of page.facts) {
+            const row = el('div', 'ui-quest-reader-fact-row')
+            row.append(el('dt', '', fact.label), el('dd', '', fact.value))
+            if (valueInput?.matches('input') && fact.value.length <= 120) {
+              const fillBtn = el('button', 'button secondary small ui-action', 'Use')
+              fillBtn.type = 'button'
+              fillBtn.addEventListener('click', () => {
+                setAnswerValue(fact.value)
+                if (page.url) setCitedUrl(page.url)
+                fillBtn.textContent = 'Filled ✓'
+              })
+              row.append(fillBtn)
+            }
+            factsBox.append(row)
+          }
+          reader.append(factsBox)
+        }
+
+        const body = el('div', 'ui-quest-reader-body')
+        if (page.blocked || !(page.paragraphs?.length)) {
+          body.append(el('p', 'muted', page.message || 'Could not load inline text preview — click Open in tab ↗ above to read and verify the page.'))
+        } else {
+          for (const para of page.paragraphs) {
+            body.append(el('p', '', para))
+          }
+        }
+        reader.append(body)
+        resultsBox.replaceChildren(reader)
+      } catch {
+        const fallback = el('div', 'ui-quest-reader')
+        fallback.append(
+          el('p', 'muted', 'Preview failed to load — open the page directly to read and verify it.'),
+          openLinkAnchor(url, 'Open in tab ↗'),
+        )
+        resultsBox.replaceChildren(fallback)
+      }
+    }
+
     const renderResults = data => {
+      lastSearchData = data
       resultsBox.replaceChildren()
       if (googleLink && data.googleUrl) googleLink.href = data.googleUrl
 
       if (data.overview?.summary) {
         const ov = el('div', 'ui-quest-res-overview')
         const top = el('div', 'ui-quest-res-overview-head')
-        top.append(el('strong', '', `${data.overview.title} (${data.overview.sourceName || 'Reference'})`))
+        const ovTitle = data.overview.url
+          ? openLinkAnchor(data.overview.url, `${data.overview.title} (${data.overview.sourceName || 'Reference'}) ↗`, 'ui-quest-res-title')
+          : el('strong', '', `${data.overview.title} (${data.overview.sourceName || 'Reference'})`)
+        top.append(ovTitle)
         if (data.overview.url) {
-          const a = el('a', '', 'Cite intro source')
-          a.href = data.overview.url
-          a.target = '_blank'
-          a.rel = 'noopener noreferrer'
-          const useSrc = el('button', 'button secondary small ui-action', 'Cite overview')
-          useSrc.type = 'button'
-          useSrc.addEventListener('click', () => {
-            setCitedUrl(data.overview.url)
-            useSrc.textContent = 'Cited ✓'
-          })
           const btns = el('div', 'ui-quest-res-actions')
-          btns.append(a, useSrc)
+          const readBtn = el('button', 'button primary small ui-action', 'Read page here')
+          readBtn.type = 'button'
+          readBtn.addEventListener('click', () => openReader(data.overview.url, data.overview.title))
+          const openBtn = openLinkAnchor(data.overview.url, 'Open ↗')
+          const citeBtn = el('button', 'button secondary small ui-action', 'Cite')
+          citeBtn.type = 'button'
+          citeBtn.addEventListener('click', () => {
+            setCitedUrl(data.overview.url)
+            citeBtn.textContent = 'Cited ✓'
+          })
+          btns.append(readBtn, openBtn, citeBtn)
           top.append(btns)
         }
         ov.append(top, el('p', '', data.overview.summary))
@@ -930,28 +1019,43 @@ function setupQuestResearch(root = document) {
       }
 
       if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+        const isProseField = !valueInput?.matches('input')
         const sec = el('div', 'ui-quest-res-group')
-        sec.append(el('h3', 'ui-quest-res-heading', 'Suggested Answers & Clues'))
+        sec.append(el('h3', 'ui-quest-res-heading', 'Relevant Pages & Excerpts (Open or Read to Verify)'))
         for (const item of data.suggestions) {
           const card = el('div', 'ui-quest-res-item')
           const copy = el('div', 'ui-quest-res-copy')
           const meta = el('div', 'ui-quest-res-meta')
-          meta.append(el('span', 'ui-quest-res-badge', item.engine || 'Web'), el('strong', '', item.label))
+          meta.append(el('span', 'ui-quest-res-badge', item.engine || 'Web'))
+          if (item.sourceUrl) {
+            meta.append(openLinkAnchor(item.sourceUrl, `${item.label} ↗`, 'ui-quest-res-title'))
+          } else {
+            meta.append(el('strong', '', item.label))
+          }
           copy.append(meta, el('p', 'ui-quest-res-val', item.value))
           if (item.snippet) copy.append(el('p', 'ui-quest-res-snip muted', item.snippet))
 
           const btns = el('div', 'ui-quest-res-actions')
-          const fillLabel = (valueInput?.matches('input') && item.value.length > 90) ? 'Use excerpt' : 'Use answer'
-          const useBtn = el('button', 'button primary small ui-action', fillLabel)
-          useBtn.type = 'button'
-          useBtn.addEventListener('click', () => {
-            setAnswerValue(item.value)
-            if (item.sourceUrl) setCitedUrl(item.sourceUrl)
-            useBtn.textContent = 'Filled ✓'
-          })
-          btns.append(useBtn)
           if (item.sourceUrl) {
-            const citeBtn = el('button', 'button secondary small ui-action', 'Cite only')
+            const readBtn = el('button', 'button primary small ui-action', 'Read here')
+            readBtn.type = 'button'
+            readBtn.addEventListener('click', () => openReader(item.sourceUrl, item.label))
+            const openBtn = openLinkAnchor(item.sourceUrl, 'Open ↗')
+            btns.append(readBtn, openBtn)
+          }
+          const isConciseValue = item.value.length <= 70 && !/[.!?]$/.test(item.value)
+          if (isConciseValue || isProseField) {
+            const useBtn = el('button', 'button secondary small ui-action', isConciseValue ? 'Use answer' : 'Use text')
+            useBtn.type = 'button'
+            useBtn.addEventListener('click', () => {
+              setAnswerValue(item.value)
+              if (item.sourceUrl) setCitedUrl(item.sourceUrl)
+              useBtn.textContent = 'Filled ✓'
+            })
+            btns.append(useBtn)
+          }
+          if (item.sourceUrl) {
+            const citeBtn = el('button', 'button secondary small ui-action', 'Cite')
             citeBtn.type = 'button'
             citeBtn.addEventListener('click', () => {
               setCitedUrl(item.sourceUrl)
@@ -967,31 +1071,26 @@ function setupQuestResearch(root = document) {
 
       if (Array.isArray(data.sources) && data.sources.length > 0) {
         const sec = el('div', 'ui-quest-res-group')
-        sec.append(el('h3', 'ui-quest-res-heading', 'Sources You Can Cite'))
+        sec.append(el('h3', 'ui-quest-res-heading', 'Sources to Read & Cite'))
         for (const src of data.sources) {
           const card = el('div', 'ui-quest-res-item')
           const copy = el('div', 'ui-quest-res-copy')
           const meta = el('div', 'ui-quest-res-meta')
           meta.append(el('span', 'ui-quest-res-badge', src.engine || 'Web'), el('span', 'muted', src.domain || ''))
-          const link = el('a', 'ui-quest-res-title', src.title)
-          link.href = src.url
-          link.target = '_blank'
-          link.rel = 'noopener noreferrer'
-          copy.append(meta, link)
+          copy.append(meta, openLinkAnchor(src.url, `${src.title} ↗`, 'ui-quest-res-title'))
           if (src.snippet) copy.append(el('p', 'ui-quest-res-snip muted', src.snippet))
 
           const btns = el('div', 'ui-quest-res-actions')
-          const citeBtn = el('button', 'button secondary small ui-action', 'Cite this source')
+          const readBtn = el('button', 'button secondary small ui-action', 'Read here')
+          readBtn.type = 'button'
+          readBtn.addEventListener('click', () => openReader(src.url, src.title))
+          const citeBtn = el('button', 'button secondary small ui-action', 'Cite')
           citeBtn.type = 'button'
           citeBtn.addEventListener('click', () => {
             setCitedUrl(src.url)
             citeBtn.textContent = 'Cited ✓'
           })
-          const openLink = el('a', 'button secondary small ui-action', 'Open ↗')
-          openLink.href = src.url
-          openLink.target = '_blank'
-          openLink.rel = 'noopener noreferrer'
-          btns.append(citeBtn, openLink)
+          btns.append(readBtn, citeBtn, openLinkAnchor(src.url, 'Open ↗'))
           card.append(copy, btns)
           sec.append(card)
         }
@@ -1003,7 +1102,7 @@ function setupQuestResearch(root = document) {
       }
 
       if (!data.googleConfigured) {
-        resultsBox.append(el('p', 'ui-quest-res-note muted', 'Showing live Wikipedia, Wikidata & Reference results inline. Click “Open Google ↗” above to browse full Google results as well.'))
+        resultsBox.append(el('p', 'ui-quest-res-note muted', 'Click “Read here” to read an article right inside Iveki, “Open ↗” to view the original page, or “Open Google ↗” for full Google search.'))
       }
     }
 

@@ -17,7 +17,7 @@ import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from '.
 import { WikiContributePage } from './wiki-contribute-views.jsx'
 import { listCivicWorkRates } from './economy.js'
 import { publishTrivia, triviaPath, triviaPoints } from './trivia.js'
-import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, questDailyBounties, questLeaderboard, quickPlaySuggestions, researchQuestTopic, resolveContributionMode, submitContribution } from './wiki-contribute.js'
+import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, previewQuestSource, questDailyBounties, questLeaderboard, quickPlaySuggestions, researchQuestTopic, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
 import { wikiStats } from './wiki-stats.js'
@@ -1117,6 +1117,10 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     const base = wikiContributePath(portal?.slug)
     const isPost = req.method === 'POST'
     if (!isPost && req.query.research === '1') {
+      if (inputText(req.query.preview)) {
+        const pagePreview = await previewQuestSource({ url: inputText(req.query.preview) })
+        return res.json(pagePreview)
+      }
       const results = await researchQuestTopic({
         query: inputText(req.query.q),
         title: inputText(req.query.title),
