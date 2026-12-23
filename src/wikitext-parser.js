@@ -341,6 +341,8 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
     if (!target || /[<>[\]{}|\n\u0002\u0003\u0005]/.test(target.replace(/^:/, '')) || /^[:]*\s*$/.test(target)) return null
     if (/^(?:file|image)\s*:/i.test(target)) return renderFile(inner)
     if (/^category\s*:/i.test(target)) { categories.add(normalizeTitle(target.replace(/^[^:]*:/, '').trim())); return '' }
+    // Links to the same page in another language ([[es:Pistola .223]]) are not content here.
+    if (/^(?:[a-z]{2,3}|simple|[a-z]{2,3}-[a-z-]{2,10}):[^\s]/i.test(target) && !/^(?:talk|user|help|file|image|media|special|template|project|mediawiki|module|portal|draft|book|topic)\s*:/i.test(target)) return ''
     const colon = target.startsWith(':')
     const bare = target.replace(/^:/, '')
     const [pagePart, anchor] = [bare.split('#')[0], bare.includes('#') ? bare.slice(bare.indexOf('#') + 1) : '']

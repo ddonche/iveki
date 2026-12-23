@@ -91,3 +91,19 @@ test('A page with very many template calls expands completely', () => {
   assert.equal(result.unresolved.length, 0)
   assert.equal(result.text.length, 30000)
 })
+
+test('Variables, #tag and unsupported extension calls: values carry through a page, tags are built, Lua calls are dropped and counted', () => {
+  const templates = [template('Section', '{{#vardefine:count|{{#expr:{{#var:count|0}}+1}}}}{{#ifeq:{{{article|no}}}|yes|{{#invoke:Util|corename}}|kept}}')]
+  assert.equal(run('{{#vardefine:a|5}}[{{#var:a}}] [{{#var:b|none}}] {{#vardefineecho:c|7}}').text, '[5] [none] 7')
+  assert.equal(run('{{Section}}{{Section}}{{#var:count}}', templates).text, 'kept' + 'kept' + '2')
+  assert.equal(run('{{#tag:ref|a note|name=n1}}').text, '<ref name="n1">a note</ref>')
+  const dropped = run('x{{Section|article=yes}}y', templates)
+  assert.equal(dropped.text, 'xy')
+  assert.deepEqual(dropped.unresolved, [{ name: '#invoke', count: 1 }])
+})
+
+test('Links to the same page in another language are left out of the text', () => {
+  const html = wikitextToHtml('The pistol.\n[[es:Pistola .223]] [[it:Pistola da .223]] [[Template:Foo]] [[Weapon]] [[zh-yue:手槍]]').html
+  assert.ok(!/Pistola/.test(html) && !/手槍/.test(html))
+  assert.match(html, /Weapon/)
+})

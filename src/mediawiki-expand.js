@@ -243,6 +243,7 @@ export function expandTemplates(text, { title, library, siteName = '' }) {
   let stopped = false
   const ctx = { title, siteName, exists: library.exists }
   const cache = new Map()
+  const vars = new Map()
   const source = name => {
     const page = library.find(name)
     if (!page) return null
@@ -290,7 +291,32 @@ export function expandTemplates(text, { title, library, siteName = '' }) {
       return parserFunctions[keyword](args, value => expand(value, frame, depth + 1), ctx)
     }
     if (parts.length === 1 && Object.hasOwn(magicWords, head.trim().toLowerCase()) && !library.find(head.trim())) return magicWords[head.trim().toLowerCase()](ctx)
-    if (colon > 0 && keyword.startsWith('#')) { unresolved.set(keyword, (unresolved.get(keyword) ?? 0) + 1); return raw }
+    const ex = value => expand(value, frame, depth + 1)
+    // The Variables extension: values set while a page expands and read back later in the same page.
+    if (keyword === '#vardefine' || keyword === '#vardefineecho') {
+      const name = trim(ex(head.slice(colon + 1)))
+      const value = parts.length > 1 ? trim(ex(parts.slice(1).join('|'))) : ''
+      if (name) vars.set(name, value)
+      return keyword === '#vardefineecho' ? value : ''
+    }
+    if (keyword === '#var') {
+      const name = trim(ex(head.slice(colon + 1)))
+      return vars.has(name) ? vars.get(name) : (parts.length > 1 ? trim(ex(parts[1])) : '')
+    }
+    if (keyword === '#varexists') {
+      const name = trim(ex(head.slice(colon + 1)))
+      return vars.has(name) ? 'true' : ''
+    }
+    // {{#tag:ref|text|name=x}} is <ref name="x">text</ref>
+    if (keyword === '#tag') {
+      const tag = trim(ex(head.slice(colon + 1))).toLowerCase()
+      if (!/^[a-z][a-z0-9]*$/.test(tag)) return ''
+      const attributes = parts.slice(2).map(part => { const named = splitNamed(part); return named ? ` ${trim(ex(named[0]))}="${trim(ex(named[1])).replace(/"/g, '&quot;')}"` : '' }).join('')
+      const content = parts.length > 1 ? ex(parts[1]) : ''
+      return `<${tag}${attributes}>${content}</${tag}>`
+    }
+    // Lua modules and other extensions cannot run here. The call is dropped, not left in the article as text, and counted.
+    if (colon > 0 && keyword.startsWith('#')) { unresolved.set(keyword, (unresolved.get(keyword) ?? 0) + 1); return '' }
     const body = source(head.trim())
     if (body === null) {
       const label = normalizeTitle(head.trim())
