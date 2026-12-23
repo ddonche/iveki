@@ -5,7 +5,7 @@ import { pipeline, Transform } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
 import { exportPages, pageHistory, parsePage } from './mediawiki-scan.js'
 import { discoverApi, listImages, listTitles, readArticleRevisions, readHistory, readPages, readRendered, safeGet } from './mediawiki-source.js'
-import { maxImage, saveForumImage } from './media.js'
+import { maxImportImage, saveForumImage } from './media.js'
 import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { analyzeSource, previewImport, runImport } from './mediawiki-import.js'
@@ -248,9 +248,9 @@ async function fetchImages(db, store, actor, api, wanted, images, files, { get, 
       try {
         if (!file) throw new Error('not in the wiki\'s file list')
         if (!imageTypes.has(file.mime)) throw new Error(`${file.mime || 'unknown type'} is not supported`)
-        if (file.size > maxImage) throw new Error('larger than 4 MB')
-        const { bytes } = await get(new URL(file.url, api).href, { maxBytes: maxImage + 1, timeout: 60000 })
-        images.set(name, { id: await saveForumImage(db, store, actor, 'article', bytes, file.mime) })
+        if (file.size > maxImportImage) throw new Error('larger than 16 MB')
+        const { bytes } = await get(new URL(file.url, api).href, { maxBytes: maxImportImage + 1, timeout: 60000 })
+        images.set(name, { id: await saveForumImage(db, store, actor, 'article', bytes, file.mime, { maxBytes: maxImportImage }) })
       } catch (error) {
         await onLog?.(`Image skipped: ${name} (${error.message})`)
       }

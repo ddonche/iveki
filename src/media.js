@@ -1,3 +1,4 @@
+import { shrinkImage } from './image-shrink.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -10,6 +11,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const slots = new Set(['avatar', 'banner'])
 const allowedImageMimes = new Set(['image/png', 'image/jpeg', 'image/webp'])
 export const maxImage = 4 * 1024 * 1024
+// The most an importer accepts for one image; it is shrunk before it is stored.
+export const maxImportImage = 16 * 1024 * 1024
 
 export function mimeOf(buffer) {
   if (buffer.length < 16) return null
@@ -74,21 +77,22 @@ export async function discardImage(store, id) {
   try { await store.remove(id) } catch (error) { console.error('Media cleanup failed', error.message) }
 }
 
-async function saveImage(db, store, body, requestedMime, currentImage, attachImage, { allowGif = false } = {}) {
-  const mime = Buffer.isBuffer(body) && body.length <= maxImage && mimeOf(body)
+async function saveImage(db, store, body, requestedMime, currentImage, attachImage, { allowGif = false, maxBytes = maxImage } = {}) {
+  const mime = Buffer.isBuffer(body) && body.length <= maxBytes && mimeOf(body)
   const stillImage = allowedImageMimes.has(mime) && allowedImageMimes.has(requestedMime)
   const gif = allowGif && mime === 'image/gif' && requestedMime === mime
   if (!stillImage && !gif) {
     throw fail(400, allowGif ? 'Choose a PNG, JPEG, WebP, or GIF image up to 4 MB.' : 'Choose a PNG, JPEG, or WebP image up to 4 MB.')
   }
+  const stored = await shrinkImage(body, mime)
   const id = randomUUID()
   let uploaded = false
   try {
     const replacing = await transaction(db, async client => {
       const previous = await currentImage(client)
-      await store.put(id, mime, body)
+      await store.put(id, stored.mime, stored.body)
       uploaded = true
-      await attachImage(client, id, mime)
+      await attachImage(client, id, stored.mime)
       return previous
     })
     await discardImage(store, replacing)
@@ -212,12 +216,12 @@ const editorActions = { post: 'post.create', 'edit-post': 'post.edit', topic: 't
   article: 'article.create', 'edit-article': 'article.edit', trivia: 'trivia.create',
   reply: 'discussion.reply', 'edit-reply': 'reply.edit', notebook: 'post.create', course: 'post.create', blog: 'blog.create' }
 
-export async function saveForumImage(db, store, actor, mode, body, requestedMime) {
+export async function saveForumImage(db, store, actor, mode, body, requestedMime, { maxBytes = maxImage } = {}) {
   if (!Object.hasOwn(editorActions, mode)) throw fail(404, 'That editor could not be found.')
   const id = await saveImage(db, store, body, requestedMime, async client => {
     await authorizeWrite(client, actor, editorActions[mode], { accountId: actor.id })
   }, (client, id, mime) => client.query('INSERT INTO iveki.forum_images (id, uploader_id, mime) VALUES ($1, $2, $3)',
-    [id, actor.id, mime]), { allowGif: true })
+    [id, actor.id, mime]), { allowGif: true, maxBytes })
   const { rows } = await db.query(`DELETE FROM iveki.forum_images image
     WHERE uploader_id = $1 AND content_id IS NULL AND created_at < now() - interval '1 day'
       AND NOT EXISTS (SELECT 1 FROM iveki.wiki_draft_images held WHERE held.image_id = image.id)
