@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "Ersättning lägger till källwikins text som en ny revision ovanpå artikelns historik; inget raderas. Tomma ”önskade” sidor fylls alltid i.",
   "wiki.importExistingSkip": "Låt den vara som den är",
   "wiki.importExistingOverwrite": "Ersätt dess text med källwikins",
-  "wiki.importGo": "Importera wiki"
+  "wiki.importGo": "Importera wiki",
+  "wiki.importStop": "Stoppa importen",
+  "wiki.importContinue": "Fortsätt importen",
+  "wiki.importStatus.stopped": "Stoppad"
 }

@@ -254,10 +254,14 @@ async function reportStopped(db, id, message) {
 }
 
 // Reads the wiki (unless an earlier run already did) and then imports it, as one job.
+const stoppedMessage = 'Stopped.'
 async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
   live.add(job.id)
   const log = text => logLine(db, job.id, text)
+  const shouldStop = async () => (await db.query("SELECT 1 FROM iveki.wiki_imports WHERE id = $1 AND status = 'stopped'", [job.id])).rowCount > 0
+  const checkStop = async () => { if (await shouldStop()) throw new Error(stoppedMessage) }
   try {
+    await checkStop()
     const request = traced(get, log)
     let pages = await savedPages(db, job.id)
     let api = job.api
@@ -271,14 +275,16 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
       await touch(db, job.id, { site_name: String(site.name).slice(0, 120), api, total: Number(site.statistics.pages) || 0 })
       await log(`Found "${site.name}" (${site.generator || 'MediaWiki'}), ${Number(site.statistics.pages || 0).toLocaleString('en')} pages — API at ${api}`)
       pages = await loadPages({ ...job, api }, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }),
-        onBatch: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}),
+        onBatch: async (done, total) => { await checkStop(); touch(db, job.id, { progress: done, total }).catch(() => {}) },
         onRender: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
+      await checkStop()
       await log('Saving what was read, so a restart can carry on from here')
       await savePages(db, job.id, pages)
       const report = { ...previewImport(pages, { portalSlug: portal.slug, origin: new URL(api).origin }), pages: pages.length, generator: site.generator }
       await touch(db, job.id, { report: JSON.stringify(report) })
     }
 
+    await checkStop()
     const articles = pages.filter(page => page.namespace === 0 && !page.redirect)
     const overwrite = job.on_existing === 'overwrite'
     await touch(db, job.id, { status: 'importing', step: 'Importing articles', progress: 0, total: articles.length })
@@ -314,16 +320,18 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     }
     const result = await runImport(db, actor, portal, pages, {
       siteOrigin, site: { name: job.site_name }, origin: new URL(api).origin,
-      onLog: log, images, onChunk, existing: job.on_existing,
+      onLog: log, images, onChunk, shouldStop, existing: job.on_existing,
       // the newest edit is the article's current text, which is written as the article itself
       revisionsFor: async title => (histories.get(title) ?? []).slice(0, -1),
       onProgress: (done, total) => { if (done % 5 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
     })
+    if (result.stopped) { await log(`Stopped: ${result.created.toLocaleString('en')} articles created so far. Press Continue to carry on where it stopped.`); return }
     await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.replaced.toLocaleString('en')} replaced, ${result.skipped.toLocaleString('en')} already there and left as they were, ${result.failed.length.toLocaleString('en')} failed`)
     await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
     await touch(db, job.id, { status: 'done', step: '', result: JSON.stringify({ ...result, failed: result.failed.slice(0, 100), failedCount: result.failed.length }) })
   } catch (error) {
-    await reportStopped(db, job.id, `Import failed: ${String(error.message ?? error).slice(0, 300)}`)
+    if (error.message === stoppedMessage) await logLine(db, job.id, 'Stopped. Press Continue to carry on where it stopped.')
+    else await reportStopped(db, job.id, `Import failed: ${String(error.message ?? error).slice(0, 300)}`)
   } finally { live.delete(job.id) }
 }
 
@@ -360,6 +368,28 @@ export async function resumeImports(db, { quietFor = 15 } = {}) {
   let resumed = 0
   for (const { id } of rows) if (await resumeImport(db, id, { quietFor })) resumed += 1
   return resumed
+}
+
+// Stops a running import after the article it is on. Everything written so far stays.
+export async function stopImport(db, actor, portal, id) {
+  await authorize(db, actor, portal)
+  const job = await findImport(db, portal, id)
+  if (!job) throw fail(404, 'That import could not be found.')
+  await db.query("UPDATE iveki.wiki_imports SET status = 'stopped', step = '', updated_at = now() WHERE id = $1 AND status IN ('scanning', 'importing')", [job.id])
+  await logLine(db, job.id, 'Stop requested: finishing the article it is on')
+}
+
+// Carries on a stopped or failed import: the pages already read are used again and articles already written are skipped.
+export async function continueImport(db, actor, portal, id, { siteOrigin, get, store, run = true } = {}) {
+  await authorize(db, actor, portal)
+  const job = await findImport(db, portal, id)
+  if (!job) throw fail(404, 'That import could not be found.')
+  const { rows: [claimed] } = await db.query("UPDATE iveki.wiki_imports SET status = 'importing', error = '', updated_at = now() WHERE id = $1 AND status IN ('stopped', 'failed') RETURNING *", [job.id])
+  if (!claimed) throw fail(409, 'This import is already running.')
+  await logLine(db, job.id, 'Continuing')
+  const work = () => runJob(db, actor, portal, claimed, { siteOrigin, get, store })
+  if (run) setImmediate(work)
+  return { job: claimed, work }
 }
 
 export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true, existing = 'skip' } = {}) {

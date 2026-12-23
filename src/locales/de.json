@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "Ersetzen fügt den Text des Quellwikis als neue Version über dem Verlauf des Artikels hinzu; nichts wird gelöscht. Leere „gewünschte“ Seiten werden immer gefüllt.",
   "wiki.importExistingSkip": "So lassen, wie er ist",
   "wiki.importExistingOverwrite": "Seinen Text durch den des Quellwikis ersetzen",
-  "wiki.importGo": "Wiki importieren"
+  "wiki.importGo": "Wiki importieren",
+  "wiki.importStop": "Import stoppen",
+  "wiki.importContinue": "Import fortsetzen",
+  "wiki.importStatus.stopped": "Gestoppt"
 }

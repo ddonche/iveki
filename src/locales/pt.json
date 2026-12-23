@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "Substituir adiciona o texto da wiki de origem como uma nova revisão sobre o histórico do artigo; nada é apagado. Páginas “desejadas” vazias são sempre preenchidas.",
   "wiki.importExistingSkip": "Deixá-lo como está",
   "wiki.importExistingOverwrite": "Substituir o texto pelo da wiki de origem",
-  "wiki.importGo": "Importar wiki"
+  "wiki.importGo": "Importar wiki",
+  "wiki.importStop": "Parar importação",
+  "wiki.importContinue": "Continuar importação",
+  "wiki.importStatus.stopped": "Parada"
 }

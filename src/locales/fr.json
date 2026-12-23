@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "Le remplacement ajoute le texte du wiki source comme nouvelle révision au-dessus de l’historique de l’article ; rien n’est supprimé. Les pages « demandées » vides sont toujours remplies.",
   "wiki.importExistingSkip": "Le laisser tel quel",
   "wiki.importExistingOverwrite": "Remplacer son texte par celui du wiki source",
-  "wiki.importGo": "Importer le wiki"
+  "wiki.importGo": "Importer le wiki",
+  "wiki.importStop": "Arrêter l’import",
+  "wiki.importContinue": "Reprendre l’import",
+  "wiki.importStatus.stopped": "Arrêté"
 }

@@ -24,7 +24,7 @@ import { wikiStats } from './wiki-stats.js'
 import { articleSource, wikitextToDocument } from './wiki-source.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
-import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startWikiImport } from './wiki-imports.js'
+import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startWikiImport, stopImport, continueImport } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
 import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, editArticleSource, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
@@ -819,6 +819,12 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
           if (body.confirm !== 'yes') throw fail(400, 'Tick the box to confirm.')
           const removed = await removeImportedArticles(db, store, actor, portal)
           return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?removed=${removed}`)
+        }
+        if (body.importAction === 'stop' || body.importAction === 'continue') {
+          const done = body.importAction === 'stop'
+            ? await stopImport(db, actor, portal, body.importId).then(() => body.importId)
+            : (await continueImport(db, actor, portal, body.importId, { siteOrigin: origin.origin, store })).job.id
+          return res.redirect(303, `${portalImportSettingsPath(portal.slug)}?job=${done}`)
         }
         const id = body.importAction === 'import'
           ? (await startImport(db, actor, portal, body.importId, { siteOrigin: origin.origin, store, existing: body.existing })).job.id

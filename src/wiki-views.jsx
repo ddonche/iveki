@@ -2359,6 +2359,12 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
               {running && <span data-import-count hidden={!(job.total > 0)}><strong>{count.format(job.progress)}</strong> / {count.format(job.total)}</span>}
             </div>
           </div>
+          {(running || ['stopped', 'failed'].includes(job.status)) && <form method="post" action={action}>
+            <input type="hidden" name="importId" value={job.id} />
+            {running
+              ? <Action type="submit" name="importAction" value="stop" tone="danger">{t('wiki.importStop')}</Action>
+              : <Action type="submit" name="importAction" value="continue" tone="primary" icon="plus">{t('wiki.importContinue')}</Action>}
+          </form>}
           {job.status === 'ready' && <form method="post" action={action}>
             <input type="hidden" name="importId" value={job.id} />
             <SelectField label={t('wiki.importExisting')} name="existing" defaultValue="skip" help={t('wiki.importExistingHelp')}>

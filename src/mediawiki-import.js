@@ -158,7 +158,7 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, existing: onExisting = 'skip' } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, existing: onExisting = 'skip' } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
@@ -217,6 +217,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   let index = -1
   for (const entry of converted) {
     index += 1
+    if (shouldStop && index % chunkSize === 0 && await shouldStop()) { log.stopped = true; break }
     if (onChunk && index % chunkSize === 0) {
       const todo = []
       for (const candidate of converted.slice(index, index + chunkSize)) {

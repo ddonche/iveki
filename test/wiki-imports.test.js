@@ -8,7 +8,7 @@ import { register } from '../src/accounts.js'
 import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
-import { configureImports, findImport, importedArticleCount, readImportLog, removeImportedArticles, resumeImports, startImport, startScan, startWikiImport } from '../src/wiki-imports.js'
+import { configureImports, continueImport, findImport, stopImport, importedArticleCount, readImportLog, removeImportedArticles, resumeImports, startImport, startScan, startWikiImport } from '../src/wiki-imports.js'
 import { findArticle } from '../src/wiki.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
@@ -216,4 +216,35 @@ test('Wiki imports: one step reads and imports, and a job whose server stopped c
   await findImport(db, portal, third.job.id)
   for (let tries = 0; tries < 100 && (await findImport(db, portal, third.job.id)).status !== 'done'; tries += 1) await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal((await findImport(db, portal, third.job.id)).status, 'done')
+})
+
+test('Wiki imports: the owner can stop a running import and continue it; nothing is lost', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const other = { id: await register(db, { username: 'other', displayName: 'Other', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const store = await mediaStore(await mkdtemp(join(tmpdir(), 'import-')))
+  const options = { siteOrigin: 'http://127.0.0.1', get, store }
+  const started = await startWikiImport(db, owner, portal, 'https://wiki.example', { ...options, run: false })
+  await assert.rejects(stopImport(db, other, portal, started.job.id), { status: 403 })
+  await stopImport(db, owner, portal, started.job.id)
+  await started.work()
+  let current = await findImport(db, portal, started.job.id)
+  assert.equal(current.status, 'stopped')
+  assert.equal(await importedArticleCount(db, portal), 0)
+  await assert.rejects(continueImport(db, other, portal, started.job.id, { ...options, run: false }), { status: 403 })
+  const again = await continueImport(db, owner, portal, started.job.id, { ...options, run: false })
+  await assert.rejects(continueImport(db, owner, portal, started.job.id, { ...options, run: false }), { status: 409 })
+  await again.work()
+  current = await findImport(db, portal, started.job.id)
+  assert.equal(current.status, 'done')
+  assert.equal(current.result.created, 1)
 })

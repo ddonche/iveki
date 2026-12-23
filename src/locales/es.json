@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "Reemplazar añade el texto de la wiki de origen como una nueva revisión sobre el historial del artículo; no se borra nada. Las páginas «solicitadas» vacías siempre se rellenan.",
   "wiki.importExistingSkip": "Dejarlo como está",
   "wiki.importExistingOverwrite": "Reemplazar su texto por el de la wiki de origen",
-  "wiki.importGo": "Importar wiki"
+  "wiki.importGo": "Importar wiki",
+  "wiki.importStop": "Detener importación",
+  "wiki.importContinue": "Continuar importación",
+  "wiki.importStatus.stopped": "Detenida"
 }

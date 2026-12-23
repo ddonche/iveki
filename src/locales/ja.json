@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "置き換えると、元のウィキの本文が記事の履歴の上に新しい版として追加されます。何も削除されません。空の「作成依頼」ページは常に埋められます。",
   "wiki.importExistingSkip": "そのままにする",
   "wiki.importExistingOverwrite": "本文を元のウィキのものに置き換える",
-  "wiki.importGo": "ウィキをインポート"
+  "wiki.importGo": "ウィキをインポート",
+  "wiki.importStop": "インポートを停止",
+  "wiki.importContinue": "インポートを続ける",
+  "wiki.importStatus.stopped": "停止"
 }

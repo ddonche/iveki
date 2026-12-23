@@ -1859,5 +1859,8 @@
   "wiki.importExistingHelp": "Replacing adds the source wiki’s text as a new revision on top of the article’s history; nothing is deleted. Empty “wanted” pages are always filled in.",
   "wiki.importExistingSkip": "Leave it as it is",
   "wiki.importExistingOverwrite": "Replace its text with the source wiki’s",
-  "wiki.importGo": "Import wiki"
+  "wiki.importGo": "Import wiki",
+  "wiki.importStop": "Stop import",
+  "wiki.importContinue": "Continue import",
+  "wiki.importStatus.stopped": "Stopped"
 }
