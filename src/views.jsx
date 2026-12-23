@@ -18,7 +18,7 @@ import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.j
 import { RabbitBadge, RabbitCardBody } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
 import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaDiscussion, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
-import { AchievementsWorkspace, ProfileBadgeSummary } from './growth-views.jsx'
+import { AchievementsWorkspace, ProfileBadgeSummary, ReferralPanel } from './growth-views.jsx'
 import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
@@ -2566,7 +2566,7 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
   />
 }
 
-export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, points = 0, portals = [], notebooks = [], repHistory = [], privileges = [], ladder = null, contribStats = null, playerTrivia, badgeSummary = null, achievementsData = null, achievementsNotice = null }) {
+export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, points = 0, portals = [], notebooks = [], repHistory = [], privileges = [], ladder = null, contribStats = null, playerTrivia, badgeSummary = null, achievementsData = null, achievementsNotice = null, referral = null }) {
   const { t } = useI18n()
   const own = actor?.id === profile.id
   const canManageImages = own && canEdit
@@ -2585,6 +2585,7 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
   </div>
   const aside = <>
     <ProfileBadgeSummary badgeSummary={badgeSummary} profileHref={path} panel />
+    {own && <ReferralPanel referral={referral} />}
     <TriviaProfileStats stats={playerTrivia} />
     <ProfileNotebooksWidget notebooks={notebooks} profile={profile} actor={actor} own={own} returnTo={returnTo} />
   </>

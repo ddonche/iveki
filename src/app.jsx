@@ -1,6 +1,7 @@
 import React from 'react'
 import express from 'express'
 import helmet from 'helmet'
+import { memberReferral } from './referral.js'
 import { fileURLToPath } from 'node:url'
 import { accountSettings, authenticate, changePassword, changeProfile, closeSession, completePasswordReset,
   createEmailVerificationToken, createPasswordResetToken, directoryProfiles, fail, findAccountProfile, findProfile,
@@ -38,7 +39,7 @@ import { clearReadNotifications, countUnreadNotifications, dismissNotification, 
 import { arrangeReplies, cardParticipantLimit, getReplies, getReplyStructure, markRepliesRead, publishReply, replyActivity, replyOrder, replyWindow } from './replies.js'
 import { changeFollow, countFollowers, countProfilePosts, followedAuthors, getFeed, getPost, getPostsById, getProfileActivity, isFollowing, listMembers, listPeople, memberSortOptions, publishPost, searchPeople, searchPosts, suggestMentions } from './social.js'
 import { ContentActionPage, EmailUnsubscribedPage, EmailVerifiedPage, ErrorPage, ForgotPasswordPage, ForumRemove, ForumSectionEdit, ForumSettings, ForumTopicForm, Home, Notifications, page, MembersDirectory, PortalActivityResults, PortalDelete, PortalDirectory, PortalForm, PortalForum, PortalMembers, PortalPage, PostLinkPreview, Post, PostPage, PrivacyPolicyPage, Profile, QuotePage, renderAuthModal, renderContentFragment, renderHomePortalResults, renderRecentNotifications, renderPortalPreview, renderProfilePreview, renderReplyFragment, ResetPasswordPage, Saved, SearchResults, Settings, SignIn, SsoSignIn, TermsOfServicePage } from './views.jsx'
-import { configureMailer, isEmailConfigured, isValidEmail, normalizeEmail, sendEmailVerificationEmail, sendPasswordResetEmail } from './email.js'
+import { configureMailer, isEmailConfigured, isValidEmail, normalizeEmail, sendEmailVerificationEmail, sendPasswordResetEmail, sendWelcomeEmail } from './email.js'
 import { defaultLocale, localeCookieName, normalizeLocale, resolveLocale } from './i18n.js'
 import { registerWikiRoutes } from './wiki-routes.jsx'
 import { memberMarksBalance } from './economy.js'
@@ -1552,6 +1553,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.clearCookie(stateName, cookieOptions)
       res.clearCookie(returnToCookieName, cookieOptions)
       const accountId = await oidc.finish(req.originalUrl, cookie(req, stateName))
+      void sendWelcomeEmail(db, accountId, { origin, env }).catch(error => console.error('Welcome email failed:', error?.message ?? error))
       await signIn(req, res, accountId)
       return res.redirect(303, returnTo || '/')
     })
@@ -1573,6 +1575,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.clearCookie(googleStateName, cookieOptions)
       res.clearCookie(returnToCookieName, cookieOptions)
       const accountId = await googleOidc.finish(req.originalUrl, cookie(req, googleStateName))
+      void sendWelcomeEmail(db, accountId, { origin, env }).catch(error => console.error('Welcome email failed:', error?.message ?? error))
       await signIn(req, res, accountId)
       return res.redirect(303, returnTo || '/')
     })
@@ -1647,7 +1650,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}
       notebooks={notebooks}
       repHistory={repHistory} privileges={privileges} ladder={ladder} contribStats={contribStats} playerTrivia={playerTrivia}
-      badgeSummary={badgeSummary} achievementsData={achievementsData} achievementsNotice={achievementsNotice} />)
+      badgeSummary={badgeSummary} achievementsData={achievementsData} achievementsNotice={achievementsNotice}
+      referral={ownProfile && !direction ? await memberReferral(db, profile.id, origin.origin) : null} />)
   }
 
   app.get('/u/:address', (req, res) => showProfile(req, res))

@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "Por ejemplo, un volcado de la base de datos desde la página Special:Statistics de la wiki. Los volcados no incluyen imágenes, así que los artículos se importan sin ellas.",
   "wiki.importFileGo": "Importar archivo",
   "wiki.importUploading": "Enviando el archivo: {percent} %",
-  "wiki.importUploadFailed": "No se pudo enviar el archivo. Comprueba tu conexión e inténtalo de nuevo."
+  "wiki.importUploadFailed": "No se pudo enviar el archivo. Comprueba tu conexión e inténtalo de nuevo.",
+  "profile.referralTitle": "Invita con tu código QR",
+  "profile.referralQrLabel": "Tu código QR de invitación",
+  "profile.referralHelp": "Muéstralo en tu teléfono, envíalo o imprímelo en una tarjeta. Quien se una con él se te acredita y te sigue. Nunca caduca.",
+  "profile.referralLink": "Tu enlace de invitación",
+  "profile.referralDownload": "Guardar código QR"
 }

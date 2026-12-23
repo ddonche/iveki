@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "Por exemplo, um despejo do banco de dados da página Special:Statistics da wiki. Os despejos não incluem imagens, então os artigos são importados sem elas.",
   "wiki.importFileGo": "Importar arquivo",
   "wiki.importUploading": "Enviando o arquivo: {percent}%",
-  "wiki.importUploadFailed": "Não foi possível enviar o arquivo. Verifique sua conexão e tente novamente."
+  "wiki.importUploadFailed": "Não foi possível enviar o arquivo. Verifique sua conexão e tente novamente.",
+  "profile.referralTitle": "Convide com seu código QR",
+  "profile.referralQrLabel": "Seu código QR de convite",
+  "profile.referralHelp": "Mostre no celular, envie ou imprima em um cartão. Quem entrar com ele é creditado a você e passa a seguir você. Nunca expira.",
+  "profile.referralLink": "Seu link de convite",
+  "profile.referralDownload": "Salvar código QR"
 }

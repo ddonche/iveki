@@ -3,7 +3,7 @@ import { formatMarks } from './economy.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { profilePath } from './links.js'
-import { Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, SelectField, StatGrid } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, SelectField, StatGrid, TextInputField } from './ui.jsx'
 import { Field } from './views.jsx'
 import { registrationModes } from './invitations.js'
 
@@ -144,6 +144,22 @@ export function BadgeTally({ counts, href = null }) {
     return <a className="badge-tally" href={href} aria-label={summaryLabel}>{inner}</a>
   }
   return <span className="badge-tally" aria-label={summaryLabel}>{inner}</span>
+}
+
+// Your permanent invite link and QR code: anyone who joins with it is credited to you and follows you.
+export function ReferralPanel({ referral }) {
+  const { t } = useI18n()
+  if (!referral) return null
+  const download = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(referral.svg)}`
+  return <Panel as="section" className="ui-panel-inset" aria-labelledby="profile-referral-title">
+    <div className="ui-panel-heading-row">
+      <h2 className="ui-panel-heading" id="profile-referral-title">{t('profile.referralTitle')}</h2>
+    </div>
+    <div role="img" aria-label={t('profile.referralQrLabel')} dangerouslySetInnerHTML={{ __html: referral.svg }} />
+    <p className="muted">{t('profile.referralHelp')}</p>
+    <TextInputField label={t('profile.referralLink')} readOnly value={referral.link} />
+    <Action href={download} download="iveki-invite-qr.svg" icon="link">{t('profile.referralDownload')}</Action>
+  </Panel>
 }
 
 export function ProfileBadgeSummary({ badgeSummary, profileHref, panel = false }) {

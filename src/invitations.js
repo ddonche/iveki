@@ -52,9 +52,48 @@ export async function getGrowthPolicy(db) {
   }
 }
 
+// A member's permanent referral code (the one in their QR code): anyone can join with it, any number of times.
+const referralPattern = /^REF-[0-9A-F]{10}$/
+
+async function referralOwner(client, code) {
+  if (!referralPattern.test(code)) return null
+  const { rows: [owner] } = await client.query('SELECT id FROM iveki.accounts WHERE upper(referral_code) = $1', [code])
+  return owner ?? null
+}
+
+// Someone joining with a referral code gets an invitation row of their own, so rewards, notifications and achievements work as for any invitation.
+async function referralInvite(client, code, accountId) {
+  const owner = await referralOwner(client, code)
+  if (!owner || owner.id === accountId) return null
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const { rows: [row] } = await client.query(
+      `INSERT INTO iveki.invitations (code, inviter_id, via_referral) VALUES ($1, $2, true)
+       ON CONFLICT (code) DO NOTHING RETURNING id, inviter_id`, [generateInviteCode(), owner.id])
+    if (row) return row
+  }
+  return null
+}
+
+// The person who invited a new member is the first person they follow.
+async function followInviter(client, followerId, inviterId) {
+  if (!inviterId || inviterId === followerId) return
+  await client.query('INSERT INTO iveki.follows (follower_id, followed_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [followerId, inviterId])
+}
+
 export async function findInvitationByCode(db, rawCode) {
   const code = normalizeInviteCode(rawCode)
   if (!code) return null
+  if (referralPattern.test(code)) {
+    const { rows: [owner] } = await db.query(
+      `SELECT a.id AS inviter_id, p.display_name AS inviter_name, u.username AS inviter_username,
+              p.default_avatar AS inviter_default_avatar, m.object_id AS inviter_avatar_id
+       FROM iveki.accounts a
+       JOIN iveki.profiles p ON p.account_id = a.id
+       LEFT JOIN iveki.usernames u ON u.account_id = a.id AND u.is_current
+       LEFT JOIN iveki.profile_media m ON m.account_id = a.id AND m.slot = 'avatar'
+       WHERE upper(a.referral_code) = $1`, [code])
+    return owner ? { id: null, code, note: '', accepted_by: null, accepted_at: null, revoked_at: null, ...owner } : null
+  }
   const { rows: [invite] } = await db.query(
     `SELECT i.id, i.code, i.inviter_id, i.note, i.accepted_by, i.accepted_at, i.revoked_at,
             p.display_name AS inviter_name, u.username AS inviter_username,
@@ -105,7 +144,10 @@ export async function applyRegistrationGrowth(client, { accountId, rawInviteCode
        FOR UPDATE`,
       [code],
     )
-    if (!found || found.revoked_at) {
+    const viaReferral = !found ? await referralInvite(client, code, accountId) : null
+    if (viaReferral) {
+      invite = viaReferral
+    } else if (!found || found.revoked_at) {
       if (!(ignoreInvalidWhenOpen && policy.registration_mode === 'open')) {
         throw fail(400, 'That invitation code is invalid or has been revoked.', 'inviteCode')
       }
@@ -156,6 +198,7 @@ export async function applyRegistrationGrowth(client, { accountId, rawInviteCode
       [invite.id, accountId],
     )
     await awardInviteSignupReward(client, { invite, accountId, policy })
+    await followInviter(client, accountId, invite.inviter_id)
     await notifyInvitation(client, {
       recipientId: invite.inviter_id,
       actorId: accountId,
@@ -202,7 +245,7 @@ export async function claimPendingInvitationForAccount(client, { accountId, rawI
        FOR UPDATE`,
       [code, accountId],
     )
-    if (found) invite = found
+    invite = found ?? await referralInvite(client, code, accountId)
   }
 
   if (!invite && cleanEmail && isValidEmail(cleanEmail)) {
@@ -233,6 +276,7 @@ export async function claimPendingInvitationForAccount(client, { accountId, rawI
   )
   const policy = await getGrowthPolicy(client)
   await awardInviteSignupReward(client, { invite, accountId, policy })
+  await followInviter(client, accountId, invite.inviter_id)
   await notifyInvitation(client, {
     recipientId: invite.inviter_id,
     actorId: accountId,

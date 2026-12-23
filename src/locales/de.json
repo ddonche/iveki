@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "Zum Beispiel ein Datenbank-Dump von der Seite Special:Statistics des Wikis. Bilder sind nicht im Dump, die Artikel werden daher ohne sie importiert.",
   "wiki.importFileGo": "Datei importieren",
   "wiki.importUploading": "Datei wird gesendet: {percent} %",
-  "wiki.importUploadFailed": "Die Datei konnte nicht gesendet werden. Prüfe deine Verbindung und versuche es erneut."
+  "wiki.importUploadFailed": "Die Datei konnte nicht gesendet werden. Prüfe deine Verbindung und versuche es erneut.",
+  "profile.referralTitle": "Mit deinem QR-Code einladen",
+  "profile.referralQrLabel": "Dein QR-Code zur Einladung",
+  "profile.referralHelp": "Zeige ihn auf dem Handy, schicke ihn oder drucke ihn auf eine Karte. Wer damit beitritt, wird dir gutgeschrieben und folgt dir. Er läuft nie ab.",
+  "profile.referralLink": "Dein Einladungslink",
+  "profile.referralDownload": "QR-Code speichern"
 }

@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "Par exemple une sauvegarde de la base depuis la page Special:Statistics du wiki. Les images ne sont pas dans une sauvegarde : les articles sont importés sans elles.",
   "wiki.importFileGo": "Importer le fichier",
   "wiki.importUploading": "Envoi du fichier : {percent} %",
-  "wiki.importUploadFailed": "Le fichier n’a pas pu être envoyé. Vérifiez votre connexion et réessayez."
+  "wiki.importUploadFailed": "Le fichier n’a pas pu être envoyé. Vérifiez votre connexion et réessayez.",
+  "profile.referralTitle": "Invitez avec votre code QR",
+  "profile.referralQrLabel": "Votre code QR d’invitation",
+  "profile.referralHelp": "Montrez-le sur votre téléphone, envoyez-le ou imprimez-le sur une carte. Toute personne qui s’inscrit avec vous est créditée à votre compte et vous suit. Il n’expire jamais.",
+  "profile.referralLink": "Votre lien d’invitation",
+  "profile.referralDownload": "Enregistrer le code QR"
 }

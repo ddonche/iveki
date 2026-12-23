@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "Till exempel en databasdump från wikins sida Special:Statistics. Bilder ingår inte i en dump, så artiklarna importeras utan dem.",
   "wiki.importFileGo": "Importera fil",
   "wiki.importUploading": "Skickar filen: {percent} %",
-  "wiki.importUploadFailed": "Filen kunde inte skickas. Kontrollera anslutningen och försök igen."
+  "wiki.importUploadFailed": "Filen kunde inte skickas. Kontrollera anslutningen och försök igen.",
+  "profile.referralTitle": "Bjud in med din QR-kod",
+  "profile.referralQrLabel": "Din QR-kod för inbjudan",
+  "profile.referralHelp": "Visa den på telefonen, skicka den eller skriv ut den på ett kort. Den som går med via den krediteras dig och följer dig. Den går aldrig ut.",
+  "profile.referralLink": "Din inbjudningslänk",
+  "profile.referralDownload": "Spara QR-koden"
 }

@@ -399,3 +399,53 @@ export async function sendPasswordResetEmail({ to, displayName = '', token, orig
   const text = `${greeting}\n\nReset your Iveki password (valid for 1 hour):\n${resetUrl}\n\nIf you didn’t request this, ignore this email.`
   return sendEmail({ to, subject, html, text, env })
 }
+
+// The first email a new member gets, once, right after they join with a verified address. It is sent from a claim on the account, so a second
+// sign-in, a second callback or a retry never sends it twice; an account that is not new (joined over an hour ago) never gets it.
+export async function sendWelcomeEmail(db, accountId, { origin = activeConfig?.origin, env = activeConfig?.env } = {}) {
+  if (!isEmailConfigured(env)) return { sent: false, skipped: true }
+  const { rows: [account] } = await db.query(
+    `UPDATE iveki.accounts SET welcome_email_sent_at = now()
+     WHERE id = $1 AND welcome_email_sent_at IS NULL AND email IS NOT NULL AND email_verified_at IS NOT NULL
+       AND NOT is_system AND created_at > now() - interval '1 hour'
+     RETURNING email, referral_code, invited_by_account_id`, [accountId])
+  if (!account) return { sent: false, skipped: true }
+  try {
+    const { rows: [profile] } = await db.query(
+      `SELECT p.display_name, u.username FROM iveki.profiles p LEFT JOIN iveki.usernames u ON u.account_id = p.account_id AND u.is_current WHERE p.account_id = $1`, [accountId])
+    const { rows: [inviter] } = account.invited_by_account_id
+      ? await db.query('SELECT display_name FROM iveki.profiles WHERE account_id = $1', [account.invited_by_account_id])
+      : { rows: [] }
+    const siteUrl = origin?.origin || 'https://iveki.com'
+    const name = profile?.display_name || 'there'
+    const inviteLink = `${siteUrl}/register?invite=${encodeURIComponent(account.referral_code)}`
+    const links = [
+      ['Portals', `${siteUrl}/portals`, 'communities built around one subject. Join a few that interest you.'],
+      ['Wiki', `${siteUrl}/wiki`, 'community-written articles on every subject, and you can write one too.'],
+      ['Trivia', `${siteUrl}/trivia`, 'quick questions to learn something and earn points.'],
+      ['Quests', `${siteUrl}/quests`, 'small ways to contribute that earn points and Inoran Marks.'],
+    ]
+    const bodyHtml = `
+      <p style="margin:0 0 12px;">Hi ${escapeHtml(name)}, you’re in. Iveki is a community-built encyclopedia, forum and trivia platform built around learning, teaching and thoughtful discussion.</p>
+      ${inviter ? `<p style="margin:0 0 12px;">${escapeHtml(inviter.display_name)} invited you, so you already follow them. Say hello.</p>` : ''}
+      <p style="margin:0 0 8px;">A few places to start:</p>
+      <ul style="margin:0 0 12px;padding-left:20px;">${links.map(([label, url, blurb]) => `<li style="margin:0 0 6px;"><a href="${escapeHtml(url)}" style="color:#9e1c20;font-weight:700;">${label}</a>: ${escapeHtml(blurb)}</li>`).join('')}</ul>
+      <p style="margin:0 0 12px;">Know someone who would like it here? Your personal invite link never expires, and anyone who joins with it is credited to you: <a href="${escapeHtml(inviteLink)}" style="color:#9e1c20;">${escapeHtml(inviteLink)}</a>. Your QR code for it is on your profile.</p>`
+    const text = [
+      `Hi ${name}, you’re in. Iveki is a community-built encyclopedia, forum and trivia platform built around learning, teaching and thoughtful discussion.`,
+      inviter ? `${inviter.display_name} invited you, so you already follow them. Say hello.` : '',
+      '', 'A few places to start:', ...links.map(([label, url, blurb]) => `- ${label} (${url}): ${blurb}`),
+      '', `Know someone who would like it here? Your personal invite link never expires, and anyone who joins with it is credited to you: ${inviteLink}`,
+    ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n')
+    const html = renderEmailShell({
+      origin, heading: 'Welcome to Iveki', preheader: 'You’re in. Here are a few places to start.', bodyHtml,
+      ctaLabel: 'Explore Iveki', ctaUrl: siteUrl,
+      footerHtml: `You’re receiving this once because you just joined <a href="${escapeHtml(siteUrl)}" style="color:#666b78;">Iveki</a>.`,
+    })
+    return await sendEmail({ to: account.email, subject: 'Welcome to Iveki', html, text, env })
+  } catch (error) {
+    // Let a later sign-in within the hour try again.
+    await db.query('UPDATE iveki.accounts SET welcome_email_sent_at = NULL WHERE id = $1', [accountId]).catch(() => {})
+    throw error
+  }
+}

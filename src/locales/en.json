@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "For example a database dump from the wiki’s Special:Statistics page. Images are not in a dump, so articles are imported without them.",
   "wiki.importFileGo": "Import file",
   "wiki.importUploading": "Sending the file: {percent}%",
-  "wiki.importUploadFailed": "The file could not be sent. Check your connection and try again."
+  "wiki.importUploadFailed": "The file could not be sent. Check your connection and try again.",
+  "profile.referralTitle": "Invite with your QR code",
+  "profile.referralQrLabel": "Your invite QR code",
+  "profile.referralHelp": "Show this on your phone, send it, or print it on a card. Anyone who joins with it is credited to you and follows you. It never expires.",
+  "profile.referralLink": "Your invite link",
+  "profile.referralDownload": "Save QR code"
 }

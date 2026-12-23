@@ -1867,5 +1867,10 @@
   "wiki.importFileHelp": "たとえば、ウィキの Special:Statistics ページにあるデータベースダンプです。ダンプには画像が含まれないため、記事は画像なしでインポートされます。",
   "wiki.importFileGo": "ファイルをインポート",
   "wiki.importUploading": "ファイルを送信中: {percent}%",
-  "wiki.importUploadFailed": "ファイルを送信できませんでした。接続を確認してもう一度お試しください。"
+  "wiki.importUploadFailed": "ファイルを送信できませんでした。接続を確認してもう一度お試しください。",
+  "profile.referralTitle": "QRコードで招待する",
+  "profile.referralQrLabel": "あなたの招待QRコード",
+  "profile.referralHelp": "スマートフォンで見せたり、送ったり、名刺に印刷したりできます。これで参加した人はあなたの招待として記録され、あなたをフォローします。有効期限はありません。",
+  "profile.referralLink": "あなたの招待リンク",
+  "profile.referralDownload": "QRコードを保存"
 }
