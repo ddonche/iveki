@@ -8,7 +8,7 @@ import { discoverApi, listImages, listTitles, readArticleRevisions, readHistory,
 import { maxImportImage, saveForumImage } from './media.js'
 import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
-import { analyzeSource, previewImport, runImport } from './mediawiki-import.js'
+import { previewImport, runImport } from './mediawiki-import.js'
 import { findPortal } from './portals.js'
 import { uuidPattern } from './links.js'
 import { transaction } from './db.js'
@@ -274,6 +274,9 @@ async function reportStopped(db, id, message) {
 const stoppedMessage = 'Stopped.'
 async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
   live.add(job.id)
+  // A job that is busy but quiet (a long pass over the articles) still shows it is alive, so no other process takes it for a stopped one.
+  const beat = setInterval(() => { db.query("UPDATE iveki.wiki_imports SET updated_at = now() WHERE id = $1 AND status IN ('scanning', 'importing')", [job.id]).catch(() => {}) }, 10000)
+  beat.unref?.()
   const log = text => logLine(db, job.id, text)
   const shouldStop = async () => (await db.query("SELECT 1 FROM iveki.wiki_imports WHERE id = $1 AND status = 'stopped'", [job.id])).rowCount > 0
   const checkStop = async () => { if (await shouldStop()) throw new Error(stoppedMessage) }
@@ -311,14 +314,8 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     // From here the articles are read from the saved pages a chunk at a time, so a very large wiki is never all in memory.
     const source = await pageSource(db, job.id)
     const origin = api ? new URL(api).origin : undefined
-    if (!job.report) {
-      await touch(db, job.id, { step: 'Reading the articles' })
-      await log(`Reading ${source.count.toLocaleString('en')} articles to see what will convert`)
-      const report = { ...await analyzeSource(source, { portalSlug: portal.slug, site: { name: job.site_name }, origin }), pages: saved, generator: 'MediaWiki export' }
-      await touch(db, job.id, { report: JSON.stringify(report) })
-    }
     const overwrite = job.on_existing === 'overwrite'
-    await touch(db, job.id, { status: 'importing', step: 'Importing articles', progress: 0, total: source.count })
+    await touch(db, job.id, job.analysis ? { status: 'importing', step: 'Importing articles', progress: 0, total: source.count } : { step: 'Reading the articles', progress: 0, total: source.count })
     await log(overwrite
       ? 'Articles already in this wiki will be replaced with the source wiki\'s text, as a new revision; their earlier text stays in their history'
       : 'Articles already in this wiki are left as they are')
@@ -351,7 +348,13 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     }
     const result = await runImport(db, actor, portal, source, {
       siteOrigin, site: { name: job.site_name }, origin,
-      onLog: log, images, onChunk, shouldStop, existing: job.on_existing,
+      onLog: log, images, onChunk, shouldStop, existing: job.on_existing, analysis: job.analysis,
+      onAnalyzed: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}),
+      onAnalysis: async found => {
+        await touch(db, job.id, { analysis: JSON.stringify(found), progress: 0, total: source.count })
+        if (!job.report) await touch(db, job.id, { report: JSON.stringify({ ...found.report, pages: saved, generator: 'MediaWiki export' }) })
+        await touch(db, job.id, { status: 'importing', step: 'Importing articles' })
+      },
       // the newest edit is the article's current text, which is written as the article itself
       revisionsFor: async title => (histories.get(title) ?? []).slice(0, -1),
       onProgress: (done, total) => { if (done % 5 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
@@ -363,7 +366,7 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
   } catch (error) {
     if (error.message === stoppedMessage) await logLine(db, job.id, 'Stopped. Press Continue to carry on where it stopped.')
     else await reportStopped(db, job.id, `Import failed: ${String(error.message ?? error).slice(0, 300)}`)
-  } finally { live.delete(job.id) }
+  } finally { clearInterval(beat); live.delete(job.id) }
 }
 
 // One step: reads the wiki and imports it.

@@ -294,6 +294,8 @@ test('Wiki imports: an uploaded export file (plain or gzip) is read as it arrive
   assert.equal(current.status, 'done')
   assert.equal(current.report.articles, 2)
   assert.equal(current.result.created, 2)
+  assert.ok(current.analysis.tags.includes('People'), 'what the first pass found is kept, so a restart does not repeat it')
+  assert.ok((await readImportLog(db, portal, job.id, 0, 1000)).lines.some(line => /Read 2 of 2 articles \(memory \d+ MB\)/.test(line.text)))
   const ann = await findArticle(db, { scope: 'everwind', slug: 'ann-lee' })
   assert.equal(new Date(ann.created_at).toISOString(), '2010-03-04T05:06:07.000Z')
   assert.equal(ann.origin_edits, 2)

@@ -142,14 +142,6 @@ export function previewImport(pages, { portalSlug = 'portal', origin } = {}) {
   return found.report(redirects, categoryParents)
 }
 
-// The same, read from a source a chunk at a time.
-export async function analyzeSource(source, { portalSlug = 'portal', site, origin } = {}) {
-  const { ctx, library, redirects, categoryParents } = prepareFixed(source, portalSlug, site, origin)
-  const found = newAnalysis()
-  for await (const chunk of source.chunks(50)) for (const page of chunk) found.add(page, convertPage(page, ctx, library, site, origin))
-  return found.report(redirects, categoryParents)
-}
-
 async function createPattern(db, actor, portal, name, fields, orientation, hasImage, description) {
   const labels = []
   for (const field of fields) {
@@ -180,18 +172,32 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, existing: onExisting = 'skip' } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, analysis: saved = null, onAnalysis, onAnalyzed, existing: onExisting = 'skip' } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const source = Array.isArray(pages) ? arraySource(pages) : pages
   const { ctx, library, redirects, categoryParents } = prepareFixed(source, portal.slug, site, origin, imageFor)
   const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set() }
 
-  // Reading every article once, one at a time, to learn the patterns and tags before any article is written.
-  onLog?.(`Reading ${source.count.toLocaleString('en')} articles to work out patterns and tags`)
-  const analysis = newAnalysis()
-  for await (const chunk of source.chunks(50)) for (const page of chunk) analysis.add(page, convertPage(page, ctx, library, site, origin))
-  const patternFields = analysis.patternFields
+  // Reading every article once, one at a time, to learn the patterns and tags before any article is written. What it finds is kept
+  // (onAnalysis), so an import that restarts does not read every article again.
+  let found = saved
+  if (!found) {
+    onLog?.(`Reading ${source.count.toLocaleString('en')} articles to work out patterns and tags (nothing is written yet)`)
+    const analysis = newAnalysis()
+    let read = 0
+    for await (const chunk of source.chunks(50)) {
+      for (const page of chunk) analysis.add(page, convertPage(page, ctx, library, site, origin))
+      read += chunk.length
+      if (read % 2000 < chunk.length || read === source.count) {
+        onAnalyzed?.(read, source.count)
+        onLog?.(`Read ${read.toLocaleString('en')} of ${source.count.toLocaleString('en')} articles (memory ${Math.round(process.memoryUsage().rss / 1048576)} MB)`)
+      }
+    }
+    found = { patternFields: [...analysis.patternFields], tags: [...analysis.tags], report: analysis.report(redirects, categoryParents) }
+    await onAnalysis?.(found)
+  } else onLog?.('Patterns and tags were already worked out; carrying on to the articles')
+  const patternFields = new Map(found.patternFields)
   const patternRefs = new Map()
   for (const [name, { kind, labels }] of patternFields) {
     const fields = labels.filter(Boolean).length ? labels : ['Links']
@@ -214,7 +220,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     log.tags += 1
     return id
   }
-  for (const name of analysis.tags) await tagFor(name)
+  for (const name of found.tags) await tagFor(name)
   for (const name of categoryParents.keys()) await tagFor(name)
   for (const [name, parents] of categoryParents) {
     const parentIds = (await Promise.all(parents.map(tagFor))).filter(Boolean)
