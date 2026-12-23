@@ -4596,18 +4596,18 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   font-size: .74rem;
   font-weight: 750;
 }
-.ui-quest-xp-bar {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--ui-surface-inset);
+.ui-quest-xp-progress {
+  --ui-progress-height: 8px;
+  --ui-progress-track: var(--ui-surface-inset);
   border: 1px solid var(--line);
-  overflow: hidden;
 }
-.ui-quest-xp-fill {
-  height: 100%;
-  border-radius: 999px;
+.ui-quest-xp-progress::-webkit-progress-value {
   background: linear-gradient(90deg, var(--ui-accent), var(--blue));
 }
+.ui-quest-xp-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--ui-accent), var(--blue));
+}
+.ui-quest-meta-note { font-size: .76rem; }
 .ui-quest-xp-sub {
   font-size: .78rem;
   color: var(--muted);
@@ -4711,17 +4711,19 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   height: 100%;
   align-content: end;
 }
-.ui-quest-spark-bar {
+.ui-quest-spark-svg {
+  display: block;
   width: 100%;
-  min-height: 4px;
-  border-radius: 4px 4px 2px 2px;
-  background: color-mix(in srgb, var(--line) 85%, transparent);
+  height: 30px;
 }
-.ui-quest-spark-day.has-activity .ui-quest-spark-bar {
-  background: color-mix(in srgb, var(--ui-accent) 72%, var(--blue));
+.ui-quest-spark-rect {
+  fill: color-mix(in srgb, var(--line) 85%, transparent);
 }
-.ui-quest-spark-day.is-today .ui-quest-spark-bar {
-  background: var(--ui-accent);
+.ui-quest-spark-day.has-activity .ui-quest-spark-rect {
+  fill: color-mix(in srgb, var(--ui-accent) 72%, var(--blue));
+}
+.ui-quest-spark-day.is-today .ui-quest-spark-rect {
+  fill: var(--ui-accent);
 }
 .ui-quest-spark-day span {
   font-size: .64rem;
@@ -5088,16 +5090,15 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   text-decoration: none;
 }
 .ui-quest-lb-user a:hover { color: var(--blue); text-decoration: underline; }
-.ui-quest-lb-bar {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--ui-surface-inset);
-  overflow: hidden;
+.ui-quest-lb-progress {
+  --ui-progress-height: 5px;
+  --ui-progress-track: var(--ui-surface-inset);
 }
-.ui-quest-lb-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--blue);
+.ui-quest-lb-progress::-webkit-progress-value { background: var(--blue); }
+.ui-quest-lb-progress::-moz-progress-bar { background: var(--blue); }
+.ui-quest-source-details .wiki-contrib-source-row,
+.ui-quest-source-details .wiki-contrib-reuse-sources {
+  margin-top: .45rem;
 }
 .ui-quest-lb-row.is-viewer .ui-quest-lb-bar-fill {
   background: var(--ui-accent);

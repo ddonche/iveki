@@ -159,9 +159,7 @@ function PlayerHeroBanner({ actor, stats, dailyGoal, todayDone, t }) {
               : t('quests.startStreak')}
           </span>
         </div>
-        <div className="ui-quest-xp-bar" aria-hidden="true">
-          <div className="ui-quest-xp-fill" style={{ width: `${rank.progressPct}%` }} />
-        </div>
+        <progress className="ui-progress ui-quest-xp-progress" max={100} value={rank.progressPct} aria-hidden="true" />
         <div className="ui-quest-xp-sub">
           {rank.nextThreshold !== null
             ? `${count.format(rank.points)} / ${count.format(rank.nextThreshold)} pts to Lv. ${rank.nextLevel} ${rank.nextTitle}`
@@ -204,11 +202,13 @@ function PlayerHeroBanner({ actor, stats, dailyGoal, todayDone, t }) {
       </div>
       <div className="ui-quest-spark-bars">
         {weeklyDays.map(day => {
-          const heightPct = day.count > 0 ? Math.max(22, Math.round((day.count / maxDayCount) * 100)) : 12
+          const barH = day.count > 0 ? Math.max(7, Math.round((day.count / maxDayCount) * 30)) : 4
           return <div key={day.day}
             className={`ui-quest-spark-day${day.count > 0 ? ' has-activity' : ''}${day.isToday ? ' is-today' : ''}`}
             title={`${day.day}: ${day.count} quest${day.count === 1 ? '' : 's'}`}>
-            <div className="ui-quest-spark-bar" style={{ height: `${heightPct}%` }} />
+            <svg className="ui-quest-spark-svg" viewBox="0 0 18 32" preserveAspectRatio="none" aria-hidden="true">
+              <rect className="ui-quest-spark-rect" x="0" y={32 - barH} width="18" height={barH} rx="3" />
+            </svg>
             <span>{day.label}</span>
           </div>
         })}
@@ -280,9 +280,7 @@ function LeaderboardPanel({ base, leaderboard, lbScope = 'week' }) {
               </div>
               <strong>{formatPoints(person.points)}</strong>
             </div>
-            <div className="ui-quest-lb-bar" aria-hidden="true">
-              <div className="ui-quest-lb-bar-fill" style={{ width: `${pct}%` }} />
-            </div>
+            <progress className="ui-progress ui-quest-lb-progress" max={100} value={pct} aria-hidden="true" />
           </div>
         })}
 
@@ -295,9 +293,7 @@ function LeaderboardPanel({ base, leaderboard, lbScope = 'week' }) {
             </div>
             <strong>{formatPoints(viewer.points)}</strong>
           </div>
-          <div className="ui-quest-lb-bar" aria-hidden="true">
-            <div className="ui-quest-lb-bar-fill" style={{ width: `${Math.max(6, Math.round((viewer.points / topPts) * 100))}%` }} />
-          </div>
+          <progress className="ui-progress ui-quest-lb-progress" max={100} value={Math.max(6, Math.round((viewer.points / topPts) * 100))} aria-hidden="true" />
         </div>}
       </div>
 
@@ -425,7 +421,7 @@ export function WikiContributePage({
                   <Icon name="star" size={14} />
                   <span>Featured Bounties &amp; Topic Packs</span>
                 </h2>
-                <span className="muted" style={{ fontSize: '.76rem' }}>Resets daily (UTC)</span>
+                <span className="muted ui-quest-meta-note">Resets daily (UTC)</span>
               </div>
 
               <div className="ui-quest-bounties">
@@ -820,7 +816,7 @@ export function WikiContributePage({
                     <label htmlFor="wiki-contrib-value">
                       {mode === 'infobox' ? `Missing Slot: ${task.prompt}` : task.prompt}
                     </label>
-                    <span className="muted" style={{ fontSize: '.76rem' }}>{t('quests.leftCount', { count: count.format(remaining) })}</span>
+                    <span className="muted ui-quest-meta-note">{t('quests.leftCount', { count: count.format(remaining) })}</span>
                   </div>
                   {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
 
@@ -859,7 +855,7 @@ export function WikiContributePage({
 
                 <details className="ui-quest-source-details" open={Boolean(currentSourceUrl || currentKeepSource || task.existingSources?.length)}>
                   <summary>+ Cite a source link (optional — saved straight to References &amp; Tring)</summary>
-                  <div className="wiki-contrib-source-row" style={{ marginTop: '.45rem' }}>
+                  <div className="wiki-contrib-source-row">
                     <label htmlFor="wiki-contrib-source" className="wiki-contrib-source-label">
                       {isRichMode ? t('quests.quickUrl') : t('quests.sourceUrl')}
                     </label>
@@ -875,7 +871,7 @@ export function WikiContributePage({
                     </label>
                   </div>
 
-                  {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" style={{ marginTop: '.45rem' }} aria-label="Reuse an existing source from this article">
+                  {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" aria-label="Reuse an existing source from this article">
                     <span className="muted">{t('quests.reuseOnArticle')}</span>
                     <div className="wiki-contrib-reuse-chips">
                       {task.existingSources.map(src => (
