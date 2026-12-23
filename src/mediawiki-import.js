@@ -207,15 +207,6 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
     log.tags += 1
     return id
   }
-  for (const name of categoryParents.keys()) await tagFor(name)
-  for (const [name, parents] of categoryParents) {
-    const parentIds = (await Promise.all(parents.map(tagFor))).filter(Boolean)
-    const id = tagIds.get(name)
-    if (id && parentIds.length) {
-      try { await saveWikiTag(db, actor, { id }, { name, parentIds }, portal) } catch (error) { log.failed.push({ title: `Tag ${name}`, message: error.message }) }
-    }
-  }
-
   // Articles
   let done = 0
   // Articles are written in chunks. Before each chunk, the importer's onChunk fetches what only that chunk needs (its images and edit
@@ -301,6 +292,22 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
       onLog?.(`FAILED ${page.title}: ${error.message}`)
     }
   }
+  }
+  if (!log.stopped) {
+  onLog?.(`Articles done. Creating the category tree: ${categoryParents.size.toLocaleString('en')} categories`)
+  let doneTags = 0
+  for (const name of categoryParents.keys()) { await tagFor(name); doneTags += 1; if (doneTags % 200 === 0) onLog?.(`Categories created: ${doneTags.toLocaleString('en')} of ${categoryParents.size.toLocaleString('en')}`) }
+  let linked = 0
+  for (const [name, parents] of categoryParents) {
+    const parentIds = (await Promise.all(parents.map(tagFor))).filter(Boolean)
+    const id = tagIds.get(name)
+    if (id && parentIds.length) {
+      try { await saveWikiTag(db, actor, { id }, { name, parentIds }, portal) } catch (error) { log.failed.push({ title: `Tag ${name}`, message: error.message }) }
+    }
+    linked += 1
+    if (linked % 500 === 0) onLog?.(`Category links set: ${linked.toLocaleString('en')} of ${categoryParents.size.toLocaleString('en')}`)
+  }
+
   }
   void findWikiTag
   return { ...log, unconverted: [...log.unconverted].map(([name, entry]) => ({ name, ...entry })), images: [...log.images] }
