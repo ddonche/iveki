@@ -1,6 +1,7 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
+import { rabbitAddress } from './addresses.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
 import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitParent, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
@@ -35,7 +36,7 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
     if (req.method === 'POST') {
       try {
         const id = await startRabbitHole(db, actor, { ...draft, submissionKey: keyFor(draft) }, { siteOrigin: origin.origin })
-        return res.redirect(303, rabbitPath(id))
+        return res.redirect(303, await rabbitAddress(db, id))
       } catch (failure) {
         if (!failure.field) throw failure
         error = failure
@@ -74,8 +75,9 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
     const draft = req.body ?? {}
     try {
       const id = await extendRabbitFact(db, res.locals.actor, req.params.id, { ...draft, submissionKey: keyFor(draft) }, { siteOrigin: origin.origin })
-      if (req.accepts(['html', 'json']) === 'json') return res.json({ href: rabbitPath(id) })
-      return res.redirect(303, rabbitPath(id))
+      const href = await rabbitAddress(db, id)
+      if (req.accepts(['html', 'json']) === 'json') return res.json({ href })
+      return res.redirect(303, href)
     } catch (failure) {
       if (!failure.field) throw failure
       if (req.accepts(['html', 'json']) === 'json') return res.status(failure.status ?? 400).json({ error: failure.message })
@@ -86,7 +88,7 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
   app.post('/rabbit-holes/:id/source', member, async (req, res) => {
     try {
       await addRabbitSource(db, res.locals.actor, req.params.id, req.body ?? {})
-      return res.redirect(303, rabbitPath(req.params.id))
+      return res.redirect(303, await rabbitAddress(db, req.params.id))
     } catch (failure) {
       if (!failure.field) throw failure
       return factPage(req, res, { error: failure, status: failure.status })

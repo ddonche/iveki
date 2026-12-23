@@ -1,6 +1,7 @@
 import { findProfile } from './accounts.js'
 import { fail } from './accounts.js'
-import { forumTopicPath, postPath, uuidPattern } from './links.js'
+import { forumTopicPath, postPath, rabbitPath, uuidPattern } from './links.js'
+import { triviaPath } from './trivia.js'
 import { publicContent } from './policy.js'
 import { findPortal } from './portals.js'
 
@@ -8,6 +9,10 @@ const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const slug = '[a-z0-9][a-z0-9-]*'
 const readablePost = new RegExp(`^/u/([^/]+)/post/(${slug})(/.*)?$`)
 const readableTopic = new RegExp(`^/p/([^/]+)/forum/([^/]+)/topic/(${slug})(/.*)?$`)
+const readableFact = new RegExp(`^/rabbit-holes/(${slug})(/.*)?$`)
+const readableTrivia = new RegExp(`^(/p/[^/]+)?/trivia/(${slug})(/.*)?$`)
+const plainTrivia = new RegExp(`^(/p/[^/]+)?/trivia/(${uuid})$`, 'i')
+const plainFact = new RegExp(`^/rabbit-holes/(${uuid})$`, 'i')
 const plainPost = new RegExp(`^/post/(${uuid})(?:/reply/(${uuid}))?$`, 'i')
 const plainTopic = new RegExp(`^/p/([^/]+)/forum/([^/]+)/topic/(${uuid})(?:/reply/(${uuid}))?$`, 'i')
 
@@ -53,7 +58,38 @@ export function registerAddressRoutes(app, { db }) {
         return next()
       }
 
+      match = req.path.match(readableTrivia)
+      if (match && !uuidPattern.test(match[2]) && !['new', 'mine', 'seed'].includes(match[2])) {
+        const { rows: [question] } = await db.query('SELECT content_id FROM iveki.trivia_questions WHERE slug = $1', [match[2]])
+        if (!question) throw fail(404, 'That trivia question is unavailable.')
+        const addressed = req.path
+        req.url = `${match[1] ?? ''}/trivia/${question.content_id}${match[3] ?? ''}${req.url.slice(req.path.length)}`
+        req.readableAddress = addressed
+        return next()
+      }
+      match = req.path.match(readableFact)
+      if (match && !uuidPattern.test(match[1]) && match[1] !== 'new') {
+        const { rows: [fact] } = await db.query('SELECT content_id FROM iveki.rabbit_facts WHERE slug = $1', [match[1]])
+        if (!fact) throw fail(404, 'That fact could not be found.')
+        const addressed = req.path
+        req.url = `/rabbit-holes/${fact.content_id}${match[2] ?? ''}${req.url.slice(req.path.length)}`
+        req.readableAddress = addressed
+        return next()
+      }
+
       if (req.method !== 'GET' || req.readableAddress || !req.accepts(['html', 'json'])?.includes('html')) return next()
+      match = req.path.match(plainTrivia)
+      if (match) {
+        const { rows: [question] } = await db.query(`SELECT q.slug FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id AND ${publicContent('c')} WHERE q.content_id = $1`, [match[2].toLowerCase()])
+        if (question) return res.redirect(301, `${match[1] ?? ''}/trivia/${question.slug}${req.url.slice(req.path.length)}`)
+        return next()
+      }
+      match = req.path.match(plainFact)
+      if (match) {
+        const { rows: [fact] } = await db.query(`SELECT f.slug FROM iveki.rabbit_facts f JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')} WHERE f.content_id = $1`, [match[1].toLowerCase()])
+        if (fact) return res.redirect(301, rabbitPath(fact) + req.url.slice(req.path.length))
+        return next()
+      }
       match = req.path.match(plainPost)
       if (match) {
         const { rows: [post] } = await db.query(
@@ -102,4 +138,14 @@ export async function topicAddress(db, id) {
      JOIN iveki.forum_categories cat ON cat.id = t.category_id
      JOIN iveki.portals portal ON portal.id = cat.portal_id WHERE t.content_id = $1`, [id])
   return topic ? forumTopicPath(topic.portal_slug, topic.category_slug, topic.slug) : null
+}
+
+export async function rabbitAddress(db, id) {
+  const { rows: [fact] } = await db.query('SELECT slug FROM iveki.rabbit_facts WHERE content_id = $1', [id])
+  return rabbitPath(fact ?? id)
+}
+
+export async function triviaAddress(db, id, portalSlug) {
+  const { rows: [question] } = await db.query('SELECT slug FROM iveki.trivia_questions WHERE content_id = $1', [id])
+  return triviaPath(question ? { id, slug: question.slug } : id, portalSlug)
 }

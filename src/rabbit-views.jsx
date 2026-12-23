@@ -21,7 +21,7 @@ function SourceLine({ fact, error }) {
   }
   return <div className="rabbit-nosource" id="source" data-rabbit-nosource>
     <p><strong>{t('rabbit.noSource')}</strong> {t('rabbit.noSourceInvite')}</p>
-    {fact.viewer.canAddSource ? <form method="post" action={rabbitPath(fact.id) + '/source'} className="rabbit-source-form">
+    {fact.viewer.canAddSource ? <form method="post" action={rabbitPath(fact) + '/source'} className="rabbit-source-form">
       <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" required maxLength={rabbitLimits.url} placeholder="https://" />
       <TextInputField label={t('rabbit.sourceLabel')} name="sourceLabel" maxLength={rabbitLimits.label} />
       {error?.field === 'sourceUrl' && <Notice tone="error">{error.message}</Notice>}
@@ -59,7 +59,7 @@ export function RabbitViewTabs({ fact, view }) {
   const { t } = useI18n()
   return <Tabs aria-label={t('rabbit.views')}>
     {[['read', t('rabbit.read')], ['tree', t('rabbit.tree')], ['map', t('rabbit.map')]].map(([id, label]) =>
-      <NavLink key={id} current={view === id} href={rabbitPath(fact.id) + (id === 'read' ? '' : '?view=' + id)}>{label}</NavLink>)}
+      <NavLink key={id} current={view === id} href={rabbitPath(fact) + (id === 'read' ? '' : '?view=' + id)}>{label}</NavLink>)}
   </Tabs>
 }
 
@@ -67,7 +67,7 @@ export function RabbitFactHeader({ fact, view }) {
   const { t } = useI18n()
   const { hole } = fact
   return <>
-    <Breadcrumbs items={[{ label: t('rabbit.title'), href: rabbitDirectoryPath }, { label: hole.title, href: view ? rabbitPath(hole.id) : undefined }]} />
+    <Breadcrumbs items={[{ label: t('rabbit.title'), href: rabbitDirectoryPath }, { label: hole.title, href: view ? rabbitPath(hole) : undefined }]} />
     <PageHeading title={hole.title} meta={<span>{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.factOne') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorerOne') : t('rabbit.explorers')} · {t('rabbit.longest')} {hole.longest}</span>} />
   </>
 }
@@ -83,7 +83,7 @@ export function RabbitFactPage({ fact, item, items, ancestors = [], view = 'read
       <Post item={item} kind="rabbit" />
     </div>
     {!fact.source_url && fact.viewer.canAddSource && <SourceLine fact={fact} error={error?.field === 'sourceUrl' && !draft ? error : null} />}
-    {draft && <section className="rabbit-next-panel is-page" id="next" data-rabbit-next-url={rabbitPath(fact.id) + '/next'} data-loaded="">
+    {draft && <section className="rabbit-next-panel is-page" id="next" data-rabbit-next-url={rabbitPath(fact) + '/next'} data-loaded="">
       <RabbitNext fact={fact} items={items} draft={draft} keyValue={keyValue} error={error} />
     </section>}
   </div>
@@ -128,11 +128,11 @@ export function RabbitDirectoryPage({ holes, canStart, signedIn, view = 'active'
     </Panel> : <ul className="portal-directory rabbit-directory" data-directory-switchable="">
       {holes.map(hole => <li key={hole.id}><GameCard>
         <div className="ui-game-top"><span className="ui-game-kicker"><Icon name="rabbit" size={14} /> {t('rabbit.title')}</span>
-          <a className="ui-game-title" href={rabbitPath(hole.id)}>{hole.title}</a></div>
+          <a className="ui-game-title" href={rabbitPath(hole)}>{hole.title}</a></div>
         <p className="ui-game-fact">{hole.body}</p>
         <div className="ui-game-foot">
           <span className="ui-game-stats">{number.format(hole.facts)} {hole.facts === 1 ? t('rabbit.factOne') : t('rabbit.facts')} · {number.format(hole.people)} {hole.people === 1 ? t('rabbit.explorerOne') : t('rabbit.explorers')}</span>
-          <Action href={rabbitPath(hole.id)} tone="primary" icon="chevronRight">{t('rabbit.explore')}</Action>
+          <Action href={rabbitPath(hole)} tone="primary" icon="chevronRight">{t('rabbit.explore')}</Action>
         </div></GameCard></li>)}
     </ul>}
   </div>
@@ -167,7 +167,7 @@ function TreeRow({ node, current, onPath, depth = 0 }) {
   return <li>
     <details open={depth < 3 || onPath.has(node.id)}>
       <summary className={`rabbit-tree-row${onPath.has(node.id) ? ' is-path' : ''}${here ? ' is-here' : ''}`}>
-        <a className="rabbit-tree-main" href={rabbitPath(node.id)}>
+        <a className="rabbit-tree-main" href={rabbitPath(node)}>
           <strong>{node.parent_id ? node.connection : t('rabbit.start')}</strong>
           <span className="rabbit-tree-text">{node.excerpt}</span>
         </a>
@@ -222,7 +222,7 @@ export function RabbitMap({ nodes, fact }) {
           const x1 = X(node.parent_id), y1 = Y(node.parent_id), x2 = X(node.id), y2 = Y(node.id), mx = (x1 + x2) / 2
           return <path key={node.id} d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} className={hot.has(node.id) ? 'rabbit-edge is-hot' : 'rabbit-edge'} />
         })}
-        {all.map(node => <a key={node.id} href={rabbitPath(node.id)} aria-label={node.parent_id ? node.connection : t('rabbit.start')}>
+        {all.map(node => <a key={node.id} href={rabbitPath(node)} aria-label={node.parent_id ? node.connection : t('rabbit.start')}>
           <g className={`rabbit-node${hot.has(node.id) ? ' is-hot' : ''}${node.id === fact.id ? ' is-here' : ''}${node.children.length ? '' : ' is-end'}${node.sourced ? '' : ' is-unsourced'}`}
             transform={`translate(${X(node.id)},${Y(node.id)})`}>
             <circle r={radius(node)} />

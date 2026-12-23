@@ -220,7 +220,7 @@ function TriviaAuthorSummary({ summary }) {
     <dl className="trivia-hardest-question">
       <dt><Icon name="trophy" /> {t('trivia.hardestQuestion')}</dt>
       <dd>{hardest ? <>
-        <a href={triviaPath(hardest, summary.hardest_portal_slug)}>{summary.hardest_prompt}</a>
+        <a href={triviaPath({ id: hardest, slug: summary.hardest_slug }, summary.hardest_portal_slug)}>{summary.hardest_prompt}</a>
         <span className="muted">
           {formatAccuracy(summary.hardest_correct, summary.hardest_attempts)} {t('trivia.correct').toLowerCase()} · {statNumber.format(summary.hardest_attempts)} {t('trivia.attempts').toLowerCase()}
         </span>
@@ -402,7 +402,7 @@ function TriviaHistory({ answers, filters }) {
               <span className="visually-hidden">{item.correct ? t('trivia.correct') : t('trivia.incorrect')}</span>
             </span>
             <div className="trivia-history-question">
-              <a href={triviaPath(item.id, item.portal_slug)}>{item.prompt}</a>
+              <a href={triviaPath(item, item.portal_slug)}>{item.prompt}</a>
               <p>{t('trivia.youAnswered')} <strong>{item.answer}</strong>{!item.correct && <> · {t('trivia.correctAnswerLabel')} <strong>{item.correct_answer}</strong></>}</p>
             </div>
             <div className="trivia-history-meta">

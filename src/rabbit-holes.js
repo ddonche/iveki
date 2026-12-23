@@ -173,7 +173,7 @@ export async function addRabbitSource(db, actor, factId, input) {
   })
 }
 
-const factSelect = `SELECT f.content_id AS id, f.hole_id, f.parent_id, f.depth, f.connection, f.source_url, f.source_label,
+const factSelect = `SELECT f.content_id AS id, f.slug, (SELECT hf.slug FROM iveki.rabbit_facts hf WHERE hf.content_id = f.hole_id) AS hole_slug, f.hole_id, f.parent_id, f.depth, f.connection, f.source_url, f.source_label,
     f.source_added_by, f.body, c.author_id, c.owner_id, c.created_at, c.edited_at, u.username, p.display_name, p.default_avatar,
     avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags
   FROM iveki.rabbit_facts f
@@ -238,10 +238,10 @@ export async function rabbitFact(db, actor, id) {
   const { rows: [fact] } = await db.query(`${factSelect} AND f.content_id = $1`, [id])
   if (!fact) return null
   const { rows: trailRows } = await db.query(`WITH RECURSIVE up AS (
-      SELECT f.content_id, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = $1
+      SELECT f.content_id, f.slug, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = $1
       UNION ALL
-      SELECT f.content_id, f.parent_id, f.depth, f.connection FROM up JOIN iveki.rabbit_facts f ON f.content_id = up.parent_id
-    ) SELECT content_id AS id, depth, connection FROM up ORDER BY depth`, [id])
+      SELECT f.content_id, f.slug, f.parent_id, f.depth, f.connection FROM up JOIN iveki.rabbit_facts f ON f.content_id = up.parent_id
+    ) SELECT content_id AS id, slug, depth, connection FROM up ORDER BY depth`, [id])
   const { rows: children } = await db.query(`${factSelect} AND f.parent_id = $1
     ORDER BY c.created_at ASC, f.content_id ASC`, [id])
   const counts = await belowCounts(db, [id, ...children.map(child => child.id)])
@@ -255,11 +255,11 @@ export async function rabbitFact(db, actor, id) {
   const own = actor?.id === fact.author_id
   return {
     ...fact,
-    path: rabbitPath(fact.id),
-    trail: trailRows.map(row => ({ id: row.id, depth: row.depth, connection: row.connection })),
+    path: rabbitPath(fact),
+    trail: trailRows.map(row => ({ id: row.id, slug: row.slug, depth: row.depth, connection: row.connection })),
     children: children.map(child => ({ ...child, ...(counts.get(child.id) ?? { below: 0, deep: 0 }) })),
     ...(counts.get(id) ?? { below: 0, deep: 0 }),
-    hole: { id: fact.hole_id, title: fact.hole_title, tags: fact.hole_tags,
+    hole: { id: fact.hole_id, slug: fact.hole_slug, title: fact.hole_title, tags: fact.hole_tags,
       facts: Number(totals.facts), people: Number(totals.people), longest: Number(totals.longest) },
     viewer: { actor: actor?.id ? actor : null, canExtend, own, signedIn: Boolean(actor?.id),
       // Anyone may source their own fact. Sourcing someone else's needs the privilege.
@@ -270,7 +270,7 @@ export async function rabbitFact(db, actor, id) {
 export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'active', actorId = null } = {}) {
   const term = String(q ?? '').trim().slice(0, 100)
   const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`
-  const { rows } = await db.query(`SELECT h.content_id AS id, h.title, h.tags, root.body, c.created_at,
+  const { rows } = await db.query(`SELECT h.content_id AS id, root.slug, h.title, h.tags, root.body, c.created_at,
       p.display_name, u.username, c.author_id,
       (SELECT count(*) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
         WHERE f.hole_id = h.content_id) AS facts,
@@ -292,7 +292,7 @@ export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'acti
 // Every visible fact in a hole, for the Tree and Map views.
 export async function rabbitHoleNodes(db, holeId) {
   if (!uuidPattern.test(String(holeId ?? ''))) return []
-  const { rows } = await db.query(`SELECT f.content_id AS id, f.parent_id, f.depth, f.connection, f.source_url IS NOT NULL AS sourced,
+  const { rows } = await db.query(`SELECT f.content_id AS id, f.slug, f.parent_id, f.depth, f.connection, f.source_url IS NOT NULL AS sourced,
       left(f.body, 160) AS excerpt, p.display_name
     FROM iveki.rabbit_facts f
     JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
@@ -316,15 +316,15 @@ export async function rabbitItems(db, ids) {
   if (!rows.length) return []
   const found = rows.map(row => row.id)
   const [{ rows: trail }, counts, places] = await Promise.all([db.query(`WITH RECURSIVE up AS (
-      SELECT f.content_id AS origin, f.content_id AS id, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = ANY($1::uuid[])
+      SELECT f.content_id AS origin, f.content_id AS id, f.slug, f.parent_id, f.depth, f.connection FROM iveki.rabbit_facts f WHERE f.content_id = ANY($1::uuid[])
       UNION ALL
-      SELECT up.origin, f.content_id, f.parent_id, f.depth, f.connection FROM up JOIN iveki.rabbit_facts f ON f.content_id = up.parent_id
-    ) SELECT origin, id, depth, connection FROM up ORDER BY origin, depth`, [found]), belowCounts(db, found), siblingPlaces(db, found)])
+      SELECT up.origin, f.content_id, f.slug, f.parent_id, f.depth, f.connection FROM up JOIN iveki.rabbit_facts f ON f.content_id = up.parent_id
+    ) SELECT origin, id, slug, depth, connection FROM up ORDER BY origin, depth`, [found]), belowCounts(db, found), siblingPlaces(db, found)])
   const steps = new Map()
-  for (const row of trail) steps.set(row.origin, [...(steps.get(row.origin) ?? []), { id: row.id, depth: row.depth, connection: row.connection }])
+  for (const row of trail) steps.set(row.origin, [...(steps.get(row.origin) ?? []), { id: row.id, slug: row.slug, depth: row.depth, connection: row.connection }])
   const byId = new Map(rows.map(row => [row.id, {
-    ...row, kind: 'rabbit', account_id: row.author_id, path: rabbitPath(row.id),
-    rabbit: { id: row.id, hole_id: row.hole_id, hole_title: row.hole_title, depth: row.depth, connection: row.connection,
+    ...row, kind: 'rabbit', account_id: row.author_id, path: rabbitPath(row),
+    rabbit: { id: row.id, slug: row.slug, hole_id: row.hole_id, hole_slug: row.hole_slug, hole_title: row.hole_title, depth: row.depth, connection: row.connection,
       source_url: row.source_url, source_label: row.source_label, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0,
       siblings: places.get(row.id) ?? { place: 1, total: 1 } },
   }]))

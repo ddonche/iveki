@@ -1,5 +1,6 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
+import { triviaAddress } from './addresses.js'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { I18nProvider } from './i18n-context.jsx'
 import { fail, inputText } from './accounts.js'
@@ -66,7 +67,7 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     ])
     const question = id ? questions.get(id) : undefined
     if (id && (!question || (portal && question.portal_id !== portal.id))) throw fail(404, 'That trivia question is unavailable.')
-    if (question?.portal_slug && !portal) return res.redirect(302, triviaPath(id, question.portal_slug))
+    if (question?.portal_slug && !portal) return res.redirect(302, triviaPath(question, question.portal_slug))
     await prepareTriviaCardActions(res, question ? [question] : questions.items)
     return render(res, 'Trivia', <TriviaPage {...{ actor, canPlay, canCrop, portal, question, tag }} canCreate={canWrite && canPost}
       questions={questions.items ?? []} before={questions.before} />)
@@ -90,7 +91,7 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     if (req.method === 'POST') {
       try {
         const id = await publishTrivia(db, actor, { ...draft, submissionKey: keyValue }, { siteOrigin: origin.origin, portal })
-        return res.redirect(303, triviaPath(id, portal?.slug))
+        return res.redirect(303, await triviaAddress(db, id, portal?.slug))
       } catch (failure) {
         if (!failure.field) throw failure
         error = failure
@@ -160,6 +161,6 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
         <TriviaDiscussion {...{ question, actor }} />
       </>)
     }
-    return res.redirect(303, triviaPath(id, question.portal_slug))
+    return res.redirect(303, await triviaAddress(db, id, question.portal_slug))
   })
 }

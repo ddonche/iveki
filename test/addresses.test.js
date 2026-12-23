@@ -86,4 +86,47 @@ test('Address helpers: posts and topics use their slug, replies their number, an
   assert.equal(discussionReplyPath('/u/ann/post/hello-there', { id: 'r9' }), '/u/ann/post/hello-there/reply/r9')
   assert.equal(focusedReplyPath('/u/ann/post/hello-there', { id: 'r9', number: 3 }, 'newest'), '/u/ann/post/hello-there?reply=3&order=newest#reply-3')
   assert.equal(discussionAnchor(post), 'discussion-hello-there')
+  const { splitReferences } = await import('../src/links.js')
+  const linked = text => splitReferences(text, 'http://127.0.0.1').filter(part => part.href).map(part => part.href)
+  assert.deepEqual(linked('see u/ann/post/hello-there and /u/ann/post/hello-there/reply/3'), ['/u/ann/post/hello-there', '/u/ann/post/hello-there/reply/3'])
+  assert.deepEqual(linked('http://127.0.0.1/p/fresh/forum/general/topic/my-topic/reply/2'), ['/p/fresh/forum/general/topic/my-topic/reply/2'])
+  assert.deepEqual(linked('post/8b1e3db3-aaaa-bbbb-cccc-0123456789ab'), ['/post/8b1e3db3-aaaa-bbbb-cccc-0123456789ab'])
+})
+
+test('Trivia questions are addressed by a slug from the prompt; the id address redirects and both play', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const ann = { id: await register(db, { username: 'ann', displayName: 'Ann', password: 'local test passphrase' }) }
+  const { publishTrivia, triviaPath } = await import('../src/trivia.js')
+  const prompt = 'Which planet is known as the red planet?'
+  const first = await publishTrivia(db, ann, { prompt, choices: ['Mars', 'Venus', 'Jupiter', 'Saturn'], correct: 0 }, { siteOrigin: 'http://127.0.0.1' })
+  const second = await publishTrivia(db, ann, { prompt: prompt + ' ', choices: ['Mars', 'Venus', 'Jupiter', 'Neptune'], correct: 0 }, { siteOrigin: 'http://127.0.0.1' }).catch(() => null)
+  const { rows } = await db.query('SELECT content_id, slug FROM iveki.trivia_questions ORDER BY slug')
+  assert.equal(rows.find(row => row.content_id === first).slug, 'which-planet-is-known-as-the-red-planet')
+  if (second) assert.equal(rows.find(row => row.content_id === second).slug, 'which-planet-is-known-as-the-red-planet-2')
+  assert.equal(triviaPath({ id: first, slug: rows[0].slug }), `/trivia/${rows[0].slug}`)
+  assert.equal(triviaPath({ id: first, slug: rows[0].slug }, 'fresh'), `/p/fresh/trivia/${rows[0].slug}`)
+  assert.equal(triviaPath(first), `/trivia/${first}`)
+
+  const app = express()
+  registerAddressRoutes(app, { db })
+  app.use((req, res) => res.json({ url: req.url }))
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  let response = await fetch(`${base}/trivia/${first}`, { redirect: 'manual', headers: { accept: 'text/html' } })
+  assert.equal(response.status, 301)
+  assert.equal(response.headers.get('location'), '/trivia/which-planet-is-known-as-the-red-planet')
+  response = await fetch(`${base}/p/fresh/trivia/${first}`, { redirect: 'manual', headers: { accept: 'text/html' } })
+  assert.equal(response.headers.get('location'), '/p/fresh/trivia/which-planet-is-known-as-the-red-planet')
+  response = await fetch(`${base}/p/fresh/trivia/which-planet-is-known-as-the-red-planet/answer`, { method: 'POST' })
+  assert.deepEqual(await response.json(), { url: `/p/fresh/trivia/${first}/answer` })
+  for (const reserved of ['new', 'mine', 'seed']) {
+    assert.deepEqual(await (await fetch(`${base}/trivia/${reserved}`)).json(), { url: `/trivia/${reserved}` }, `/trivia/${reserved} stays a page of its own`)
+  }
 })

@@ -48,7 +48,7 @@ export function RabbitBadge() {
 // A fact drawn as a game card inside the feed, a notebook, a profile timeline or the fact's own post page.
 export function RabbitCardBody({ card, text, standalone = false }) {
   const { t } = useI18n()
-  const steps = card.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step.id), label: index === 0 ? t('rabbit.start') : step.connection }))
+  const steps = card.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step), label: index === 0 ? t('rabbit.start') : step.connection }))
   let host = ''
   try { host = new URL(card.source_url).hostname.replace(/^www\./, '') } catch { host = '' }
   return <>
@@ -59,7 +59,7 @@ export function RabbitCardBody({ card, text, standalone = false }) {
       <Action className="rabbit-edge is-next" icon="chevronRight" data-rabbit-sibling="1" aria-label={t('rabbit.nextBranch')} title={t('rabbit.nextBranch')}
         disabled={card.siblings.place === card.siblings.total} />
     </>}
-    <div className="ui-game-top"><a className="ui-game-kicker" href={rabbitPath(card.hole_id)}><Icon name="rabbit" size={14} /> {card.hole_title}</a>
+    <div className="ui-game-top"><a className="ui-game-kicker" href={rabbitPath({ id: card.hole_id, slug: card.hole_slug })}><Icon name="rabbit" size={14} /> {card.hole_title}</a>
       <span className="ui-game-top-tools">
         {!standalone && card.trail.length > 1 && <Action className="rabbit-earlier" size="small" icon="chevronUp" data-rabbit-earlier
           aria-label={t('rabbit.showEarlier')} title={t('rabbit.showEarlier')} />}
@@ -69,12 +69,12 @@ export function RabbitCardBody({ card, text, standalone = false }) {
     <p className="ui-game-fact">{text}</p>
     {card.source_url
       ? <p className="ui-game-source"><Icon name="citation" size={14} /> <a href={card.source_url} rel="noopener noreferrer nofollow ugc" target="_blank">{card.source_label || host}</a></p>
-      : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(card.id)}#source`}>{t('rabbit.addSource')}</a></p>}
+      : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(card)}#source`}>{t('rabbit.addSource')}</a></p>}
     <div className="ui-game-foot">
       <span className="ui-game-stats">
         {card.siblings?.total > 1 && <span className="rabbit-branch">{t('rabbit.branchOf', { place: card.siblings.place, total: card.siblings.total })} · </span>}
         {card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
-      <Action href={standalone ? '#next' : rabbitPath(card.id)} tone="primary" icon="chevronRight"
+      <Action href={standalone ? '#next' : rabbitPath(card)} tone="primary" icon="chevronRight"
         {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-take': '' })}
         {...(standalone ? {} : { 'aria-expanded': 'false' })}>
         {standalone ? (card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')) : <>
@@ -82,6 +82,6 @@ export function RabbitCardBody({ card, text, standalone = false }) {
           <span data-when-open>{t('rabbit.hideFurther')}</span></>}</Action>
     </div>
   </GameCard>
-    {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card.id) + '/next'} data-rabbit-sibling-url={rabbitPath(card.id) + '/sibling'} data-rabbit-prev-url={rabbitPath(card.id) + '/prev'} hidden />}
+    {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card) + '/next'} data-rabbit-sibling-url={rabbitPath(card) + '/sibling'} data-rabbit-prev-url={rabbitPath(card) + '/prev'} hidden />}
   </>
 }

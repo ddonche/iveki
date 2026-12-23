@@ -93,11 +93,11 @@ export const focusedReplyPath = (path, reply, order = 'oldest') => {
   return `${path}?reply=${key}${order === 'oldest' ? '' : `&order=${order}`}#reply-${key}`
 }
 export const replyPath = (post, reply) => discussionReplyPath(postPath(post), reply)
-export const rabbitPath = id => `/rabbit-holes/${id}`
+export const rabbitPath = fact => `/rabbit-holes/${typeof fact === 'string' ? fact : fact.slug ?? fact.id}`
 export const blogPath = id => `/blog/${id}`
 export const discussionPath = item => item.portal_slug
   ? forumTopicPath(item.portal_slug, item.category_slug, item.topic_slug ?? (item.discussion_id ? item.discussion_id : item.slug) ?? item.id)
-  : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item.id)
+  : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item)
     : postPath(item.discussion_id ?? item)
 
 export function externalUrl(value) {
@@ -222,8 +222,9 @@ export function socialPlayerUrl(value, width, height) {
   }
 }
 
-const candidates = /(^|[\s(\[{"'“‘<])(https?:\/\/[^\s<>"'“”‘’]+|\/?(?:p\/[a-z0-9-]+\/)?wiki\/patterns\/[a-z0-9-]+(?:\/\d+)?\/?|\/?(?:p\/[a-z0-9-]+\/)?wiki\/[a-z0-9-]+(?:\/(?:history(?:\/\d+)?|discussion))?\/?|\/?article\/[a-z0-9-]+(?:\/[a-z0-9-]+)?\/?|\/?p\/[a-z0-9-]+\/forum(?:\/[a-z0-9-]+(?:\/topic\/[a-z0-9-]+(?:\/reply\/[a-z0-9-]+)?)?)?\/?|\/?(?:u|post|p)\/[a-z0-9_-]+(?:\/reply\/[a-z0-9_-]+)?\/?|@[a-z0-9][a-z0-9_-]{2,29}(?!\.[a-z0-9]))(?=$|[\s).,!?;:\]}>”’"'])/giu
+const candidates = /(^|[\s(\[{"'“‘<])(https?:\/\/[^\s<>"'“”‘’]+|\/?(?:p\/[a-z0-9-]+\/)?wiki\/patterns\/[a-z0-9-]+(?:\/\d+)?\/?|\/?(?:p\/[a-z0-9-]+\/)?wiki\/[a-z0-9-]+(?:\/(?:history(?:\/\d+)?|discussion))?\/?|\/?article\/[a-z0-9-]+(?:\/[a-z0-9-]+)?\/?|\/?p\/[a-z0-9-]+\/forum(?:\/[a-z0-9-]+(?:\/topic\/[a-z0-9-]+(?:\/reply\/[a-z0-9-]+)?)?)?\/?|\/?u\/[a-z0-9_-]+\/post\/[a-z0-9][a-z0-9-]*(?:\/reply\/[a-z0-9-]+)?\/?|\/?(?:u|post|p)\/[a-z0-9_-]+(?:\/reply\/[a-z0-9_-]+)?\/?|@[a-z0-9][a-z0-9_-]{2,29}(?!\.[a-z0-9]))(?=$|[\s).,!?;:\]}>”’"'])/giu
 const address = /^\/?(u|post|p)\/([a-z0-9_-]+)(?:\/reply\/([a-z0-9_-]+))?\/?$/i
+const readablePostAddress = /^\/?u\/([a-z0-9_-]+)\/post\/([a-z0-9][a-z0-9-]*)(?:\/reply\/([a-z0-9-]+))?\/?$/i
 const forumAddress = /^\/?p\/([a-z0-9-]+)\/forum(?:\/([a-z0-9-]+)(?:\/topic\/([a-z0-9-]+)(?:\/reply\/([a-z0-9-]+))?)?)?\/?$/i
 const wikiAddress = /^\/?(?:p\/([a-z0-9-]+)\/)?wiki\/([a-z0-9-]+)(\/history(?:\/\d+)?)?\/?$/
 
@@ -264,10 +265,17 @@ function referenceHref(reference, siteOrigin) {
   if (forum) {
     const [, portal, category, topic, reply] = forum
     if (!portalSlugPattern.test(portal) || (category && (!portalSlugPattern.test(category) || category === 'new')) ||
-      (topic && !uuidPattern.test(topic)) || (reply && !uuidPattern.test(reply))) return null
+      (topic && !/^[a-z0-9][a-z0-9-]*$/.test(topic)) || (reply && !uuidPattern.test(reply) && !/^\d{1,6}$/.test(reply))) return null
     const path = topic ? forumTopicPath(portal, category, topic)
       : category ? forumCategoryPath(portal, category) : forumPath(portal)
     return (reply ? discussionReplyPath(path, reply) : path) + suffix
+  }
+  const readable = pathname.toLowerCase().match(readablePostAddress)
+  if (readable) {
+    const [, member, postSlug, reply] = readable
+    if (!usernamePattern.test(member) && !uuidPattern.test(member)) return null
+    if (reply && !uuidPattern.test(reply) && !/^\d{1,6}$/.test(reply)) return null
+    return discussionReplyPath(`/u/${member}/post/${postSlug}`, reply).replace(/\/reply\/undefined$/, '') + suffix
   }
   const match = pathname.match(address)
   if (!match) return null
@@ -279,7 +287,7 @@ function referenceHref(reference, siteOrigin) {
   if (kind.toLowerCase() === 'p') return !reply && portalSlugPattern.test(value) ? portalPath(value) + suffix : null
   if (!uuidPattern.test(value)) return null
   if (!reply) return postPath(value) + suffix
-  return uuidPattern.test(reply) ? replyPath(value, reply.toLowerCase()) + suffix : null
+  return uuidPattern.test(reply) || /^\d{1,6}$/.test(reply) ? replyPath(value, reply.toLowerCase()) + suffix : null
 }
 
 function trimExternalReference(value) {

@@ -16,7 +16,11 @@ import { queueTringLinks } from './tring.js'
 
 export const triviaPoints = 1
 export const triviaLimits = { prompt: 500, choice: 160, imageAlt: 300, seed: 500 }
-export const triviaPath = (id, portal) => portal ? portalTriviaPath(portal, id) : id ? '/trivia/' + id : '/trivia'
+// A question is addressed by its slug; pass the question (with .slug) or, failing that, its id.
+export const triviaPath = (question, portal) => {
+  const key = question?.slug ?? question?.id ?? question
+  return portal ? portalTriviaPath(portal, key) : key ? '/trivia/' + key : '/trivia'
+}
 export const triviaCreatePath = portal => triviaPath(undefined, portal) + '/new'
 export const triviaMinePath = '/trivia/mine'
 export const myTriviaPortals = '@mine'
@@ -264,7 +268,7 @@ const triviaAttemptCounts = `SELECT count(*) FILTER (WHERE a.correct)::int AS co
     count(*) FILTER (WHERE NOT a.correct)::int AS incorrect
   FROM iveki.trivia_attempts a WHERE a.question_id = c.id`
 
-const triviaSelect = `SELECT q.content_id AS id, q.prompt, q.choices, q.correct_choice, q.image_id, q.image_alt, q.image_frame, q.video_id, q.video_url,
+const triviaSelect = `SELECT q.content_id AS id, q.slug, q.prompt, q.choices, q.correct_choice, q.image_id, q.image_alt, q.image_frame, q.video_id, q.video_url,
     c.author_id, c.owner_id, c.created_at, u.username, p.display_name, p.default_avatar, avatar.object_id AS avatar_id,
     q.portal_id, portal.slug AS portal_slug, portal.name AS portal_name, portal.image_id AS portal_image_id,
     portal.accent AS portal_accent, portal.official_category_slug, portal.owner_id AS creator_id, post.citations, post.tags, post.slug,
@@ -456,7 +460,7 @@ export async function recentTriviaAnswers(db, accountId, history) {
 
 export async function triviaAuthorSummary(db, accountId) {
   const { rows: [summary] } = await db.query(`WITH authored AS (
-    SELECT q.content_id AS id, q.prompt, q.portal_id, results.correct,
+    SELECT q.content_id AS id, q.slug, q.prompt, q.portal_id, results.correct,
       results.correct::bigint + results.incorrect AS attempts
     FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
     CROSS JOIN LATERAL (${triviaAttemptCounts}) results
@@ -465,11 +469,11 @@ export async function triviaAuthorSummary(db, accountId) {
     SELECT count(*) AS questions, COALESCE(sum(attempts), 0) AS attempts, COALESCE(sum(correct), 0) AS correct
     FROM authored
   )
-  SELECT totals.*, hardest.id AS hardest_id, hardest.prompt AS hardest_prompt, portal.slug AS hardest_portal_slug,
+  SELECT totals.*, hardest.id AS hardest_id, hardest.slug AS hardest_slug, hardest.prompt AS hardest_prompt, portal.slug AS hardest_portal_slug,
     hardest.attempts AS hardest_attempts, hardest.correct AS hardest_correct
   FROM totals
   LEFT JOIN LATERAL (
-    SELECT id, prompt, portal_id, attempts, correct FROM authored WHERE attempts > 0
+    SELECT id, slug, prompt, portal_id, attempts, correct FROM authored WHERE attempts > 0
     ORDER BY correct::numeric / attempts, attempts DESC, id LIMIT 1
   ) hardest ON true
   LEFT JOIN iveki.portals portal ON portal.id = hardest.portal_id`, [accountId])

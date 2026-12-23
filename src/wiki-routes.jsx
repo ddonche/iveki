@@ -16,7 +16,8 @@ import { deletePortalSidebarMenu, findPortalSidebarMenu, formatSidebarMenuChoice
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
 import { listCivicWorkRates } from './economy.js'
-import { publishTrivia, triviaPath, triviaPoints } from './trivia.js'
+import { triviaAddress } from './addresses.js'
+import { publishTrivia, triviaPoints } from './trivia.js'
 import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, questDailyBounties, questLeaderboard, quickPlaySuggestions, researchQuestTopic, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
@@ -1169,7 +1170,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
           pts: String(triviaPoints),
           doneField: 'Trivia question',
           doneTitle: promptPreview || 'Trivia question',
-          doneHref: triviaPath(questionId, portal?.slug),
+          doneHref: await triviaAddress(db, questionId, portal?.slug),
         })
         if (paidMilli > 0n) params.set('doneMilli', paidMilli.toString())
         return res.redirect(303, `${base}?${params}`)

@@ -138,7 +138,9 @@ test('recognizes portal forum categories, topics and reply links', () => {
   const text = `Read ${forum}, (${category.slice(1)}), ${topic}, or ${origin}${reply}.`
   assert.equal(splitReferences(text, origin).map(part => part.text).join(''), text)
   assert.deepEqual(linksIn(text).map(part => part.href), [forum, category, topic, reply])
-  assert.deepEqual(linksIn(`${forum}/new ${category}/topic/invalid ${topic}/edit ${topic}/reply/invalid`), [])
+  assert.deepEqual(linksIn(`${forum}/new ${topic}/edit ${topic}/reply/invalid`), [])
+  // A topic is addressed by a slug and a reply by its number.
+  assert.deepEqual(linksIn(`${category}/topic/best-mods ${category}/topic/best-mods/reply/3`).map(part => part.href), [`${category}/topic/best-mods`, `${category}/topic/best-mods/reply/3`])
 })
 
 test('recognizes readable Wiki article links and their revisions', () => {

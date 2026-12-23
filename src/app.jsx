@@ -1,5 +1,5 @@
 import React from 'react'
-import { postAddress, registerAddressRoutes, topicAddress } from './addresses.js'
+import { postAddress, rabbitAddress, registerAddressRoutes, topicAddress } from './addresses.js'
 import express from 'express'
 import helmet from 'helmet'
 import { fileURLToPath } from 'node:url'
@@ -1348,7 +1348,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       }
       if (json) return res.sendStatus(204)
       const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${await replyNumber(replyId)}` : '#replies'}`
-        : operation === 'edit' ? path : root?.kind === 'rabbit' ? (root.fact.parent_id ? rabbitPath(root.fact.parent_id) : rabbitDirectoryPath) : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
+        : operation === 'edit' ? path : root?.kind === 'rabbit' ? (root.fact.parent_id ? await rabbitAddress(db, root.fact.parent_id) : rabbitDirectoryPath) : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
           : article ? wikiDiscussionPath(article) : '/'
       return res.redirect(303, destination)
     })
