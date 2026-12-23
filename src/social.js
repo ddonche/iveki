@@ -24,7 +24,7 @@ import { evaluateSourcedContributionRep } from './reputation.js'
 import { queueTringLinks } from './tring.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
-  p.body, p.designation, p.quote_attribution, p.title, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
+  p.body, p.designation, p.quote_attribution, p.title, p.slug, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
   q.post_id IS NOT NULL AS is_quote, q.original_id AS quoted_post_id`
 const postRelations = `iveki.content c JOIN iveki.posts p ON p.content_id = c.id
   JOIN iveki.profiles a ON a.account_id = c.author_id

@@ -1,5 +1,5 @@
 import React from 'react'
-import { registerAddressRoutes } from './addresses.js'
+import { postAddress, registerAddressRoutes, topicAddress } from './addresses.js'
 import express from 'express'
 import helmet from 'helmet'
 import { fileURLToPath } from 'node:url'
@@ -24,7 +24,7 @@ import { discardImage, getRecording, getForumImage, getImage, maxImage, maxRecor
 import { forumDocumentText, forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail, loadSocialVideoPreview } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
-import { choosePreview, externalUrl, discoverPath, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
+import { choosePreview, externalUrl, discoverPath, discussionAnchor, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess, publicContent } from './policy.js'
 import { changePortalFollow, changePortalTrivia, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, portalSectionCounts, portalSidebarTabs, updatePortal } from './portals.js'
 import { listPortalActivity, portalActivityFilters } from './portal-activity.js'
@@ -842,7 +842,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const topic = await publishForumTopic(db, actor, portal, selected, draft, origin.origin)
       const returnTo = inputText(draft.returnTo)
       if (returnTo === portalPath(portal.slug)) return res.redirect(303, returnTo)
-      return res.redirect(303, discussionPath({ portal_slug: portal.slug, ...topic }))
+      return res.redirect(303, await topicAddress(db, topic.id) ?? discussionPath({ portal_slug: portal.slug, ...topic }))
     } catch (error) {
       if (error.field) return showTopicForm(res, portal, selected, { draft, error })
       throw error
@@ -945,7 +945,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         const id = await publishTrivia(db, actor, { ...input, prompt: input.body }, { siteOrigin: origin.origin })
         const location = input.source === 'profile' ? profilePath(actor.username ?? actor.id)
           : input.source === 'latest' ? discoverPath('latest')
-            : ['discover', 'questions', 'unanswered', 'quote', 'needs-reply'].includes(input.source) ? '/' : postPath(id)
+            : ['discover', 'questions', 'unanswered', 'quote', 'needs-reply'].includes(input.source) ? '/' : await postAddress(db, id)
         return json ? res.status(201).json({ location }) : res.redirect(303, location)
       } catch (error) {
         if (!json || !error.field) throw error
@@ -959,10 +959,27 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (['questions', 'unanswered'].includes(input.source)) return res.redirect(303, discoverPath(isQuestion ? input.source : 'latest'))
     if (input.source === 'quote') return res.redirect(303, discoverPath(isQuote ? 'quote' : 'latest'))
     if (input.source === 'needs-reply') return res.redirect(303, discoverPath(isQuestion ? 'questions' : 'needs-reply'))
-    res.redirect(303, ['discover', 'latest'].includes(input.source) ? discoverPath('latest') : postPath(id))
+    res.redirect(303, ['discover', 'latest'].includes(input.source) ? discoverPath('latest') : await postAddress(db, id))
   })
   registerAddressRoutes(app, { db })
   registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader })
+  // A reply in an address is its number in the discussion; routes work on its id.
+  async function replyNumber(id) {
+    const { rows: [row] } = await db.query('SELECT number FROM iveki.replies WHERE content_id = $1', [id])
+    return row?.number
+  }
+  app.param('replyId', async (req, _res, next, value) => {
+    try {
+      if (/^\d{1,6}$/.test(value)) {
+        const { rows: [row] } = await db.query('SELECT content_id FROM iveki.replies WHERE discussion_id = $1 AND number = $2', [String(req.params.id).toLowerCase(), Number(value)])
+        if (!row) throw fail(404, 'That reply could not be found.')
+        req.params.replyId = row.content_id
+      }
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
   const postRoute = '/post/:id'
   const blogRoute = '/blog/:id'
   const topicRoute = `${forum}/:category/topic/:id`
@@ -1005,15 +1022,13 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
 
   async function showDiscussion(req, res, { root, order = replyOrder(req.query.order), draft, fragment = false, duplicateError = null } = {}) {
     const { item, kind, path } = root ?? await discussionAt(req)
+    // A reply is named by its number in the discussion; an id from an older link works too.
+    const replyKey = value => typeof value === 'string' && (/^\d{1,6}$/.test(value) || uuidPattern.test(value))
     const requested = req.query.reply
-    if (requested !== undefined && (typeof requested !== 'string' || !uuidPattern.test(requested))) {
-      throw fail(404, 'That reply could not be found.')
-    }
+    if (requested !== undefined && !replyKey(requested)) throw fail(404, 'That reply could not be found.')
     const expand = fragment ? req.query.expand : undefined
-    if (expand !== undefined && expand !== 'all' && (typeof expand !== 'string' || !uuidPattern.test(expand))) {
-      throw fail(404, 'That reply could not be found.')
-    }
-    if (kind === 'topic' && !root && !fragment && !req.params.replyId && req.path !== path) {
+    if (expand !== undefined && expand !== 'all' && !replyKey(expand)) throw fail(404, 'That reply could not be found.')
+    if (kind === 'topic' && !root && !fragment && !req.params.replyId && (req.readableAddress ?? req.path) !== path) {
       const query = new URLSearchParams()
       if (order !== 'oldest') query.set('order', order)
       if (req.query.compose === '1') query.set('compose', '1')
@@ -1025,11 +1040,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const [structure, canReply] = await Promise.all([
       getReplyStructure(db, item.id, actor?.id), can(db, actor, 'discussion.reply'),
     ])
-    const focus = requested?.toLowerCase() ?? draft?.parentId ?? null
-    const expanded = expand?.toLowerCase()
-    if (expanded && expanded !== 'all' && !structure.some(reply => reply.id === expanded)) {
-      throw fail(404, 'That reply could not be found.')
+    const replyIdOf = key => {
+      if (key === undefined || key === 'all') return key
+      const found = /^\d+$/.test(key) ? structure.find(reply => reply.number === Number(key)) : structure.find(reply => reply.id === key.toLowerCase())
+      if (!found) throw fail(404, 'That reply could not be found.')
+      return found.id
     }
+    const numberOf = id => structure.find(reply => reply.id === id)?.number
+    const focus = (requested !== undefined ? replyIdOf(requested) : null) ?? draft?.parentId ?? null
+    const expanded = replyIdOf(expand)
     const arranged = arrangeReplies(structure, order, focus, actor?.id)
     const { participants } = arranged
     const windows = replyWindow(arranged.branches, focus, expanded)
@@ -1039,15 +1058,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const query = order === 'oldest' ? '' : `?order=${order}`
       let href = `${path}${query}#replies`
       if (unread) href = windows.some(window => window.ids.has(unread.id))
-        ? `${path}${query}#reply-${unread.id}` : focusedReplyPath(path, unread.id, order)
-      if (req.get('accept') === 'application/json') return res.json({ id: unread?.id ?? null, href })
+        ? `${path}${query}#reply-${unread.number}` : focusedReplyPath(path, unread, order)
+      if (req.get('accept') === 'application/json') return res.json({ id: unread?.number ?? null, href })
       return res.redirect(302, href)
     }
     if (req.params.replyId) {
-      const id = req.params.replyId.toLowerCase()
-      if (!structure.some(reply => reply.id === id)) throw fail(404, 'That reply could not be found.')
-      return res.redirect(302, windows.some(window => window.ids.has(id))
-        ? `${path}#reply-${id}` : focusedReplyPath(path, id, order))
+      const target = structure.find(reply => reply.id === req.params.replyId.toLowerCase())
+      if (!target) throw fail(404, 'That reply could not be found.')
+      return res.redirect(302, windows.some(window => window.ids.has(target.id))
+        ? `${path}#reply-${target.number}` : focusedReplyPath(path, target, order))
     }
     if (focus && !windows.length) throw fail(404, 'That reply could not be found.')
     const visible = windows.flatMap(window => window.entries.filter(row => !row.loadSection))
@@ -1084,8 +1103,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const participantStack = { total: contributors.length + 1, people: people.filter(person => person.account_id) }
     const activity = new Map([[item.id, { total, answered, participants: participantStack }]])
     res.locals.replyActions = { activity, canReply: canReplyNow }
-    const discussion = { postId: item.id, path, kind, question, actor, windows, participants, unanswered: arranged.unanswered, viewerReplied,
-      multipleBranches: arranged.branches.length > 1, canReply: canReplyNow, duplicateLocked, order, draft, answered, total, rootDirectReplies, unreadCount, focus,
+    const discussion = { postId: item.id, anchor: discussionAnchor(item), path, kind, question, actor, windows, participants, unanswered: arranged.unanswered, viewerReplied,
+      multipleBranches: arranged.branches.length > 1, canReply: canReplyNow, duplicateLocked, order, draft, answered, total, rootDirectReplies, unreadCount, focus, focusNumber: focus ? numberOf(focus) : undefined,
       compose: !fragment && req.query.compose === '1' }
     if (fragment) {
       return renderReplyFragment(res, discussion, participantStack)
@@ -1160,7 +1179,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         [id, res.locals.portal.id])
       if (quiz) {
         const path = replyId && uuidPattern.test(replyId)
-          ? discussionReplyPath(postPath(id), replyId)
+          ? discussionReplyPath(postPath(id), await replyNumber(replyId))
           : portalTriviaPath(res.locals.portal.slug, id)
         return res.redirect(302, path)
       }
@@ -1227,7 +1246,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const json = req.get('accept') === 'application/json'
     try {
       const id = await publishPost(db, res.locals.actor, req.body ?? {}, origin.origin, { quoteId: req.params.id })
-      return json ? res.status(201).json({ url: postPath(id) }) : res.redirect(303, postPath(id))
+      const url = await postAddress(db, id)
+      return json ? res.status(201).json({ url }) : res.redirect(303, url)
     } catch (error) {
       if (error.status !== 400) throw error
       if (json) return res.status(400).json({ message: error.message })
@@ -1241,7 +1261,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const state = await changeRepost(db, res.locals.actor, req.params.id, active === '1')
     if (req.get('accept') === 'application/json') return res.json(state)
     if (req.body.source === 'profile') return res.redirect(303, profilePath(res.locals.actor.username ?? res.locals.actor.id))
-    return res.redirect(303, postPath(req.params.id.toLowerCase()))
+    return res.redirect(303, await postAddress(db, req.params.id.toLowerCase()))
   })
   app.post([`${postRoute}/replies`, `${topicRoute}/replies`, `${articleRoute}/replies`, `${blogRoute}/replies`], member, async (req, res) => {
     const root = await discussionAt(req)
@@ -1250,10 +1270,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const json = req.get('accept') === 'application/json'
     try {
       const id = await publishReply(db, res.locals.actor, { id: root.item.id, kind: root.kind }, input, origin.origin)
-      if (json) return res.status(201).json({ id })
-      if (root.kind === 'article') return res.redirect(303, `${wikiArticlePath(root.item)}#reply-${id}`)
+      const number = await replyNumber(id)
+      if (json) return res.status(201).json({ id, number })
+      if (root.kind === 'article') return res.redirect(303, `${wikiArticlePath(root.item)}#reply-${number}`)
       const query = order === 'oldest' ? '' : `?order=${order}`
-      return res.redirect(303, `${root.path}${query}#reply-${id}`)
+      return res.redirect(303, `${root.path}${query}#reply-${number}`)
     } catch (error) {
       if (error.status !== 400) throw error
       if (json) return res.status(400).json({ message: error.message })
@@ -1315,7 +1336,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     app.post(paths, member, async (req, res) => {
       const { id, replyId } = req.params
       const root = (req.params.category || req.path.startsWith('/article/') || req.path.startsWith('/rabbit-holes/') || req.path.startsWith('/blog/')) ? await discussionAt(req) : null
-      const path = root?.kind === 'article' ? wikiArticlePath(root.item) : (root?.path ?? postPath(id))
+      const path = root?.kind === 'article' ? wikiArticlePath(root.item) : (root?.path ?? await postAddress(db, id))
       const json = req.get('accept') === 'application/json'
       const article = !json && !root && !replyId && operation === 'delete' && (await getPost(db, id))?.wiki_article
       try {
@@ -1326,7 +1347,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         return showContentAction(req, res, operation, error)
       }
       if (json) return res.sendStatus(204)
-      const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${replyId.toLowerCase()}` : '#replies'}`
+      const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${await replyNumber(replyId)}` : '#replies'}`
         : operation === 'edit' ? path : root?.kind === 'rabbit' ? (root.fact.parent_id ? rabbitPath(root.fact.parent_id) : rabbitDirectoryPath) : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
           : article ? wikiDiscussionPath(article) : '/'
       return res.redirect(303, destination)
@@ -1341,7 +1362,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       if (req.get('accept') === 'application/json') return res.json(state)
       if (req.body.source === 'saved') return res.redirect(303, '/saved')
       const path = discussionPath(content)
-      const destination = content.discussion_id ? `${path}#reply-${content.id}` : path
+      const destination = content.discussion_id ? `${path}#reply-${await replyNumber(content.id)}` : path
       return res.redirect(303, destination)
     })
   }
@@ -1351,7 +1372,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (active !== '0' && active !== '1') throw fail(400, 'Choose whether to add or remove your answer mark.')
     const { reply, state } = await changeAnswerMark(db, res.locals.actor, req.params.id, active === '1')
     if (req.get('accept') === 'application/json') return res.json(state)
-    return res.redirect(303, discussionReplyPath(discussionPath(reply), reply.id))
+    return res.redirect(303, discussionReplyPath(discussionPath(reply), await replyNumber(reply.id)))
   })
 
   app.post('/content/:id/award', member, async (req, res) => {
@@ -1374,7 +1395,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         return res.redirect(303, destination)
       }
       const path = discussionPath(content)
-      const destination = content.discussion_id ? `${path}#reply-${content.id}` : path
+      const destination = content.discussion_id ? `${path}#reply-${await replyNumber(content.id)}` : path
       return res.redirect(303, destination)
     } catch (error) {
       if (req.get('accept') === 'application/json' && error.status >= 400 && error.status < 500) {
@@ -1878,10 +1899,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const target = item.mention_id ?? item.reply_id
     if (item.course_slug && item.lesson_slug) {
       const lessonBase = `/courses/${encodeURIComponent(item.course_slug)}/lessons/${encodeURIComponent(item.lesson_slug)}`
-      return res.redirect(303, target ? `${lessonBase}?reply=${target}#reply-${target}` : lessonBase)
+      const number = target && await replyNumber(target)
+      return res.redirect(303, number ? `${lessonBase}?reply=${number}#reply-${number}` : lessonBase)
     }
     const path = target ? discussionPath({ ...item, id: target }) : profilePath(item.actor_id)
-    const destination = item.discussion_id ? discussionReplyPath(path, target) : path
+    const destination = item.discussion_id ? discussionReplyPath(path, await replyNumber(target)) : path
     return res.redirect(303, destination)
   })
   app.post('/notifications/:id/delete', member, async (req, res) => {

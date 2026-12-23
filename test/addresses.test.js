@@ -70,3 +70,20 @@ test('Readable addresses: posts, topics and replies get slugs and numbers; id ad
   response = await fetch(`${base}/post/${first}/replies`, { method: 'POST', redirect: 'manual' })
   assert.equal(response.status, 200)
 })
+
+test('Address helpers: posts and topics use their slug, replies their number, and an id is only a fallback', async () => {
+  const { postPath, discussionPath, discussionReplyPath, focusedReplyPath, forumTopicPath, discussionAnchor } = await import('../src/links.js')
+  const post = { id: 'a1', slug: 'hello-there', username: 'ann', account_id: 'x1' }
+  assert.equal(postPath(post), '/u/ann/post/hello-there')
+  assert.equal(postPath({ ...post, username: null }), '/u/x1/post/hello-there', 'a member without a username is addressed by account id')
+  assert.equal(postPath({ ...post, parent_article_id: 'w1' }), '/post/a1', 'wiki discussions keep their own address')
+  assert.equal(postPath('a1'), '/post/a1')
+  assert.equal(discussionPath({ ...post, kind: 'post' }), '/u/ann/post/hello-there')
+  assert.equal(discussionPath({ id: 't1', slug: 'my-topic', portal_slug: 'fresh', category_slug: 'general' }), '/p/fresh/forum/general/topic/my-topic')
+  assert.equal(discussionPath({ id: 'r1', discussion_id: 'a1', portal_slug: 'fresh', category_slug: 'general', topic_slug: 'my-topic' }), '/p/fresh/forum/general/topic/my-topic')
+  assert.equal(forumTopicPath('fresh', 'general', 'my-topic'), '/p/fresh/forum/general/topic/my-topic')
+  assert.equal(discussionReplyPath('/u/ann/post/hello-there', { id: 'r9', number: 3 }), '/u/ann/post/hello-there/reply/3')
+  assert.equal(discussionReplyPath('/u/ann/post/hello-there', { id: 'r9' }), '/u/ann/post/hello-there/reply/r9')
+  assert.equal(focusedReplyPath('/u/ann/post/hello-there', { id: 'r9', number: 3 }, 'newest'), '/u/ann/post/hello-there?reply=3&order=newest#reply-3')
+  assert.equal(discussionAnchor(post), 'discussion-hello-there')
+})

@@ -115,10 +115,10 @@ const retainedReplies = `${visibleReplies}, ${retainedReplyTree}`
 
 export async function getReplyStructure(db, discussionId, readerId = null) {
   const { rows } = await db.query(`${retainedReplies}
-    SELECT v.content_id AS id, v.parent_id, c.created_at, v.deleted_at,
+    SELECT v.content_id AS id, rn.number, v.parent_id, c.created_at, v.deleted_at,
       CASE WHEN v.deleted_at IS NULL THEN v.author_id END AS account_id,
       COALESCE(v.deleted_at IS NULL AND v.author_id <> $2 AND receipt.reply_id IS NULL, false) AS unread
-    FROM retained v JOIN iveki.content c ON c.id = v.content_id
+    FROM retained v JOIN iveki.content c ON c.id = v.content_id JOIN iveki.replies rn ON rn.content_id = v.content_id
     LEFT JOIN iveki.reply_reads receipt ON receipt.reply_id = v.content_id AND receipt.account_id = $2
     ORDER BY c.created_at, v.content_id`, [[discussionId], readerId])
   return rows
@@ -139,7 +139,7 @@ export async function markRepliesRead(db, discussionId, readerId, input) {
 export async function getReplies(db, discussionId, ids) {
   if (!ids.length) return []
   const { rows } = await db.query(`${retainedReplies}
-    SELECT v.content_id AS id, v.parent_id, c.created_at, v.deleted_at,
+    SELECT v.content_id AS id, r.number, v.parent_id, c.created_at, v.deleted_at,
       CASE WHEN v.deleted_at IS NULL THEN r.body END AS body,
       CASE WHEN v.deleted_at IS NULL THEN r.rich_body END AS rich_body,
       CASE WHEN v.deleted_at IS NULL THEN r.citations END AS citations,

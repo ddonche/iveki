@@ -21,7 +21,9 @@ export function readActivityCursor(value) {
 }
 
 export const profilePath = address => `/u/${address}`
-export const postPath = id => `/post/${id}`
+// A post is addressed by its author and a slug taken from its words. Callers that hold only an id get the id address, which redirects.
+export const postPath = post => typeof post === 'string' ? `/post/${post}`
+  : post.slug && !post.parent_article_id ? `/u/${post.username ?? post.account_id}/post/${post.slug}` : `/post/${post.id}`
 export const articlePath = (id, slug) => `/article/${id}${slug ? '/' + slug : ''}`
 export const portalReference = slug => `p/${slug}`
 export const portalPath = slug => `/${portalReference(slug)}`
@@ -81,17 +83,22 @@ export function discoverPath(filter) {
   if (filter === 'rabbit') return '/?type=rabbit'
   return filter === 'needs-reply' ? '/?filter=needs-reply' : '/'
 }
-export const forumTopicPath = (portal, category, id) => `${forumCategoryPath(portal, category)}/topic/${id}`
-export const discussionReplyPath = (path, replyId) => `${path}/reply/${replyId}`
-export const focusedReplyPath = (path, id, order = 'oldest') =>
-  `${path}?reply=${id}${order === 'oldest' ? '' : `&order=${order}`}#reply-${id}`
-export const replyPath = (postId, replyId) => discussionReplyPath(postPath(postId), replyId)
+// The in-page anchor of a discussion's first card; the thread's top-level replies link back to it.
+export const discussionAnchor = item => `discussion-${item.slug ?? item.id}`
+export const forumTopicPath = (portal, category, slugOrId) => `${forumCategoryPath(portal, category)}/topic/${slugOrId}`
+// A reply is addressed by its number in the discussion; pass the reply (with .number) or, failing that, its id.
+export const discussionReplyPath = (path, reply) => `${path}/reply/${reply?.number ?? reply?.id ?? reply}`
+export const focusedReplyPath = (path, reply, order = 'oldest') => {
+  const key = reply?.number ?? reply?.id ?? reply
+  return `${path}?reply=${key}${order === 'oldest' ? '' : `&order=${order}`}#reply-${key}`
+}
+export const replyPath = (post, reply) => discussionReplyPath(postPath(post), reply)
 export const rabbitPath = id => `/rabbit-holes/${id}`
 export const blogPath = id => `/blog/${id}`
 export const discussionPath = item => item.portal_slug
-  ? forumTopicPath(item.portal_slug, item.category_slug, item.discussion_id ?? item.id)
+  ? forumTopicPath(item.portal_slug, item.category_slug, item.topic_slug ?? (item.discussion_id ? item.discussion_id : item.slug) ?? item.id)
   : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item.id)
-    : postPath(item.discussion_id ?? item.id)
+    : postPath(item.discussion_id ?? item)
 
 export function externalUrl(value) {
   if (typeof value !== 'string' || value.length > 2048 || !/^https?:\/\//i.test(value)) return null

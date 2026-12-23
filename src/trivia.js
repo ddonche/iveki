@@ -267,7 +267,7 @@ const triviaAttemptCounts = `SELECT count(*) FILTER (WHERE a.correct)::int AS co
 const triviaSelect = `SELECT q.content_id AS id, q.prompt, q.choices, q.correct_choice, q.image_id, q.image_alt, q.image_frame, q.video_id, q.video_url,
     c.author_id, c.owner_id, c.created_at, u.username, p.display_name, p.default_avatar, avatar.object_id AS avatar_id,
     q.portal_id, portal.slug AS portal_slug, portal.name AS portal_name, portal.image_id AS portal_image_id,
-    portal.accent AS portal_accent, portal.official_category_slug, portal.owner_id AS creator_id, post.citations, post.tags,
+    portal.accent AS portal_accent, portal.official_category_slug, portal.owner_id AS creator_id, post.citations, post.tags, post.slug,
     mine.choice AS selected, mine.correct AS answered_correct,
     results.correct AS correct_count, results.incorrect AS incorrect_count,
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
@@ -285,7 +285,7 @@ function visibleQuestion(row, actorId) {
   const { correct_choice, citations, ...visible } = row
   const canReview = row.selected !== null || row.author_id === actorId
   return { ...visible, correctChoice: canReview ? correct_choice : undefined, citations: canReview ? citations : undefined,
-    discussion: postPath(row.id) }
+    discussion: postPath({ id: row.id, slug: row.slug, username: row.username, account_id: row.author_id }) }
 }
 
 export async function triviaCards(db, actorId, ids) {

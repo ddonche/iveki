@@ -233,8 +233,8 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
     `SELECT n.id, a.email, a.email_notifications_enabled, ${prefExpr} AS kind_enabled, a.email_unsubscribe_token,
             rp.display_name AS recipient_name,
             ap.display_name AS actor_name, au.username AS actor_username,
-            r.discussion_id, r.parent_id,
-            root.kind AS root_kind,
+            r.discussion_id, r.parent_id, r.number AS reply_number,
+            root.kind AS root_kind, t.slug AS topic_slug, rpost.slug AS post_slug, root.author_id AS post_account_id, rootu.username AS post_username,
             c.body AS content_body,
             t.title AS topic_title,
             cat.slug AS category_slug,
@@ -248,6 +248,8 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
      LEFT JOIN iveki.content c ON c.id = COALESCE(n.reply_id, n.mention_id)
      LEFT JOIN iveki.content root ON root.id = COALESCE(r.discussion_id, n.mention_id)
      LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, n.mention_id)
+     LEFT JOIN iveki.posts rpost ON rpost.content_id = COALESCE(r.discussion_id, n.mention_id)
+     LEFT JOIN iveki.usernames rootu ON rootu.account_id = root.author_id AND rootu.is_current
      LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
      LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
      WHERE n.recipient_id = $1 AND n.actor_id = $2
@@ -277,8 +279,11 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
       root_kind: row.root_kind,
       portal_slug: row.portal_slug,
       category_slug: row.category_slug,
+      slug: row.topic_slug ?? row.post_slug,
+      username: row.post_username,
+      account_id: row.post_account_id,
     })
-    relativePath = row.discussion_id ? discussionReplyPath(base, targetId) : base
+    relativePath = row.discussion_id ? discussionReplyPath(base, row.reply_number ?? targetId) : base
   } else {
     relativePath = profilePath(row.actor_username ?? actorId)
   }

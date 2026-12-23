@@ -220,14 +220,15 @@ test('automatically forwards every public link posted across Iveki posts, edits,
     body: `Check https://example.org/post-source and ${origin.origin}/u/tringuser and http://127.0.0.1:9999/local`,
   })
   assert.equal(r1.status, 303)
-  const postId = r1.headers.get('location').split('/').pop()
+  const postId = r1.headers.get('location')
+  assert.match(postId, /^\/u\/[^/]+\/post\/[a-z0-9-]+$/, 'a new post is addressed by its author and slug')
   await waitForHits(1)
   assert.equal(receivedCalls[0].auth, 'Bearer tring-live-secret')
   assert.equal(receivedCalls[0].body.url, 'https://example.org/post-source')
   assert.equal(receivedCalls[0].body.context.contentKind, 'social_post')
 
   // 2. Edit social post
-  const rEdit = await postForm(`/post/${postId}/edit`, {
+  const rEdit = await postForm(`${postId}/edit`, {
     body: 'Updated claim now citing https://example.org/edited-post-source',
   })
   assert.equal(rEdit.status, 303)
@@ -235,7 +236,7 @@ test('automatically forwards every public link posted across Iveki posts, edits,
   assert.ok(receivedCalls.some(c => c.body.url === 'https://example.org/edited-post-source'))
 
   // 3. Reply on social post
-  const rReply = await postForm(`/post/${postId}/replies`, {
+  const rReply = await postForm(`${postId}/replies`, {
     body: 'Counter-source at https://example.org/reply-source',
   })
   assert.equal(rReply.status, 303)

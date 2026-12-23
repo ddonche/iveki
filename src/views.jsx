@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discoverPath, discussionAnchor, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { formatMarks } from './economy.js'
 import { ProfileNotebooksWidget, SaveToNotebookDialog } from './notebook-views.jsx'
@@ -1416,7 +1416,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   return <FeedCard
     wrapperClass="post-with-replies"
     wrapperProps={{ 'data-portal-trivia': trivia?.portal_id ?? undefined }}
-    id={`discussion-${item.id}`}
+    id={discussionAnchor(item)}
     cardClass="post post-card"
     cardProps={{
       'data-post-url': href,
@@ -2646,10 +2646,10 @@ function ReplyComposer({ postId, action, order, parent, draft, compose, kind = '
   </details>
 }
 
-function replyJumpAttributes(id, ids, path, order) {
-  return ids.has(id)
-    ? { href: `#reply-${id}` }
-    : { href: focusedReplyPath(path, id, order), 'data-reply-section': id }
+function replyJumpAttributes(reply, ids, path, order) {
+  return ids.has(reply.id)
+    ? { href: `#reply-${reply.number}` }
+    : { href: focusedReplyPath(path, reply, order), 'data-reply-section': reply.id }
 }
 
 function replyExcerpt(reply, limit = 80) {
@@ -2663,7 +2663,7 @@ function ReplyParentReminder({ parent, ids, path, order, hidden }) {
   const { t } = useI18n()
   const name = parent.deleted_at ? t('discussion.replyDeleted') : parent.display_name
   const excerpt = parent.deleted_at ? '' : replyExcerpt(parent)
-  return <a className="reply-parent-reminder" {...replyJumpAttributes(parent.id, ids, path, order)} hidden={hidden}>
+  return <a className="reply-parent-reminder" {...replyJumpAttributes(parent, ids, path, order)} hidden={hidden}>
     <Icon name="reply" size={14} />
     <span>{t('discussion.replyingTo')} <strong>{name}</strong>
       {excerpt && <span className="reply-parent-excerpt">“{excerpt}”</span>}
@@ -2683,7 +2683,7 @@ function ReplyContext({ trail, level, ids, path, order }) {
       const preview = replyExcerpt(reply)
       return <li key={reply.id} aria-current={current ? 'location' : undefined}>
         {current ? <span className="reply-context-entry"><strong>{name}</strong><span>{preview}</span></span>
-          : <a className="reply-context-entry" {...replyJumpAttributes(reply.id, ids, path, order)}>
+          : <a className="reply-context-entry" {...replyJumpAttributes(reply, ids, path, order)}>
             <strong>{parent ? `${t('discussion.replyingTo')} ${name}` : name}</strong><span>{preview}</span>
           </a>}
       </li>
@@ -2691,25 +2691,25 @@ function ReplyContext({ trail, level, ids, path, order }) {
   </aside>
 }
 
-function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previousId, postId, path, kind, action, canReply, order, draft }) {
+function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previousId, postId, anchor = `discussion-${postId}`, path, kind, action, canReply, order, draft }) {
   const { t } = useI18n()
-  const id = `reply-${node.id}`
-  const parentId = parent && !sectionStart ? `reply-${parent.id}` : undefined
+  const id = `reply-${node.number}`
+  const parentId = parent && !sectionStart ? `reply-${parent.number}` : undefined
   const restart = parent && !sectionStart && tier === 0
-  const permalink = discussionReplyPath(path, node.id)
+  const permalink = discussionReplyPath(path, node)
   const { actor, flagStates } = useContext(InlineActions)
   const deleted = Boolean(node.deleted_at)
   const citations = deleted ? null : discussionCitations(node)
   const directReplies = node.children.length
   return <>
-  {restart && <div className="reply-continuation" id={`continue-${node.id}`} data-reply-continuation={id} hidden>
+  {restart && <div className="reply-continuation" id={`continue-${node.number}`} data-reply-continuation={id} hidden>
     <button className="reply-action" type="button" aria-expanded="false" aria-controls={id}
       data-label-continue={t('discussion.continueThread')} data-label-hide={t('discussion.hideContinuation')}>
       <Icon name="continuation" size={14} /><span data-continuation-label>{t('discussion.continueThread')}</span>
     </button>
     <ThreadFocusLabel direct />
   </div>}
-  <article className="reply" id={id} data-tier={tier} data-reply-node data-parent-reply={parentId}
+  <article className="reply" id={id} data-reply-id={node.id} data-tier={tier} data-reply-node data-parent-reply={parentId}
     data-unread-reply={!deleted && node.unread ? node.id : undefined}
     data-descendants={node.size - (deleted ? 0 : 1)} data-continuation={restart ? '' : undefined}
     data-content-version={deleted ? 'deleted' : node.edited_at ? new Date(node.edited_at).toISOString() : ''} tabIndex={-1}>
@@ -2741,10 +2741,10 @@ function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previo
       <DiscussionActions item={node} kind="reply" href={permalink} total={directReplies} deleted={deleted} standalone
         replyControl={canReply && !deleted && <ReplyComposer postId={postId} action={action} order={order}
           parent={node} draft={draft} kind={kind} />}
-        parentLink={parent ? <a className="reply-parent-link" {...replyJumpAttributes(parent.id, ids, path, order)}
+        parentLink={parent ? <a className="reply-parent-link" {...replyJumpAttributes(parent, ids, path, order)}
           data-label-back={t('discussion.backToReply')}
           aria-label={t('discussion.parent')}>{t('discussion.parent')}</a>
-          : <a className="reply-parent-link" href={`#discussion-${postId}`} data-label-back={t('discussion.backToReply')} aria-label={t('discussion.parent')}>{t('discussion.parent')}</a>} />
+          : <a className="reply-parent-link" href={`#${anchor}`} data-label-back={t('discussion.backToReply')} aria-label={t('discussion.parent')}>{t('discussion.parent')}</a>} />
       <button className="reply-action reply-reveal" type="button" data-unfold-reply aria-expanded="false" hidden></button>
     </div>
   </article></>
@@ -2760,14 +2760,14 @@ function ReplyBranchSummary({ root }) {
   </div>
 }
 
-export function ReplyThread({ postId, path, kind, question, actor, windows, participants, unanswered, answered, viewerReplied, multipleBranches, canReply, duplicateLocked = false, order, draft, compose, total, rootDirectReplies, unreadCount, focus }) {
+export function ReplyThread({ postId, anchor, path, kind, question, actor, windows, participants, unanswered, answered, viewerReplied, multipleBranches, canReply, duplicateLocked = false, order, draft, compose, total, rootDirectReplies, unreadCount, focus, focusNumber }) {
   const { t } = useI18n()
   const action = `${path}/replies`
   const titleId = `replies-title-${postId}`
   return <section className="reply-thread" aria-labelledby={titleId} data-reply-count={total}
     data-root-direct-replies={rootDirectReplies}
     data-discussion-answered={answered ? '' : undefined} data-viewer-replied={viewerReplied ? '' : undefined}
-    data-reply-order={order} data-reply-focus={focus || undefined}
+    data-reply-order={order} data-reply-focus={focusNumber || undefined}
     data-unread-count={unreadCount || undefined} data-read-replies={actor ? `${action}/read` : undefined}>
     {duplicateLocked && <p className="muted reply-locked-note">{t('discussion.repliesPausedNote')}</p>}
     {canReply && <ReplyComposer postId={postId} action={action} order={order} compose={compose} kind={kind} draft={draft?.parentId === null ? draft : undefined} />}
@@ -2795,19 +2795,19 @@ export function ReplyThread({ postId, path, kind, question, actor, windows, part
       <ReplyBranchSummary root={root} />
       {focus && <nav id={`reply-section-nav-${postId}`} className="reply-section-nav" aria-label={t('discussion.allReplies')} data-window-link>
         <a href={`${path}${order === 'oldest' ? '' : `?order=${order}`}#replies`} data-reply-section="">{t('discussion.allReplies')}</a>
-        {previous && <a href={focusedReplyPath(path, previous.id, order)} data-reply-section={previous.id}>{t('discussion.previousSection')}</a>}
+        {previous && <a href={focusedReplyPath(path, previous, order)} data-reply-section={previous.id}>{t('discussion.previousSection')}</a>}
       </nav>}
       {entries.map(({ node, tier, level, trail, parent, loadSection }, index) => loadSection
         ? <div key={node.id} id={`load-replies-${node.id}`} className="reply-continuation"
-            data-window-link data-section-parent={`reply-${parent.id}`}>
-            <a className="reply-action" href={focusedReplyPath(path, node.id, order)} data-reply-section={node.id}>
+            data-window-link data-section-parent={`reply-${parent.number}`}>
+            <a className="reply-action" href={focusedReplyPath(path, node, order)} data-reply-section={node.id}>
               <Icon name="continuation" size={14} />{t('discussion.continueThread')}
             </a>
             <ThreadFocusLabel direct />
           </div>
         : <ReplyCard key={node.id} node={node} tier={tier} level={level} trail={!focus || focus === node.id ? trail : null}
             parent={parent} ids={ids} sectionStart={Boolean(focus && index === 0)} previousId={entries[index - 1]?.node.id}
-            postId={postId} path={path} kind={kind} action={action} order={order} canReply={canReply} draft={draft?.parentId === node.id ? draft : undefined} />)}
+            postId={postId} anchor={anchor} path={path} kind={kind} action={action} order={order} canReply={canReply} draft={draft?.parentId === node.id ? draft : undefined} />)}
     </div>)}</div>
   </section>
 }
@@ -2858,8 +2858,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
   const editing = operation === 'edit'
   const topic = kind === 'topic' || Boolean(item.parent_article_id)
   const rich = forum || kind === 'reply'
-  const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item.id) : discussionUrl
-  const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.id}` : path
+  const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item) : discussionUrl
+  const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.number}` : path
   const heading = kind === 'rabbit' ? t(editing ? 'contentAction.editFact' : 'contentAction.deleteFact') : editing
     ? (kind === 'reply' ? t('contentAction.editReply') : topic ? t('contentAction.editTopic') : t('contentAction.editPost'))
     : (kind === 'reply' ? t('contentAction.deleteReply') : topic ? t('contentAction.deleteTopic') : t('contentAction.deletePost'))
@@ -3003,7 +3003,7 @@ export function Saved({ items, before }) {
     <PageHeading title={t('discussion.saved')} />
     <Panel as="ul" className="saved-list" data-saved-list hidden={!items.length}>{items.map(item => {
       const path = discussionPath(item)
-      const href = item.discussion_id ? discussionReplyPath(path, item.id) : path
+      const href = item.discussion_id ? discussionReplyPath(path, item) : path
       return <li key={item.id} className="saved-row" data-saved-item>
         <Avatar user={item} />
         <div className="saved-content">
@@ -3150,7 +3150,7 @@ export function ForumTopicCard({ item, showPortal = false, categoryScope, reply 
   const { actor, replyActions, inlineFollow, flagStates } = useContext(InlineActions)
   const rootId = reply ? item.topic_id : item.id
   const path = article ? postPath(rootId) : discussionPath({ ...item, id: rootId })
-  const target = reply ? discussionReplyPath(path, item.id) : path
+  const target = reply ? discussionReplyPath(path, item) : path
   const forum = forumPath(item.portal_slug)
   const category = forumCategoryPath(item.portal_slug, item.category_slug)
   const created = new Date(item.created_at)
@@ -3171,7 +3171,7 @@ export function ForumTopicCard({ item, showPortal = false, categoryScope, reply 
       'data-topic-author': !reply && showPortal ? item.account_id : undefined,
       'data-followed-topic-author': !reply && showPortal && inlineFollow?.following.has(item.account_id) ? '' : undefined,
     }}
-    id={reply ? undefined : `discussion-${item.id}`}
+    id={reply ? undefined : discussionAnchor(item)}
     cardClass="forum-topic-card"
     cardProps={{
       'data-forum-topic': reply ? undefined : item.id,
@@ -3265,7 +3265,7 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
 
   return <FeedCard
     wrapperClass="post-with-replies"
-    id={`discussion-${item.id}`}
+    id={discussionAnchor(item)}
     cardClass="forum-topic-card"
     cardProps={{ 'data-wiki-activity': item.kind }}
     primaryMark={portal ? (

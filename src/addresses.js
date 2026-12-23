@@ -1,6 +1,6 @@
 import { findProfile } from './accounts.js'
 import { fail } from './accounts.js'
-import { uuidPattern } from './links.js'
+import { forumTopicPath, postPath, uuidPattern } from './links.js'
 import { publicContent } from './policy.js'
 import { findPortal } from './portals.js'
 
@@ -35,8 +35,9 @@ export function registerAddressRoutes(app, { db }) {
         const { rows: [post] } = author ? await db.query(
           `SELECT p.content_id FROM iveki.posts p JOIN iveki.content c ON c.id = p.content_id WHERE c.author_id = $1 AND p.slug = $2`, [author.id, postSlug]) : { rows: [] }
         if (!post) throw fail(404, 'That post could not be found.')
+        const addressed = req.path
         req.url = `/post/${post.content_id}${await replyIds(post.content_id, rest)}${req.url.slice(req.path.length)}`
-        req.readableAddress = true
+        req.readableAddress = addressed
         return next()
       }
       match = req.path.match(readableTopic)
@@ -46,8 +47,9 @@ export function registerAddressRoutes(app, { db }) {
         const { rows: [topic] } = portal ? await db.query(
           `SELECT t.content_id FROM iveki.forum_topics t JOIN iveki.forum_categories cat ON cat.id = t.category_id WHERE cat.portal_id = $1 AND t.slug = $2`, [portal.id, topicSlug]) : { rows: [] }
         if (!topic) throw fail(404, 'That topic could not be found.')
+        const addressed = req.path
         req.url = `/p/${portalSlug}/forum/${category}/topic/${topic.content_id}${await replyIds(topic.content_id, rest)}${req.url.slice(req.path.length)}`
-        req.readableAddress = true
+        req.readableAddress = addressed
         return next()
       }
 
@@ -56,7 +58,7 @@ export function registerAddressRoutes(app, { db }) {
       if (match) {
         const { rows: [post] } = await db.query(
           `SELECT p.slug, c.author_id, u.username FROM iveki.posts p
-           JOIN iveki.content c ON c.id = p.content_id AND ${publicContent('c')}
+           JOIN iveki.content c ON c.id = p.content_id AND c.parent_article_id IS NULL AND ${publicContent('c')}
            LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
            WHERE p.content_id = $1`, [match[1].toLowerCase()])
         if (!post) return next()
@@ -82,4 +84,22 @@ export function registerAddressRoutes(app, { db }) {
       return next(error)
     }
   })
+}
+
+// The readable address of a post or topic that was just written (or is only known by id).
+export async function postAddress(db, id) {
+  const { rows: [post] } = await db.query(
+    `SELECT p.slug, c.author_id AS account_id, c.parent_article_id, u.username FROM iveki.posts p
+     JOIN iveki.content c ON c.id = p.content_id
+     LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
+     WHERE p.content_id = $1`, [id])
+  return post ? postPath({ id, ...post }) : postPath(id)
+}
+
+export async function topicAddress(db, id) {
+  const { rows: [topic] } = await db.query(
+    `SELECT t.slug, portal.slug AS portal_slug, cat.slug AS category_slug FROM iveki.forum_topics t
+     JOIN iveki.forum_categories cat ON cat.id = t.category_id
+     JOIN iveki.portals portal ON portal.id = cat.portal_id WHERE t.content_id = $1`, [id])
+  return topic ? forumTopicPath(topic.portal_slug, topic.category_slug, topic.slug) : null
 }

@@ -24,7 +24,7 @@ const topicRelations = `iveki.forum_topics t JOIN iveki.content c ON c.id = t.co
   LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
   LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'`
 const topicColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
-  t.title, t.body, t.rich_body, t.citations, t.tags, t.designation, cat.slug AS category_slug, cat.name AS category_name, cat.accent AS category_accent,
+  t.title, t.slug, t.body, t.rich_body, t.citations, t.tags, t.designation, cat.slug AS category_slug, cat.name AS category_name, cat.accent AS category_accent,
   portal.id AS portal_id, portal.name AS portal_name, portal.slug AS portal_slug,
   portal.image_id AS portal_image_id, portal.accent AS portal_accent, portal.owner_id AS portal_owner_id,
   u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id`

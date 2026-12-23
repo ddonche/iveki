@@ -1,6 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
-import { uuidPattern } from './links.js'
+import { discussionReplyPath, forumTopicPath, postPath, rabbitPath, uuidPattern } from './links.js'
 import { can, hasOwnershipAccess, recordReputation } from './policy.js'
 import { notifyFlag } from './notifications.js'
 import { payCivicWork } from './economy.js'
@@ -597,11 +597,23 @@ export async function settleOverdueFlags(db, contentId = null) {
   return settled
 }
 
+// The address of the content a flag is about; a reply is addressed through its discussion.
+function flaggedHref(row, id) {
+  const root = row.root_topic_slug && row.root_portal_slug && row.root_category_slug
+    ? forumTopicPath(row.root_portal_slug, row.root_category_slug, row.root_topic_slug)
+    : row.reply_root_kind === 'rabbit' ? rabbitPath(row.reply_discussion_id)
+      : row.root_post_slug ? postPath({ id: row.reply_discussion_id, slug: row.root_post_slug, username: row.root_username, account_id: row.root_author_id })
+        : postPath(row.reply_discussion_id)
+  return discussionReplyPath(root, row.reply_number)
+}
+
 async function resolveContentContext(db, contentId) {
   const { rows: [content] } = await db.query(
     `SELECT c.id, c.kind, c.author_id, c.owner_id, c.created_at,
             p.display_name AS author_name, u.username AS author_username,
             rabbit.body AS rabbit_body, reply_root.kind AS reply_root_kind,
+            post.slug AS post_slug, topic.slug AS topic_slug, reply.number AS reply_number, u_root.username AS root_username, reply_root.author_id AS root_author_id,
+            root_post.slug AS root_post_slug, root_topic.slug AS root_topic_slug, root_cat.slug AS root_category_slug, root_portal.slug AS root_portal_slug,
             post.body AS post_body, post.rich_body AS post_rich_body, post.citations AS post_citations, post.title AS post_title,
             topic.title AS topic_title, topic.body AS topic_body, topic.rich_body AS topic_rich_body, topic.citations AS topic_citations,
             cat.slug AS category_slug, portal.slug AS portal_slug,
@@ -620,6 +632,11 @@ async function resolveContentContext(db, contentId) {
      LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
      LEFT JOIN iveki.replies reply ON reply.content_id = c.id
      LEFT JOIN iveki.content reply_root ON reply_root.id = reply.discussion_id
+     LEFT JOIN iveki.usernames u_root ON u_root.account_id = reply_root.author_id AND u_root.is_current
+     LEFT JOIN iveki.posts root_post ON root_post.content_id = reply.discussion_id
+     LEFT JOIN iveki.forum_topics root_topic ON root_topic.content_id = reply.discussion_id
+     LEFT JOIN iveki.forum_categories root_cat ON root_cat.id = root_topic.category_id
+     LEFT JOIN iveki.portals root_portal ON root_portal.id = root_cat.portal_id
      LEFT JOIN iveki.wiki_articles article ON article.content_id = c.id
      LEFT JOIN iveki.wiki_article_revisions rev ON rev.content_id = article.content_id AND rev.revision = article.current_revision
      LEFT JOIN iveki.course_lessons cl ON cl.content_id = c.id
@@ -629,14 +646,14 @@ async function resolveContentContext(db, contentId) {
     [contentId],
   )
   if (!content) return null
-  let href = `/post/${content.id}`
+  let href = postPath({ id: content.id, slug: content.post_slug, username: content.author_username, account_id: content.author_id })
   let title = content.post_title || (content.post_body ? content.post_body.slice(0, 90) : 'Post')
   let body = content.post_body ?? ''
   let rich_body = content.post_rich_body ?? null
   let citations = content.post_citations ?? null
   let kindLabel = 'Post'
   if (content.kind === 'topic' && content.portal_slug && content.category_slug) {
-    href = `/p/${content.portal_slug}/forum/${content.category_slug}/topic/${content.id}`
+    href = forumTopicPath(content.portal_slug, content.category_slug, content.topic_slug)
     title = content.topic_title || 'Forum topic'
     body = content.topic_body ?? ''
     rich_body = content.topic_rich_body ?? null
@@ -664,8 +681,7 @@ async function resolveContentContext(db, contentId) {
     citations = null
     kindLabel = 'Rabbit Hole fact'
   } else if (content.kind === 'reply') {
-    const base = content.reply_root_kind === 'rabbit' ? '/rabbit-holes' : '/post'
-    href = content.reply_discussion_id ? `${base}/${content.reply_discussion_id}#reply-${content.id}` : `/post/${content.id}`
+    href = content.reply_discussion_id ? flaggedHref(content) : postPath(content.id)
     title = content.reply_body ? `Reply: ${content.reply_body.slice(0, 80)}` : 'Reply'
     body = content.reply_body ?? ''
     rich_body = content.reply_rich_body ?? null
@@ -1089,6 +1105,8 @@ export async function listModerationQueue(db, actor, filter = 'all') {
             author.display_name AS content_author_name,
             author_u.username AS content_author_username,
             post.title AS post_title, post.body AS post_body, rabbit.body AS rabbit_body, reply_root.kind AS reply_root_kind,
+            post.slug AS post_slug, topic.slug AS topic_slug, reply.number AS reply_number, u_root.username AS root_username, reply_root.author_id AS root_author_id,
+            root_post.slug AS root_post_slug, root_topic.slug AS root_topic_slug, root_cat.slug AS root_category_slug, root_portal.slug AS root_portal_slug,
             topic.title AS topic_title, cat.slug AS category_slug, portal.slug AS portal_slug,
             article.slug AS article_slug, article.address_scope AS article_scope, rev.title AS article_title,
             reply.discussion_id AS reply_discussion_id, reply.body AS reply_body,
@@ -1106,6 +1124,11 @@ export async function listModerationQueue(db, actor, filter = 'all') {
      LEFT JOIN iveki.wiki_article_revisions rev ON rev.content_id = article.content_id AND rev.revision = article.current_revision
      LEFT JOIN iveki.replies reply ON reply.content_id = c.id
      LEFT JOIN iveki.content reply_root ON reply_root.id = reply.discussion_id
+     LEFT JOIN iveki.usernames u_root ON u_root.account_id = reply_root.author_id AND u_root.is_current
+     LEFT JOIN iveki.posts root_post ON root_post.content_id = reply.discussion_id
+     LEFT JOIN iveki.forum_topics root_topic ON root_topic.content_id = reply.discussion_id
+     LEFT JOIN iveki.forum_categories root_cat ON root_cat.id = root_topic.category_id
+     LEFT JOIN iveki.portals root_portal ON root_portal.id = root_cat.portal_id
      WHERE ${where}
      ORDER BY
        CASE WHEN f.flag_class = 'harm' THEN 0 WHEN f.status = 'disputed' THEN 1 WHEN f.status = 'pending_review' THEN 2 ELSE 3 END ASC,
@@ -1114,10 +1137,10 @@ export async function listModerationQueue(db, actor, filter = 'all') {
   )
 
   return rows.map(row => {
-    let href = `/post/${row.content_id}`
+    let href = postPath({ id: row.content_id, slug: row.post_slug, username: row.content_author_username, account_id: row.content_author_id })
     let title = row.post_title || (row.post_body ? row.post_body.slice(0, 90) : 'Post')
     if (row.content_kind === 'topic' && row.portal_slug && row.category_slug) {
-      href = `/p/${row.portal_slug}/forum/${row.category_slug}/topic/${row.content_id}`
+      href = forumTopicPath(row.portal_slug, row.category_slug, row.topic_slug)
       title = row.topic_title || 'Forum topic'
     } else if (row.content_kind === 'article' && row.article_slug) {
       href = row.article_scope ? `/p/${row.article_scope}/wiki/${row.article_slug}` : `/wiki/${row.article_slug}`
@@ -1126,7 +1149,7 @@ export async function listModerationQueue(db, actor, filter = 'all') {
       href = `/rabbit-holes/${row.content_id}`
       title = row.rabbit_body ? row.rabbit_body.slice(0, 90) : 'Rabbit Hole fact'
     } else if (row.content_kind === 'reply') {
-      href = row.reply_discussion_id ? `${row.reply_root_kind === 'rabbit' ? '/rabbit-holes' : '/post'}/${row.reply_discussion_id}#reply-${row.content_id}` : `/post/${row.content_id}`
+      href = row.reply_discussion_id ? flaggedHref(row) : postPath(row.content_id)
       title = row.reply_body ? `Reply: ${row.reply_body.slice(0, 80)}` : 'Reply'
     }
     return {

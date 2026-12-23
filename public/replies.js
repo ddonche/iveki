@@ -54,6 +54,13 @@ function focusIn(panel) {
   return activeThreadFocus?.panel === panel ? activeThreadFocus : undefined
 }
 
+// A reply's element id is its number in the discussion (reply-3), so addresses read #reply-3. Its id stays in data-reply-id.
+// A key is a number or, from older links, an id.
+function replyElement(key, root = document) {
+  const text = String(key)
+  return /^\d+$/.test(text) ? root.querySelector(`#reply-${text}`) : root.querySelector(`[data-reply-node][data-reply-id="${CSS.escape(text.toLowerCase())}"]`)
+}
+
 function replyParentId(reply) {
   return reply.dataset.parentReply ?? reply.querySelector('.reply-parent-link').hash.slice(1)
 }
@@ -225,15 +232,17 @@ function revealHashReply() {
   clearThreadFocus()
   clearParentHighlight()
   document.documentElement.removeAttribute('data-reply-target-dismissed')
-  const id = location.hash.match(/^#reply-([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i)?.[1].toLowerCase()
+  const id = location.hash.match(/^#reply-(\d{1,6}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i)?.[1].toLowerCase()
   const full = document.getElementById('replies')
   const requested = new URLSearchParams(location.search).get('reply') ?? ''
   if (full && requested && requested !== (full.querySelector('.reply-thread')?.dataset.replyFocus ?? '')) {
     openReplySection(full, requested.toLowerCase())
   } else if (id) {
-    const reply = document.getElementById(`reply-${id}`)
-    if (reply?.hasAttribute('data-reply-node')) focusReply(reply)
-    else if (full) openReplySection(full, id)
+    const reply = replyElement(id)
+    if (reply?.hasAttribute('data-reply-node')) {
+      if (!/^\d+$/.test(id)) history.replaceState(null, '', `${location.pathname}${location.search}#${reply.id}`)
+      focusReply(reply)
+    } else if (full) openReplySection(full, id)
   } else if (full?.querySelector('.reply-thread')?.dataset.replyFocus && !requested) {
     openReplySection(full, '')
   }
@@ -257,7 +266,7 @@ async function openReplySection(panel, id, href, { target = id, state } = {}) {
     await refreshThread(panel, order, id)
     if (state) replyStates.set(panel, state)
     if (href && panel.id === 'replies') history.pushState(null, '', href)
-    const reply = target && panel.querySelector(`#reply-${target}`)
+    const reply = target && replyElement(target, panel)
     if (reply) focusReply(reply)
     else {
       panel.tabIndex = -1
@@ -340,7 +349,7 @@ async function showReplyParent(panel, link) {
 }
 
 export function jumpToUnreadReply(panel, id, href) {
-  const reply = panel.querySelector(`#reply-${id}`)
+  const reply = replyElement(id, panel)
   if (!reply) return openReplySection(panel, id, href)
   if (panel.id === 'replies') history.pushState(null, '', href)
   focusReply(reply)
@@ -441,7 +450,7 @@ async function refreshThread(panel, order = '', focus, expansion) {
   updateReplyVisibility(panel)
   highlightParentPair(panel)
   for (const preview of document.querySelectorAll('[data-portal-reply]')) {
-    const reply = document.getElementById(`reply-${preview.dataset.portalReply}`)
+    const reply = replyElement(preview.dataset.portalReply)
     if (!reply || !panel.contains(reply)) continue
     const count = reply.querySelector('[data-direct-reply-count]')
     if (count) preview.querySelector('[data-portal-reply-count]').textContent = count.dataset.directReplyCount
@@ -825,7 +834,7 @@ if (contentDialog) {
       }
       if (panel) {
         if (operation === 'delete') {
-          for (const preview of document.querySelectorAll(`[data-portal-reply="${source.id.slice(6)}"]`)) {
+          for (const preview of document.querySelectorAll(`[data-portal-reply="${source.dataset.replyId}"]`)) {
             const entry = preview.closest('[data-portal-feed-event]') ?? preview.closest('.forum-topic-entry')
             entry?.remove()
           }
@@ -1007,7 +1016,7 @@ document.addEventListener('submit', async event => {
       if (panel) {
         panel.hidden = false
         await refreshThread(panel)
-        const reply = document.getElementById(`reply-${id}`)
+        const reply = replyElement(id)
         if (reply) focusReply(reply)
       }
     } catch {
@@ -1066,10 +1075,10 @@ document.addEventListener('submit', async event => {
     form.reset()
     closeComposer(form, panel)
     await refreshThread(panel, order)
-    let reply = document.getElementById(`reply-${id}`)
+    let reply = replyElement(id)
     if (!reply) {
       await refreshThread(panel, order, id)
-      reply = document.getElementById(`reply-${id}`)
+      reply = replyElement(id)
       if (reply) focusReply(reply)
     }
     if (reply?.hidden) revealReply(reply)

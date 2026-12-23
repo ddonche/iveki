@@ -438,7 +438,8 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
         const thread = await loadLessonDiscussion(req, res, refreshed, { fragment: true })
         return renderReplyFragment(res, thread.discussion, thread.participantStack)
       }
-      return res.redirect(303, `${courseLessonPath(data.course.slug, data.lesson.slug)}?reply=${replyId}#reply-${replyId}`)
+      const { rows: [{ number }] } = await db.query('SELECT number FROM iveki.replies WHERE content_id = $1', [replyId])
+      return res.redirect(303, `${courseLessonPath(data.course.slug, data.lesson.slug)}?reply=${number}#reply-${number}`)
     } catch (error) {
       if (isAsync) return res.status(error.status ?? 400).json({ error: error.message })
       const draft = { parentId: req.body?.parentId || null, body: req.body?.body ?? '', richBody: req.body?.richBody, error: error.message }

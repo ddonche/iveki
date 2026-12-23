@@ -147,6 +147,14 @@ export function parseReferenceTarget(rawUrl, siteOrigin = 'https://iveki.com') {
     if (topicMatch) {
       return { itemType: 'topic', targetUrl: pathname, targetId: topicMatch[1].toLowerCase() }
     }
+    const readableTopic = cleanPath.match(/^\/p\/([^/]+)\/forum\/[^/]+\/topic\/([a-z0-9][a-z0-9-]*)(?:\/|$)/i)
+    if (readableTopic) {
+      return { itemType: 'topic', targetUrl: pathname, portalSlug: readableTopic[1].toLowerCase(), slug: readableTopic[2].toLowerCase() }
+    }
+    const readablePost = cleanPath.match(/^\/u\/([^/]+)\/post\/([a-z0-9][a-z0-9-]*)(?:\/|$)/i)
+    if (readablePost) {
+      return { itemType: 'post', targetUrl: pathname, owner: readablePost[1].toLowerCase(), slug: readablePost[2].toLowerCase() }
+    }
     const rabbitMatch = cleanPath.match(/^\/rabbit-holes\/([0-9a-f-]{36})(?:\/|$)/i)
     if (rabbitMatch) {
       return { itemType: 'rabbit', targetUrl: pathname, targetId: rabbitMatch[1].toLowerCase() }
@@ -210,6 +218,18 @@ async function resolveInternalTitle(client, parsed) {
         )
         if (row) return { title: row.title, targetId: row.id }
       }
+    } else if (parsed.itemType === 'post' && parsed.slug && !parsed.targetId) {
+      const { rows: [row] } = await client.query(
+        `SELECT c.id, left(p.body, 140) AS snippet FROM iveki.posts p
+         JOIN iveki.content c ON c.id = p.content_id
+         LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
+         WHERE p.slug = $2 AND (lower(u.username) = $1 OR c.author_id::text = $1) LIMIT 1`,
+        [parsed.owner, parsed.slug],
+      )
+      if (row) {
+        const snippet = String(row.snippet || '').replace(/\s+/g, ' ').trim()
+        return { title: snippet.length > 90 ? snippet.slice(0, 89) + '…' : (snippet || 'Post'), targetId: row.id }
+      }
     } else if (parsed.itemType === 'post' && parsed.targetId && uuidPattern.test(parsed.targetId)) {
       const { rows: [row] } = await client.query(
         `SELECT c.id, left(p.body, 140) AS snippet
@@ -231,6 +251,15 @@ async function resolveInternalTitle(client, parsed) {
         const snippet = String(row.snippet || '').replace(/\s+/g, ' ').trim()
         return { title: snippet.length > 90 ? snippet.slice(0, 89) + '…' : (snippet || 'Rabbit Hole fact'), targetId: row.id }
       }
+    } else if (parsed.itemType === 'topic' && parsed.slug && !parsed.targetId) {
+      const { rows: [row] } = await client.query(
+        `SELECT t.content_id AS id, t.title FROM iveki.forum_topics t
+         JOIN iveki.forum_categories cat ON cat.id = t.category_id
+         JOIN iveki.portals portal ON portal.id = cat.portal_id
+         WHERE lower(portal.slug) = $1 AND t.slug = $2 LIMIT 1`,
+        [parsed.portalSlug, parsed.slug],
+      )
+      if (row) return { title: row.title, targetId: row.id }
     } else if (parsed.itemType === 'topic' && parsed.targetId && uuidPattern.test(parsed.targetId)) {
       const { rows: [row] } = await client.query(
         `SELECT t.content_id AS id, t.title

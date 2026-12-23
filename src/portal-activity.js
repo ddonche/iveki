@@ -85,7 +85,7 @@ async function listActivity(db, { portalId = null, accountId = null, before, fil
       COALESCE(topic_document.rich_body, wiki_topic_document.rich_body, reply_document.rich_body) AS rich_body,
       COALESCE(topic_document.citations, wiki_topic_document.citations) AS citations,
       COALESCE(direct_replies.total, 0) AS direct_replies,
-      COALESCE(t.title, revision.title) AS title, t.tags, t.designation,
+      COALESCE(t.title, revision.title) AS title, t.tags, t.designation, rtopic.slug AS topic_slug, reply_document.number AS number,
       COALESCE(t.category_slug, article_cat.slug) AS category_slug,
       COALESCE(t.category_name, article_cat.name) AS category_name,
       t.category_accent,
@@ -105,6 +105,7 @@ async function listActivity(db, { portalId = null, accountId = null, before, fil
     LEFT JOIN iveki.posts wiki_topic_document ON t.parent_article_id IS NOT NULL AND event.kind = 'topic'
       AND wiki_topic_document.content_id = event.id
     LEFT JOIN iveki.replies reply_document ON event.kind = 'reply' AND reply_document.content_id = event.id
+    LEFT JOIN iveki.forum_topics rtopic ON rtopic.content_id = event.topic_id
     LEFT JOIN iveki.wiki_articles a ON event.kind = 'article' AND a.content_id = event.id
     LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
     LEFT JOIN iveki.wiki_article_revisions revision ON revision.content_id = a.content_id AND revision.revision = a.current_revision
