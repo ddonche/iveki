@@ -158,7 +158,7 @@ export function ReferralPanel({ referral }) {
     about: t('invites.cardAbout'),
   }
   const path = new URL(referral.link).pathname
-  return <Panel as="section" className="ui-panel-inset" aria-labelledby="profile-referral-title" data-invite-root>
+  return <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="profile-referral-title" data-invite-root>
     <div className="ui-panel-heading-row">
       <h2 className="ui-panel-heading" id="profile-referral-title">{t('profile.referralTitle')}</h2>
     </div>
