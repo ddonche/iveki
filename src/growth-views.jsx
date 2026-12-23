@@ -3,7 +3,7 @@ import { formatMarks } from './economy.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { profilePath } from './links.js'
-import { Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, SelectField, StatGrid, TextInputField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, PageColumns, SelectField, StatGrid, TextInputField } from './ui.jsx'
 import { Field } from './views.jsx'
 import { registrationModes } from './invitations.js'
 
@@ -345,28 +345,36 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
   if (rewardMilliPerActivation > 0n) rewardParts.push(formatMarks(rewardMilliPerActivation, { signed: true }))
   const rewardSummary = rewardParts.length ? rewardParts.join(' · ') : 'achievement progress'
 
-  return <div className="growth-workspace">
-    {notice && <Panel className="ui-panel-inset growth-notice" role="status">{notice}</Panel>}
-    {error && <p className="form-error" role="alert">{error.message}</p>}
-
+  const personal = invitations.filter(invite => !invite.via_referral)
+  const people = invitations.filter(invite => invite.accepted_by)
+  const joinReward = signupSummary || t('invites.rewardNone')
+  const stepRows = [
+    [t('invites.step1Title'), t('invites.step1Body')],
+    [t('invites.step2Title'), t('invites.step2Body', { reward: joinReward })],
+    [t('invites.step3Title'), t('invites.step3Body', { reward: rewardSummary })],
+  ]
+  const main = <div className="growth-workspace">
     <StatGrid stats={[
       { label: t('invites.joined'), value: count.format(acceptedCount), accent: true },
       { label: t('invites.activeContributors'), value: count.format(activatedCount) },
       { label: t('invites.earned'), value: totalMilli > 0n ? `${count.format(totalPoints)} pts · ${formatMarks(totalMilli)}` : `${count.format(totalPoints)} pts` },
     ]} />
 
-    <ReferralPanel referral={referral} />
+    <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="invite-how-heading">
+      <h2 id="invite-how-heading" className="ui-panel-heading">{t('invites.howTitle')}</h2>
+      <ol className="invite-list">
+        {stepRows.map(([title, text], index) => <li key={title} className="invite-row">
+          <div className="invite-main"><strong>{index + 1}. {title}</strong><span className="muted">{text}</span></div>
+        </li>)}
+      </ol>
+      <p className="muted">{t('invites.noLimit')}</p>
+    </Panel>
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="create-invite-heading">
       <div className="growth-section-head">
         <h2 id="create-invite-heading" className="ui-panel-heading">{t('invites.createTitle')}</h2>
         {actor?.isSiteAdmin && <Action href="/invitations/admin" size="small" icon="settings">{t('invites.growthAdmin')}</Action>}
       </div>
-      <p className="muted">
-        {signupSummary
-          ? t('invites.createHelpTwoStage', { signupReward: signupSummary, reward: rewardSummary })
-          : t('invites.createHelp', { reward: rewardSummary })}
-      </p>
       <form className="ui-form-stack" method="post" action="/invitations">
         <Field label={t('invites.friendEmailLabel')} name="recipientEmail" type="email" maxLength={254}
           defaultValue={draft?.recipientEmail ?? ''} placeholder={t('invites.friendEmailPlaceholder')} />
@@ -379,9 +387,9 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
     </Panel>
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="sent-invites-heading">
-      <h2 id="sent-invites-heading" className="ui-panel-heading">{t('invites.sentTitle')}<Count value={invitations.length} /></h2>
-      {invitations.length ? <ul className="invite-list">
-        {invitations.map(invite => {
+      <h2 id="sent-invites-heading" className="ui-panel-heading">{t('invites.personalTitle')}<Count value={personal.length} /></h2>
+      {personal.length ? <ul className="invite-list">
+        {personal.map(invite => {
           const invitePath = `/register?invite=${encodeURIComponent(invite.code)}`
           const shareUrl = `${origin}${invitePath}`
           const isRevoked = Boolean(invite.revoked_at)
@@ -443,6 +451,37 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
         })}
       </ul> : <p className="muted">{t('invites.noneSent')}</p>}
     </Panel>
+  </div>
+
+  const aside = <div className="growth-workspace">
+    <ReferralPanel referral={referral} />
+
+    <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="invite-earn-heading">
+      <h2 id="invite-earn-heading" className="ui-panel-heading">{t('invites.earnTitle')}</h2>
+      <ul className="invite-list">
+        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnJoin')}</strong><span className="muted">{joinReward}</span></div></li>
+        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnActive')}</strong><span className="muted">{rewardSummary}</span></div></li>
+        <li className="invite-row"><div className="invite-main"><strong>{t('invites.earnAchievements')}</strong><span className="muted">{t('invites.earnAchievementsBody')}</span></div></li>
+      </ul>
+    </Panel>
+
+    <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="invite-people-heading">
+      <h2 id="invite-people-heading" className="ui-panel-heading">{t('invites.peopleTitle')}<Count value={people.length} /></h2>
+      {people.length ? <ul className="invite-list">
+        {people.slice(0, 20).map(invite => <li key={invite.id} className="invite-row">
+          <div className="invite-main">
+            <a href={profilePath(invite.invitee_username ?? invite.accepted_by)}>{invite.invitee_name || `@${invite.invitee_username}`}</a>
+            <span className="muted">{date.format(new Date(invite.accepted_at ?? invite.created_at))}{invite.activated_at ? ` · ${t('invites.status.active')}` : ''}</span>
+          </div>
+        </li>)}
+      </ul> : <p className="muted">{t('invites.peopleEmpty')}</p>}
+    </Panel>
+  </div>
+
+  return <div className="growth-workspace">
+    {notice && <Panel className="ui-panel-inset growth-notice" role="status">{notice}</Panel>}
+    {error && <p className="form-error" role="alert">{error.message}</p>}
+    <PageColumns aside={aside}>{main}</PageColumns>
   </div>
 }
 

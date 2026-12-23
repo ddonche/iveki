@@ -5124,6 +5124,7 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   margin-inline: auto;
   width: 100%;
 }
+.ui-quest-play-shell[data-wide] { max-width: none; }
 .ui-quest-play-top {
   display: flex;
   flex-wrap: wrap;

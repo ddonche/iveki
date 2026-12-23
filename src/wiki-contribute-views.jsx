@@ -567,7 +567,7 @@ export function WikiContributePage({
         </div>
       </div>
     ) : (
-      <div className="ui-quest-play-shell">
+      <div className="ui-quest-play-shell" data-wide={mode === 'invites' || undefined}>
         <div className="ui-quest-play-top">
           <a className="ui-quest-back-link" href={base}>← All Quests</a>
           <div className="ui-quest-play-pills">

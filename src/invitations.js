@@ -408,7 +408,7 @@ export async function memberInvitationsOverview(db, accountId) {
   const [policy, { rows: invites }, { rows: rateRows }] = await Promise.all([
     getGrowthPolicy(db),
     db.query(
-      `SELECT i.id, i.code, i.note, i.recipient_email, i.emailed_at, i.created_at, i.accepted_at, i.activated_at, i.revoked_at,
+      `SELECT i.id, i.code, i.note, i.via_referral, i.recipient_email, i.emailed_at, i.created_at, i.accepted_at, i.activated_at, i.revoked_at,
               i.signup_reward_points, i.signup_reward_milli, i.signup_reward_paid_at,
               i.reward_points, i.reward_milli, i.reward_paid_at,
               i.accepted_by, p.display_name AS invitee_name, u.username AS invitee_username
