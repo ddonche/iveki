@@ -140,6 +140,15 @@ function QuestModeEmblem({ modeId }) {
   </span>
 }
 
+function QuestCardArtwork() {
+  return <svg className="ui-quest-collector-hero-art" viewBox="0 0 240 140" fill="none" aria-hidden="true">
+    <circle cx="192" cy="36" r="64" stroke="currentColor" strokeWidth="1.5" strokeOpacity=".22" />
+    <circle cx="192" cy="36" r="42" stroke="currentColor" strokeWidth="1.5" strokeOpacity=".3" strokeDasharray="5 5" />
+    <polygon points="192,14 210,36 192,58 174,36" stroke="currentColor" strokeWidth="1.8" strokeOpacity=".42" />
+    <path d="M126 124 C156 88, 198 86, 232 114" stroke="currentColor" strokeWidth="1.5" strokeOpacity=".18" />
+  </svg>
+}
+
 function PlayerHeroBanner({ actor, stats, dailyGoal, todayDone, t }) {
   const rank = stats?.rank ?? questRank(stats?.points ?? 0)
   const weeklyDays = stats?.weeklyDays ?? []
@@ -592,39 +601,53 @@ export function WikiContributePage({
         )}
 
         {mode !== 'trivia' && mode !== 'invites' && mode !== 'achievements' && (categories.length > 0 || fields.length > 0) && (
-          <form className="ui-quest-filter-strip" method="get" action={base}>
-            <input type="hidden" name="mode" value={mode} />
-            {currentKeepSource && currentSourceUrl && <>
-              <input type="hidden" name="keepSource" value="1" />
-              <input type="hidden" name="sourceUrl" value={currentSourceUrl} />
-            </>}
-            <SelectField label={portal ? t('quests.portalCategory') : t('quests.topicCategory')}
-              name="category" defaultValue={categorySlug} data-auto-submit-select="">
-              <option value="">{t('quests.allCategories')}</option>
-              {categories.map(cat => (
-                <option key={cat.slug} value={cat.slug}>
-                  {cat.name} ({count.format(cat.total)})
-                </option>
-              ))}
-            </SelectField>
-            {(mode === 'infobox' || mode === 'section') && fields.length > 0 && (
-              <SelectField label={mode === 'section' ? t('quests.sectionHeading') : t('quests.infoboxField')}
-                name="field" defaultValue={activeField} data-auto-submit-select="">
-                <option value="">{mode === 'section' ? t('quests.allEmptySections') : t('quests.allMissingFields')}</option>
-                {fields.map(entry => (
-                  <option key={entry.label} value={entry.label}>
-                    {entry.label} ({count.format(entry.total)})
+          <details className="ui-quest-filter-drawer" open={Boolean(activeField)}>
+            <summary className="ui-quest-filter-summary">
+              <span className="ui-quest-filter-summary-label">
+                <Icon name="tag" size={14} />
+                <span>
+                  {activeCategory
+                    ? `Topic: ${activeCategory.name}${activeField ? ` · Field: ${activeField}` : ''}`
+                    : activeField
+                      ? `Field: ${activeField}`
+                      : 'Filter by topic or field (all queued topics)'}
+                </span>
+              </span>
+              {(activeCategory || activeField) && (
+                <Action href={contributeHref(base, { mode })} size="small">{t('quests.resetFilters')}</Action>
+              )}
+            </summary>
+            <form className="ui-quest-filter-strip" method="get" action={base}>
+              <input type="hidden" name="mode" value={mode} />
+              {currentKeepSource && currentSourceUrl && <>
+                <input type="hidden" name="keepSource" value="1" />
+                <input type="hidden" name="sourceUrl" value={currentSourceUrl} />
+              </>}
+              <SelectField label={portal ? t('quests.portalCategory') : t('quests.topicCategory')}
+                name="category" defaultValue={categorySlug} data-auto-submit-select="">
+                <option value="">{t('quests.allCategories')}</option>
+                {categories.map(cat => (
+                  <option key={cat.slug} value={cat.slug}>
+                    {cat.name} ({count.format(cat.total)})
                   </option>
                 ))}
               </SelectField>
-            )}
-            <noscript>
-              <Action type="submit" size="small">{t('common.filter')}</Action>
-            </noscript>
-            {(activeCategory || activeField) && (
-              <Action href={contributeHref(base, { mode })} size="small">{t('quests.resetFilters')}</Action>
-            )}
-          </form>
+              {(mode === 'infobox' || mode === 'section') && fields.length > 0 && (
+                <SelectField label={mode === 'section' ? t('quests.sectionHeading') : t('quests.infoboxField')}
+                  name="field" defaultValue={activeField} data-auto-submit-select="">
+                  <option value="">{mode === 'section' ? t('quests.allEmptySections') : t('quests.allMissingFields')}</option>
+                  {fields.map(entry => (
+                    <option key={entry.label} value={entry.label}>
+                      {entry.label} ({count.format(entry.total)})
+                    </option>
+                  ))}
+                </SelectField>
+              )}
+              <noscript>
+                <Action type="submit" size="small">{t('common.filter')}</Action>
+              </noscript>
+            </form>
+          </details>
         )}
 
         {!activeCategory && !activeField && quickPlay.length > 0 && (
@@ -638,25 +661,6 @@ export function WikiContributePage({
             ))}
           </div>
         )}
-
-        {communityProgress && <div className="wiki-contrib-coop-bar">
-          <div className="wiki-contrib-coop-row">
-            <span className="wiki-contrib-coop-label">
-              <strong>{t('quests.communityProgress')}</strong> {communityProgress.label}
-            </span>
-            <span className="wiki-contrib-coop-meta">
-              <span className="muted">
-                {count.format(communityProgress.completed)} / {count.format(communityProgress.total)} ({Math.round((communityProgress.completed / communityProgress.total) * 100)}%)
-              </span>
-              <span className="wiki-contrib-help-anchor">
-                <HelpTooltip id="coop-progress-help" label="community progress">
-                  Tracks everyone filling this topic together.
-                </HelpTooltip>
-              </span>
-            </span>
-          </div>
-          <progress className="wiki-contrib-progress" max={communityProgress.total} value={communityProgress.completed} aria-hidden="true" />
-        </div>}
 
         {feedback && <Panel className="wiki-seed-summary-banner wiki-contrib-feedback" role="status">
           {feedback.action === 'submit' && <>
@@ -747,36 +751,81 @@ export function WikiContributePage({
         ) : task ? (
           <Panel as="section" className="ui-quest-collector" aria-labelledby="wiki-contrib-task-title">
             <div className="ui-quest-collector-hero">
-              {task.imageUrl && <img className="ui-quest-collector-hero-img" src={task.imageUrl} alt={task.imageAlt || ''} loading="lazy" />}
+              {task.imageUrl
+                ? <img className="ui-quest-collector-hero-img" src={task.imageUrl} alt={task.imageAlt || ''} loading="lazy" />
+                : <QuestCardArtwork />}
               <div className="ui-quest-collector-hero-scrim" aria-hidden="true" />
               <div className="ui-quest-collector-hero-copy">
                 <div className="ui-quest-collector-badges">
-                  <Badge tone="neutral">{modeTitle(activeModeMeta.id)}</Badge>
-                  {task.categoryName && <Pill>{task.categoryName}</Pill>}
-                  {task.patternName && <Badge tone="info">{task.patternName}</Badge>}
-                  {!portal && task.portalSlug && <Badge tone="neutral">{portalReference(task.portalSlug)}</Badge>}
+                  <span className="ui-quest-hero-kicker">{modeTitle(activeModeMeta.id)}</span>
+                  {task.categoryName && <span className="ui-quest-hero-cat">{task.categoryName}</span>}
                   <span className="ui-quest-gems" aria-label={`Slot ${task.filledSlots ?? 0} of ${task.totalSlots ?? 1}`}>
                     {'◆ '.repeat(Math.min(5, task.filledSlots ?? 0))}◇
                   </span>
                 </div>
-                <h2 id="wiki-contrib-task-title">
-                  <a href={task.href} target="_blank" rel="noopener noreferrer">{task.title}</a>
-                </h2>
+                <div className="ui-quest-hero-title-row">
+                  <h2 id="wiki-contrib-task-title">
+                    <a href={task.href} target="_blank" rel="noopener noreferrer">{task.title}</a>
+                  </h2>
+                  <a className="ui-quest-hero-read-link" href={task.href} target="_blank" rel="noopener noreferrer">
+                    Read article ↗
+                  </a>
+                </div>
               </div>
               <div className="ui-quest-collector-actions">
-                <span className="ui-quest-reward-chip">{rewardLabel(task, rateMap)}</span>
-                <Action href={task.researchUrl} target="_blank" rel="noopener noreferrer" icon="search" size="small">
-                  {t('quests.research')}
-                </Action>
+                <span className="ui-quest-reward-chip ui-quest-reward-chip-hero">{rewardLabel(task, rateMap)}</span>
               </div>
             </div>
 
             <div className="wiki-contrib-card-body">
-              {task.introExcerpt && <p className="wiki-contrib-excerpt muted">
-                <strong>{t('quests.currentIntro')}</strong> {task.introExcerpt}
-              </p>}
+              <div className="ui-quest-context-box">
+                <div className="ui-quest-context-copy">
+                  <strong className="ui-quest-context-kicker">What this article is about</strong>
+                  {task.introExcerpt ? (
+                    <p>{task.introExcerpt}</p>
+                  ) : (
+                    <p className="muted">
+                      This starter entry doesn’t have a summary on Iveki yet — search live right here to preview what it is, find answers, or pick a source.
+                    </p>
+                  )}
+                </div>
 
-              {task.contextFacts?.length > 0 && <dl className="ui-quest-slots-table" aria-label="Completed card slots">
+                <div className="ui-quest-research-actions">
+                  <Action type="button" tone="primary" size="small" icon="search" data-quest-research-btn="answer">
+                    Search Web &amp; Wiki
+                  </Action>
+                  <Action type="button" size="small" icon="globe" data-quest-research-btn="source">
+                    Ask Google for a Source
+                  </Action>
+                </div>
+              </div>
+
+              <div className="ui-quest-research-panel"
+                data-quest-research=""
+                data-endpoint={base}
+                data-title={task.title}
+                data-field={task.fieldLabel || ''}
+                data-default-query={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title}
+                data-google-url={task.researchUrl}
+                hidden>
+                <div className="ui-quest-research-head">
+                  <div className="ui-quest-research-bar">
+                    <TextInputField id="quest-research-query" name="researchQuery" label="" maxLength={200}
+                      placeholder="Ask or refine search…"
+                      defaultValue={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title} />
+                    <Action type="button" size="small" tone="primary" icon="search" data-quest-research-go="">Search</Action>
+                  </div>
+                  <div className="ui-quest-research-meta-actions">
+                    <Action href={task.researchUrl} target="_blank" rel="noopener noreferrer" size="small" data-quest-google-link="">
+                      Open Google ↗
+                    </Action>
+                    <Action type="button" size="small" data-quest-research-close="">Close</Action>
+                  </div>
+                </div>
+                <div className="ui-quest-research-results" data-quest-research-results="" aria-live="polite" />
+              </div>
+
+              {task.contextFacts?.length > 0 && <dl className="ui-quest-slots-table" aria-label="Known facts on this card">
                 {task.contextFacts.map((fact, idx) => (
                   <div key={idx} className="ui-quest-slot-row">
                     <dt>{fact.label}</dt>
@@ -814,9 +863,9 @@ export function WikiContributePage({
                 <div className="ui-quest-slot-active">
                   <div className="ui-quest-slot-active-head">
                     <label htmlFor="wiki-contrib-value">
-                      {mode === 'infobox' ? `Missing Slot: ${task.prompt}` : task.prompt}
+                      {mode === 'infobox' ? `Fill Fact: ${task.prompt}` : task.prompt}
                     </label>
-                    <span className="muted ui-quest-meta-note">{t('quests.leftCount', { count: count.format(remaining) })}</span>
+                    <span className="muted ui-quest-meta-note">{rewardLabel(task, rateMap)}</span>
                   </div>
                   {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
 

@@ -99,6 +99,319 @@ export function sectionPoints(text) {
   return contributionModes.section.basePoints
 }
 
+function extractArticleExcerpt(richBody, body) {
+  const blocks = Array.isArray(richBody?.content) ? richBody.content : []
+  const parts = []
+  for (const node of blocks) {
+    if (node?.type !== 'paragraph') continue
+    const text = (node.content ?? []).map(ch => ch.text ?? '').join('').trim()
+    if (!text || text.startsWith(placeholderPrefix)) continue
+    parts.push(text)
+    if (parts.join(' ').length >= 240) break
+  }
+  const combined = parts.join(' ').trim() || inputText(body)
+  if (!combined || combined.startsWith(placeholderPrefix)) return null
+  return combined.length > 260 ? `${combined.slice(0, 258)}…` : combined
+}
+
+function stripSearchHtml(text) {
+  return String(text ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function domainFromUrl(raw) {
+  try {
+    return new URL(raw).hostname.replace(/^www\./i, '')
+  } catch {
+    return ''
+  }
+}
+
+function safeExternalUrl(raw) {
+  const text = String(raw ?? '').trim()
+  if (!text) return null
+  try {
+    const parsed = new URL(text.startsWith('//') ? `https:${text}` : text)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href
+  } catch {}
+  return null
+}
+
+export async function researchQuestTopic({
+  query = '',
+  title = '',
+  field = '',
+  kind = 'answer',
+  fetchImpl = fetch,
+  env = process.env,
+} = {}) {
+  const cleanTitle = inputText(title).slice(0, 140)
+  const cleanField = inputText(field).slice(0, 80)
+  const rawQuery = inputText(query).slice(0, 200)
+  const baseTopic = rawQuery || [cleanTitle, cleanField].filter(Boolean).join(' ')
+  const cleanKind = kind === 'source' ? 'source' : 'answer'
+  const googleQuery = rawQuery || (cleanKind === 'source' && cleanTitle && cleanField
+    ? `"${cleanTitle}" "${cleanField}" source`
+    : cleanTitle && cleanField
+      ? `"${cleanTitle}" ${cleanField}`
+      : baseTopic)
+  const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(googleQuery || 'encyclopedia')}`
+
+  const serperKey = String(env?.SERPER_API_KEY ?? '').trim()
+  const googleCseKey = String(env?.GOOGLE_SEARCH_API_KEY ?? '').trim()
+  const googleCseCx = String(env?.GOOGLE_SEARCH_CX ?? '').trim()
+  const googleConfigured = Boolean(serperKey || (googleCseKey && googleCseCx))
+
+  if (!baseTopic) {
+    return { query: '', kind: cleanKind, googleConfigured, googleUrl, overview: null, suggestions: [], sources: [] }
+  }
+
+  const uaHeaders = { 'User-Agent': 'IvekiQuests/1.0 (https://iveki.com)' }
+  let overview = null
+  const suggestions = []
+  const sources = []
+  const seenUrls = new Set()
+
+  const addSource = entry => {
+    const url = safeExternalUrl(entry?.url)
+    if (!url || seenUrls.has(url)) return
+    seenUrls.add(url)
+    sources.push({
+      title: String(entry.title || domainFromUrl(url) || url).slice(0, 140),
+      url,
+      domain: domainFromUrl(url),
+      snippet: stripSearchHtml(entry.snippet || '').slice(0, 260),
+      engine: entry.engine || 'Web',
+    })
+  }
+
+  const addSuggestion = entry => {
+    const value = stripSearchHtml(entry?.value || '').slice(0, 240)
+    if (!value) return
+    suggestions.push({
+      label: String(entry.label || 'Suggested clue').slice(0, 80),
+      value,
+      snippet: stripSearchHtml(entry.snippet || '').slice(0, 240),
+      sourceTitle: String(entry.sourceTitle || '').slice(0, 120),
+      sourceUrl: safeExternalUrl(entry.sourceUrl),
+      engine: entry.engine || 'Web',
+    })
+  }
+
+  const jobs = []
+
+  if (serperKey) {
+    jobs.push((async () => {
+      const res = await fetchImpl('https://google.serper.dev/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': serperKey },
+        body: JSON.stringify({ q: googleQuery, num: 6 }),
+        signal: AbortSignal.timeout(4500),
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      if (data.answerBox?.answer || data.answerBox?.snippet) {
+        addSuggestion({
+          label: cleanField || 'Google Answer',
+          value: data.answerBox.answer || data.answerBox.snippet,
+          snippet: data.answerBox.snippet || '',
+          sourceTitle: data.answerBox.title || 'Google Search',
+          sourceUrl: data.answerBox.link,
+          engine: 'Google',
+        })
+      }
+      if (data.knowledgeGraph?.description) {
+        overview = {
+          title: data.knowledgeGraph.title || cleanTitle || baseTopic,
+          summary: data.knowledgeGraph.description,
+          url: safeExternalUrl(data.knowledgeGraph.descriptionLink) || safeExternalUrl(data.knowledgeGraph.website),
+          sourceName: 'Google',
+        }
+      }
+      for (const item of data.organic ?? []) {
+        addSource({ title: item.title, url: item.link, snippet: item.snippet, engine: 'Google' })
+        if (cleanKind === 'answer' && item.snippet && suggestions.length < 4) {
+          addSuggestion({
+            label: domainFromUrl(item.link) || 'Web result',
+            value: item.snippet,
+            snippet: item.title,
+            sourceTitle: item.title,
+            sourceUrl: item.link,
+            engine: 'Google',
+          })
+        }
+      }
+    })().catch(() => {}))
+  } else if (googleCseKey && googleCseCx) {
+    jobs.push((async () => {
+      const endpoint = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(googleCseKey)}&cx=${encodeURIComponent(googleCseCx)}&num=6&q=${encodeURIComponent(googleQuery)}`
+      const res = await fetchImpl(endpoint, { signal: AbortSignal.timeout(4500) })
+      if (!res.ok) return
+      const data = await res.json()
+      for (const item of data.items ?? []) {
+        addSource({ title: item.title, url: item.link, snippet: item.snippet, engine: 'Google' })
+        if (cleanKind === 'answer' && item.snippet && suggestions.length < 3) {
+          addSuggestion({
+            label: item.displayLink || 'Google result',
+            value: item.snippet,
+            snippet: item.title,
+            sourceTitle: item.title,
+            sourceUrl: item.link,
+            engine: 'Google',
+          })
+        }
+      }
+    })().catch(() => {}))
+  }
+
+  // Wikipedia summary + field snippet search + external references from the article
+  jobs.push((async () => {
+    const topicTerm = cleanTitle || baseTopic
+    const summaryUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(topicTerm)}&gsrlimit=2&prop=extracts|info|extlinks&exintro=1&explaintext=1&exsentences=3&ellimit=6&inprop=url&format=json`
+    const snippetUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(baseTopic)}&srlimit=4&srprop=snippet|titlesnippet&format=json`
+    const [sumRes, snipRes] = await Promise.all([
+      fetchImpl(summaryUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) }),
+      fetchImpl(snippetUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) }),
+    ])
+    if (sumRes.ok) {
+      const sumData = await sumRes.json()
+      const pages = Object.values(sumData?.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
+      const topPage = pages[0]
+      if (topPage?.extract && !overview) {
+        overview = {
+          title: topPage.title || topicTerm,
+          summary: String(topPage.extract).slice(0, 380),
+          url: safeExternalUrl(topPage.fullurl) || `https://en.wikipedia.org/wiki/${encodeURIComponent((topPage.title || '').replace(/\s+/g, '_'))}`,
+          sourceName: 'Wikipedia',
+        }
+      }
+      for (const page of pages) {
+        const pageUrl = safeExternalUrl(page.fullurl) || `https://en.wikipedia.org/wiki/${encodeURIComponent((page.title || '').replace(/\s+/g, '_'))}`
+        addSource({
+          title: `${page.title} — Wikipedia`,
+          url: pageUrl,
+          snippet: page.extract || '',
+          engine: 'Wikipedia',
+        })
+        for (const ext of page.extlinks ?? []) {
+          const extUrl = ext['*'] ?? ext.url
+          if (extUrl) {
+            addSource({
+              title: `${domainFromUrl(extUrl)} (cited on ${page.title})`,
+              url: extUrl,
+              snippet: `External reference linked from the ${page.title} article.`,
+              engine: 'Reference',
+            })
+          }
+        }
+      }
+    }
+    if (snipRes.ok) {
+      const snipData = await snipRes.json()
+      for (const hit of snipData?.query?.search ?? []) {
+        const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(String(hit.title || '').replace(/\s+/g, '_'))}`
+        const cleanSnip = stripSearchHtml(hit.snippet)
+        addSource({
+          title: `${hit.title} — Wikipedia`,
+          url: pageUrl,
+          snippet: cleanSnip,
+          engine: 'Wikipedia',
+        })
+        if (cleanKind === 'answer' && cleanSnip) {
+          addSuggestion({
+            label: hit.title || 'Wikipedia match',
+            value: cleanSnip,
+            snippet: `From "${hit.title}"`,
+            sourceTitle: `${hit.title} — Wikipedia`,
+            sourceUrl: pageUrl,
+            engine: 'Wikipedia',
+          })
+        }
+      }
+    }
+  })().catch(() => {}))
+
+  // Wikidata structured aliases / descriptions (great for Alternative Names, Founders, etc.)
+  jobs.push((async () => {
+    const entityTerm = cleanTitle || baseTopic
+    const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(entityTerm)}&language=en&limit=2&format=json`
+    const sRes = await fetchImpl(searchUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) })
+    if (!sRes.ok) return
+    const sData = await sRes.json()
+    const first = sData?.search?.[0]
+    if (!first?.id) return
+    const entityUrl = `https://www.wikidata.org/wiki/${encodeURIComponent(first.id)}`
+    const detailUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(first.id)}&props=labels|descriptions|aliases&languages=en&format=json`
+    const dRes = await fetchImpl(detailUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) })
+    if (dRes.ok) {
+      const dData = await dRes.json()
+      const entity = dData?.entities?.[first.id]
+      const aliases = (entity?.aliases?.en ?? []).map(a => a.value).filter(Boolean).slice(0, 8)
+      const desc = entity?.descriptions?.en?.value || first.description || ''
+      if (aliases.length > 0 && cleanKind === 'answer') {
+        addSuggestion({
+          label: `Known aliases for ${entity?.labels?.en?.value || entityTerm}`,
+          value: aliases.join(', '),
+          snippet: desc ? `Description: ${desc}` : 'Structured Wikidata aliases',
+          sourceTitle: `${first.id} — Wikidata`,
+          sourceUrl: entityUrl,
+          engine: 'Wikidata',
+        })
+      }
+      addSource({
+        title: `${entity?.labels?.en?.value || first.label || entityTerm} — Wikidata`,
+        url: entityUrl,
+        snippet: aliases.length ? `${desc ? `${desc} · ` : ''}Also known as: ${aliases.join(', ')}` : desc,
+        engine: 'Wikidata',
+      })
+    }
+  })().catch(() => {}))
+
+  // DuckDuckGo Instant Answer JSON
+  jobs.push((async () => {
+    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanTitle || baseTopic)}&format=json&no_html=1&skip_disambig=1`
+    const res = await fetchImpl(ddgUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4000) })
+    if (!res.ok) return
+    const data = await res.json()
+    if (data.AbstractText && !overview) {
+      overview = {
+        title: data.Heading || cleanTitle || baseTopic,
+        summary: String(data.AbstractText).slice(0, 380),
+        url: safeExternalUrl(data.AbstractURL),
+        sourceName: data.AbstractSource || 'DuckDuckGo',
+      }
+    }
+    if (data.AbstractURL) {
+      addSource({
+        title: `${data.Heading || cleanTitle || baseTopic} — ${data.AbstractSource || 'Reference'}`,
+        url: data.AbstractURL,
+        snippet: data.AbstractText || '',
+        engine: 'DuckDuckGo',
+      })
+    }
+  })().catch(() => {}))
+
+  await Promise.all(jobs)
+
+  return {
+    query: baseTopic,
+    googleQuery,
+    kind: cleanKind,
+    googleConfigured,
+    googleUrl,
+    overview,
+    suggestions: suggestions.slice(0, 6),
+    sources: sources.slice(0, 8),
+  }
+}
+
 export function resolveContributionMode(value) {
   const clean = inputText(value).toLowerCase()
   return Object.hasOwn(contributionModes, clean) && contributionModes[clean].enabled ? clean : 'infobox'
@@ -698,13 +1011,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       .filter(fact => fact.label && fact.value)
       .slice(0, 5)
     const headings = extractHeadings(row.rich_body).slice(0, 8)
-    const firstBlock = Array.isArray(row.rich_body?.content) ? row.rich_body.content[0] : null
-    const firstPara = firstBlock?.type === 'paragraph'
-      ? (firstBlock.content ?? []).map(ch => ch.text ?? '').join('').trim()
-      : ''
-    const introExcerpt = firstPara && !firstPara.startsWith(placeholderPrefix)
-      ? (firstPara.length > 260 ? `${firstPara.slice(0, 258)}…` : firstPara)
-      : null
+    const introExcerpt = extractArticleExcerpt(row.rich_body, row.body)
     return {
       remaining,
       skippedCount,
@@ -749,6 +1056,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
   const contextFacts = (Array.isArray(matchedBox?.facts) ? matchedBox.facts : [])
     .filter(fact => fact.label && fact.value)
     .slice(0, 5)
+  const introExcerpt = extractArticleExcerpt(row.rich_body, row.body)
   return {
     remaining,
     skippedCount,
@@ -772,6 +1080,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       targetKey: slot.target_key,
       prompt: slot.field_label,
       help: row.field_help || `Enter the ${slot.field_label} for ${row.title}.`,
+      introExcerpt,
       contextFacts,
       filledSlots: contextFacts.length,
       totalSlots: Math.max(1, contextFacts.length + 1),

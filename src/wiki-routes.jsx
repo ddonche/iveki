@@ -17,7 +17,7 @@ import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from '.
 import { WikiContributePage } from './wiki-contribute-views.jsx'
 import { listCivicWorkRates } from './economy.js'
 import { publishTrivia, triviaPath, triviaPoints } from './trivia.js'
-import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, questDailyBounties, questLeaderboard, quickPlaySuggestions, resolveContributionMode, submitContribution } from './wiki-contribute.js'
+import { communityProgress, contributeCategoryOptions, contributorStats, listEmptySections, listMissingInfoboxFields, nextContributionTask, questDailyBounties, questLeaderboard, quickPlaySuggestions, researchQuestTopic, resolveContributionMode, submitContribution } from './wiki-contribute.js'
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
 import { wikiStats } from './wiki-stats.js'
@@ -1116,6 +1116,15 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     const actor = res.locals.actor
     const base = wikiContributePath(portal?.slug)
     const isPost = req.method === 'POST'
+    if (!isPost && req.query.research === '1') {
+      const results = await researchQuestTopic({
+        query: inputText(req.query.q),
+        title: inputText(req.query.title),
+        field: inputText(req.query.field),
+        kind: inputText(req.query.kind) === 'source' ? 'source' : 'answer',
+      })
+      return res.json(results)
+    }
     const source = isPost ? (req.body ?? {}) : req.query
     const rawMode = inputText(source.mode).toLowerCase()
     if (!portal && rawMode === 'invites') return res.redirect(302, '/invitations')

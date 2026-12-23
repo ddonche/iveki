@@ -15,7 +15,82 @@ import { migrate } from '../src/migrations.js'
 import { recordPrivilege, recordReputation } from '../src/policy.js'
 import { changePortalWiki, createPortal, findPortal } from '../src/portals.js'
 import { savePattern } from '../src/wiki-patterns.js'
-import { comboMultiplierForCount, questRank } from '../src/wiki-contribute.js'
+import { comboMultiplierForCount, questRank, researchQuestTopic } from '../src/wiki-contribute.js'
+
+test('researchQuestTopic extracts Wikipedia summaries, Wikidata aliases, and optional Google SERP results cleanly', async () => {
+  const mockFetch = async url => {
+    const href = String(url)
+    if (href.includes('google.serper.dev')) {
+      return new Response(JSON.stringify({
+        answerBox: { answer: 'Absolutism', title: 'Absolute monarchy', link: 'https://britannica.example/absolutism' },
+        organic: [{ title: 'Absolute Monarchy Guide', link: 'https://history.example/abs-monarchy', snippet: 'Also known as absolutism.' }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (href.includes('generator=search')) {
+      return new Response(JSON.stringify({
+        query: {
+          pages: {
+            1: {
+              index: 1,
+              title: 'Absolute monarchy',
+              fullurl: 'https://en.wikipedia.org/wiki/Absolute_monarchy',
+              extract: 'Absolute monarchy is a form of monarchy in which the monarch holds supreme autocratic authority.',
+              extlinks: [{ '*': 'https://stanford.example/absolute-monarchy' }],
+            },
+          },
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (href.includes('list=search')) {
+      return new Response(JSON.stringify({
+        query: {
+          search: [{ title: 'Absolute monarchy', snippet: '<span class="searchmatch">Absolutism</span> and autocracy.' }],
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (href.includes('wbsearchentities')) {
+      return new Response(JSON.stringify({
+        search: [{ id: 'Q184558', label: 'absolute monarchy', description: 'form of government' }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (href.includes('wbgetentities')) {
+      return new Response(JSON.stringify({
+        entities: {
+          Q184558: {
+            labels: { en: { value: 'absolute monarchy' } },
+            descriptions: { en: { value: 'form of government' } },
+            aliases: { en: [{ value: 'absolutism' }, { value: 'autocratic monarchy' }] },
+          },
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({ AbstractText: '', AbstractURL: '' }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+
+  const withGoogle = await researchQuestTopic({
+    title: 'Absolute Monarchy',
+    field: 'Alternative Names',
+    kind: 'answer',
+    fetchImpl: mockFetch,
+    env: { SERPER_API_KEY: 'serper-test' },
+  })
+  assert.equal(withGoogle.googleConfigured, true)
+  assert.equal(withGoogle.overview?.title, 'Absolute monarchy')
+  assert.ok(withGoogle.suggestions.some(s => s.value === 'Absolutism' && s.engine === 'Google'))
+  assert.ok(withGoogle.suggestions.some(s => s.value.includes('absolutism') && s.engine === 'Wikidata'))
+  assert.ok(withGoogle.sources.some(s => s.url === 'https://stanford.example/absolute-monarchy' && s.engine === 'Reference'))
+
+  const withoutGoogle = await researchQuestTopic({
+    title: 'Absolute Monarchy',
+    field: 'Alternative Names',
+    kind: 'source',
+    fetchImpl: mockFetch,
+    env: {},
+  })
+  assert.equal(withoutGoogle.googleConfigured, false)
+  assert.match(withoutGoogle.googleUrl, /^https:\/\/www\.google\.com\/search\?q=/)
+  assert.ok(withoutGoogle.sources.some(s => s.url === 'https://en.wikipedia.org/wiki/Absolute_monarchy'))
+})
 
 test('questRank and comboMultiplierForCount return accurate RPG tiers and combo scaling', () => {
   const starter = questRank(0)
@@ -192,9 +267,13 @@ test('Quests Hub, Bounties, Podium Leaderboard, Combos, and Collector Card Play 
   assert.match(playHtml, /← All Quests/)
   assert.match(playHtml, /ui-quest-collector/)
   assert.match(playHtml, /PostgreSQL/)
+  assert.match(playHtml, /PostgreSQL is a relational database\./)
+  assert.match(playHtml, /What this article is about/)
+  assert.match(playHtml, /Search Web &amp; Wiki/)
+  assert.match(playHtml, /Ask Google for a Source/)
   assert.match(playHtml, /Year Released/)
   assert.match(playHtml, /1996/)
-  assert.match(playHtml, /Missing Slot:/)
+  assert.match(playHtml, /Fill Fact:/)
 
   // 3. Submit 1st quest answer with sourceUrl -> stays in play view, awards points & notifies Tring
   const artRow = (await db.query("SELECT content_id, current_revision FROM iveki.wiki_articles WHERE slug = 'postgresql'")).rows[0]
