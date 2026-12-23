@@ -5578,6 +5578,63 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   gap: .35rem;
 }
 .ui-quest-res-note { margin: 0; font-size: .74rem; }
+.ui-quest-reader {
+  display: grid;
+  gap: .65rem;
+}
+.ui-quest-reader-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--line);
+}
+.ui-quest-reader-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+.ui-quest-reader-title {
+  font-size: .95rem;
+  font-weight: 800;
+  color: var(--ink);
+  text-decoration: none;
+}
+a.ui-quest-reader-title:hover { color: var(--blue); text-decoration: underline; }
+.ui-quest-reader-facts {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset);
+  overflow: hidden;
+  font-size: .8rem;
+}
+.ui-quest-reader-fact-row {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  padding: .4rem .65rem;
+  border-top: 1px solid var(--line);
+}
+.ui-quest-reader-fact-row:first-child { border-top: 0; }
+.ui-quest-reader-fact-row dt { margin: 0; color: var(--muted); font-weight: 650; }
+.ui-quest-reader-fact-row dd { margin: 0; color: var(--ink); font-weight: 650; }
+.ui-quest-reader-body {
+  display: grid;
+  gap: .55rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  padding-right: .25rem;
+  font-size: .85rem;
+  line-height: 1.5;
+}
+.ui-quest-reader-body p { margin: 0; }
 .ui-quest-collector-actions {
   position: relative;
   z-index: 1;

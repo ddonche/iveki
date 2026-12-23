@@ -520,6 +520,219 @@ export async function researchQuestTopic({
   }
 }
 
+function isBlockedPrivateHost(hostname) {
+  const host = String(hostname || '').toLowerCase()
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return true
+  if (host === '::1' || host === '[::1]') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (!m) return false
+  const [a, b] = [Number(m[1]), Number(m[2])]
+  if (a === 10 || a === 127 || a === 0) return true
+  if (a === 169 && b === 254) return true
+  if (a === 172 && b >= 16 && b <= 31) return true
+  if (a === 192 && b === 168) return true
+  return false
+}
+
+function cleanWikitextValue(raw) {
+  return String(raw ?? '')
+    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
+    .replace(/<ref[^>]*\/>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, '$1')
+    .replace(/\{\{(?:lang(?:-[a-z-]+)?|nihongo|transl)\|[^|}]+\|([^|}]+)[^}]*\}\}/gi, '$1')
+    .replace(/\{\{(?:small|nowrap|ubl|hlist|flatlist|plainlist)\|([^}]+)\}\}/gi, '$1')
+    .replace(/\{\{[^{}]*\}\}/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/''+/g, '')
+    .replace(/\s*\|\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[,\s]+|[,\s]+$/g, '')
+    .trim()
+}
+
+export async function previewQuestSource({ url = '', fetchImpl = fetch } = {}) {
+  const safeUrl = safeExternalUrl(url)
+  if (!safeUrl) {
+    return { blocked: true, title: 'Invalid link', url: '', facts: [], paragraphs: [], message: 'Only valid public http/https URLs can be previewed.' }
+  }
+  const parsed = new URL(safeUrl)
+  if (isBlockedPrivateHost(parsed.hostname)) {
+    return { blocked: true, title: parsed.hostname, url: safeUrl, facts: [], paragraphs: [], message: 'Private or local network URLs cannot be previewed.' }
+  }
+
+  const uaHeaders = { 'User-Agent': 'IvekiQuests/1.0 (https://iveki.com)' }
+
+  // 1. Wikipedia pages: pull full readable intro/body text + section 0 infobox facts
+  const wikiMatch = /^([a-z-]+)\.wikipedia\.org$/i.exec(parsed.hostname)
+  if (wikiMatch && parsed.pathname.startsWith('/wiki/')) {
+    const lang = wikiMatch[1].toLowerCase()
+    const rawTitle = decodeURIComponent(parsed.pathname.slice('/wiki/'.length)).split('#')[0]
+    try {
+      const apiUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(rawTitle)}&redirects=1&prop=extracts|info|revisions&explaintext=1&exchars=5000&inprop=url&rvprop=content&rvslots=main&rvsection=0&format=json`
+      const res = await fetchImpl(apiUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) })
+      if (res.ok) {
+        const data = await res.json()
+        const page = Object.values(data?.query?.pages ?? {})[0]
+        if (page && !page.missing) {
+          const wt = page.revisions?.[0]?.slots?.main?.['*'] || ''
+          const facts = []
+          for (const line of wt.split('\n')) {
+            const fm = /^\|\s*([a-z0-9_ -]{2,32})\s*=\s*(.+)$/i.exec(line.trim())
+            if (!fm) continue
+            const labelKey = fm[1].trim().toLowerCase()
+            if (/^(image|logo|logosize|imagesize|image_size|alt|caption|logocaption|map|module|embed|width|height)$/.test(labelKey)) continue
+            const val = cleanWikitextValue(fm[2])
+            if (!val || val.length > 140 || /^[?\-—]+$/.test(val)) continue
+            const niceLabel = fm[1].trim().replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+            facts.push({ label: niceLabel, value: val })
+            if (facts.length >= 12) break
+          }
+          const paragraphs = String(page.extract || '')
+            .split(/\n{2,}/)
+            .map(p => p.replace(/\n+/g, ' ').trim())
+            .filter(p => p.length > 15 && !/^=+.*=+$/.test(p))
+            .slice(0, 14)
+          return {
+            blocked: false,
+            title: page.title || rawTitle.replace(/_/g, ' '),
+            url: safeExternalUrl(page.fullurl) || safeUrl,
+            sourceName: 'Wikipedia',
+            facts,
+            paragraphs,
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 2. Wikidata items
+  if (/^(?:www\.)?wikidata\.org$/i.test(parsed.hostname) && /\/(?:wiki|entity)\/(Q\d+)/i.test(parsed.pathname)) {
+    const qid = /\/(?:wiki|entity)\/(Q\d+)/i.exec(parsed.pathname)[1].toUpperCase()
+    try {
+      const apiUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=labels|descriptions|aliases&languages=en&format=json`
+      const res = await fetchImpl(apiUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) })
+      if (res.ok) {
+        const data = await res.json()
+        const entity = data?.entities?.[qid]
+        if (entity) {
+          const label = entity.labels?.en?.value || qid
+          const desc = entity.descriptions?.en?.value || ''
+          const aliases = (entity.aliases?.en ?? []).map(a => a.value).filter(Boolean)
+          const facts = [
+            { label: 'Entity', value: qid },
+            ...(desc ? [{ label: 'Description', value: desc }] : []),
+            ...(aliases.length ? [{ label: 'Also known as', value: aliases.join(', ') }] : []),
+          ]
+          return {
+            blocked: false,
+            title: label,
+            url: safeUrl,
+            sourceName: 'Wikidata',
+            facts,
+            paragraphs: desc ? [desc] : [],
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 3. External HTML/text page preview (respects HTTP blocks/CAPTCHAs honestly)
+  try {
+    const res = await fetchImpl(safeUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; IvekiQuestsReader/1.0; +https://iveki.com)',
+        Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(4500),
+    })
+    const finalUrl = safeExternalUrl(res.url) || safeUrl
+    if (isBlockedPrivateHost(new URL(finalUrl).hostname)) {
+      return { blocked: true, title: domainFromUrl(safeUrl), url: safeUrl, facts: [], paragraphs: [], message: 'Redirected to an unpreviewable host.' }
+    }
+    if (!res.ok) {
+      return {
+        blocked: true,
+        status: res.status,
+        title: domainFromUrl(finalUrl) || 'External page',
+        url: finalUrl,
+        facts: [],
+        paragraphs: [],
+        message: `This page returned HTTP ${res.status} to automated previews — click Open in new tab ↗ to read it directly in your browser.`,
+      }
+    }
+    const ctype = (res.headers.get('content-type') || '').toLowerCase()
+    if (!ctype.includes('html') && !ctype.includes('text/plain')) {
+      return {
+        blocked: true,
+        title: domainFromUrl(finalUrl),
+        url: finalUrl,
+        facts: [],
+        paragraphs: [],
+        message: 'This file format cannot be shown inline — click Open in new tab ↗ to view it directly.',
+      }
+    }
+    const rawHtml = (await res.text()).slice(0, 220_000)
+    if (/cf-browser-verification|Just a moment\.\.\.|enable javascript and cookies|captcha/i.test(rawHtml.slice(0, 8000))) {
+      return {
+        blocked: true,
+        title: domainFromUrl(finalUrl),
+        url: finalUrl,
+        facts: [],
+        paragraphs: [],
+        message: 'This site requires a browser check — click Open in new tab ↗ to read and verify it directly.',
+      }
+    }
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(rawHtml)
+    const cleanTitle = titleMatch ? stripSearchHtml(titleMatch[1]).slice(0, 140) : domainFromUrl(finalUrl)
+    const cleanedBody = rawHtml
+      .replace(/<(script|style|noscript|svg|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    const paragraphs = []
+    const seenPara = new Set()
+    for (const blockMatch of cleanedBody.matchAll(/<(p|h2|h3|li)[^>]*>([\s\S]*?)<\/\1>/gi)) {
+      const txt = stripSearchHtml(blockMatch[2])
+      if (txt.length < 30 || seenPara.has(txt)) continue
+      seenPara.add(txt)
+      paragraphs.push(txt.slice(0, 500))
+      if (paragraphs.length >= 12) break
+    }
+    if (paragraphs.length === 0 && ctype.includes('text/plain')) {
+      for (const p of rawHtml.split(/\n{2,}/).slice(0, 10)) {
+        const clean = p.trim().slice(0, 500)
+        if (clean.length >= 20) paragraphs.push(clean)
+      }
+    }
+    if (paragraphs.length === 0) {
+      return {
+        blocked: true,
+        title: cleanTitle || domainFromUrl(finalUrl),
+        url: finalUrl,
+        facts: [],
+        paragraphs: [],
+        message: 'This site loads its text dynamically in a browser — click Open in new tab ↗ to read it directly.',
+      }
+    }
+    return {
+      blocked: false,
+      title: cleanTitle || domainFromUrl(finalUrl),
+      url: finalUrl,
+      sourceName: domainFromUrl(finalUrl),
+      facts: [],
+      paragraphs,
+    }
+  } catch {
+    return {
+      blocked: true,
+      title: domainFromUrl(safeUrl) || 'External page',
+      url: safeUrl,
+      facts: [],
+      paragraphs: [],
+      message: 'Preview timed out — click Open in new tab ↗ to open and check the page directly.',
+    }
+  }
+}
+
 export function resolveContributionMode(value) {
   const clean = inputText(value).toLowerCase()
   return Object.hasOwn(contributionModes, clean) && contributionModes[clean].enabled ? clean : 'infobox'
