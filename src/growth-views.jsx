@@ -333,7 +333,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
     </Panel>
   }
   const {
-    policy, available, acceptedCount, activatedCount, totalPoints, totalMilli,
+    policy, acceptedCount, activatedCount, totalPoints, totalMilli,
     rewardMilliPerSignup = 0n, rewardMilliPerActivation = 0n, invitations,
   } = overview
   const signupParts = []
@@ -350,8 +350,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
     {error && <p className="form-error" role="alert">{error.message}</p>}
 
     <StatGrid stats={[
-      { label: t('invites.available'), value: count.format(available), accent: true },
-      { label: t('invites.joined'), value: count.format(acceptedCount) },
+      { label: t('invites.joined'), value: count.format(acceptedCount), accent: true },
       { label: t('invites.activeContributors'), value: count.format(activatedCount) },
       { label: t('invites.earned'), value: totalMilli > 0n ? `${count.format(totalPoints)} pts · ${formatMarks(totalMilli)}` : `${count.format(totalPoints)} pts` },
     ]} />
@@ -366,7 +365,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
           ? t('invites.createHelpTwoStage', { signupReward: signupSummary, reward: rewardSummary })
           : t('invites.createHelp', { reward: rewardSummary })}
       </p>
-      {available > 0 ? <form className="ui-form-stack" method="post" action="/invitations">
+      <form className="ui-form-stack" method="post" action="/invitations">
         <Field label={t('invites.friendEmailLabel')} name="recipientEmail" type="email" maxLength={254}
           defaultValue={draft?.recipientEmail ?? ''} placeholder={t('invites.friendEmailPlaceholder')} />
         <Field label={t('invites.noteLabel')} name="note" maxLength={120}
@@ -374,7 +373,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
         <div className="form-actions">
           <Action type="submit" tone="primary" icon="plus">{t('invites.createButton')}</Action>
         </div>
-      </form> : <p className="muted">{t('invites.noneLeft')}</p>}
+      </form>
     </Panel>
 
     <Panel as="section" className="ui-panel-inset growth-section" aria-labelledby="sent-invites-heading">
@@ -495,8 +494,6 @@ export function GrowthAdminPage({ data, notice = null, error = null }) {
           ))}
         </SelectField>
         <div className="growth-policy-grid">
-          <Field label={t('growth.defaultAllowance')} name="defaultInviteAllowance" type="number"
-            min={0} max={100} required defaultValue={String(policy.default_invite_allowance)} />
           <Field label={t('growth.pointsPerSignup')} name="inviteSignupPoints" type="number"
             min={0} max={1000} required defaultValue={String(policy.invite_signup_points ?? 5)} />
           <Field label={t('growth.pointsPerInvite')} name="inviteRewardPoints" type="number"
@@ -508,10 +505,6 @@ export function GrowthAdminPage({ data, notice = null, error = null }) {
           <label className="growth-check">
             <input type="checkbox" name="foundingBetaEnabled" value="yes" defaultChecked={policy.founding_beta_enabled} />
             {t('growth.awardFoundingCheck')}
-          </label>
-          <label className="growth-check">
-            <input type="checkbox" name="replenishOnActivation" value="yes" defaultChecked={policy.replenish_on_activation} />
-            {t('growth.replenishCheck')}
           </label>
         </div>
         <p className="field-message">

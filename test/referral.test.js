@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { accountForIdentity, register } from '../src/accounts.js'
 import { sendWelcomeEmail } from '../src/email.js'
-import { findInvitationByCode } from '../src/invitations.js'
+import { createInvitation, findInvitationByCode } from '../src/invitations.js'
 import { migrate } from '../src/migrations.js'
 
 test('Referral code: one permanent code per member, any number of people can join with it, each follows the member and the member is credited', async t => {
@@ -32,6 +32,8 @@ test('Referral code: one permanent code per member, any number of people can joi
   assert.ok(invites.every(row => row.via_referral && row.accepted_by && row.signup_reward_paid_at), 'each joiner is a credited invitation')
   assert.equal((await db.query('SELECT invite_allowance FROM iveki.accounts WHERE id = $1', [ann])).rows[0].invite_allowance, allowance, 'it does not use up the member\'s invitations')
 
+  for (let i = 0; i < 8; i += 1) await createInvitation(db, { id: ann }, { note: `n${i}` })
+  assert.equal((await db.query('SELECT 1 FROM iveki.invitations WHERE inviter_id = $1 AND NOT via_referral', [ann])).rowCount, 8, 'there is no cap on invitations')
   await assert.rejects(register(db, { username: 'evan', displayName: 'Evan', password: 'local test passphrase', inviteCode: 'REF-FFFFFFFFFF' }), { status: 400 })
   // One-time email invitations still work and also make the new member follow the inviter.
   await db.query("INSERT INTO iveki.invitations (code, inviter_id) VALUES ('IVK-TEST-0001', $1)", [ann])

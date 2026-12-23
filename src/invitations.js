@@ -318,13 +318,6 @@ export async function activateInvitationIfEligible(client, accountId) {
     [invite.id, rewardPoints, paidMilli.toString()],
   )
 
-  if (policy.replenish_on_activation) {
-    await client.query(
-      'UPDATE iveki.accounts SET invite_allowance = invite_allowance + 1 WHERE id = $1',
-      [invite.inviter_id],
-    )
-  }
-
   await syncAccountAchievements(client, invite.inviter_id, { triggers: ['invite'] })
   await notifyInvitation(client, {
     recipientId: invite.inviter_id,
@@ -343,14 +336,6 @@ export function createInvitation(db, actor, input = {}) {
     if (recipientEmail && !isValidEmail(recipientEmail)) {
       throw fail(400, 'Enter a valid email address, or leave it blank to share the link yourself.', 'recipientEmail')
     }
-    const { rows: [acct] } = await client.query(
-      'SELECT invite_allowance FROM iveki.accounts WHERE id = $1 FOR UPDATE',
-      [actor.id],
-    )
-    if (!acct || acct.invite_allowance <= 0) {
-      throw fail(400, 'You have no available invitations left right now. New slots unlock when your invited friends make their first contribution.', 'note')
-    }
-
     let created = null
     for (let attempt = 0; attempt < 10; attempt++) {
       const code = generateInviteCode()
@@ -368,10 +353,6 @@ export function createInvitation(db, actor, input = {}) {
     }
     if (!created) throw fail(503, 'Could not generate an invitation code. Please try again.')
 
-    await client.query(
-      'UPDATE iveki.accounts SET invite_allowance = invite_allowance - 1 WHERE id = $1',
-      [actor.id],
-    )
     return created
   })
 }
@@ -401,7 +382,6 @@ export function revokeInvitation(db, actor, invitationId) {
     if (invite.revoked_at) return invite
 
     await client.query('UPDATE iveki.invitations SET revoked_at = now() WHERE id = $1', [invite.id])
-    await client.query('UPDATE iveki.accounts SET invite_allowance = invite_allowance + 1 WHERE id = $1', [actor.id])
     return invite
   })
 }
@@ -420,18 +400,13 @@ export function deleteInvitation(db, actor, invitationId) {
     if (invite.accepted_by) throw fail(409, 'Accepted invitations cannot be deleted.')
 
     await client.query('DELETE FROM iveki.invitations WHERE id = $1', [invite.id])
-    const refunded = !invite.revoked_at
-    if (refunded) {
-      await client.query('UPDATE iveki.accounts SET invite_allowance = invite_allowance + 1 WHERE id = $1', [actor.id])
-    }
-    return { id: invite.id, refunded }
+    return { id: invite.id }
   })
 }
 
 export async function memberInvitationsOverview(db, accountId) {
-  const [policy, { rows: [acct] }, { rows: invites }, { rows: rateRows }] = await Promise.all([
+  const [policy, { rows: invites }, { rows: rateRows }] = await Promise.all([
     getGrowthPolicy(db),
-    db.query('SELECT invite_allowance FROM iveki.accounts WHERE id = $1', [accountId]),
     db.query(
       `SELECT i.id, i.code, i.note, i.recipient_email, i.emailed_at, i.created_at, i.accepted_at, i.activated_at, i.revoked_at,
               i.signup_reward_points, i.signup_reward_milli, i.signup_reward_paid_at,
@@ -456,7 +431,6 @@ export async function memberInvitationsOverview(db, accountId) {
   const totalMilli = invites.reduce((sum, i) => sum + BigInt(i.signup_reward_milli || 0) + BigInt(i.reward_milli || 0), 0n)
   return {
     policy,
-    available: acct?.invite_allowance ?? 0,
     acceptedCount,
     activatedCount,
     totalPoints,
@@ -494,10 +468,6 @@ export function updateGrowthPolicy(db, actor, input = {}) {
     if (!Object.hasOwn(registrationModes, mode)) {
       throw fail(400, 'Choose an available registration mode.', 'registrationMode')
     }
-    const allowance = Number.parseInt(inputText(input.defaultInviteAllowance), 10)
-    if (!Number.isFinite(allowance) || allowance < 0 || allowance > 100) {
-      throw fail(400, 'Enter an invite allowance between 0 and 100.', 'defaultInviteAllowance')
-    }
     const signupPointsRaw = inputText(input.inviteSignupPoints)
     const signupPoints = signupPointsRaw === '' ? 5 : Number.parseInt(signupPointsRaw, 10)
     if (!Number.isFinite(signupPoints) || signupPoints < 0 || signupPoints > 1000) {
@@ -508,7 +478,6 @@ export function updateGrowthPolicy(db, actor, input = {}) {
       throw fail(400, 'Enter a points reward between 0 and 1,000.', 'inviteRewardPoints')
     }
     const foundingBetaEnabled = input.foundingBetaEnabled === 'yes' || input.foundingBetaEnabled === 'on'
-    const replenishOnActivation = input.replenishOnActivation === 'yes' || input.replenishOnActivation === 'on'
     const year = Number.parseInt(inputText(input.foundingBetaYear), 10) || 2026
     if (year < 2024 || year > 2100) {
       throw fail(400, 'Enter a valid founding beta year.', 'foundingBetaYear')
@@ -517,15 +486,13 @@ export function updateGrowthPolicy(db, actor, input = {}) {
     await client.query(
       `UPDATE iveki.site_growth_policy
        SET registration_mode = $1,
-           default_invite_allowance = $2,
-           founding_beta_enabled = $3,
-           founding_beta_year = $4,
-           invite_signup_points = $5,
-           invite_reward_points = $6,
-           replenish_on_activation = $7,
+           founding_beta_enabled = $2,
+           founding_beta_year = $3,
+           invite_signup_points = $4,
+           invite_reward_points = $5,
            updated_at = now()
        WHERE id = true`,
-      [mode, allowance, foundingBetaEnabled, year, signupPoints, rewardPoints, replenishOnActivation],
+      [mode, foundingBetaEnabled, year, signupPoints, rewardPoints],
     )
     return { updatedBy: actor.id }
   })
