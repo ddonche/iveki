@@ -162,6 +162,26 @@ export async function* readRevisionText(api, titles, { get = safeGet, namespace 
   } while (cont)
 }
 
+// The text of every edit to one article, oldest first (the newest is its current text). Read one article at a time, so a
+// stopped import never has to read the wiki's whole history again.
+export async function readArticleRevisions(api, title, { get = safeGet } = {}) {
+  const revisions = []
+  let cont = {}
+  do {
+    const result = await json(get, api, { action: 'query', prop: 'revisions', titles: title, rvlimit: 50, rvdir: 'newer',
+      rvprop: 'timestamp|user|comment|content', rvslots: 'main', ...cont }, { timeout: 60000, maxBytes: 24 * 1024 * 1024 })
+    for (const page of result.query?.pages ?? []) {
+      for (const revision of page.revisions ?? []) {
+        const text = revision.slots?.main?.content ?? revision.content ?? revision['*']
+        if (typeof text !== 'string' || revision.texthidden || revision.slots?.main?.texthidden) continue
+        revisions.push({ timestamp: revision.timestamp, user: revision.userhidden ? '' : String(revision.user ?? ''), comment: String(revision.comment ?? '').slice(0, 500), text })
+      }
+    }
+    cont = result.continue ?? null
+  } while (cont)
+  return revisions
+}
+
 export async function listImages(api, { get = safeGet } = {}) {
   const images = []
   let cont = {}

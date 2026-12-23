@@ -1,6 +1,7 @@
 import { createApp } from './app.jsx'
 import { createDatabase } from './db.js'
 import { mediaStore } from './media.js'
+import { configureImports, resumeImports } from './wiki-imports.js'
 
 const env = process.env
 const port = Number(env.PORT || 3000)
@@ -17,6 +18,9 @@ db.on('error', error => console.error('Idle database connection failed', error.c
 const app = createApp({ db, store, env, origin })
 const server = app.listen(port, env.HOST || (env.NODE_ENV === 'production' ? '0.0.0.0' : origin.hostname), () => {
   console.log(`Iveki listening at ${origin.origin}`)
+  // A wiki import that was running when the server stopped carries on where it left off.
+  configureImports({ store, siteOrigin: origin.origin, superAdminId: env.IVEKI_SUPER_ADMIN_ID })
+  resumeImports(db).then(count => { if (count) console.log(`Resumed ${count} wiki import${count === 1 ? '' : 's'}`) }, error => console.error('Could not resume wiki imports', error.message))
 })
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => server.close(() => void db.end()))

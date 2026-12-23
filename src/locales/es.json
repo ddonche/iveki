@@ -1789,7 +1789,7 @@
   "rabbit.hideFurther": "Ocultar lo que sigue",
   "wiki.import": "Importar",
   "wiki.importWiki": "Importar una wiki",
-  "wiki.importIntro": "Introduce la dirección de un sitio MediaWiki. Iveki lee sus páginas públicas, muestra lo que encontró e importa cuando confirmes. Nada cambia hasta que pulses Importar.",
+  "wiki.importIntro": "Introduce la dirección de un sitio MediaWiki y pulsa Importar. Iveki lee sus páginas públicas y escribe los artículos en esta wiki, con sus imágenes y su historial de ediciones. Si el servidor se detiene, la importación continúa donde se quedó.",
   "wiki.importAddress": "Dirección de la wiki",
   "wiki.importScan": "Analizar wiki",
   "wiki.importStart": "Importar {count} artículos",
@@ -1858,5 +1858,6 @@
   "wiki.importExisting": "Si un artículo ya está en esta wiki",
   "wiki.importExistingHelp": "Reemplazar añade el texto de la wiki de origen como una nueva revisión sobre el historial del artículo; no se borra nada. Las páginas «solicitadas» vacías siempre se rellenan.",
   "wiki.importExistingSkip": "Dejarlo como está",
-  "wiki.importExistingOverwrite": "Reemplazar su texto por el de la wiki de origen"
+  "wiki.importExistingOverwrite": "Reemplazar su texto por el de la wiki de origen",
+  "wiki.importGo": "Importar wiki"
 }

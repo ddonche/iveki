@@ -1,11 +1,11 @@
 import { fail, inputText } from './accounts.js'
 import { can } from './policy.js'
-import { discoverApi, listImages, listTitles, readHistory, readPages, readRendered, readRevisionText, safeGet } from './mediawiki-source.js'
+import { discoverApi, listImages, listTitles, readArticleRevisions, readHistory, readPages, readRendered, safeGet } from './mediawiki-source.js'
 import { maxImage, saveForumImage } from './media.js'
 import { normalizeTitle } from './mediawiki-convert.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
-import { previewImport, referencedImages, runImport } from './mediawiki-import.js'
-import { findPortalArticleByTitle } from './wiki.js'
+import { previewImport, runImport } from './mediawiki-import.js'
+import { findPortal } from './portals.js'
 import { uuidPattern } from './links.js'
 import { transaction } from './db.js'
 import { discardImage } from './media.js'
@@ -30,7 +30,7 @@ function traced(get = safeGet, log, { every = 8000 } = {}) {
   return async (href, options) => {
     const target = new URL(href)
     // Rendering articles, downloading image files and reading edit text happen hundreds of times; they log their own progress.
-    const quiet = target.searchParams.get('action') === 'parse' || !/api\.php$/.test(target.pathname) || /content/.test(target.searchParams.get('arvprop') ?? '')
+    const quiet = target.searchParams.get('action') === 'parse' || !/api\.php$/.test(target.pathname) || /content/.test((target.searchParams.get('arvprop') ?? '') + (target.searchParams.get('rvprop') ?? ''))
     const label = describe(href)
     const started = Date.now()
     if (!quiet) await log(`Requesting ${label}`)
@@ -53,6 +53,10 @@ async function authorize(db, actor, portal) {
 export async function findImport(db, portal, id) {
   if (!uuidPattern.test(String(id))) return null
   const { rows: [job] } = await db.query('SELECT * FROM iveki.wiki_imports WHERE id = $1 AND portal_id = $2', [id, portal.id])
+  if (job && ['scanning', 'importing'].includes(job.status) && configured && !live.has(job.id) && Date.now() - new Date(job.updated_at).getTime() > 120000) {
+    // The process running it went away: carry on from where it stopped.
+    if (await resumeImport(db, job.id)) return (await db.query('SELECT * FROM iveki.wiki_imports WHERE id = $1', [job.id])).rows[0]
+  }
   if (job && ['scanning', 'importing'].includes(job.status) && Date.now() - new Date(job.updated_at).getTime() > staleAfterMs) {
     // The process running it went away (a restart or deploy). An import whose pages are saved goes back to ready, so pressing Import
     // carries on: articles that are already in the wiki are skipped.
@@ -217,16 +221,9 @@ export async function startScan(db, actor, portal, address, { get, run = true } 
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
-// Downloads the image files the articles use and stores them as Iveki images. Returns file name -> { id }.
-async function importImages(db, store, actor, api, wanted, { get, onLog, onProgress }) {
-  const images = new Map()
-  if (!wanted.length) return images
-  await onLog?.(`Reading the wiki's file list to fetch ${wanted.length.toLocaleString('en')} images`)
-  const files = new Map((await listImages(api, { get })).map(file => [normalizeTitle(file.name), file]))
-  let done = 0
-  let skipped = 0
+// Downloads the image files the given articles use and stores them as Iveki images, adding file name -> id to `images`.
+async function fetchImages(db, store, actor, api, wanted, images, files, { get, onLog }) {
   let next = 0
-  const started = Date.now()
   const worker = async () => {
     while (next < wanted.length) {
       const name = wanted[next++]
@@ -238,115 +235,140 @@ async function importImages(db, store, actor, api, wanted, { get, onLog, onProgr
         const { bytes } = await get(new URL(file.url, api).href, { maxBytes: maxImage + 1, timeout: 60000 })
         images.set(name, { id: await saveForumImage(db, store, actor, 'article', bytes, file.mime) })
       } catch (error) {
-        skipped += 1
         await onLog?.(`Image skipped: ${name} (${error.message})`)
-      }
-      done += 1
-      onProgress?.(done, wanted.length)
-      if (done % 25 === 0 || done === wanted.length) {
-        const rate = done / Math.max(1, (Date.now() - started) / 1000)
-        await onLog?.(`Images ${done.toLocaleString('en')} of ${wanted.length.toLocaleString('en')}${done < wanted.length ? ` — about ${Math.ceil((wanted.length - done) / rate / 60)} min left` : ''}`)
       }
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker))
-  await onLog?.(`Images stored: ${images.size.toLocaleString('en')}${skipped ? `, skipped: ${skipped.toLocaleString('en')}` : ''}`)
-  return images
 }
 
-// Reads the text of every edit to the articles into a holding table, so each article can be written with its whole history.
-async function loadRevisions(db, job, titles, expected, { get, onLog, onProgress }) {
-  let read = 0
-  let batches = 0
-  const started = Date.now()
-  for await (const batch of readRevisionText(job.api, titles, { get })) {
-    batches += 1
-    if (batch.length) {
-      await db.query(`INSERT INTO iveki.wiki_import_revisions (import_id, title, at, editor, summary, text)
-        SELECT $1, t.title, t.at::timestamptz, t.editor, t.summary, t.text
-        FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS t(title, at, editor, summary, text)`,
-      [job.id, batch.map(r => r.title), batch.map(r => r.timestamp), batch.map(r => r.user), batch.map(r => r.comment.slice(0, 500)), batch.map(r => r.text)])
+// Jobs run in this process. Where the process that started one has gone away (a restart, or Fly stopping an idle machine), it is
+// picked up again where it stopped: pages already read are not read again and articles already written are not fetched again.
+let configured = null
+const live = new Set()
+export function configureImports(options) { configured = options }
+
+async function reportStopped(db, id, message) {
+  await logLine(db, id, message)
+  await touch(db, id, { status: 'failed', error: message }).catch(() => {})
+}
+
+// Reads the wiki (unless an earlier run already did) and then imports it, as one job.
+async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
+  live.add(job.id)
+  const log = text => logLine(db, job.id, text)
+  try {
+    const request = traced(get, log)
+    let pages = await savedPages(db, job.id)
+    let api = job.api
+    if (pages.length) {
+      await log(`Using the ${pages.length.toLocaleString('en')} pages already read; articles already written are not fetched again`)
+    } else {
+      await touch(db, job.id, { status: 'scanning', step: 'Finding the wiki API', progress: 0 })
+      await log(`Looking for the wiki API at ${job.source}`)
+      const site = await discoverApi(job.source, { get: request })
+      api = site.api
+      await touch(db, job.id, { site_name: String(site.name).slice(0, 120), api, total: Number(site.statistics.pages) || 0 })
+      await log(`Found "${site.name}" (${site.generator || 'MediaWiki'}), ${Number(site.statistics.pages || 0).toLocaleString('en')} pages — API at ${api}`)
+      pages = await loadPages({ ...job, api }, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }),
+        onBatch: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}),
+        onRender: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
+      await log('Saving what was read, so a restart can carry on from here')
+      await savePages(db, job.id, pages)
+      const report = { ...previewImport(pages, { portalSlug: portal.slug, origin: new URL(api).origin }), pages: pages.length, generator: site.generator }
+      await touch(db, job.id, { report: JSON.stringify(report) })
     }
-    read += batch.length
-    onProgress?.(Math.min(read, expected), expected)
-    if (batches % 5 === 0) {
-      const rate = read / Math.max(1, (Date.now() - started) / 1000)
-      await onLog?.(`Edit history: ${read.toLocaleString('en')} of about ${expected.toLocaleString('en')} edits${rate && read < expected ? ` — about ${Math.ceil((expected - read) / rate / 60)} min left` : ''}`)
+
+    const articles = pages.filter(page => page.namespace === 0 && !page.redirect)
+    const overwrite = job.on_existing === 'overwrite'
+    await touch(db, job.id, { status: 'importing', step: 'Importing articles', progress: 0, total: articles.length })
+    await log(overwrite
+      ? 'Articles already in this wiki will be replaced with the source wiki\'s text, as a new revision; their earlier text stays in their history'
+      : 'Articles already in this wiki are left as they are')
+    const images = new Map()
+    let files = null
+    const histories = new Map()
+    const onChunk = async (chunkPages, results) => {
+      if (store) {
+        const wanted = [...new Set(results.flatMap(result => result.images.map(normalizeTitle)))].filter(name => !images.has(name))
+        if (wanted.length) {
+          if (!files) {
+            await log('Reading the wiki\'s file list')
+            files = new Map((await listImages(api, { get: request })).map(file => [normalizeTitle(file.name), file]))
+          }
+          await fetchImages(db, store, actor, api, wanted, images, files, { get: request, onLog: log })
+        }
+      }
+      histories.clear()
+      const need = chunkPages.filter(page => (page.history?.count ?? 0) > 1)
+      let next = 0
+      const worker = async () => {
+        while (next < need.length) {
+          const page = need[next++]
+          try { histories.set(page.title, await readArticleRevisions(api, page.title, { get: request })) } catch (error) {
+            await log(`Edit history of "${page.title}" could not be read (${error.message}); it is imported with its latest text only`)
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: 4 }, worker))
     }
-  }
-  await onLog?.(`Edit history read: ${read.toLocaleString('en')} edits`)
+    const result = await runImport(db, actor, portal, pages, {
+      siteOrigin, site: { name: job.site_name }, origin: new URL(api).origin,
+      onLog: log, images, onChunk, existing: job.on_existing,
+      // the newest edit is the article's current text, which is written as the article itself
+      revisionsFor: async title => (histories.get(title) ?? []).slice(0, -1),
+      onProgress: (done, total) => { if (done % 5 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
+    })
+    await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.replaced.toLocaleString('en')} replaced, ${result.skipped.toLocaleString('en')} already there and left as they were, ${result.failed.length.toLocaleString('en')} failed`)
+    await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
+    await touch(db, job.id, { status: 'done', step: '', result: JSON.stringify({ ...result, failed: result.failed.slice(0, 100), failedCount: result.failed.length }) })
+  } catch (error) {
+    await reportStopped(db, job.id, `Import failed: ${String(error.message ?? error).slice(0, 300)}`)
+  } finally { live.delete(job.id) }
+}
+
+// One step: reads the wiki and imports it.
+export async function startWikiImport(db, actor, portal, address, { siteOrigin, get, store, run = true, existing = 'skip' } = {}) {
+  await authorize(db, actor, portal)
+  const source = inputText(address).slice(0, 300)
+  if (!source) throw fail(400, 'Enter the web address of the wiki.', 'address')
+  const { rows: [job] } = await db.query('INSERT INTO iveki.wiki_imports (portal_id, started_by, source, on_existing) VALUES ($1, $2, $3, $4) RETURNING *',
+    [portal.id, actor.id, source, existing === 'overwrite' ? 'overwrite' : 'skip'])
+  const work = () => runJob(db, actor, portal, job, { siteOrigin, get, store })
+  if (run) setImmediate(work)
+  return { job, work }
+}
+
+// Carries on a job whose process went away. Claimed in one statement, so two processes never run the same job.
+export async function resumeImport(db, id, { quietFor = 120 } = {}) {
+  if (!configured || live.has(id)) return false
+  const { rows: [job] } = await db.query(`UPDATE iveki.wiki_imports SET updated_at = now()
+    WHERE id = $1 AND status IN ('scanning', 'importing') AND updated_at < now() - make_interval(secs => $2) RETURNING *`, [id, quietFor])
+  if (!job) return false
+  const { rows: [portalRow] } = await db.query('SELECT slug FROM iveki.portals WHERE id = $1', [job.portal_id])
+  const portal = portalRow && await findPortal(db, portalRow.slug)
+  if (!portal) { await reportStopped(db, job.id, 'The portal is gone.'); return false }
+  await logLine(db, job.id, 'The server stopped while this import was running. Carrying on where it left off.')
+  const actor = { id: job.started_by, isSiteAdmin: job.started_by === configured.superAdminId }
+  setImmediate(() => runJob(db, actor, portal, job, configured))
+  return true
+}
+
+export async function resumeImports(db, { quietFor = 15 } = {}) {
+  if (!configured) return 0
+  const { rows } = await db.query("SELECT id FROM iveki.wiki_imports WHERE status IN ('scanning', 'importing') AND updated_at < now() - make_interval(secs => $1)", [quietFor])
+  let resumed = 0
+  for (const { id } of rows) if (await resumeImport(db, id, { quietFor })) resumed += 1
+  return resumed
 }
 
 export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true, existing = 'skip' } = {}) {
   await authorize(db, actor, portal)
   const job = await findImport(db, portal, id)
   if (!job) throw fail(404, 'That import could not be found.')
-  job.on_existing = existing === 'overwrite' ? 'overwrite' : 'skip'
   const { rowCount } = await db.query("UPDATE iveki.wiki_imports SET status = 'importing', progress = 0, on_existing = $2, updated_at = now() WHERE id = $1 AND status = 'ready'", [job.id, existing === 'overwrite' ? 'overwrite' : 'skip'])
   if (!rowCount) throw fail(409, 'This import has already started.')
-  const work = async () => {
-    try {
-      const log = text => logLine(db, job.id, text)
-      await log('Import started')
-      const request = traced(get, log)
-      let pages = await savedPages(db, job.id)
-      if (pages.length) await log(`Using the ${pages.length.toLocaleString('en')} pages saved by the scan`)
-      else pages = await loadPages(job, { get: request, onLog: log, onStep: step => touch(db, job.id, { step }) })
-      const allArticlePages = pages.filter(page => page.namespace === 0 && !page.redirect)
-      // Articles already in this wiki (an earlier run that stopped) are left alone, so their images and history are not fetched again.
-      const articlePages = []
-      const overwrite = job.on_existing === 'overwrite'
-      for (const page of allArticlePages) {
-        const present = overwrite ? null : await findPortalArticleByTitle(db, portal, page.title)
-        if (!present || present.article_status === 'wanted') articlePages.push(page)
-      }
-      if (articlePages.length < allArticlePages.length) {
-        await log(`${(allArticlePages.length - articlePages.length).toLocaleString('en')} of ${allArticlePages.length.toLocaleString('en')} articles are already in this wiki and are left as they are; importing the other ${articlePages.length.toLocaleString('en')}`)
-      }
-      if (overwrite) await log('Articles already in this wiki will be replaced with the source wiki\'s text, as a new revision; their earlier text stays in their history')
-      const fresh = new Set(articlePages.map(page => page.title))
-      const apiOrigin = new URL(job.api).origin
-      let images = null
-      if (store) {
-        await touch(db, job.id, { step: 'Importing images', progress: 0 })
-        try {
-          const wanted = referencedImages(pages, { portalSlug: portal.slug, site: { name: job.site_name }, origin: apiOrigin, only: fresh })
-          images = await importImages(db, store, actor, job.api, wanted, { get: request, onLog: log, onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) } })
-        } catch (error) { await log(`Images could not be imported (${error.message}); articles will be imported without them`) }
-      }
-      let revisionsFor = null
-      const expected = articlePages.reduce((sum, page) => sum + (page.history?.count ?? 0), 0)
-      if (expected > articlePages.length) {
-        await touch(db, job.id, { step: 'Reading edit history', progress: 0, total: expected })
-        try {
-          await loadRevisions(db, job, new Set(articlePages.map(page => page.title)), expected, { get: request, onLog: log, onProgress: (done, total) => touch(db, job.id, { progress: done, total }).catch(() => {}) })
-          // the newest edit is the article's current text, which is written as the article itself
-          revisionsFor = async title => {
-            const { rows } = await db.query('SELECT at, editor, summary, text FROM iveki.wiki_import_revisions WHERE import_id = $1 AND title = $2 ORDER BY id', [job.id, title])
-            return rows.slice(0, -1).map(row => ({ timestamp: row.at, user: row.editor, comment: row.summary, text: row.text }))
-          }
-        } catch (error) {
-          await db.query('DELETE FROM iveki.wiki_import_revisions WHERE import_id = $1', [job.id])
-          await log(`Edit history could not be read (${error.message}); articles will be imported with their latest text only`)
-        }
-      }
-      await touch(db, job.id, { step: 'Importing articles' })
-      const articles = articlePages.length
-      await touch(db, job.id, { total: articles })
-      const result = await runImport(db, actor, portal, pages, {
-        siteOrigin, site: { name: job.site_name }, origin: new URL(job.api).origin,
-        onLog: log, images, revisionsFor, existing: job.on_existing,
-        onProgress: (done, total) => { if (done % 10 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
-      })
-      await db.query('DELETE FROM iveki.wiki_import_revisions WHERE import_id = $1', [job.id])
-      await log(`Import finished: ${result.created.toLocaleString('en')} articles created, ${result.replaced.toLocaleString('en')} replaced, ${result.skipped.toLocaleString('en')} already there and left as they were, ${result.failed.length.toLocaleString('en')} failed`)
-      await db.query('DELETE FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])
-      await touch(db, job.id, { status: 'done', result: JSON.stringify({ ...result, failed: result.failed.slice(0, 100), failedCount: result.failed.length }) })
-    } catch (error) {
-      await logLine(db, job.id, `Import failed: ${String(error.message ?? error).slice(0, 300)}`)
-      await touch(db, job.id, { status: 'failed', error: String(error.message ?? error).slice(0, 400) }).catch(() => {})
-    }
-  }
+  const work = () => runJob(db, actor, portal, { ...job, on_existing: existing === 'overwrite' ? 'overwrite' : 'skip' }, { siteOrigin, get, store })
   if (run) setImmediate(work)
   return { job, work }
 }

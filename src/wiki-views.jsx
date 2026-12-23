@@ -2341,8 +2341,12 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
       {removed !== null && <p role="status">{t('wiki.importRemoved', { count: count.format(removed) })}</p>}
       {(!job || job.status !== 'importing') && <form className="wiki-seed-form" method="post" action={action}>
         <Field label={t('wiki.importAddress')} name="address" type="url" placeholder="https://" required maxLength={300} defaultValue={job?.source ?? ''} />
+        <SelectField label={t('wiki.importExisting')} name="existing" defaultValue="skip" help={t('wiki.importExistingHelp')}>
+          <option value="skip">{t('wiki.importExistingSkip')}</option>
+          <option value="overwrite">{t('wiki.importExistingOverwrite')}</option>
+        </SelectField>
         <EditorActions>
-          <Action type="submit" name="importAction" value="scan" tone="primary">{t('wiki.importScan')}</Action>
+          <Action type="submit" name="importAction" value="start" tone="primary" icon="plus">{t('wiki.importGo')}</Action>
         </EditorActions>
       </form>}
       {job && <section className="wiki-seed-preview">

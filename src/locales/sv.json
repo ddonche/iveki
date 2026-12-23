@@ -1789,7 +1789,7 @@
   "rabbit.hideFurther": "Dölj det som följer",
   "wiki.import": "Importera",
   "wiki.importWiki": "Importera en wiki",
-  "wiki.importIntro": "Ange adressen till en MediaWiki-sajt. Iveki läser dess offentliga sidor, visar vad som hittades och importerar när du bekräftar. Inget ändras förrän du trycker på Importera.",
+  "wiki.importIntro": "Ange adressen till en MediaWiki-sajt och tryck på Importera. Iveki läser dess publika sidor och skriver artiklarna i den här wikin, med bilder och redigeringshistorik. Om servern stannar fortsätter importen där den slutade.",
   "wiki.importAddress": "Wikins adress",
   "wiki.importScan": "Skanna wikin",
   "wiki.importStart": "Importera {count} artiklar",
@@ -1858,5 +1858,6 @@
   "wiki.importExisting": "Om en artikel redan finns i den här wikin",
   "wiki.importExistingHelp": "Ersättning lägger till källwikins text som en ny revision ovanpå artikelns historik; inget raderas. Tomma ”önskade” sidor fylls alltid i.",
   "wiki.importExistingSkip": "Låt den vara som den är",
-  "wiki.importExistingOverwrite": "Ersätt dess text med källwikins"
+  "wiki.importExistingOverwrite": "Ersätt dess text med källwikins",
+  "wiki.importGo": "Importera wiki"
 }

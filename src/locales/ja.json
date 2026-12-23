@@ -1789,7 +1789,7 @@
   "rabbit.hideFurther": "続きを隠す",
   "wiki.import": "インポート",
   "wiki.importWiki": "Wikiをインポート",
-  "wiki.importIntro": "MediaWikiサイトのアドレスを入力してください。Ivekiは公開ページを読み取り、見つかった内容を表示し、確認後にインポートします。「インポート」を押すまで何も変更されません。",
+  "wiki.importIntro": "MediaWikiサイトのアドレスを入力して「インポート」を押してください。Ivekiは公開ページを読み取り、画像と編集履歴とともに記事をこのウィキに書き込みます。サーバーが停止しても、インポートは中断した場所から再開します。",
   "wiki.importAddress": "Wikiのアドレス",
   "wiki.importScan": "Wikiをスキャン",
   "wiki.importStart": "{count}件の記事をインポート",
@@ -1858,5 +1858,6 @@
   "wiki.importExisting": "記事がすでにこのウィキにある場合",
   "wiki.importExistingHelp": "置き換えると、元のウィキの本文が記事の履歴の上に新しい版として追加されます。何も削除されません。空の「作成依頼」ページは常に埋められます。",
   "wiki.importExistingSkip": "そのままにする",
-  "wiki.importExistingOverwrite": "本文を元のウィキのものに置き換える"
+  "wiki.importExistingOverwrite": "本文を元のウィキのものに置き換える",
+  "wiki.importGo": "ウィキをインポート"
 }

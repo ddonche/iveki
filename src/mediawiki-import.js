@@ -158,7 +158,7 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, existing: onExisting = 'skip' } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, existing: onExisting = 'skip' } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const { ctx, converted, redirects, categoryParents, library } = prepare(pages, portal.slug, site, origin, imageFor)
@@ -211,7 +211,26 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
 
   // Articles
   let done = 0
-  for (const { page, result } of converted) {
+  // Articles are written in chunks. Before each chunk, the importer's onChunk fetches what only that chunk needs (its images and edit
+  // history) and the chunk is converted again with those images. An article that is already here is not fetched for at all.
+  const chunkSize = 25
+  let index = -1
+  for (const entry of converted) {
+    index += 1
+    if (onChunk && index % chunkSize === 0) {
+      const todo = []
+      for (const candidate of converted.slice(index, index + chunkSize)) {
+        const there = await findPortalArticleByTitle(db, portal, candidate.page.title)
+        if (!there || there.article_status === 'wanted' || onExisting === 'overwrite') todo.push(candidate)
+      }
+      if (todo.length) {
+        try {
+          await onChunk(todo.map(item => item.page), todo.map(item => item.result))
+          for (const item of todo) item.result = convertPage(item.page, ctx, library, site, origin)
+        } catch (error) { onLog?.(`Could not fetch the images and history for ${todo.length} articles (${error.message}); they are imported without them`) }
+      }
+    }
+    const { page, result } = entry
     done += 1
     onProgress?.(done, converted.length)
     try {

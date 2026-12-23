@@ -8,7 +8,7 @@ import { register } from '../src/accounts.js'
 import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal, findPortal } from '../src/portals.js'
-import { findImport, importedArticleCount, readImportLog, removeImportedArticles, startImport, startScan } from '../src/wiki-imports.js'
+import { configureImports, findImport, importedArticleCount, readImportLog, removeImportedArticles, resumeImports, startImport, startScan, startWikiImport } from '../src/wiki-imports.js'
 import { findArticle } from '../src/wiki.js'
 
 const reply = body => ({ bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)), type: 'application/json' })
@@ -19,6 +19,12 @@ const get = async href => {
   if (url.searchParams.get('list') === 'allimages') return reply({ query: { allimages: [{ name: 'Pic.png', url: '/images/Pic.png', size: png.length, mime: 'image/png' }] } })
   if (url.searchParams.get('list') === 'allrevisions' && /content/.test(url.searchParams.get('arvprop'))) {
     return reply({ query: { allrevisions: [{ title: 'Ann Lee', revisions: [
+      { timestamp: '2010-03-04T05:06:07Z', user: 'Maren', comment: 'First draft', slots: { main: { content: "'''Ann''' first draft" } } },
+      { timestamp: '2012-01-02T03:04:05Z', user: 'Tobin', comment: 'Added section', slots: { main: { content: "'''Ann''' second draft\n== Life ==\nText" } } },
+      { timestamp: '2013-05-06T07:08:09Z', user: 'Maren', comment: 'Fix typo', slots: { main: { content: "'''Ann''' [[Category:People]]" } } }] }] } })
+  }
+  if (url.searchParams.get('prop') === 'revisions') {
+    return reply({ query: { pages: [{ title: url.searchParams.get('titles'), revisions: [
       { timestamp: '2010-03-04T05:06:07Z', user: 'Maren', comment: 'First draft', slots: { main: { content: "'''Ann''' first draft" } } },
       { timestamp: '2012-01-02T03:04:05Z', user: 'Tobin', comment: 'Added section', slots: { main: { content: "'''Ann''' second draft\n== Life ==\nText" } } },
       { timestamp: '2013-05-06T07:08:09Z', user: 'Maren', comment: 'Fix typo', slots: { main: { content: "'''Ann''' [[Category:People]]" } } }] }] } })
@@ -160,4 +166,54 @@ test('Import jobs: one whose server stopped goes back to ready with its pages, a
   assert.equal((await findImport(db, portal, scanning)).status, 'failed')
   const lost = await job('importing', false)
   assert.equal((await findImport(db, portal, lost)).status, 'failed')
+})
+
+test('Wiki imports: one step reads and imports, and a job whose server stopped carries on by itself', async t => {
+  const postgres = new PGlite()
+  t.after(() => { configureImports(null); return postgres.close() })
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const other = { id: await register(db, { username: 'other', displayName: 'Other', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const store = await mediaStore(await mkdtemp(join(tmpdir(), 'import-')))
+  const options = { siteOrigin: 'http://127.0.0.1', get, store }
+
+  await assert.rejects(startWikiImport(db, other, portal, 'https://wiki.example', { ...options, run: false }), { status: 403 })
+  await assert.rejects(startWikiImport(db, owner, portal, '', { ...options, run: false }), { status: 400 })
+  const first = await startWikiImport(db, owner, portal, 'https://wiki.example', { ...options, run: false })
+  await first.work()
+  let current = await findImport(db, portal, first.job.id)
+  assert.equal(current.status, 'done')
+  assert.equal(current.result.created, 1)
+  const article = await findArticle(db, { scope: 'everwind', slug: 'ann-lee' })
+  assert.equal(article.current_revision, 3, 'its edit history was read for that article and written with it')
+  assert.match(JSON.stringify(article.rich_body), /image/, 'its image was fetched for that article')
+
+  // A second job stops part-way (here: before it did anything) and the server comes back.
+  const second = await startWikiImport(db, owner, portal, 'https://wiki.example', { ...options, run: false, existing: 'skip' })
+  await db.query("UPDATE iveki.wiki_imports SET updated_at = now() - interval '10 minutes' WHERE id = $1", [second.job.id])
+  assert.equal(await resumeImports(db), 0, 'nothing is resumed before the importer is configured')
+  configureImports(options)
+  assert.equal(await resumeImports(db), 1)
+  for (let tries = 0; tries < 100 && (await findImport(db, portal, second.job.id)).status !== 'done'; tries += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  current = await findImport(db, portal, second.job.id)
+  assert.equal(current.status, 'done')
+  assert.equal(current.result.created, 0)
+  assert.equal(current.result.skipped, 1, 'the article already written is left as it is')
+  const lines = (await readImportLog(db, portal, second.job.id, 0, 1000)).lines.map(line => line.text)
+  assert.ok(lines.some(line => /Carrying on where it left off/.test(line)))
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
+
+  // Opening the page of a job that stopped carries it on too.
+  const third = await startWikiImport(db, owner, portal, 'https://wiki.example', { ...options, run: false })
+  await db.query("UPDATE iveki.wiki_imports SET updated_at = now() - interval '10 minutes' WHERE id = $1", [third.job.id])
+  await findImport(db, portal, third.job.id)
+  for (let tries = 0; tries < 100 && (await findImport(db, portal, third.job.id)).status !== 'done'; tries += 1) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal((await findImport(db, portal, third.job.id)).status, 'done')
 })
