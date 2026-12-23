@@ -92,6 +92,50 @@ test('researchQuestTopic extracts Wikipedia summaries, Wikidata aliases, and opt
   assert.ok(withoutGoogle.sources.some(s => s.url === 'https://en.wikipedia.org/wiki/Absolute_monarchy'))
 })
 
+test('researchQuestTopic uses canonical names & portal context to filter out unrelated acronym hits and decode HTML entities', async () => {
+  const seenUrls = []
+  const mockFetch = async url => {
+    const href = String(url)
+    seenUrls.push(href)
+    if (href.includes('generator=search')) {
+      return new Response(JSON.stringify({
+        query: {
+          pages: {
+            1: { index: 1, title: 'A.F.C. Portchester', fullurl: 'https://en.wikipedia.org/wiki/A.F.C._Portchester', extract: 'Football club in England.' },
+            2: { index: 2, title: 'Combatives', fullurl: 'https://en.wikipedia.org/wiki/Combatives', extract: 'The US Air Force Combatives Program was launched in 2008 for hand-to-hand martial arts training.' },
+          },
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (href.includes('list=search')) {
+      return new Response(JSON.stringify({
+        query: {
+          search: [
+            { title: 'Turkmenistan Museum', snippet: 'U.S. Embassy&#039;s Ambassadors Fund for Cultural Preservation (AFCP).' },
+            { title: 'Combatives', snippet: 'Air Force&#039;s combatives program blends grappling and striking.' },
+          ],
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({ search: [], AbstractText: '', AbstractURL: '' }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+
+  const res = await researchQuestTopic({
+    title: 'AFCP',
+    canonical: 'Air Force Combatives Program',
+    context: 'Air Force Combatives Program Martial Arts combatives',
+    field: 'Also Known As',
+    kind: 'answer',
+    fetchImpl: mockFetch,
+    env: {},
+  })
+  assert.match(decodeURIComponent(res.googleUrl), /Air Force Combatives Program/)
+  assert.ok(seenUrls.some(u => decodeURIComponent(u).includes('Air Force Combatives Program')))
+  assert.equal(res.overview?.title, 'Combatives')
+  assert.ok(!res.sources.some(s => /Portchester|Turkmenistan/i.test(s.title)))
+  assert.ok(res.suggestions.some(s => s.value.includes("Air Force's combatives") && !s.value.includes('&#039;')))
+})
+
 test('questRank and comboMultiplierForCount return accurate RPG tiers and combo scaling', () => {
   const starter = questRank(0)
   assert.equal(starter.level, 1)

@@ -117,8 +117,10 @@ function extractArticleExcerpt(richBody, body) {
 function stripSearchHtml(text) {
   return String(text ?? '')
     .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -133,6 +135,66 @@ function cleanFactValue(value) {
   const clean = inputText(value)
   if (!clean || /^[?\-—]+$/.test(clean) || /^(?:n\/?a|unknown|none|tbd)$/i.test(clean)) return ''
   return clean
+}
+
+const EXPANSION_LABEL_RE = /^(?:native name|full name|official name|original name|english name|common name|long name|expanded name|title|stands for|meaning)$/i
+const CONTEXT_LABEL_RE = /^(?:type|discipline|system|style|genre|series|franchise|games|game|country of origin|country|developer|publisher|creator|author|founder|founders|founder\(s\)|category|classification)$/i
+const BOILERPLATE_FIELD_RE = /^(?:also known as|alternative names?|aliases?|aka|other names?|image|photo|description|summary|notes?)$/i
+const STOP_CONTEXT_WORDS = new Set(['style', 'styles', 'general', 'other', 'misc', 'miscellaneous', 'system', 'systems', 'iveki', 'wikipedia', 'wiki'])
+
+function buildQuestSearchMeta({
+  title = '',
+  fieldLabel = '',
+  portalName = '',
+  categoryName = '',
+  patternName = '',
+  contextFacts = [],
+  introExcerpt = '',
+} = {}) {
+  const cleanTitle = inputText(title)
+  const cleanField = inputText(fieldLabel)
+  const expansionFact = contextFacts.find(
+    f => EXPANSION_LABEL_RE.test(inputText(f.label)) && inputText(f.value) && inputText(f.value).toLowerCase() !== cleanTitle.toLowerCase(),
+  )
+  const canonicalTopic = expansionFact ? inputText(expansionFact.value).slice(0, 120) : ''
+
+  const contextParts = []
+  const seenLower = new Set([cleanTitle.toLowerCase(), canonicalTopic.toLowerCase()].filter(Boolean))
+  const pushHint = raw => {
+    const val = inputText(raw)
+    if (!val || val.length < 3 || val.length > 60) return
+    const low = val.toLowerCase()
+    if (seenLower.has(low) || STOP_CONTEXT_WORDS.has(low)) return
+    seenLower.add(low)
+    contextParts.push(val)
+  }
+
+  pushHint(portalName)
+  for (const fact of contextFacts) {
+    if (CONTEXT_LABEL_RE.test(inputText(fact.label))) {
+      pushHint(fact.value)
+    }
+    if (contextParts.length >= 3) break
+  }
+  pushHint(patternName)
+  if (contextParts.length < 2) pushHint(categoryName)
+
+  const searchContext = [canonicalTopic, ...contextParts].filter(Boolean).join(' ').slice(0, 180)
+  const subjectPart = canonicalTopic && canonicalTopic.toLowerCase() !== cleanTitle.toLowerCase()
+    ? `"${canonicalTopic}" ${cleanTitle}`
+    : `"${cleanTitle}"`
+  const hintPart = contextParts.slice(0, 2).join(' ')
+  const useField = cleanField && !BOILERPLATE_FIELD_RE.test(cleanField) ? cleanField : ''
+  const defaultQuery = [subjectPart, hintPart, useField].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+  const googleQuery = [subjectPart, hintPart, useField].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+
+  return {
+    canonicalTopic,
+    searchContext,
+    searchQuery: defaultQuery.slice(0, 200),
+    researchUrl: `https://www.google.com/search?q=${encodeURIComponent(googleQuery || cleanTitle)}`,
+    introCue: introExcerpt ? '' : '',
+  }
 }
 
 function domainFromUrl(raw) {
@@ -156,21 +218,34 @@ function safeExternalUrl(raw) {
 export async function researchQuestTopic({
   query = '',
   title = '',
+  canonical = '',
+  context = '',
   field = '',
   kind = 'answer',
   fetchImpl = fetch,
   env = process.env,
 } = {}) {
   const cleanTitle = inputText(title).slice(0, 140)
+  const cleanCanonical = inputText(canonical).slice(0, 140)
+  const cleanContext = inputText(context).slice(0, 180)
   const cleanField = inputText(field).slice(0, 80)
   const rawQuery = inputText(query).slice(0, 200)
-  const baseTopic = rawQuery || [cleanTitle, cleanField].filter(Boolean).join(' ')
   const cleanKind = kind === 'source' ? 'source' : 'answer'
-  const googleQuery = rawQuery || (cleanKind === 'source' && cleanTitle && cleanField
-    ? `"${cleanTitle}" "${cleanField}" source`
-    : cleanTitle && cleanField
-      ? `"${cleanTitle}" ${cleanField}`
-      : baseTopic)
+
+  const effectiveSubject = cleanCanonical || cleanTitle
+  const useField = cleanField && !BOILERPLATE_FIELD_RE.test(cleanField) ? cleanField : ''
+  const defaultRichQuery = [
+    cleanCanonical && cleanTitle && cleanCanonical.toLowerCase() !== cleanTitle.toLowerCase()
+      ? `"${cleanCanonical}" ${cleanTitle}`
+      : cleanTitle || cleanCanonical,
+    cleanContext && !rawQuery ? cleanContext.split(/\s+/).slice(0, 3).join(' ') : '',
+    useField,
+  ].filter(Boolean).join(' ').trim()
+
+  const baseTopic = rawQuery || defaultRichQuery || cleanTitle
+  const googleQuery = rawQuery
+    ? (cleanKind === 'source' && !/\bsource\b/i.test(rawQuery) ? `${rawQuery} source` : rawQuery)
+    : (cleanKind === 'source' ? `${defaultRichQuery} source` : defaultRichQuery)
   const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(googleQuery || 'encyclopedia')}`
 
   const serperKey = String(env?.SERPER_API_KEY ?? '').trim()
@@ -180,6 +255,21 @@ export async function researchQuestTopic({
 
   if (!baseTopic) {
     return { query: '', kind: cleanKind, googleConfigured, googleUrl, overview: null, suggestions: [], sources: [] }
+  }
+
+  // Build relevance tokens from canonical name + domain context so short acronyms (e.g. AFCP -> Air Force Combatives Program)
+  // don't match unrelated articles like football clubs or cultural heritage funds.
+  const verifyTokens = [...new Set(
+    `${cleanCanonical} ${cleanContext}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(tok => tok.length >= 4 && tok !== cleanTitle.toLowerCase() && !STOP_CONTEXT_WORDS.has(tok)),
+  )]
+  const isAmbiguousTitle = Boolean(cleanTitle && (cleanTitle.length <= 6 || /^[.\d]/.test(cleanTitle)) && verifyTokens.length > 0)
+  const isRelevantText = text => {
+    if (!isAmbiguousTitle) return true
+    const hay = String(text ?? '').toLowerCase()
+    return verifyTokens.some(tok => hay.includes(tok))
   }
 
   const uaHeaders = { 'User-Agent': 'IvekiQuests/1.0 (https://iveki.com)' }
@@ -282,9 +372,12 @@ export async function researchQuestTopic({
 
   // Wikipedia summary + field snippet search + external references from the article
   jobs.push((async () => {
-    const topicTerm = cleanTitle || baseTopic
-    const summaryUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(topicTerm)}&gsrlimit=2&prop=extracts|info|extlinks&exintro=1&explaintext=1&exsentences=3&ellimit=6&inprop=url&format=json`
-    const snippetUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(baseTopic)}&srlimit=4&srprop=snippet|titlesnippet&format=json`
+    const topicTerm = effectiveSubject || (cleanContext ? `${cleanTitle} ${cleanContext.split(/\s+/)[0]}` : baseTopic)
+    const snippetTerm = effectiveSubject
+      ? [effectiveSubject, useField].filter(Boolean).join(' ')
+      : baseTopic.replace(/"/g, '')
+    const summaryUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(topicTerm)}&gsrlimit=3&prop=extracts|info|extlinks&exintro=1&explaintext=1&exsentences=3&ellimit=6&inprop=url&format=json`
+    const snippetUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(snippetTerm)}&srlimit=5&srprop=snippet|titlesnippet&format=json`
     const [sumRes, snipRes] = await Promise.all([
       fetchImpl(summaryUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) }),
       fetchImpl(snippetUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) }),
@@ -292,7 +385,8 @@ export async function researchQuestTopic({
     if (sumRes.ok) {
       const sumData = await sumRes.json()
       const pages = Object.values(sumData?.query?.pages ?? {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
-      const topPage = pages[0]
+      const relevantPages = pages.filter(p => isRelevantText(`${p.title} ${p.extract || ''}`))
+      const topPage = relevantPages[0] ?? (!isAmbiguousTitle ? pages[0] : null)
       if (topPage?.extract && !overview) {
         overview = {
           title: topPage.title || topicTerm,
@@ -301,7 +395,7 @@ export async function researchQuestTopic({
           sourceName: 'Wikipedia',
         }
       }
-      for (const page of pages) {
+      for (const page of relevantPages) {
         const pageUrl = safeExternalUrl(page.fullurl) || `https://en.wikipedia.org/wiki/${encodeURIComponent((page.title || '').replace(/\s+/g, '_'))}`
         addSource({
           title: `${page.title} — Wikipedia`,
@@ -325,8 +419,9 @@ export async function researchQuestTopic({
     if (snipRes.ok) {
       const snipData = await snipRes.json()
       for (const hit of snipData?.query?.search ?? []) {
-        const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(String(hit.title || '').replace(/\s+/g, '_'))}`
         const cleanSnip = stripSearchHtml(hit.snippet)
+        if (!isRelevantText(`${hit.title} ${cleanSnip}`)) continue
+        const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(String(hit.title || '').replace(/\s+/g, '_'))}`
         addSource({
           title: `${hit.title} — Wikipedia`,
           url: pageUrl,
@@ -349,33 +444,35 @@ export async function researchQuestTopic({
 
   // Wikidata structured aliases / descriptions (great for Alternative Names, Founders, etc.)
   jobs.push((async () => {
-    const entityTerm = cleanTitle || baseTopic
-    const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(entityTerm)}&language=en&limit=2&format=json`
+    const entityTerm = effectiveSubject || baseTopic
+    const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(entityTerm)}&language=en&limit=3&format=json`
     const sRes = await fetchImpl(searchUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) })
     if (!sRes.ok) return
     const sData = await sRes.json()
-    const first = sData?.search?.[0]
-    if (!first?.id) return
-    const entityUrl = `https://www.wikidata.org/wiki/${encodeURIComponent(first.id)}`
-    const detailUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(first.id)}&props=labels|descriptions|aliases&languages=en&format=json`
+    const candidate = (sData?.search ?? []).find(item => isRelevantText(`${item.label || ''} ${item.description || ''}`))
+      ?? (!isAmbiguousTitle ? sData?.search?.[0] : null)
+    if (!candidate?.id) return
+    const entityUrl = `https://www.wikidata.org/wiki/${encodeURIComponent(candidate.id)}`
+    const detailUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(candidate.id)}&props=labels|descriptions|aliases&languages=en&format=json`
     const dRes = await fetchImpl(detailUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4500) })
     if (dRes.ok) {
       const dData = await dRes.json()
-      const entity = dData?.entities?.[first.id]
+      const entity = dData?.entities?.[candidate.id]
       const aliases = (entity?.aliases?.en ?? []).map(a => a.value).filter(Boolean).slice(0, 8)
-      const desc = entity?.descriptions?.en?.value || first.description || ''
+      const desc = entity?.descriptions?.en?.value || candidate.description || ''
+      if (!isRelevantText(`${entity?.labels?.en?.value || ''} ${desc} ${aliases.join(' ')}`)) return
       if (aliases.length > 0 && cleanKind === 'answer') {
         addSuggestion({
           label: `Known aliases for ${entity?.labels?.en?.value || entityTerm}`,
           value: aliases.join(', '),
           snippet: desc ? `Description: ${desc}` : 'Structured Wikidata aliases',
-          sourceTitle: `${first.id} — Wikidata`,
+          sourceTitle: `${candidate.id} — Wikidata`,
           sourceUrl: entityUrl,
           engine: 'Wikidata',
         })
       }
       addSource({
-        title: `${entity?.labels?.en?.value || first.label || entityTerm} — Wikidata`,
+        title: `${entity?.labels?.en?.value || candidate.label || entityTerm} — Wikidata`,
         url: entityUrl,
         snippet: aliases.length ? `${desc ? `${desc} · ` : ''}Also known as: ${aliases.join(', ')}` : desc,
         engine: 'Wikidata',
@@ -385,13 +482,15 @@ export async function researchQuestTopic({
 
   // DuckDuckGo Instant Answer JSON
   jobs.push((async () => {
-    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanTitle || baseTopic)}&format=json&no_html=1&skip_disambig=1`
+    const ddgTerm = effectiveSubject || baseTopic
+    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(ddgTerm)}&format=json&no_html=1&skip_disambig=1`
     const res = await fetchImpl(ddgUrl, { headers: uaHeaders, signal: AbortSignal.timeout(4000) })
     if (!res.ok) return
     const data = await res.json()
+    if (!isRelevantText(`${data.Heading || ''} ${data.AbstractText || ''}`)) return
     if (data.AbstractText && !overview) {
       overview = {
-        title: data.Heading || cleanTitle || baseTopic,
+        title: data.Heading || ddgTerm,
         summary: String(data.AbstractText).slice(0, 380),
         url: safeExternalUrl(data.AbstractURL),
         sourceName: data.AbstractSource || 'DuckDuckGo',
@@ -399,7 +498,7 @@ export async function researchQuestTopic({
     }
     if (data.AbstractURL) {
       addSource({
-        title: `${data.Heading || cleanTitle || baseTopic} — ${data.AbstractSource || 'Reference'}`,
+        title: `${data.Heading || ddgTerm} — ${data.AbstractSource || 'Reference'}`,
         url: data.AbstractURL,
         snippet: data.AbstractText || '',
         engine: 'DuckDuckGo',
@@ -982,6 +1081,12 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       .filter(fact => fact.label && fact.value)
       .slice(0, 6)
     const headings = extractHeadings(row.rich_body).slice(0, 8)
+    const searchMeta = buildQuestSearchMeta({
+      title: row.title,
+      portalName: row.portal_name,
+      categoryName: row.local_category_name || row.category_name,
+      contextFacts: existingFacts,
+    })
     return {
       remaining,
       skippedCount,
@@ -1007,7 +1112,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         existingSources: taskExistingSources(row.citations),
         citations: row.citations ?? emptyCitations,
         headings,
-        researchUrl: `https://www.google.com/search?q=${encodeURIComponent(row.title)}`,
+        ...searchMeta,
         points: contributionModes.intro.basePoints,
         maxPoints: contributionModes.intro.longBasePoints,
         longWordThreshold: contributionModes.intro.longWordThreshold,
@@ -1024,6 +1129,14 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       .slice(0, 5)
     const headings = extractHeadings(row.rich_body).slice(0, 8)
     const introExcerpt = extractArticleExcerpt(row.rich_body, row.body)
+    const searchMeta = buildQuestSearchMeta({
+      title: row.title,
+      fieldLabel: slot.field_label,
+      portalName: row.portal_name,
+      categoryName: row.local_category_name || row.category_name,
+      contextFacts: existingFacts,
+      introExcerpt,
+    })
     return {
       remaining,
       skippedCount,
@@ -1051,7 +1164,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         existingSources: taskExistingSources(row.citations),
         citations: row.citations ?? emptyCitations,
         headings,
-        researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${slot.field_label}`)}`,
+        ...searchMeta,
         points: contributionModes.section.basePoints,
         midPoints: contributionModes.section.midBasePoints,
         midWordThreshold: contributionModes.section.midWordThreshold,
@@ -1071,6 +1184,15 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
     .filter(fact => fact.label && fact.value)
     .slice(0, 5)
   const introExcerpt = extractArticleExcerpt(row.rich_body, row.body)
+  const searchMeta = buildQuestSearchMeta({
+    title: row.title,
+    fieldLabel: slot.field_label,
+    portalName: row.portal_name,
+    categoryName: row.local_category_name || row.category_name,
+    patternName: row.pattern_name,
+    contextFacts,
+    introExcerpt,
+  })
   return {
     remaining,
     skippedCount,
@@ -1100,7 +1222,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       filledSlots: contextFacts.length,
       totalSlots: Math.max(1, contextFacts.length + 1),
       existingSources: taskExistingSources(row.citations),
-      researchUrl: `https://www.google.com/search?q=${encodeURIComponent(`"${row.title}" ${slot.field_label}`)}`,
+      ...searchMeta,
       points: contributionModes.infobox.basePoints,
       sourceBonus: contributionModes.infobox.sourceBonus,
     },

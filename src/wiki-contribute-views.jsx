@@ -920,15 +920,17 @@ export function WikiContributePage({
                     data-quest-research=""
                     data-endpoint={base}
                     data-title={task.title}
+                    data-canonical={task.canonicalTopic || ''}
+                    data-context={task.searchContext || ''}
                     data-field={task.fieldLabel || ''}
-                    data-default-query={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title}
+                    data-default-query={task.searchQuery || task.title}
                     data-google-url={task.researchUrl}
                     hidden>
                     <div className="ui-quest-research-head">
                       <div className="ui-quest-research-bar">
                         <TextInputField id="quest-research-query" name="researchQuery" label="" maxLength={200}
                           placeholder="Ask or refine search…"
-                          defaultValue={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title} />
+                          defaultValue={task.searchQuery || task.title} />
                         <Action type="button" size="small" tone="primary" icon="search" data-quest-research-go="">Search</Action>
                       </div>
                       <div className="ui-quest-research-meta-actions">

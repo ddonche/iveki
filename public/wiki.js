@@ -859,6 +859,8 @@ function setupQuestResearch(root = document) {
     const collector = panel.closest('.ui-quest-collector') || document
     const endpoint = panel.dataset.endpoint || '/quests'
     const topicTitle = panel.dataset.title || ''
+    const topicCanonical = panel.dataset.canonical || ''
+    const topicContext = panel.dataset.context || ''
     const topicField = panel.dataset.field || ''
     const queryInput = panel.querySelector('#quest-research-query')
     const goBtn = panel.querySelector('[data-quest-research-go]')
@@ -939,7 +941,8 @@ function setupQuestResearch(root = document) {
           if (item.snippet) copy.append(el('p', 'ui-quest-res-snip muted', item.snippet))
 
           const btns = el('div', 'ui-quest-res-actions')
-          const useBtn = el('button', 'button primary small ui-action', 'Use answer')
+          const fillLabel = (valueInput?.matches('input') && item.value.length > 90) ? 'Use excerpt' : 'Use answer'
+          const useBtn = el('button', 'button primary small ui-action', fillLabel)
           useBtn.type = 'button'
           useBtn.addEventListener('click', () => {
             setAnswerValue(item.value)
@@ -1015,6 +1018,8 @@ function setupQuestResearch(root = document) {
           kind: activeKind,
           q,
           title: topicTitle,
+          canonical: topicCanonical,
+          context: topicContext,
           field: topicField,
         })
         const res = await fetch(`${endpoint}?${params}`, { headers: { Accept: 'application/json' } })
@@ -1029,10 +1034,11 @@ function setupQuestResearch(root = document) {
     for (const btn of collector.querySelectorAll('[data-quest-research-btn]')) {
       btn.addEventListener('click', () => {
         const kind = btn.dataset.questResearchBtn === 'source' ? 'source' : 'answer'
-        if (kind === 'source' && queryInput && topicTitle && topicField) {
-          queryInput.value = `"${topicTitle}" "${topicField}" source`
+        const baseQ = panel.dataset.defaultQuery || topicTitle
+        if (kind === 'source' && queryInput && baseQ) {
+          queryInput.value = /\bsource\b/i.test(baseQ) ? baseQ : `${baseQ} source`
         } else if (kind === 'answer' && queryInput) {
-          queryInput.value = panel.dataset.defaultQuery || topicTitle
+          queryInput.value = baseQ
         }
         runSearch(kind)
       })

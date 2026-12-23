@@ -1120,6 +1120,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       const results = await researchQuestTopic({
         query: inputText(req.query.q),
         title: inputText(req.query.title),
+        canonical: inputText(req.query.canonical),
+        context: inputText(req.query.context),
         field: inputText(req.query.field),
         kind: inputText(req.query.kind) === 'source' ? 'source' : 'answer',
       })
