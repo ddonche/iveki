@@ -1890,5 +1890,13 @@
   "invites.earnAchievementsBody": "Badges for the people you bring in",
   "invites.peopleTitle": "People you brought in",
   "invites.peopleEmpty": "No one has joined with your invitations yet.",
-  "invites.personalTitle": "Personal invitations"
+  "invites.personalTitle": "Personal invitations",
+  "invites.cardTagline": "Teach What You Know. Learn What You Don’t.",
+  "invites.cardInvited": "{name} invited you",
+  "invites.cardJoin": "to join Iveki",
+  "invites.cardScan": "Scan to join",
+  "invites.cardAbout": "A community encyclopedia, forum and trivia platform.",
+  "invites.cardAlt": "Invite card from {name}, with a QR code to join Iveki",
+  "invites.saveImage": "Save image",
+  "invites.shareImage": "Share image"
 }

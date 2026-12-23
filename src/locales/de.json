@@ -1890,5 +1890,13 @@
   "invites.earnAchievementsBody": "Abzeichen für die Menschen, die du mitbringst",
   "invites.peopleTitle": "Von dir eingeladene Personen",
   "invites.peopleEmpty": "Noch niemand ist über deine Einladungen beigetreten.",
-  "invites.personalTitle": "Persönliche Einladungen"
+  "invites.personalTitle": "Persönliche Einladungen",
+  "invites.cardTagline": "Lehre, was du weißt. Lerne, was du nicht weißt.",
+  "invites.cardInvited": "{name} hat dich eingeladen",
+  "invites.cardJoin": "zu Iveki",
+  "invites.cardScan": "Scannen und beitreten",
+  "invites.cardAbout": "Eine Community-Enzyklopädie, ein Forum und eine Quiz-Plattform.",
+  "invites.cardAlt": "Einladungskarte von {name} mit QR-Code zum Beitritt zu Iveki",
+  "invites.saveImage": "Bild speichern",
+  "invites.shareImage": "Bild teilen"
 }

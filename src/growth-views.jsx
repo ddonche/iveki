@@ -150,15 +150,29 @@ export function BadgeTally({ counts, href = null }) {
 export function ReferralPanel({ referral }) {
   const { t } = useI18n()
   if (!referral) return null
-  const download = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(referral.svg)}`
-  return <Panel as="section" className="ui-panel-inset" aria-labelledby="profile-referral-title">
+  const labels = {
+    tagline: t('invites.cardTagline'),
+    invited: t('invites.cardInvited', { name: referral.name }),
+    join: t('invites.cardJoin'),
+    scan: t('invites.cardScan'),
+    about: t('invites.cardAbout'),
+  }
+  const path = new URL(referral.link).pathname
+  return <Panel as="section" className="ui-panel-inset" aria-labelledby="profile-referral-title" data-invite-root>
     <div className="ui-panel-heading-row">
       <h2 className="ui-panel-heading" id="profile-referral-title">{t('profile.referralTitle')}</h2>
     </div>
-    <div role="img" aria-label={t('profile.referralQrLabel')} dangerouslySetInnerHTML={{ __html: referral.svg }} />
+    <img data-invite-card alt={t('invites.cardAlt', { name: referral.name })} width="540" height="675"
+      data-labels={JSON.stringify(labels)} data-qr={referral.svg} data-link={referral.link}
+      data-display={`${referral.host}${path}`} />
     <p className="muted">{t('profile.referralHelp')}</p>
     <TextInputField label={t('profile.referralLink')} readOnly value={referral.link} />
-    <Action href={download} download="iveki-invite-qr.svg" icon="link">{t('profile.referralDownload')}</Action>
+    <div className="form-actions">
+      <Action type="button" icon="copy" data-copy-link={`${path}${new URL(referral.link).search}`}>{t('invites.copyLink')}</Action>
+      <Action type="button" icon="link" data-invite-save>{t('invites.saveImage')}</Action>
+      <Action type="button" icon="follow" data-invite-share hidden>{t('invites.shareImage')}</Action>
+    </div>
+    <script src="/assets/invite-card.js" defer />
   </Panel>
 }
 

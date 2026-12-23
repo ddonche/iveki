@@ -1890,5 +1890,13 @@
   "invites.earnAchievementsBody": "Märken för de du tar med",
   "invites.peopleTitle": "Personer du tagit med",
   "invites.peopleEmpty": "Ingen har gått med via dina inbjudningar ännu.",
-  "invites.personalTitle": "Personliga inbjudningar"
+  "invites.personalTitle": "Personliga inbjudningar",
+  "invites.cardTagline": "Lär ut det du kan. Lär dig det du inte kan.",
+  "invites.cardInvited": "{name} bjöd in dig",
+  "invites.cardJoin": "till Iveki",
+  "invites.cardScan": "Skanna för att gå med",
+  "invites.cardAbout": "Ett uppslagsverk, forum och triviaplattform av och för medlemmarna.",
+  "invites.cardAlt": "Inbjudningskort från {name} med QR-kod för att gå med i Iveki",
+  "invites.saveImage": "Spara bild",
+  "invites.shareImage": "Dela bild"
 }

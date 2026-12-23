@@ -1890,5 +1890,13 @@
   "invites.earnAchievementsBody": "Insignias por las personas que traes",
   "invites.peopleTitle": "Personas que has traído",
   "invites.peopleEmpty": "Todavía nadie se ha unido con tus invitaciones.",
-  "invites.personalTitle": "Invitaciones personales"
+  "invites.personalTitle": "Invitaciones personales",
+  "invites.cardTagline": "Enseña lo que sabes. Aprende lo que no.",
+  "invites.cardInvited": "{name} te invitó",
+  "invites.cardJoin": "a unirte a Iveki",
+  "invites.cardScan": "Escanea para unirte",
+  "invites.cardAbout": "Una enciclopedia, foro y plataforma de trivia comunitarios.",
+  "invites.cardAlt": "Tarjeta de invitación de {name}, con un código QR para unirse a Iveki",
+  "invites.saveImage": "Guardar imagen",
+  "invites.shareImage": "Compartir imagen"
 }
