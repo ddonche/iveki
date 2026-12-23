@@ -848,6 +848,206 @@ function setupContributeHelpers(root = document) {
     })
     syncChips()
   }
+  setupQuestResearch(root)
+}
+
+function setupQuestResearch(root = document) {
+  for (const panel of root.querySelectorAll('[data-quest-research]')) {
+    if (panel.dataset.researchReady) continue
+    panel.dataset.researchReady = '1'
+
+    const collector = panel.closest('.ui-quest-collector') || document
+    const endpoint = panel.dataset.endpoint || '/quests'
+    const topicTitle = panel.dataset.title || ''
+    const topicField = panel.dataset.field || ''
+    const queryInput = panel.querySelector('#quest-research-query')
+    const goBtn = panel.querySelector('[data-quest-research-go]')
+    const closeBtn = panel.querySelector('[data-quest-research-close]')
+    const googleLink = panel.querySelector('[data-quest-google-link]')
+    const resultsBox = panel.querySelector('[data-quest-research-results]')
+    const valueInput = collector.querySelector('#wiki-contrib-value')
+    const sourceInput = collector.querySelector('#wiki-contrib-source')
+    const sourceDetails = collector.querySelector('.ui-quest-source-details')
+    let activeKind = 'answer'
+
+    const setCitedUrl = url => {
+      if (!url || !sourceInput) return
+      sourceInput.value = url
+      sourceInput.dispatchEvent(new Event('input', { bubbles: true }))
+      if (sourceDetails) sourceDetails.open = true
+      sourceInput.focus({ preventScroll: true })
+    }
+
+    const setAnswerValue = val => {
+      if (!val || !valueInput) return
+      if (valueInput.matches('textarea, input')) {
+        valueInput.value = val
+        valueInput.dispatchEvent(new Event('input', { bubbles: true }))
+        valueInput.focus({ preventScroll: true })
+        return
+      }
+      const writer = valueInput.querySelector?.('[data-forum-writer]') || collector.querySelector('[data-forum-writer]')
+      if (writer) {
+        writer.textContent = val
+        writer.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }
+
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag)
+      if (cls) node.className = cls
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+
+    const renderResults = data => {
+      resultsBox.replaceChildren()
+      if (googleLink && data.googleUrl) googleLink.href = data.googleUrl
+
+      if (data.overview?.summary) {
+        const ov = el('div', 'ui-quest-res-overview')
+        const top = el('div', 'ui-quest-res-overview-head')
+        top.append(el('strong', '', `${data.overview.title} (${data.overview.sourceName || 'Reference'})`))
+        if (data.overview.url) {
+          const a = el('a', '', 'Cite intro source')
+          a.href = data.overview.url
+          a.target = '_blank'
+          a.rel = 'noopener noreferrer'
+          const useSrc = el('button', 'button secondary small ui-action', 'Cite overview')
+          useSrc.type = 'button'
+          useSrc.addEventListener('click', () => {
+            setCitedUrl(data.overview.url)
+            useSrc.textContent = 'Cited ✓'
+          })
+          const btns = el('div', 'ui-quest-res-actions')
+          btns.append(a, useSrc)
+          top.append(btns)
+        }
+        ov.append(top, el('p', '', data.overview.summary))
+        resultsBox.append(ov)
+      }
+
+      if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+        const sec = el('div', 'ui-quest-res-group')
+        sec.append(el('h3', 'ui-quest-res-heading', 'Suggested Answers & Clues'))
+        for (const item of data.suggestions) {
+          const card = el('div', 'ui-quest-res-item')
+          const copy = el('div', 'ui-quest-res-copy')
+          const meta = el('div', 'ui-quest-res-meta')
+          meta.append(el('span', 'ui-quest-res-badge', item.engine || 'Web'), el('strong', '', item.label))
+          copy.append(meta, el('p', 'ui-quest-res-val', item.value))
+          if (item.snippet) copy.append(el('p', 'ui-quest-res-snip muted', item.snippet))
+
+          const btns = el('div', 'ui-quest-res-actions')
+          const useBtn = el('button', 'button primary small ui-action', 'Use answer')
+          useBtn.type = 'button'
+          useBtn.addEventListener('click', () => {
+            setAnswerValue(item.value)
+            if (item.sourceUrl) setCitedUrl(item.sourceUrl)
+            useBtn.textContent = 'Filled ✓'
+          })
+          btns.append(useBtn)
+          if (item.sourceUrl) {
+            const citeBtn = el('button', 'button secondary small ui-action', 'Cite only')
+            citeBtn.type = 'button'
+            citeBtn.addEventListener('click', () => {
+              setCitedUrl(item.sourceUrl)
+              citeBtn.textContent = 'Cited ✓'
+            })
+            btns.append(citeBtn)
+          }
+          card.append(copy, btns)
+          sec.append(card)
+        }
+        resultsBox.append(sec)
+      }
+
+      if (Array.isArray(data.sources) && data.sources.length > 0) {
+        const sec = el('div', 'ui-quest-res-group')
+        sec.append(el('h3', 'ui-quest-res-heading', 'Sources You Can Cite'))
+        for (const src of data.sources) {
+          const card = el('div', 'ui-quest-res-item')
+          const copy = el('div', 'ui-quest-res-copy')
+          const meta = el('div', 'ui-quest-res-meta')
+          meta.append(el('span', 'ui-quest-res-badge', src.engine || 'Web'), el('span', 'muted', src.domain || ''))
+          const link = el('a', 'ui-quest-res-title', src.title)
+          link.href = src.url
+          link.target = '_blank'
+          link.rel = 'noopener noreferrer'
+          copy.append(meta, link)
+          if (src.snippet) copy.append(el('p', 'ui-quest-res-snip muted', src.snippet))
+
+          const btns = el('div', 'ui-quest-res-actions')
+          const citeBtn = el('button', 'button secondary small ui-action', 'Cite this source')
+          citeBtn.type = 'button'
+          citeBtn.addEventListener('click', () => {
+            setCitedUrl(src.url)
+            citeBtn.textContent = 'Cited ✓'
+          })
+          const openLink = el('a', 'button secondary small ui-action', 'Open ↗')
+          openLink.href = src.url
+          openLink.target = '_blank'
+          openLink.rel = 'noopener noreferrer'
+          btns.append(citeBtn, openLink)
+          card.append(copy, btns)
+          sec.append(card)
+        }
+        resultsBox.append(sec)
+      }
+
+      if (!data.overview && !(data.suggestions?.length) && !(data.sources?.length)) {
+        resultsBox.append(el('p', 'muted', 'No direct reference snippets found for that phrasing — try simplifying the query or click Open Google ↗.'))
+      }
+
+      if (!data.googleConfigured) {
+        resultsBox.append(el('p', 'ui-quest-res-note muted', 'Showing live Wikipedia, Wikidata & Reference results inline. Click “Open Google ↗” above to browse full Google results as well.'))
+      }
+    }
+
+    const runSearch = async (kind = activeKind) => {
+      activeKind = kind === 'source' ? 'source' : 'answer'
+      panel.hidden = false
+      const q = (queryInput?.value || panel.dataset.defaultQuery || topicTitle).trim()
+      resultsBox.replaceChildren(el('p', 'ui-quest-res-loading muted', 'Searching live sources…'))
+      try {
+        const params = new URLSearchParams({
+          research: '1',
+          kind: activeKind,
+          q,
+          title: topicTitle,
+          field: topicField,
+        })
+        const res = await fetch(`${endpoint}?${params}`, { headers: { Accept: 'application/json' } })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        renderResults(data)
+      } catch {
+        resultsBox.replaceChildren(el('p', 'muted', 'Live lookup timed out — try again or click Open Google ↗.'))
+      }
+    }
+
+    for (const btn of collector.querySelectorAll('[data-quest-research-btn]')) {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.questResearchBtn === 'source' ? 'source' : 'answer'
+        if (kind === 'source' && queryInput && topicTitle && topicField) {
+          queryInput.value = `"${topicTitle}" "${topicField}" source`
+        } else if (kind === 'answer' && queryInput) {
+          queryInput.value = panel.dataset.defaultQuery || topicTitle
+        }
+        runSearch(kind)
+      })
+    }
+    goBtn?.addEventListener('click', () => runSearch(activeKind))
+    queryInput?.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        runSearch(activeKind)
+      }
+    })
+    closeBtn?.addEventListener('click', () => {
+      panel.hidden = true
+    })
+  }
 }
 
 setupSeedBuilders()
