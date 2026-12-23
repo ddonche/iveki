@@ -5119,8 +5119,8 @@ html[data-theme="red"] .auth-brand-rocket-dark,
 /* Play View: Collector Card Arena */
 .ui-quest-play-shell {
   display: grid;
-  gap: .95rem;
-  max-width: 48rem;
+  gap: .75rem;
+  max-width: 68rem;
   margin-inline: auto;
   width: 100%;
 }
@@ -5132,6 +5132,54 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   align-items: center;
   justify-content: space-between;
   gap: .5rem .85rem;
+}
+.ui-quest-play-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem .85rem;
+}
+.ui-quest-mode-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .2rem;
+  padding: .2rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ui-surface-inset);
+}
+.ui-quest-mode-tab {
+  padding: .22rem .68rem;
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-decoration: none;
+}
+.ui-quest-mode-tab:hover { color: var(--ink); }
+.ui-quest-mode-tab[aria-current="page"] {
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+.ui-quest-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .65rem;
+  padding: .65rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--surface);
+}
+.ui-quest-controls-bar .ui-quest-filter-strip {
+  flex: 1 1 420px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.ui-quest-quick-skip {
+  flex: none;
 }
 .ui-quest-back-link {
   display: inline-flex;
@@ -5237,12 +5285,67 @@ html[data-theme="red"] .auth-brand-rocket-dark,
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: .75rem 1rem;
-  min-height: 7rem;
-  padding: 1.05rem 1.25rem;
+  gap: .65rem 1rem;
+  min-height: 4.8rem;
+  padding: .85rem 1.15rem;
   color: var(--ui-header-ink);
   background: var(--ui-header-nav-bg);
   overflow: hidden;
+}
+.ui-quest-hero-origin {
+  font-size: .74rem;
+  font-weight: 750;
+  padding: .12rem .5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ui-header-ink) 32%, transparent);
+  color: var(--ui-header-ink);
+}
+.ui-quest-card-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, .95fr);
+  gap: 1.1rem;
+  padding: 1rem 1.15rem 1.15rem;
+  align-items: start;
+}
+.ui-quest-card-mission {
+  display: grid;
+  gap: .85rem;
+  min-width: 0;
+}
+.ui-quest-research-inline {
+  display: grid;
+  gap: .65rem;
+  padding-top: .25rem;
+}
+.ui-quest-card-context {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.ui-quest-origin-card {
+  display: grid;
+  gap: .55rem;
+  padding: .75rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-surface-inset);
+}
+.ui-quest-origin-row {
+  display: grid;
+  gap: .15rem;
+  font-size: .84rem;
+}
+.ui-quest-origin-links {
+  display: grid;
+  gap: .15rem;
+}
+.ui-quest-origin-links span { font-size: .76rem; color: var(--muted); }
+.ui-quest-origin-links a { color: var(--blue); text-decoration: none; }
+.ui-quest-origin-links a:hover { text-decoration: underline; }
+@media (max-width: 860px) {
+  .ui-quest-card-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .ui-quest-collector-hero-img {
   position: absolute;

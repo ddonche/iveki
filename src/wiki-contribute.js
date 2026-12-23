@@ -123,7 +123,16 @@ function stripSearchHtml(text) {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
     .trim()
+}
+
+function cleanFactValue(value) {
+  const clean = inputText(value)
+  if (!clean || /^[?\-—]+$/.test(clean) || /^(?:n\/?a|unknown|none|tbd)$/i.test(clean)) return ''
+  return clean
 }
 
 function domainFromUrl(raw) {
@@ -969,6 +978,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
   if (mode === 'intro') {
     const existingFacts = articlePatterns(row.infobox)
       .flatMap(box => box.facts ?? [])
+      .map(fact => ({ ...fact, value: cleanFactValue(fact.value) }))
       .filter(fact => fact.label && fact.value)
       .slice(0, 6)
     const headings = extractHeadings(row.rich_body).slice(0, 8)
@@ -985,6 +995,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         categoryName: row.local_category_name || row.category_name || null,
         categorySlug: row.local_category_slug || row.category_slug || null,
         portalSlug: row.portal_slug || null,
+        portalName: row.portal_name || null,
         imageUrl: taskImage.url,
         imageAlt: taskImage.alt,
         targetKey: 'intro',
@@ -1008,6 +1019,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
   if (mode === 'section') {
     const existingFacts = articlePatterns(row.infobox)
       .flatMap(box => box.facts ?? [])
+      .map(fact => ({ ...fact, value: cleanFactValue(fact.value) }))
       .filter(fact => fact.label && fact.value)
       .slice(0, 5)
     const headings = extractHeadings(row.rich_body).slice(0, 8)
@@ -1025,6 +1037,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
         categoryName: row.local_category_name || row.category_name || null,
         categorySlug: row.local_category_slug || row.category_slug || null,
         portalSlug: row.portal_slug || null,
+        portalName: row.portal_name || null,
         imageUrl: taskImage.url,
         imageAlt: taskImage.alt,
         fieldLabel: slot.field_label,
@@ -1054,6 +1067,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
     box => box.pattern?.id === slot.pattern_id && box.pattern?.revision === slot.pattern_revision,
   )
   const contextFacts = (Array.isArray(matchedBox?.facts) ? matchedBox.facts : [])
+    .map(fact => ({ ...fact, value: cleanFactValue(fact.value) }))
     .filter(fact => fact.label && fact.value)
     .slice(0, 5)
   const introExcerpt = extractArticleExcerpt(row.rich_body, row.body)
@@ -1070,6 +1084,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
       categoryName: row.local_category_name || row.category_name || null,
       categorySlug: row.local_category_slug || row.category_slug || null,
       portalSlug: row.portal_slug || null,
+      portalName: row.portal_name || null,
       imageUrl: taskImage.url,
       imageAlt: taskImage.alt,
       patternId: slot.pattern_id,

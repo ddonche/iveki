@@ -569,13 +569,28 @@ export function WikiContributePage({
     ) : (
       <div className="ui-quest-play-shell" data-wide={mode === 'invites' || undefined}>
         <div className="ui-quest-play-top">
-          <a className="ui-quest-back-link" href={base}>← All Quests</a>
+          <div className="ui-quest-play-nav">
+            <a className="ui-quest-back-link" href={base}>← All Quests</a>
+            <nav className="ui-quest-mode-tabs" aria-label="Switch quest mode">
+              {enabledModes.map(entry => (
+                <a key={entry.id}
+                  className="ui-quest-mode-tab"
+                  aria-current={entry.id === mode ? 'page' : undefined}
+                  href={contributeHref(base, { mode: entry.id, category: categorySlug || undefined })}>
+                  {modeTitle(entry.id)}
+                </a>
+              ))}
+            </nav>
+          </div>
           <div className="ui-quest-play-pills">
             {mode !== 'invites' && mode !== 'achievements' && (
               <span className="ui-quest-combo-pill">
                 <StreakFlameSvg />
-                Combo {comboMult}×{comboCount > 0 ? ` (${comboCount} streak)` : ''}
+                Combo {comboMult}×{comboCount > 0 ? ` (${comboCount})` : ''}
               </span>
+            )}
+            {actor && stats && mode !== 'invites' && mode !== 'achievements' && (
+              <Pill>Today {count.format(todayDone)}/{count.format(dailyGoal)}</Pill>
             )}
             {isSpotlightCategory && bounties?.spotlight && (
               <Badge tone="info">2× Bounty · {bounties.spotlight.done}/{bounties.spotlight.target} ★</Badge>
@@ -586,79 +601,56 @@ export function WikiContributePage({
           </div>
         </div>
 
-        {actor && stats && mode !== 'invites' && mode !== 'achievements' && (
-          <div className="ui-quest-pips-wrap" aria-label="Daily quest run progress">
-            <div className="ui-quest-pips-meta">
-              <strong>{modeTitle(activeModeMeta.id)}</strong>
-              <span className="muted">{t('quests.dailyGoal')}: {count.format(todayDone)} / {count.format(dailyGoal)}</span>
-            </div>
-            <div className="ui-quest-pips" aria-hidden="true">
-              {Array.from({ length: dailyGoal }, (_, idx) => (
-                <div key={idx} className={`ui-quest-pip${idx < Math.min(todayDone, dailyGoal) ? ' is-lit' : ''}`} />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {mode !== 'trivia' && mode !== 'invites' && mode !== 'achievements' && (categories.length > 0 || fields.length > 0) && (
-          <details className="ui-quest-filter-drawer" open={Boolean(activeField)}>
-            <summary className="ui-quest-filter-summary">
-              <span className="ui-quest-filter-summary-label">
-                <Icon name="tag" size={14} />
-                <span>
-                  {activeCategory
-                    ? `Topic: ${activeCategory.name}${activeField ? ` · Field: ${activeField}` : ''}`
-                    : activeField
-                      ? `Field: ${activeField}`
-                      : 'Filter by topic or field (all queued topics)'}
-                </span>
-              </span>
-              {(activeCategory || activeField) && (
-                <Action href={contributeHref(base, { mode })} size="small">{t('quests.resetFilters')}</Action>
-              )}
-            </summary>
-            <form className="ui-quest-filter-strip" method="get" action={base}>
-              <input type="hidden" name="mode" value={mode} />
-              {currentKeepSource && currentSourceUrl && <>
-                <input type="hidden" name="keepSource" value="1" />
-                <input type="hidden" name="sourceUrl" value={currentSourceUrl} />
-              </>}
-              <SelectField label={portal ? t('quests.portalCategory') : t('quests.topicCategory')}
-                name="category" defaultValue={categorySlug} data-auto-submit-select="">
-                <option value="">{t('quests.allCategories')}</option>
-                {categories.map(cat => (
-                  <option key={cat.slug} value={cat.slug}>
-                    {cat.name} ({count.format(cat.total)})
-                  </option>
-                ))}
-              </SelectField>
-              {(mode === 'infobox' || mode === 'section') && fields.length > 0 && (
-                <SelectField label={mode === 'section' ? t('quests.sectionHeading') : t('quests.infoboxField')}
-                  name="field" defaultValue={activeField} data-auto-submit-select="">
-                  <option value="">{mode === 'section' ? t('quests.allEmptySections') : t('quests.allMissingFields')}</option>
-                  {fields.map(entry => (
-                    <option key={entry.label} value={entry.label}>
-                      {entry.label} ({count.format(entry.total)})
+        {mode !== 'trivia' && mode !== 'invites' && mode !== 'achievements' && (categories.length > 0 || fields.length > 0 || (actor && task)) && (
+          <div className="ui-quest-controls-bar">
+            {(categories.length > 0 || fields.length > 0) && (
+              <form className="ui-quest-filter-strip" method="get" action={base}>
+                <input type="hidden" name="mode" value={mode} />
+                {currentKeepSource && currentSourceUrl && <>
+                  <input type="hidden" name="keepSource" value="1" />
+                  <input type="hidden" name="sourceUrl" value={currentSourceUrl} />
+                </>}
+                <SelectField label={portal ? t('quests.portalCategory') : 'Switch Topic'}
+                  name="category" defaultValue={categorySlug} data-auto-submit-select="">
+                  <option value="">All Topics (Site-Wide)</option>
+                  {categories.map(cat => (
+                    <option key={cat.slug} value={cat.slug}>
+                      {cat.name} ({count.format(cat.total)})
                     </option>
                   ))}
                 </SelectField>
-              )}
-              <noscript>
-                <Action type="submit" size="small">{t('common.filter')}</Action>
-              </noscript>
-            </form>
-          </details>
-        )}
-
-        {!activeCategory && !activeField && quickPlay.length > 0 && (
-          <div className="wiki-contrib-quickplay" aria-label="Quick-play quests">
-            <span className="wiki-contrib-quickplay-label muted">{t('quests.quickPlay')}</span>
-            {quickPlay.map((item, idx) => (
-              <a key={idx} className="wiki-contrib-quickplay-pill"
-                href={contributeHref(base, { mode: item.mode, category: item.category, field: item.field })}>
-                <strong>{modeTitle(item.mode)}</strong> · {item.label}
-              </a>
-            ))}
+                {(mode === 'infobox' || mode === 'section') && fields.length > 0 && (
+                  <SelectField label={mode === 'section' ? 'Switch Section' : 'Switch Field'}
+                    name="field" defaultValue={activeField} data-auto-submit-select="">
+                    <option value="">{mode === 'section' ? t('quests.allEmptySections') : t('quests.allMissingFields')}</option>
+                    {fields.map(entry => (
+                      <option key={entry.label} value={entry.label}>
+                        {entry.label} ({count.format(entry.total)})
+                      </option>
+                    ))}
+                  </SelectField>
+                )}
+                <noscript>
+                  <Action type="submit" size="small">{t('common.filter')}</Action>
+                </noscript>
+                {(activeCategory || activeField) && (
+                  <Action href={contributeHref(base, { mode })} size="small">{t('quests.resetFilters')}</Action>
+                )}
+              </form>
+            )}
+            {actor && task && (
+              <form className="ui-quest-quick-skip" method="post" action={base}>
+                <input type="hidden" name="mode" value={mode} />
+                <input type="hidden" name="category" value={categorySlug} />
+                <input type="hidden" name="field" value={activeField} />
+                <input type="hidden" name="articleId" value={task.articleId} />
+                <input type="hidden" name="revision" value={String(task.revision)} />
+                <input type="hidden" name="targetKey" value={task.targetKey} />
+                <Action type="submit" name="contributionAction" value="skip" size="small" formNoValidate>
+                  Skip Card →
+                </Action>
+              </form>
+            )}
           </div>
         )}
 
@@ -758,7 +750,14 @@ export function WikiContributePage({
               <div className="ui-quest-collector-hero-copy">
                 <div className="ui-quest-collector-badges">
                   <span className="ui-quest-hero-kicker">{modeTitle(activeModeMeta.id)}</span>
-                  {task.categoryName && <span className="ui-quest-hero-cat">{task.categoryName}</span>}
+                  <span className="ui-quest-hero-origin">
+                    {task.portalName
+                      ? `Portal: ${task.portalName}`
+                      : task.portalSlug
+                        ? `Portal: ${task.portalSlug}`
+                        : 'Iveki Encyclopedia'}
+                  </span>
+                  {task.categoryName && <span className="ui-quest-hero-cat">· {task.categoryName}</span>}
                   <span className="ui-quest-gems" aria-label={`Slot ${task.filledSlots ?? 0} of ${task.totalSlots ?? 1}`}>
                     {'◆ '.repeat(Math.min(5, task.filledSlots ?? 0))}◇
                   </span>
@@ -777,199 +776,229 @@ export function WikiContributePage({
               </div>
             </div>
 
-            <div className="wiki-contrib-card-body">
-              <div className="ui-quest-context-box">
-                <div className="ui-quest-context-copy">
-                  <strong className="ui-quest-context-kicker">What this article is about</strong>
-                  {task.introExcerpt ? (
-                    <p>{task.introExcerpt}</p>
-                  ) : (
-                    <p className="muted">
-                      This starter entry doesn’t have a summary on Iveki yet — search live right here to preview what it is, find answers, or pick a source.
-                    </p>
+            <div className="ui-quest-card-split">
+              <div className="ui-quest-card-mission">
+                <form className="wiki-contrib-form" method="post" action={base}>
+                  <input type="hidden" name="mode" value={mode} />
+                  <input type="hidden" name="category" value={categorySlug} />
+                  <input type="hidden" name="field" value={activeField} />
+                  <input type="hidden" name="articleId" value={task.articleId} />
+                  <input type="hidden" name="revision" value={String(task.revision)} />
+                  <input type="hidden" name="targetKey" value={task.targetKey} />
+                  {task.fieldLabel && !task.patternId && (
+                    <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
                   )}
-                </div>
+                  {task.patternId && <>
+                    <input type="hidden" name="patternId" value={task.patternId} />
+                    <input type="hidden" name="patternRevision" value={String(task.patternRevision)} />
+                    <input type="hidden" name="fieldIndex" value={String(task.fieldIndex)} />
+                    <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
+                  </>}
 
-                <div className="ui-quest-research-actions">
-                  <Action type="button" tone="primary" size="small" icon="search" data-quest-research-btn="answer">
-                    Search Web &amp; Wiki
-                  </Action>
-                  <Action type="button" size="small" icon="globe" data-quest-research-btn="source">
-                    Ask Google for a Source
-                  </Action>
-                </div>
-              </div>
-
-              <div className="ui-quest-research-panel"
-                data-quest-research=""
-                data-endpoint={base}
-                data-title={task.title}
-                data-field={task.fieldLabel || ''}
-                data-default-query={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title}
-                data-google-url={task.researchUrl}
-                hidden>
-                <div className="ui-quest-research-head">
-                  <div className="ui-quest-research-bar">
-                    <TextInputField id="quest-research-query" name="researchQuery" label="" maxLength={200}
-                      placeholder="Ask or refine search…"
-                      defaultValue={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title} />
-                    <Action type="button" size="small" tone="primary" icon="search" data-quest-research-go="">Search</Action>
-                  </div>
-                  <div className="ui-quest-research-meta-actions">
-                    <Action href={task.researchUrl} target="_blank" rel="noopener noreferrer" size="small" data-quest-google-link="">
-                      Open Google ↗
-                    </Action>
-                    <Action type="button" size="small" data-quest-research-close="">Close</Action>
-                  </div>
-                </div>
-                <div className="ui-quest-research-results" data-quest-research-results="" aria-live="polite" />
-              </div>
-
-              {task.contextFacts?.length > 0 && <dl className="ui-quest-slots-table" aria-label="Known facts on this card">
-                {task.contextFacts.map((fact, idx) => (
-                  <div key={idx} className="ui-quest-slot-row">
-                    <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
-                  </div>
-                ))}
-              </dl>}
-
-              {task.headings?.length > 0 && <div className="ui-quest-outline-pills" aria-label={t('quests.sections')}>
-                {task.headings.map((heading, idx) => {
-                  const isTarget = mode === 'section' && task.fieldLabel && heading.toLowerCase() === task.fieldLabel.toLowerCase()
-                  return <span key={idx} className={`ui-quest-outline-pill${isTarget ? ' is-target' : ''}`}>
-                    {isTarget ? `[ ? ] ${heading}` : heading}
-                  </span>
-                })}
-              </div>}
-
-              <form className="wiki-contrib-form" method="post" action={base}>
-                <input type="hidden" name="mode" value={mode} />
-                <input type="hidden" name="category" value={categorySlug} />
-                <input type="hidden" name="field" value={activeField} />
-                <input type="hidden" name="articleId" value={task.articleId} />
-                <input type="hidden" name="revision" value={String(task.revision)} />
-                <input type="hidden" name="targetKey" value={task.targetKey} />
-                {task.fieldLabel && !task.patternId && (
-                  <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
-                )}
-                {task.patternId && <>
-                  <input type="hidden" name="patternId" value={task.patternId} />
-                  <input type="hidden" name="patternRevision" value={String(task.patternRevision)} />
-                  <input type="hidden" name="fieldIndex" value={String(task.fieldIndex)} />
-                  <input type="hidden" name="fieldLabel" value={task.fieldLabel} />
-                </>}
-
-                <div className="ui-quest-slot-active">
-                  <div className="ui-quest-slot-active-head">
-                    <label htmlFor="wiki-contrib-value">
-                      {mode === 'infobox' ? `Fill Fact: ${task.prompt}` : task.prompt}
-                    </label>
-                    <span className="muted ui-quest-meta-note">{rewardLabel(task, rateMap)}</span>
-                  </div>
-                  {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
-
-                  {isRichMode ? <div className="wiki-contrib-intro-editor"
-                    data-contrib-intro-wrap=""
-                    data-base-points={String(task.points)}
-                    data-mid-points={task.midPoints ? String(task.midPoints) : ''}
-                    data-mid-words={task.midWordThreshold ? String(task.midWordThreshold) : ''}
-                    data-long-points={String(task.maxPoints ?? task.points)}
-                    data-long-words={String(task.longWordThreshold ?? 100)}>
-                    <ForumEditor
-                      id="wiki-contrib-value"
-                      label={mode === 'section' ? task.fieldLabel : 'Introduction'}
-                      mode="post"
-                      previewLinks={false}
-                      compact
-                      body={draft?.body ?? draft?.value ?? ''}
-                      richDraft={draft?.richBody}
-                      invalid={Boolean(error && (error.field === 'value' || error.field === 'citations'))}
-                      placeholder={mode === 'section'
-                        ? `Write clear encyclopedic content for “${task.fieldLabel}” on ${task.title}…`
-                        : `Write 1–3 clear sentences introducing ${task.title}…`}
-                      citationControls={<CitationControls initial={introCitations} />}
-                    />
-                    <div className="wiki-contrib-word-meter muted" data-contrib-word-meter="">
-                      {mode === 'section'
-                        ? '5 pts under 100 words · 10 pts at 100+ words · 20 pts at 200+ words'
-                        : '5 pts under 100 words · 10 pts at 100+ words'}
+                  <div className="ui-quest-slot-active">
+                    <div className="ui-quest-slot-active-head">
+                      <label htmlFor="wiki-contrib-value">
+                        {mode === 'infobox' ? `Fill Fact: ${task.prompt}` : task.prompt}
+                      </label>
+                      <span className="muted ui-quest-meta-note">{rewardLabel(task, rateMap)}</span>
                     </div>
-                  </div> : (
-                    <TextInputField id="wiki-contrib-value" className="wiki-contrib-input" name="value" maxLength={500} autoFocus
-                      label="" placeholder={`Enter ${task.prompt.toLowerCase()}…`}
-                      defaultValue={draft?.value ?? ''} />
-                  )}
-                </div>
+                    {task.help && <p className="wiki-contrib-prompt-help muted">{task.help}</p>}
 
-                <details className="ui-quest-source-details" open={Boolean(currentSourceUrl || currentKeepSource || task.existingSources?.length)}>
-                  <summary>+ Cite a source link (optional — saved straight to References &amp; Tring)</summary>
-                  <div className="wiki-contrib-source-row">
-                    <label htmlFor="wiki-contrib-source" className="wiki-contrib-source-label">
-                      {isRichMode ? t('quests.quickUrl') : t('quests.sourceUrl')}
-                    </label>
-                    <TextInputField id="wiki-contrib-source" type="url" name="sourceUrl" maxLength={2048} label=""
-                      placeholder={isRichMode
-                        ? 'https://… (optional quick citation, or insert inline citations above)'
-                        : 'https://… (optional citation)'}
-                      defaultValue={currentSourceUrl} />
-                    <input type="hidden" name="existingSourceId" value="" data-contrib-existing-source-id="" />
-                    <label className="wiki-contrib-keep-source" title="Keep this source URL pre-filled on the next card">
-                      <input type="checkbox" name="keepSource" value="1" defaultChecked={currentKeepSource} />
-                      <span>{t('quests.keepUrl')}</span>
-                    </label>
+                    {isRichMode ? <div className="wiki-contrib-intro-editor"
+                      data-contrib-intro-wrap=""
+                      data-base-points={String(task.points)}
+                      data-mid-points={task.midPoints ? String(task.midPoints) : ''}
+                      data-mid-words={task.midWordThreshold ? String(task.midWordThreshold) : ''}
+                      data-long-points={String(task.maxPoints ?? task.points)}
+                      data-long-words={String(task.longWordThreshold ?? 100)}>
+                      <ForumEditor
+                        id="wiki-contrib-value"
+                        label={mode === 'section' ? task.fieldLabel : 'Introduction'}
+                        mode="post"
+                        previewLinks={false}
+                        compact
+                        body={draft?.body ?? draft?.value ?? ''}
+                        richDraft={draft?.richBody}
+                        invalid={Boolean(error && (error.field === 'value' || error.field === 'citations'))}
+                        placeholder={mode === 'section'
+                          ? `Write clear encyclopedic content for “${task.fieldLabel}” on ${task.title}…`
+                          : `Write 1–3 clear sentences introducing ${task.title}…`}
+                        citationControls={<CitationControls initial={introCitations} />}
+                      />
+                      <div className="wiki-contrib-word-meter muted" data-contrib-word-meter="">
+                        {mode === 'section'
+                          ? '5 pts under 100 words · 10 pts at 100+ words · 20 pts at 200+ words'
+                          : '5 pts under 100 words · 10 pts at 100+ words'}
+                      </div>
+                    </div> : (
+                      <TextInputField id="wiki-contrib-value" className="wiki-contrib-input" name="value" maxLength={500} autoFocus
+                        label="" placeholder={`Enter ${task.prompt.toLowerCase()}…`}
+                        defaultValue={draft?.value ?? ''} />
+                    )}
                   </div>
 
-                  {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" aria-label="Reuse an existing source from this article">
-                    <span className="muted">{t('quests.reuseOnArticle')}</span>
-                    <div className="wiki-contrib-reuse-chips">
-                      {task.existingSources.map(src => (
-                        <Action key={src.id} type="button" size="small" className="wiki-contrib-reuse-chip"
-                          aria-pressed={src.url && src.url === currentSourceUrl ? 'true' : 'false'}
-                          data-contrib-source-id={src.id}
-                          data-contrib-source-url={src.url ?? ''}
-                          title={src.url || src.label}>
-                          <strong>[{src.number}]</strong> <span>{src.label}</span>
+                  <details className="ui-quest-source-details" open={Boolean(currentSourceUrl || currentKeepSource || task.existingSources?.length)}>
+                    <summary>+ Cite a source link (optional — saved straight to References &amp; Tring)</summary>
+                    <div className="wiki-contrib-source-row">
+                      <label htmlFor="wiki-contrib-source" className="wiki-contrib-source-label">
+                        {isRichMode ? t('quests.quickUrl') : t('quests.sourceUrl')}
+                      </label>
+                      <TextInputField id="wiki-contrib-source" type="url" name="sourceUrl" maxLength={2048} label=""
+                        placeholder={isRichMode
+                          ? 'https://… (optional quick citation, or insert inline citations above)'
+                          : 'https://… (optional citation)'}
+                        defaultValue={currentSourceUrl} />
+                      <input type="hidden" name="existingSourceId" value="" data-contrib-existing-source-id="" />
+                      <label className="wiki-contrib-keep-source" title="Keep this source URL pre-filled on the next card">
+                        <input type="checkbox" name="keepSource" value="1" defaultChecked={currentKeepSource} />
+                        <span>{t('quests.keepUrl')}</span>
+                      </label>
+                    </div>
+
+                    {task.existingSources?.length > 0 && <div className="wiki-contrib-reuse-sources" aria-label="Reuse an existing source from this article">
+                      <span className="muted">{t('quests.reuseOnArticle')}</span>
+                      <div className="wiki-contrib-reuse-chips">
+                        {task.existingSources.map(src => (
+                          <Action key={src.id} type="button" size="small" className="wiki-contrib-reuse-chip"
+                            aria-pressed={src.url && src.url === currentSourceUrl ? 'true' : 'false'}
+                            data-contrib-source-id={src.id}
+                            data-contrib-source-url={src.url ?? ''}
+                            title={src.url || src.label}>
+                            <strong>[{src.number}]</strong> <span>{src.label}</span>
+                          </Action>
+                        ))}
+                      </div>
+                    </div>}
+                  </details>
+
+                  <div className="wiki-contrib-footer">
+                    <div className="wiki-contrib-secondary">
+                      {actor && <>
+                        <Action type="submit" name="contributionAction" value="skip" size="small" formNoValidate>
+                          {t('quests.skip')}
                         </Action>
-                      ))}
-                    </div>
-                  </div>}
-                </details>
-
-                <div className="wiki-contrib-footer">
-                  <div className="wiki-contrib-secondary">
-                    {actor && <>
-                      <Action type="submit" name="contributionAction" value="skip" size="small" formNoValidate>
-                        {t('quests.skip')}
-                      </Action>
-                      {(mode === 'infobox' || mode === 'section') && (
-                        <details className="ui-quest-overflow">
-                          <summary>Can’t answer? ▾</summary>
-                          <div className="ui-quest-overflow-menu">
-                            <Action type="submit" name="contributionAction" value="not_applicable" size="small" formNoValidate>
-                              {t('quests.na')} — Doesn’t apply here
-                            </Action>
-                            {mode === 'infobox' && (
-                              <Action type="submit" name="contributionAction" value="unknown" size="small" formNoValidate>
-                                {t('quests.unknown')} — Historically unknown
+                        {(mode === 'infobox' || mode === 'section') && (
+                          <details className="ui-quest-overflow">
+                            <summary>Can’t answer? ▾</summary>
+                            <div className="ui-quest-overflow-menu">
+                              <Action type="submit" name="contributionAction" value="not_applicable" size="small" formNoValidate>
+                                {t('quests.na')} — Doesn’t apply here
                               </Action>
-                            )}
-                          </div>
-                        </details>
+                              {mode === 'infobox' && (
+                                <Action type="submit" name="contributionAction" value="unknown" size="small" formNoValidate>
+                                  {t('quests.unknown')} — Historically unknown
+                                </Action>
+                              )}
+                            </div>
+                          </details>
+                        )}
+                      </>}
+                    </div>
+                    <div className="wiki-contrib-primary">
+                      {actor ? (
+                        <Action type="submit" name="contributionAction" value="submit" tone="primary">
+                          {t('quests.submitNext')}
+                        </Action>
+                      ) : (
+                        <Action href="/login" tone="primary">{t('quests.signInToContribute')}</Action>
                       )}
-                    </>}
+                    </div>
                   </div>
-                  <div className="wiki-contrib-primary">
-                    {actor ? (
-                      <Action type="submit" name="contributionAction" value="submit" tone="primary">
-                        {t('quests.submitNext')}
-                      </Action>
+                </form>
+
+                <div className="ui-quest-research-inline">
+                  <div className="ui-quest-research-actions">
+                    <Action type="button" tone="primary" size="small" icon="search" data-quest-research-btn="answer">
+                      Search Web &amp; Wiki
+                    </Action>
+                    <Action type="button" size="small" icon="globe" data-quest-research-btn="source">
+                      Ask Google for a Source
+                    </Action>
+                  </div>
+
+                  <div className="ui-quest-research-panel"
+                    data-quest-research=""
+                    data-endpoint={base}
+                    data-title={task.title}
+                    data-field={task.fieldLabel || ''}
+                    data-default-query={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title}
+                    data-google-url={task.researchUrl}
+                    hidden>
+                    <div className="ui-quest-research-head">
+                      <div className="ui-quest-research-bar">
+                        <TextInputField id="quest-research-query" name="researchQuery" label="" maxLength={200}
+                          placeholder="Ask or refine search…"
+                          defaultValue={mode === 'infobox' || mode === 'section' ? `${task.title} ${task.fieldLabel || ''}`.trim() : task.title} />
+                        <Action type="button" size="small" tone="primary" icon="search" data-quest-research-go="">Search</Action>
+                      </div>
+                      <div className="ui-quest-research-meta-actions">
+                        <Action href={task.researchUrl} target="_blank" rel="noopener noreferrer" size="small" data-quest-google-link="">
+                          Open Google ↗
+                        </Action>
+                        <Action type="button" size="small" data-quest-research-close="">Close</Action>
+                      </div>
+                    </div>
+                    <div className="ui-quest-research-results" data-quest-research-results="" aria-live="polite" />
+                  </div>
+                </div>
+              </div>
+
+              <aside className="ui-quest-card-context" aria-label="Article context and known facts">
+                <div className="ui-quest-origin-card">
+                  <div className="ui-quest-origin-row">
+                    <span className="ui-quest-context-kicker">Where this lives</span>
+                    {task.portalSlug ? (
+                      <div className="ui-quest-origin-links">
+                        <strong>Portal: {task.portalName || task.portalSlug}</strong>
+                        <span>
+                          <a href={wikiPath(task.portalSlug)}>Browse portal wiki ↗</a>
+                          {' · '}
+                          <a href={contributeHref(wikiContributePath(task.portalSlug), { mode })}>Play portal quests</a>
+                        </span>
+                      </div>
                     ) : (
-                      <Action href="/login" tone="primary">{t('quests.signInToContribute')}</Action>
+                      <strong>Iveki Encyclopedia (Site-Wide)</strong>
+                    )}
+                  </div>
+                  {task.categoryName && (
+                    <div className="ui-quest-origin-row">
+                      <span className="ui-quest-context-kicker">Topic</span>
+                      <a href={contributeHref(base, { mode, category: task.categorySlug })}>{task.categoryName}</a>
+                    </div>
+                  )}
+                </div>
+
+                <div className="ui-quest-context-box">
+                  <div className="ui-quest-context-copy">
+                    <strong className="ui-quest-context-kicker">What this article is about</strong>
+                    {task.introExcerpt ? (
+                      <p>{task.introExcerpt}</p>
+                    ) : (
+                      <p className="muted">
+                        This starter entry doesn’t have a summary on Iveki yet — use <strong>Search Web &amp; Wiki</strong> to preview what it is right here.
+                      </p>
                     )}
                   </div>
                 </div>
-              </form>
+
+                {task.contextFacts?.length > 0 && <dl className="ui-quest-slots-table" aria-label="Known facts on this card">
+                  {task.contextFacts.map((fact, idx) => (
+                    <div key={idx} className="ui-quest-slot-row">
+                      <dt>{fact.label}</dt>
+                      <dd>{fact.value}</dd>
+                    </div>
+                  ))}
+                </dl>}
+
+                {task.headings?.length > 0 && <div className="ui-quest-outline-pills" aria-label={t('quests.sections')}>
+                  {task.headings.map((heading, idx) => {
+                    const isTarget = mode === 'section' && task.fieldLabel && heading.toLowerCase() === task.fieldLabel.toLowerCase()
+                    return <span key={idx} className={`ui-quest-outline-pill${isTarget ? ' is-target' : ''}`}>
+                      {isTarget ? `[ ? ] ${heading}` : heading}
+                    </span>
+                  })}
+                </div>}
+              </aside>
             </div>
           </Panel>
         ) : (

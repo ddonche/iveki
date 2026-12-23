@@ -265,6 +265,10 @@ test('Quests Hub, Bounties, Podium Leaderboard, Combos, and Collector Card Play 
   // 2. Collector Card Play View renders for infobox, section, trivia, invitations, and achievements
   const playHtml = await (await get('/quests?mode=infobox')).text()
   assert.match(playHtml, /← All Quests/)
+  assert.match(playHtml, /ui-quest-mode-tab/)
+  assert.match(playHtml, /Switch Topic/)
+  assert.match(playHtml, /Skip Card/)
+  assert.match(playHtml, /Where this lives/)
   assert.match(playHtml, /ui-quest-collector/)
   assert.match(playHtml, /PostgreSQL/)
   assert.match(playHtml, /PostgreSQL is a relational database\./)
