@@ -88,6 +88,8 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
 .button.danger { color: #fff; background: #a52828; }
 .button.secondary, .button.more { color: var(--ink); border-color: var(--line); background: var(--ui-surface-inset); }
 .button.small { min-height: 32px; font-size: .825rem; }
+.button.link { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--blue); font-weight: 500; white-space: normal; cursor: pointer; }
+.button.link:hover { text-decoration: underline; filter: none; }
 .button.more { margin: .3rem 0; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 input, textarea, select { border: 1px solid var(--ui-control-border); border-radius: var(--ui-control-radius); padding: 9px 10px; min-width: 0; background-color: var(--ui-surface-raised); color: var(--ink); }

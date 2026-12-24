@@ -1898,5 +1898,7 @@
   "invites.cardAbout": "コミュニティで作る百科事典、フォーラム、クイズのプラットフォーム。",
   "invites.cardAlt": "{name}さんの招待カード(Ivekiに参加するQRコード付き)",
   "invites.saveImage": "画像を保存",
-  "invites.shareImage": "画像を共有"
+  "invites.shareImage": "画像を共有",
+  "composer.advanced": "詳細",
+  "composer.simple": "シンプル"
 }

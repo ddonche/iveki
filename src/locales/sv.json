@@ -1898,5 +1898,7 @@
   "invites.cardAbout": "Ett uppslagsverk, forum och triviaplattform av och för medlemmarna.",
   "invites.cardAlt": "Inbjudningskort från {name} med QR-kod för att gå med i Iveki",
   "invites.saveImage": "Spara bild",
-  "invites.shareImage": "Dela bild"
+  "invites.shareImage": "Dela bild",
+  "composer.advanced": "Avancerat",
+  "composer.simple": "Enkel"
 }

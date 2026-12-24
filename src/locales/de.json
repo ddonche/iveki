@@ -1898,5 +1898,7 @@
   "invites.cardAbout": "Eine Community-Enzyklopädie, ein Forum und eine Quiz-Plattform.",
   "invites.cardAlt": "Einladungskarte von {name} mit QR-Code zum Beitritt zu Iveki",
   "invites.saveImage": "Bild speichern",
-  "invites.shareImage": "Bild teilen"
+  "invites.shareImage": "Bild teilen",
+  "composer.advanced": "Erweitert",
+  "composer.simple": "Einfach"
 }

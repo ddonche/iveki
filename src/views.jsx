@@ -462,6 +462,7 @@ export function page(res, title, actor, content, status = 200) {
         {res.locals.triviaStyles && <script type="module" src="/assets/trivia.js" />}
         <script type="module" src="/assets/help.js" />
         <script src="/assets/feature-guide.js" defer />
+        {actor && <script src="/assets/composer-simple.js" defer />}
         <script type="module" src="/assets/rabbit-extend.js" />
         <script type="module" src="/assets/post-expansion.js" />
         {actor && <script type="module" src="/assets/reply-reading.js" />}
@@ -1926,7 +1927,11 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
   const modes = localizedModes.filter(({ value }) => (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
   const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
   const longPosts = Boolean(actor) && (mode === 'discover' || mode === 'profile')
-  return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer>
+  // Home and profile show only the text box and tool icons. Enter posts; "Advanced" reveals post type, long posts and the Post button.
+  const simple = longPosts
+  const advancedOpen = simple && initialMode !== 'post'
+  return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer
+    data-composer-simple={simple ? '' : undefined} data-advanced-open={advancedOpen ? '' : undefined}>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
     {extraFields}
     <div className="composer-top">
@@ -1984,6 +1989,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
           <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
         </>} />
+        {simple && <Action type="button" tone="link" data-composer-advanced aria-expanded={advancedOpen}
+          data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{advancedOpen ? t('composer.simple') : t('composer.advanced')}</Action>}
       </div>
     </div>
   </Panel>
@@ -2259,7 +2266,6 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
     </Panel>}>
       <section aria-labelledby="feed-title" className="feed">
         <h1 className="visually-hidden" id="feed-title">{title}</h1>
-        <FeatureGuide feature="home" />
         <Panel className="home-feed-filters">
           <Tabs aria-label="Feed filters">
             <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.recommended')}</a>
