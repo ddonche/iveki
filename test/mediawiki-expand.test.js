@@ -133,3 +133,15 @@ test('Portable infoboxes: panel sections, default and format are honoured', () =
   assert.match(html, /Year \{\{\{founded\|\}\}\}/)
   assert.match(html, /\{\{#if:\{\{\{status\|Active\}\}\}/)
 })
+
+test('Extension tags without an equivalent keep their meaning: tabber, poem, source, math', () => {
+  const html = wikitextToHtml('<tabber>One=\nfirst text\n|-|Two=\nsecond text\n</tabber>\n<poem>line a\nline b</poem>\n<syntaxhighlight lang="js">let a = 1 < 2</syntaxhighlight>\nx <math>a^2</math>').html
+  assert.match(html, /<h3>\s*One\s*<\/h3>[\s\S]*first text[\s\S]*<h3>\s*Two\s*<\/h3>[\s\S]*second text/)
+  assert.match(html, /line a<br ?\/?>\s*line b/)
+  assert.match(html, /<pre>let a = 1 &lt; 2<\/pre>/)
+  assert.match(html, /<code>a\^2<\/code>/)
+})
+
+test('formatnum, plural, gender and formatdate expand', () => {
+  assert.equal(run('{{formatnum:1234567}} {{plural:1|item|items}} {{plural:3|item|items}} {{#formatdate:2020-01-02}}').text, '1,234,567 item items 2020-01-02')
+})

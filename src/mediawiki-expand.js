@@ -230,7 +230,10 @@ const parserFunctions = {
   urlencode: (args, ex) => encodeURIComponent(ex(args[0] ?? '')).replace(/%20/g, '+'),
   anchorencode: (args, ex) => ex(args[0] ?? '').trim().replace(/\s+/g, '_'),
   '#titleparts': (args, ex) => ex(args[0] ?? '').split('/').slice(0, Number(ex(args[1] ?? '0')) || undefined).join('/'),
-  ns: () => '', displaytitle: () => '', defaultsort: () => '', '#language': () => '', '#time': () => '', '#timel': () => '', formatnum: (args, ex) => ex(args[0] ?? ''),
+  ns: () => '', displaytitle: () => '', defaultsort: () => '', '#language': () => '', '#time': () => '', '#timel': () => '', formatnum: (args, ex) => { const v = ex(args[0] ?? '').trim(); return /^-?\d+(\.\d+)?$/.test(v) ? Number(v).toLocaleString('en', { maximumFractionDigits: 20 }) : v },
+  plural: (args, ex) => (Number(ex(args[0] ?? '').replace(/,/g, '')) === 1 ? ex(args[1] ?? '') : ex(args[2] ?? args[1] ?? '')),
+  gender: (args, ex) => ex(args[3] ?? args[1] ?? ''), grammar: (args, ex) => ex(args[1] ?? ''), int: (args, ex) => ex(args[0] ?? ''),
+  '#formatdate': (args, ex) => ex(args[0] ?? ''),
   '!': () => '|',
   // URLs of pages on the wiki
   fullurl: (args, ex) => pageUrl(ex(args[0] ?? ''), args.slice(1).map(ex)),

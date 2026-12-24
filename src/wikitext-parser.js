@@ -163,6 +163,15 @@ export function wikitextToHtml(source, { fileUrl = name => `/images/${encodeURIC
     const [file, ...caption] = line.split('|')
     return renderFile(`File:${file.replace(/^(?:file|image):/i, '')}|thumb|${caption.join('|')}`)
   }).join('\n'))
+  // Extension tags with no equivalent of their own become what they mean: a tabber is one headed section per tab, a poem keeps its
+  // line breaks, source code and formulas are code.
+  text = text.replace(/<(?:tabber|tabview)\b[^>]*>([\s\S]*?)<\/(?:tabber|tabview)\s*>/gi, (_all, inner) => inner.split(/^\s*\|-\|\s*/m).map(tab => {
+    const at = tab.indexOf('=')
+    return at > 0 && !/\n/.test(tab.slice(0, at)) ? `\n=== ${tab.slice(0, at).trim()} ===\n${tab.slice(at + 1).trim()}\n` : `\n${tab.trim()}\n`
+  }).join(''))
+  text = text.replace(/<poem\b[^>]*>([\s\S]*?)<\/poem\s*>/gi, (_all, inner) => `\n${inner.trim().split('\n').join('<br />\n')}\n`)
+  text = text.replace(/<(?:syntaxhighlight|source)\b[^>]*>([\s\S]*?)<\/(?:syntaxhighlight|source)\s*>/gi, (_all, inner) => hold(`<pre>${escapeText(inner.replace(/^\n/, '').replace(/\n$/, ''))}</pre>`, true))
+  text = text.replace(/<(?:math|chem)\b[^>]*>([\s\S]*?)<\/(?:math|chem)\s*>/gi, (_all, inner) => hold(`<code>${escapeText(inner.trim())}</code>`))
   text = text.replace(/<nowiki\s*\/>/gi, '')
   text = text.replace(/<nowiki(?:\s[^>]*)?>([\s\S]*?)<\/nowiki\s*>/gi, (_all, inner) => hold(escapeText(inner)))
   text = text.replace(/<pre(\s[^>]*)?>([\s\S]*?)<\/pre\s*>/gi, (_all, attributes = '', inner) => {
