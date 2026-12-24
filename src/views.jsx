@@ -571,8 +571,8 @@ function PostBody({ parts }) {
   return <p className="post-body"><ReferenceText parts={parts} /></p>
 }
 
-const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td' }
-const forumMarkTags = { bold: 'strong', italic: 'em', underline: 'u', code: 'code' }
+const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td', definitionList: 'dl', definitionTerm: 'dt', definitionDescription: 'dd' }
+const forumMarkTags = { bold: 'strong', italic: 'em', underline: 'u', code: 'code', strike: 's', superscript: 'sup', subscript: 'sub', small: 'small' }
 
 function ForumNode({ node, parts, links, inlineImages, headingId, annotationMarker }) {
   if (node.type === 'text') {

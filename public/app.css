@@ -1087,6 +1087,8 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .forum-rich-body h2, .forum-editor h2 { font-size: 1.23em; }
 .forum-rich-body h3, .forum-editor h3 { font-size: 1.09em; }
 .forum-rich-body ul, .forum-rich-body ol, .forum-editor ul, .forum-editor ol { padding-inline-start: 1.4rem; }
+.forum-rich-body dd, .forum-editor dd { margin-inline-start: 1.4rem; }
+.forum-rich-body dt, .forum-editor dt { font-weight: 700; }
 .forum-rich-body [data-columns], .forum-editor [data-columns] { column-gap: 2rem; }
 .forum-rich-body [data-columns] > li, .forum-editor [data-columns] > li { break-inside: avoid; }
 .forum-rich-body [data-columns="2"], .forum-editor [data-columns="2"] { column-count: 2; }

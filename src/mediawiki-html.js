@@ -13,7 +13,7 @@ const skipClasses = /(?:^|\s)(?:mw-editsection|noprint|mw-empty-elt|mw-cite-back
 const skipIds = new Set(['toc', 'catlinks', 'mw-navigation', 'jump-to-nav'])
 const blockTags = new Set(['p', 'div', 'section', 'article', 'center', 'main', 'aside', 'figure', 'figcaption', 'details', 'summary', 'ul', 'ol', 'dl', 'table', 'blockquote', 'pre', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'dd', 'dt'])
 const inlineTags = new Set(['span', 'a', 'sup', 'sub', 'small', 'big', 'font', 'abbr', 'q', 's', 'strike', 'del', 'var', 'time', 'mark', 'bdi', 'bdo', 'wbr', 'img', 'br', 'b', 'strong', 'i', 'em', 'cite', 'u', 'ins', 'code', 'tt', 'kbd', 'samp'])
-const markFor = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', cite: 'italic', u: 'underline', ins: 'underline', code: 'code', tt: 'code', kbd: 'code', samp: 'code' }
+const markFor = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', cite: 'italic', u: 'underline', ins: 'underline', code: 'code', tt: 'code', kbd: 'code', samp: 'code', s: 'strike', strike: 'strike', del: 'strike', sup: 'superscript', sub: 'subscript', small: 'small' }
 
 const attr = (node, name) => node.attrs?.find(entry => entry.name === name)?.value ?? ''
 const classes = node => attr(node, 'class')
@@ -106,7 +106,7 @@ function inlineNodes(node, ctx, marks = []) {
     return text ? [{ type: 'footnote', attrs: { text } }] : []
   }
   notePresentation(node, ctx)
-  if (['sup', 'sub', 's', 'strike', 'del', 'small', 'big', 'font', 'mark', 'q', 'abbr', 'var', 'ruby'].includes(tagName)) ctx.drop?.(`formatting <${tagName}>`)
+  if (['big', 'font', 'mark', 'q', 'abbr', 'var', 'ruby'].includes(tagName)) ctx.drop?.(`formatting <${tagName}>`)
   let next = marks
   const mark = markFor[tagName]
   if (mark && !marks.some(entry => entry.type === mark)) next = [...marks, { type: mark }]
@@ -114,15 +114,25 @@ function inlineNodes(node, ctx, marks = []) {
     if (children(node).some(child => child.tagName === 'img') && /(?:^|\s)image(?:\s|$)/.test(classes(node))) { const image = ctx.image(children(node).find(child => child.tagName === 'img')); return image ? [image] : [] }
     const title = internalTitle(node, ctx.origin)
     const raw = attr(node, 'href')
-    const href = title ? ctx.linkFor(title) : /^https?:\/\//i.test(raw) || (ctx.keepRelative && /^\/(?!\/)/.test(raw)) ? raw : null
+    const fragment = title ? sectionAnchor(raw) : ''
+    const href = title ? ctx.linkFor(title) + fragment : /^https?:\/\//i.test(raw) || (ctx.keepRelative && /^\/(?!\/)/.test(raw)) ? raw : null
     if (!href && raw && !raw.startsWith('#') && !/(?:^|\s)image(?:\s|$)/.test(classes(node)) && clean(textOf(node))) {
       const namespace = /\/(?:wiki\/|index\.php\?title=)(special|file|image|category|media|help|talk|user|mediawiki|template|project)(?::|%3A)/i.exec(raw)?.[1]
       ctx.drop?.(namespace ? `link to a ${namespace.toLowerCase()} page` : `link ${/^([a-z][a-z0-9+.-]*):/i.exec(raw)?.[1] ?? 'address'}`)
     }
-    if (title && /#./.test(raw) && !raw.startsWith('#')) ctx.drop?.('link to a section of a page')
     if (href) next = [...marks.filter(entry => entry.type !== 'link'), { type: 'link', attrs: { href } }]
   }
   return children(node).flatMap(child => inlineNodes(child, ctx, next))
+}
+
+// A link to a section of a page: the address gets the id the article gives that section's heading (section-<words>).
+function sectionAnchor(raw) {
+  const at = raw.indexOf('#')
+  if (at < 0 || at === raw.length - 1) return ''
+  let name = raw.slice(at + 1)
+  try { name = decodeURIComponent(name) } catch { /* left as written */ }
+  const slug = name.replace(/_/g, ' ').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80)
+  return slug ? `#section-${slug}` : ''
 }
 
 // Trims the spaces at the edges of a run of inline nodes and merges neighbouring text with the same marks.
@@ -297,6 +307,14 @@ const spanOf = (cell, name) => {
   return Number.isSafeInteger(value) && value > 1 ? Math.min(value, 30) : 0
 }
 
+// The "v · d · e" and collapse controls of a navigation box are not part of what it says.
+function withoutNavigationControls(block) {
+  if (block.type === 'text') { const text = block.text.replace(navigationControls, ' '); return text.trim() ? { ...block, text } : null }
+  if (!block.content) return block
+  const content = block.content.map(withoutNavigationControls).filter(Boolean)
+  return block.type === 'paragraph' || content.length ? { ...block, content } : null
+}
+
 function dataTable(table, ctx, navigation = false) {
   const nodes = []
   notePresentation(table, ctx)
@@ -306,13 +324,13 @@ function dataTable(table, ctx, navigation = false) {
   const rows = rowsOf(table).map(row => ({
     type: 'tableRow',
     content: cellsOf(row).map(cell => {
-      const content = tidy(children(cell).flatMap(child => child.tagName && blockTags.has(child.tagName) && child.tagName !== 'table'
-        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)).filter(node => { if (node.type === 'image') ctx.drop?.('image inside a table cell'); return node.type !== 'image' })
-        .map(node => navigation && node.type === 'text' ? { ...node, text: node.text.replace(navigationControls, ' ') } : node).filter(node => node.type !== 'text' || node.text.trim()))
+      // A cell holds whatever blocks it was written with: paragraphs, lists, images, quotes, another table.
+      let content = blocksFrom(children(cell), ctx)
+      if (navigation) content = content.map(withoutNavigationControls).filter(Boolean)
       notePresentation(cell, ctx)
       const attrs = { ...(spanOf(cell, 'colspan') && { colspan: spanOf(cell, 'colspan') }), ...(spanOf(cell, 'rowspan') && { rowspan: spanOf(cell, 'rowspan') }) }
       return { type: cell.tagName === 'th' ? 'tableHeader' : 'tableCell', ...(Object.keys(attrs).length && { attrs }),
-        content: [content.length ? { type: 'paragraph', content } : { type: 'paragraph' }] }
+        content: content.length ? content : [{ type: 'paragraph' }] }
     }),
   })).filter(row => row.content.length)
   if (rows.length) nodes.push({ type: 'table', content: rows })
@@ -418,10 +436,11 @@ function blocksFrom(nodes, ctx) {
       if (/(?:^|\s)references(?:\s|$)/.test(classes(node))) continue
       const list = listNode(node, ctx); if (list) out.push(list)
     } else if (tagName === 'dl') {
-      ctx.drop?.('definition list written as bold term and paragraph')
-      for (const item of elements(node)) {
-        out.push(...paragraphsOf(item.tagName === 'dt' ? inlineNodes(item, ctx, [{ type: 'bold' }]) : inlineNodes(item, ctx)))
-      }
+      const items = elements(node).filter(item => item.tagName === 'dt' || item.tagName === 'dd').map(item => {
+        const content = tidy(inlineNodes(item, ctx)).filter(part => part.type !== 'image')
+        return content.length ? { type: item.tagName === 'dt' ? 'definitionTerm' : 'definitionDescription', content } : null
+      }).filter(Boolean)
+      if (items.length) out.push({ type: 'definitionList', content: items })
     } else if (tagName === 'p') {
       out.push(...paragraphsOf(inlineNodes(node, ctx)).map(quotedParagraph))
     } else if (tagName === 'blockquote') {

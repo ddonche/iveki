@@ -22,15 +22,18 @@ export function forumLink(value) {
   } catch { return null }
 }
 
-const blocks = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'image', 'horizontalRule']
+const blocks = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'image', 'horizontalRule', 'definitionList']
 const inline = ['text', 'hardBreak']
 const childrenOf = {
   doc: blocks, paragraph: inline, heading: inline, blockquote: blocks, bulletList: ['listItem'],
   orderedList: ['listItem'], listItem: blocks, codeBlock: ['text'],
-  table: ['tableRow'], tableRow: ['tableHeader', 'tableCell'], tableHeader: ['paragraph'], tableCell: ['paragraph'],
+  table: ['tableRow'], tableRow: ['tableHeader', 'tableCell'], tableHeader: [...blocks, 'table'], tableCell: [...blocks, 'table'],
+  definitionList: ['definitionTerm', 'definitionDescription'], definitionTerm: inline, definitionDescription: inline,
 }
+const inlineHolders = new Set(['paragraph', 'definitionTerm', 'definitionDescription'])
+const nestedTableLimit = 3
 const tableCellLimit = 30
-const plainMarks = new Set(['bold', 'italic', 'underline', 'code'])
+const plainMarks = new Set(['bold', 'italic', 'underline', 'code', 'strike', 'superscript', 'subscript', 'small'])
 
 const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6, citations: true }
 const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citations: false }
@@ -60,7 +63,7 @@ export function parseForumDocument(value, limits = discussionLimits) {
   if (typeof value !== 'string' || !value || value.length > limits.json) return null
   let count = 0
   const images = new Set()
-  function read(node, allowed, depth, code = false) {
+  function read(node, allowed, depth, code = false, tables = 0) {
     if (!node || !allowed.includes(node.type) || depth > 24 || ++count > limits.nodes) throw new Error('Invalid document')
     const { type } = node
     if (type === 'text') {
@@ -101,8 +104,9 @@ export function parseForumDocument(value, limits = discussionLimits) {
     }
     if (node.content !== undefined && !Array.isArray(node.content)) throw new Error('Invalid content')
     if (['table', 'tableRow', 'tableHeader', 'tableCell'].includes(type) && !limits.tables) throw new Error('Tables are not allowed here')
-    const allowedChildren = type === 'paragraph' && limits.citations ? articleInline : type === 'doc' && limits.tables ? [...blocks, 'table'] : childrenOf[type]
-    const content = (node.content ?? []).map(child => read(child, allowedChildren, depth + 1, type === 'codeBlock'))
+    if (type === 'table' && tables >= nestedTableLimit) throw new Error('Tables are nested too deeply')
+    const allowedChildren = inlineHolders.has(type) && limits.citations ? articleInline : type === 'doc' && limits.tables ? [...blocks, 'table'] : childrenOf[type]
+    const content = (node.content ?? []).map(child => read(child, allowedChildren, depth + 1, type === 'codeBlock', tables + (type === 'table' ? 1 : 0)))
     const result = { type, content }
     if (type === 'heading') result.attrs = { level: node.attrs?.level === 3 ? 3 : 2 }
     if (type === 'tableHeader' || type === 'tableCell') {
@@ -137,7 +141,7 @@ export function forumDocumentText(node) {
   if (node.type === 'hardBreak') return '\n'
   if (node.type === 'horizontalRule') return ''
   if (node.type === 'image') return node.attrs.caption || node.attrs.alt
-  const separator = ['paragraph', 'heading', 'codeBlock'].includes(node.type) ? '' : '\n'
+  const separator = ['paragraph', 'heading', 'codeBlock', 'definitionTerm', 'definitionDescription'].includes(node.type) ? '' : '\n'
   return (node.content ?? []).map(forumDocumentText).join(separator)
 }
 

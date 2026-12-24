@@ -1,4 +1,4 @@
-import { Editor, Extension, getMarkRange } from '@tiptap/core'
+import { Editor, Extension, getMarkRange, Mark, mergeAttributes, Node } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
@@ -12,6 +12,21 @@ import { createWikiImageEditor, WikiImage } from './wiki-image-editor.js'
 import { createWikiLinkPicker } from './wiki-link-picker.js'
 
 const lowlight = createLowlight(common)
+
+// Marks and blocks that wiki articles use and the document format stores: superscript, subscript, small text, definition lists.
+const simpleMark = (name, tag) => Mark.create({
+  name, parseHTML: () => [{ tag }], renderHTML: ({ HTMLAttributes }) => [tag, mergeAttributes(HTMLAttributes), 0],
+})
+const wikiMarks = [simpleMark('superscript', 'sup'), simpleMark('subscript', 'sub'), simpleMark('small', 'small')]
+const definitionNode = (name, tag, content) => Node.create({
+  name, group: name === 'definitionList' ? 'block' : undefined, content, defining: true,
+  parseHTML: () => [{ tag }], renderHTML: ({ HTMLAttributes }) => [tag, mergeAttributes(HTMLAttributes), 0],
+})
+const definitionNodes = [
+  definitionNode('definitionList', 'dl', '(definitionTerm | definitionDescription)+'),
+  definitionNode('definitionTerm', 'dt', 'inline*'),
+  definitionNode('definitionDescription', 'dd', 'inline*'),
+]
 const commands = {
   bold: 'toggleBold', italic: 'toggleItalic', underline: 'toggleUnderline', bulletList: 'toggleBulletList',
   orderedList: 'toggleOrderedList', blockquote: 'toggleBlockquote', codeBlock: 'toggleCodeBlock',
@@ -201,9 +216,10 @@ function mountEditor(wrapper) {
     injectCSS: false,
     extensions: [
       StarterKit.configure({
-        codeBlock: false, heading: { levels: [2, 3] }, strike: false,
+        codeBlock: false, heading: { levels: [2, 3] },
         link: { openOnClick: false, isAllowedUri: url => Boolean(forumLink(url)) },
       }),
+      ...wikiMarks, ...definitionNodes,
       Extension.create({ name: 'listColumns', addGlobalAttributes() {
         return [{ types: ['bulletList', 'orderedList'], attributes: { columns: { default: null,
           parseHTML: element => Number(element.getAttribute('data-columns')) || null,

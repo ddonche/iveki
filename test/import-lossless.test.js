@@ -101,7 +101,7 @@ test('Import: everything the converter cannot place is counted, never dropped si
   return import('../src/mediawiki-html.js').then(({ convertHtml }) => {
     const result = convertHtml({ title: 'T', html, text: '' }, { ...ctx, infoboxes: [] })
     const kinds = Object.keys(result.skipped).join('\n')
-    for (const expected of ['style color', 'style text-align', 'style font-weight', 'attribute color', 'attribute bgcolor', 'formatting <sup>', 'formatting <font>', 'heading level 5', 'definition list', 'image inside a table cell', 'link to a category page', 'link to a section of a page', 'link mailto']) {
+    for (const expected of ['style color', 'style text-align', 'style font-weight', 'attribute color', 'attribute bgcolor', 'formatting <font>', 'heading level 5', 'link to a category page', 'link mailto']) {
       assert.match(kinds, new RegExp(expected.replace(/[<>]/g, '.')), `missing record of: ${expected}`)
     }
   })

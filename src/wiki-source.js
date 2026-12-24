@@ -26,11 +26,14 @@ export function escapeSource(text, { lineStart = false } = {}) {
 const wikiHref = /^(?:\/p\/([a-z0-9-]+))?\/wiki\/([a-z0-9]+(?:-[a-z0-9]+)*)$/
 const titleFromSlug = slug => { const words = slug.replace(/-/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1) }
 
+const tagMarks = { strike: 's', superscript: 'sup', subscript: 'sub', small: 'small' }
+
 function openMark(mark) {
   if (mark.type === 'bold') return "'''"
   if (mark.type === 'italic') return "''"
   if (mark.type === 'underline') return '<u>'
   if (mark.type === 'code') return '<code>'
+  if (mark.type in tagMarks) return `<${tagMarks[mark.type]}>`
   return ''
 }
 function closeMark(mark) {
@@ -38,10 +41,11 @@ function closeMark(mark) {
   if (mark.type === 'italic') return "''"
   if (mark.type === 'underline') return '</u>'
   if (mark.type === 'code') return '</code>'
+  if (mark.type in tagMarks) return `</${tagMarks[mark.type]}>`
   return ''
 }
 const markKey = mark => mark.type === 'link' ? `link:${mark.attrs.href}` : mark.type
-const markOrder = ['link', 'bold', 'italic', 'underline', 'code']
+const markOrder = ['link', 'bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'small', 'code']
 
 // A run of inline nodes. Marks are opened and closed as they change from one node to the next.
 function inlineSource(nodes, { lineStart = true, portalSlug = null } = {}) {
@@ -111,8 +115,15 @@ function tableSource(table) {
     for (const cell of row.content ?? []) {
       const header = cell.type === 'tableHeader'
       const attrs = [cell.attrs?.colspan ? `colspan="${cell.attrs.colspan}"` : '', cell.attrs?.rowspan ? `rowspan="${cell.attrs.rowspan}"` : ''].filter(Boolean).join(' ')
-      const text = (cell.content ?? []).map(paragraph => plainInline(paragraph.content)).filter(Boolean).join('<br>')
-      out.push(`${header ? '!' : '|'}${attrs ? ` ${attrs} |` : ''} ${text}`.trimEnd())
+      const blocks = cell.content ?? []
+      if (blocks.every(block => block.type === 'paragraph')) {
+        const text = blocks.map(paragraph => plainInline(paragraph.content)).filter(Boolean).join('<br>')
+        out.push(`${header ? '!' : '|'}${attrs ? ` ${attrs} |` : ''} ${text}`.trimEnd())
+      } else {
+        // lists, images and tables inside a cell start on the line after the cell marker
+        out.push(`${header ? '!' : '|'}${attrs ? ` ${attrs} |` : ''}`.trimEnd())
+        out.push(blocks.map(blockSource).filter(Boolean).join('\n\n'))
+      }
     }
   }
   out.push('|}')
@@ -139,6 +150,7 @@ function blockSource(node) {
     case 'horizontalRule': return '----'
     case 'image': return imageSource(node)
     case 'table': return tableSource(node)
+    case 'definitionList': return (node.content ?? []).map(item => `${item.type === 'definitionTerm' ? ';' : ':'} ${plainInline(item.content)}`.trimEnd()).join('\n')
     default: return ''
   }
 }
@@ -179,7 +191,7 @@ export function wikitextToDocument(source, { portalSlug = null } = {}) {
   return { document: result.document, skipped: result.skipped, leftovers: rendered.leftovers }
 }
 
-const canonicalMarks = ['bold', 'italic', 'underline', 'code', 'link']
+const canonicalMarks = ['bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'small', 'code', 'link']
 function sortMarks(node) {
   if (node.marks) node.marks.sort((a, b) => canonicalMarks.indexOf(a.type) - canonicalMarks.indexOf(b.type))
   for (const child of node.content ?? []) sortMarks(child)
