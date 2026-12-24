@@ -83,3 +83,13 @@ test('Quotes: a quote box and a quoted paragraph with its source become blockquo
   assert.match(JSON.stringify(result.document.content[1]), /I came, I saw/)
   assert.doesNotMatch(JSON.stringify(result.document.content[1]), /"text":"“"/, 'the decorative quote marks are dropped')
 })
+
+test('A navigation box heading that spans rows labels each row beside and below it', () => {
+  const result = readHtml(`<table class="navbox"><tr><th colspan="3">Weapons</th></tr>
+    <tr><th>Unarmed</th><td colspan="2">${link('Boxing gloves')}</td></tr>
+    <tr><th rowspan="2">Small Guns</th><th>Pistols</th><td>${link('Mauser')} • ${link('Colt')}</td></tr>
+    <tr><th>Shotguns</th><td>${link('Shotgun')}</td></tr>
+    <tr><th>Explosives</th><td colspan="2">${link('Dynamite')}</td></tr></table>`)
+  assert.deepEqual(result.navboxes[0].groups.map(group => group.label), ['Unarmed', 'Small Guns: Pistols', 'Small Guns: Shotguns', 'Explosives'])
+  assert.doesNotMatch(result.navboxes[0].groups[1].value, /Pistols/)
+})

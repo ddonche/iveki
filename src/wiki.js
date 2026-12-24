@@ -3,7 +3,7 @@ import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { documentLimits, forumDocumentText, forumLink, parseForumDocument, plainParagraphsDocument } from './forum-document.js'
 import { forumWriting } from './forum-writing.js'
-import { articlePatterns, portalSlugPattern, readActivityCursor, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalSlugPattern, readActivityCursor, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
 import { claimForumImages } from './media.js'
 import { authorizeWrite, hasOwnershipAccess, publicContent, wikiDraftContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
@@ -1309,7 +1309,10 @@ export async function portalWikiShowcase(db, portal) {
     item,
     facts: articlePatterns(item.infobox)
       .flatMap(box => box.facts ?? [])
-      .filter(f => f.label && f.value && f.label.trim().toLowerCase() !== 'name'),
+      // A list of links is navigation, not a quick fact; the rest is shown as plain text, not as link syntax.
+      .filter(f => f.label && f.value && f.label.trim().toLowerCase() !== 'name' && (f.value.match(/\[\[/g) ?? []).length < 2)
+      .map(f => ({ ...f, value: plainWikiExcerpt(f.value, 120) }))
+      .filter(f => f.value),
   }))
   // Pass 1: pick facts with distinct labels across distinct articles
   for (const { item, facts } of allCandidateFacts) {

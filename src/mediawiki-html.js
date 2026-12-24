@@ -284,11 +284,21 @@ function readNavigationBox(table, ctx) {
         else groups.push({ label: '', value: valueOf(cells[0], ctx), section })
         continue
       }
-      const label = navigationText(cells[0])
-      const value = cells.slice(1).map(cell => valueOf(cell, ctx)).filter(Boolean).join(', ')
+      // A heading cell spanning several rows (Small Guns over Pistols, Shotguns, Rifles) names the rows beside and below it.
+      let cellsLeft = cells
+      if (cells.length >= 3 && cells[0].tagName === 'th' && spanOf(cells[0], 'rowspan')) {
+        spanning = { label: navigationText(cells[0]), rows: spanOf(cells[0], 'rowspan') }
+        cellsLeft = cells.slice(1)
+      }
+      const inherited = spanning && spanning.rows > 0 ? spanning.label : ''
+      if (spanning) { spanning.rows -= 1; if (spanning.rows <= 0 && cellsLeft === cells) spanning = null }
+      const own = navigationText(cellsLeft[0])
+      const label = inherited && own ? `${inherited}: ${own}` : own || inherited
+      const value = cellsLeft.slice(1).map(cell => valueOf(cell, ctx)).filter(Boolean).join(', ')
       if (label || value) groups.push({ label, value, section })
     }
   }
+  let spanning = null
   visit(table, '')
   // A pattern field is found by its label, so a label used under two headers (Other, under Locations and Miscellaneous) carries its header.
   const seen = new Map()
