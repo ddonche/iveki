@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discoverPath, discussionAnchor, discussionPath, discussionReplyPath, externalUrl, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discussionAnchor, discussionPath, discussionReplyPath, externalUrl, feedPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { formatMarks } from './economy.js'
 import { ProfileNotebooksWidget, SaveToNotebookDialog } from './notebook-views.jsx'
@@ -2245,16 +2245,16 @@ function HomeProgress({ actor, progress }) {
   </>
 }
 
-export function Home({ actor, feed, mode, canPost, filter, title, progress, portalCounts, sidebarPortals }) {
+export function Home({ actor, feed, mode, canPost, filter, sort = 'hot', title, progress, portalCounts, sidebarPortals }) {
   const { t } = useI18n()
   const following = mode === 'following'
   const portals = mode === 'portals'
-  const path = portals ? '/following/portals' : following ? '/following' : discoverPath(filter)
-  const empty = portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
-    : ({ opinion: 'There are no public opinions yet.', quote: 'There are no public quotes yet.',
-      questions: 'There are no public questions yet.', unanswered: 'No unanswered questions.',
-      'needs-reply': 'No posts or topics need a reply.', wiki: 'There are no public Wiki articles yet.', rabbit: t('rabbit.emptyFeed'),
-      latest: 'There are no public posts yet.' })[filter] ?? 'No discussions have recent engagement yet.'
+  const tab = portals ? 'portals' : following ? 'following' : filter === 'questions' ? 'questions' : 'all'
+  const path = feedPath(tab, sort)
+  const empty = sort === 'unanswered' ? (tab === 'questions' ? 'No unanswered questions.' : 'Nothing is waiting for a reply.')
+    : portals ? 'Join portals to see their activity here.' : following ? 'Your following feed is empty.'
+      : tab === 'questions' ? 'There are no public questions yet.'
+        : sort === 'latest' ? 'There are no public posts yet.' : 'No discussions have recent engagement yet.'
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label={t('home.exploreIveki')}>
       <HomeSidebar {...{ actor, portalCounts, sidebarPortals }} />
@@ -2268,26 +2268,18 @@ export function Home({ actor, feed, mode, canPost, filter, title, progress, port
         <h1 className="visually-hidden" id="feed-title">{title}</h1>
         <Panel className="home-feed-filters">
           <Tabs aria-label="Feed filters">
-            <a href="/" aria-current={path === '/' ? 'page' : undefined}>{t('home.recommended')}</a>
-            <a href={discoverPath('questions')} aria-current={filter === 'questions' ? 'page' : undefined}>{t('home.questions')}</a>
-            <a href={discoverPath('quote')} aria-current={filter === 'quote' ? 'page' : undefined}>{t('home.quotes')}</a>
-            <a href={discoverPath('unanswered')} aria-current={filter === 'unanswered' ? 'page' : undefined}>{t('home.unanswered')}</a>
-            <a href={discoverPath('rabbit')} aria-current={filter === 'rabbit' ? 'page' : undefined}>{t('nav.rabbitHoles')}</a>
-            <a href={discoverPath('wiki')} aria-current={filter === 'wiki' ? 'page' : undefined}>{t('home.wiki')}</a>
+            {[['all', t('home.all')], actor && ['following', t('home.following')], ['questions', t('home.questions')], actor && ['portals', t('home.portals')]]
+              .filter(Boolean).map(([key, label]) => <a key={key} href={feedPath(key, sort)} aria-current={tab === key ? 'page' : undefined}>{label}</a>)}
           </Tabs>
-          <nav className="home-feed-picks" aria-label={t('home.quickPicks')}>
-            <span>{t('home.quickPicks')}</span>
-            <a href="/">{t('home.reset')}</a>
-            <a href={discoverPath('latest')} aria-current={filter === 'latest' ? 'page' : undefined}>{t('home.latest')}</a>
-            <a href={discoverPath('needs-reply')} aria-current={filter === 'needs-reply' ? 'page' : undefined}>{t('home.needsReply')}</a>
-            {actor && <a href="/following" aria-current={following ? 'page' : undefined}>{t('home.following')}</a>}
-            {actor && <a href="/following/portals" aria-current={portals ? 'page' : undefined}>{t('home.portals')}</a>}
+          <nav className="home-feed-picks" aria-label={t('home.sortFeed')}>
+            {[['hot', t('home.hot')], ['latest', t('home.latest')], ['unanswered', t('home.unanswered')]]
+              .map(([key, label]) => <a key={key} href={feedPath(tab, key)} aria-current={sort === key ? 'page' : undefined}>{label}</a>)}
           </nav>
         </Panel>
         {canPost && <Composer actor={actor} mode={mode} filter={filter} />}
         {actor && <p className="visually-hidden" role="status" data-portal-follow-status />}
         <ActivityList feed={feed} empty={empty} path={path}
-          moreLabel={filter === 'wiki' ? t('home.olderArticles') : mode === 'discover' ? filter ? t('home.olderPosts') : t('home.morePosts') : t('home.olderActivity')} />
+          moreLabel={mode === 'discover' ? sort === 'hot' ? t('home.morePosts') : t('home.olderPosts') : t('home.olderActivity')} />
       </section>
     </PageColumns>
     <script src="/assets/portal-colors.js" defer />

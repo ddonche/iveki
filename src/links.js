@@ -73,15 +73,19 @@ export function forumTopicListPath(path, { filter, tag, before }) {
   if (filter) query.set('filter', filter)
   return query.size ? `${path}?${query}` : path
 }
+// Home feed addresses: a tab (all, following, questions, portals) and a sort (hot is the default, then latest and unanswered).
+const feedTabPaths = { all: '/', following: '/following', questions: '/?type=question', portals: '/following/portals' }
+export function feedPath(tab = 'all', sort = 'hot') {
+  const base = feedTabPaths[tab] ?? '/'
+  if (sort === 'hot') return base
+  return `${base}${base.includes('?') ? '&' : '?'}sort=${sort}`
+}
+// Where a member lands after posting from Home: the newest posts, so their own is on top.
 export function discoverPath(filter) {
-  if (filter === 'latest') return '/?view=latest'
-  if (filter === 'opinion') return '/?type=opinion'
-  if (filter === 'quote') return '/?type=quote'
-  if (filter === 'questions') return '/?type=question'
-  if (filter === 'unanswered') return '/?type=question&filter=unanswered'
-  if (filter === 'wiki') return '/?type=wiki'
-  if (filter === 'rabbit') return '/?type=rabbit'
-  return filter === 'needs-reply' ? '/?filter=needs-reply' : '/'
+  if (filter === 'questions') return feedPath('questions', 'latest')
+  if (filter === 'unanswered') return feedPath('questions', 'unanswered')
+  if (filter === 'needs-reply') return feedPath('all', 'unanswered')
+  return filter === 'latest' ? feedPath('all', 'latest') : '/'
 }
 // The in-page anchor of a discussion's first card; the thread's top-level replies link back to it.
 export const discussionAnchor = item => `discussion-${item.slug ?? item.id}`

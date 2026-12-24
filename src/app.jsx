@@ -71,15 +71,12 @@ function forumPage(res, ...args) {
   return page(res, ...args)
 }
 
-function discoveryView({ type, filter, view, before }) {
-  if (type === 'question') return filter === 'unanswered' ? 'unanswered' : 'questions'
-  if (type === 'opinion') return 'opinion'
-  if (type === 'quote') return 'quote'
-  if (type === 'wiki') return 'wiki'
-  if (type === 'rabbit') return 'rabbit'
-  if (filter === 'needs-reply') return 'needs-reply'
-  if (view === 'latest' || readActivityCursor(before) || (typeof before === 'string' && uuidPattern.test(before))) return 'latest'
-  return undefined
+// The Home feed is a tab (all, following, questions or portals) and a sort (hot, latest or unanswered). Older addresses still work.
+function feedView({ type, filter, sort, view, before }) {
+  let order = ['hot', 'latest', 'unanswered'].includes(sort) ? sort : undefined
+  order ??= view === 'latest' ? 'latest' : ['unanswered', 'needs-reply'].includes(filter) ? 'unanswered' : undefined
+  order ??= readActivityCursor(before) || (typeof before === 'string' && uuidPattern.test(before)) ? 'latest' : 'hot'
+  return { filter: type === 'question' ? 'questions' : undefined, sort: order }
 }
 
 function cookie(req, name) {
@@ -453,10 +450,11 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   async function showFeed(req, res, mode) {
     const actor = res.locals.actor
     const before = req.query.before
-    const filter = mode === 'discover' ? discoveryView(req.query) : undefined
+    const { filter: tabFilter, sort } = feedView(req.query)
+    const filter = mode === 'discover' ? tabFilter : undefined
     const [feed, canPost, progress, portalCounts, sidebarPortals] = await Promise.all([
-      getFeed(db, mode, actor?.id, before, filter),
-      mode !== 'portals' && filter !== 'wiki' && (res.locals.headerCreation?.post ?? can(db, actor, 'post.create')),
+      getFeed(db, mode, actor?.id, before, filter, sort),
+      mode !== 'portals' && (res.locals.headerCreation?.post ?? can(db, actor, 'post.create')),
       actor && homeProgress(actor),
       actor && portalNavigationCounts(db, actor.id),
       listPortals(db, undefined, { view: 'new', compact: true, accountId: actor?.id }),
@@ -473,12 +471,12 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     ])
     if (rabbits.length && actor) res.locals.flagDialogOptions = rabbitFlagOptions(actor)
     const title = ({ following: 'Following', portals: 'Portals' })[mode]
-      ?? ({ opinion: 'Opinions', quote: 'Quotes', questions: 'Questions', unanswered: 'Unanswered questions', 'needs-reply': 'Needs a reply', wiki: 'Wiki articles', latest: 'Latest' })[filter] ?? 'Discover'
-    if (mode === 'discover' && !filter) {
+      ?? (filter === 'questions' ? 'Questions' : ({ latest: 'Latest', unanswered: 'Unanswered' })[sort]) ?? 'Discover'
+    if (mode === 'discover' && !filter && sort === 'hot') {
       res.locals.metaDescription = 'Iveki is an open learning and civic knowledge platform with public portals, collaborative wikis, discussions, notebooks, courses, and trivia. Teach What You Know. Learn What You Don’t.'
     }
     return page(res, title, actor,
-      <Home actor={actor} feed={feed} mode={mode} canPost={canPost} filter={filter} title={title}
+      <Home actor={actor} feed={feed} mode={mode} canPost={canPost} filter={filter} sort={sort} title={title}
         progress={progress} portalCounts={portalCounts} sidebarPortals={sidebarPortals} />)
   }
 
@@ -945,7 +943,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         const id = await publishTrivia(db, actor, { ...input, prompt: input.body }, { siteOrigin: origin.origin })
         const location = input.source === 'profile' ? profilePath(actor.username ?? actor.id)
           : input.source === 'latest' ? discoverPath('latest')
-            : ['discover', 'questions', 'unanswered', 'quote', 'needs-reply'].includes(input.source) ? '/' : await postAddress(db, id)
+            : ['discover', 'questions', 'unanswered', 'needs-reply'].includes(input.source) ? '/' : await postAddress(db, id)
         return json ? res.status(201).json({ location }) : res.redirect(303, location)
       } catch (error) {
         if (!json || !error.field) throw error
@@ -955,9 +953,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const id = await publishPost(db, actor, input, origin.origin)
     if (input.source === 'profile') return res.redirect(303, profilePath(actor.username ?? actor.id))
     const isQuestion = inputText(input.designation) === 'question'
-    const isQuote = inputText(input.designation) === 'quote'
     if (['questions', 'unanswered'].includes(input.source)) return res.redirect(303, discoverPath(isQuestion ? input.source : 'latest'))
-    if (input.source === 'quote') return res.redirect(303, discoverPath(isQuote ? 'quote' : 'latest'))
     if (input.source === 'needs-reply') return res.redirect(303, discoverPath(isQuestion ? 'questions' : 'needs-reply'))
     res.redirect(303, ['discover', 'latest'].includes(input.source) ? discoverPath('latest') : await postAddress(db, id))
   })

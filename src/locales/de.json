@@ -56,13 +56,9 @@
   "home.joinedCount": "{count} beigetreten",
   "home.createdCount": "{count} erstellt",
   "home.bookmarks": "Lesezeichen",
-  "home.recommended": "Empfohlen",
   "home.questions": "Fragen",
-  "home.quotes": "Zitate",
   "home.unanswered": "Unbeantwortet",
   "home.wiki": "Wiki",
-  "home.quickPicks": "Schnellauswahl",
-  "home.reset": "Zurücksetzen",
   "home.latest": "Neueste",
   "home.needsReply": "Braucht Antwort",
   "home.following": "Folge ich",
@@ -1900,5 +1896,8 @@
   "invites.saveImage": "Bild speichern",
   "invites.shareImage": "Bild teilen",
   "composer.advanced": "Erweitert",
-  "composer.simple": "Einfach"
+  "composer.simple": "Einfach",
+  "home.all": "Alle",
+  "home.hot": "Beliebt",
+  "home.sortFeed": "Feed sortieren"
 }

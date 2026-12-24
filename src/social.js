@@ -17,7 +17,7 @@ import { readPostMedia, savePostMedia } from './post-media.js'
 import { forumWriting, readPlainCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
-import { getWikiArticleCardsById, listRecentWikiArticles } from './wiki.js'
+import { getWikiArticleCardsById } from './wiki.js'
 import { rabbitItems } from './rabbit-holes.js'
 import { joinedPortal } from './portals.js'
 import { evaluateSourcedContributionRep } from './reputation.js'
@@ -65,17 +65,29 @@ function portalActivity(mode) {
     FROM iveki.portals portal WHERE NOT portal.is_official ${scope[mode] ?? ''}`
 }
 
-function discoveryFilter(filter, table) {
-  if (filter === 'unanswered') return `AND ${table}.designation = 'question' AND ${withoutVisibleAnswer(`${table}.content_id`)} AND ${withoutLockedDuplicate(`${table}.content_id`)}`
-  if (filter === 'questions') return `AND ${table}.designation = 'question'`
-  if (filter === 'needs-reply') {
-    return `AND ${table}.designation IS DISTINCT FROM 'question'
+// 'unanswered' is questions without an answer, 'needs-reply' is other content without a reply, 'open' is both.
+function discoveryCondition(filter, table) {
+  const unanswered = `${table}.designation = 'question' AND ${withoutVisibleAnswer(`${table}.content_id`)} AND ${withoutLockedDuplicate(`${table}.content_id`)}`
+  const needsReply = `${table}.designation IS DISTINCT FROM 'question'
       AND (${table}.designation IS DISTINCT FROM 'issue' OR ${withoutResolution('c.id')})
       AND NOT EXISTS (SELECT 1 FROM iveki.trivia_questions q WHERE q.content_id = c.id)
       AND ${withoutExternalReply(`${table}.content_id`, 'c.author_id')}`
-  }
+  if (filter === 'unanswered') return unanswered
+  if (filter === 'questions') return `${table}.designation = 'question'`
+  if (filter === 'needs-reply') return needsReply
+  if (filter === 'open') return `((${unanswered}) OR (${needsReply}))`
   return ''
 }
+
+function discoveryFilter(filter, table) {
+  const condition = discoveryCondition(filter, table)
+  return condition ? `AND ${condition}` : ''
+}
+
+const narrowing = filter => ['questions', 'unanswered', 'needs-reply', 'open'].includes(filter)
+// An empty first branch gives a union of narrowed feed parts its column names.
+const noEvents = `SELECT NULL::uuid AS post_id, NULL::uuid AS feed_id, NULL::timestamptz AS feed_at, NULL::uuid AS reposter_id,
+  NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id WHERE false`
 
 function portalDiscussions(mode, filter) {
   if (mode === 'profile') return ''
@@ -228,23 +240,49 @@ async function markFeedSeen(db, accountId, feedIds) {
     SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit})`, [accountId])
 }
 
-async function getHotTimeline(db, accountId, before) {
+// Everything a ranked feed can draw from for one tab. Following and Portals read the signed-in account as $1 (the hot query passes it as $2).
+function hotCandidates(mode, filter) {
+  const events = `c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id,
+      NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id`
+  const posts = scope => `SELECT ${events} FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id
+    WHERE c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia} ${scope} ${discoveryFilter(filter, 'p')}`
+  const narrow = Boolean(filter)
+  if (mode === 'discover') {
+    return `${posts('')}
+    ${narrow ? '' : `UNION ALL ${portalActivity('discover')}`}
+    ${portalDiscussions('discover', filter)}
+    ${narrow ? '' : feedWikiArticles('discover')}
+    ${narrow ? '' : feedRabbitFacts('discover')}`
+  }
+  const sql = mode === 'following'
+    ? `${posts('AND c.author_id IN (SELECT id FROM accounts)')}
+    UNION ALL SELECT r.post_id, r.id, r.created_at, r.account_id, NULL::uuid, NULL::uuid, NULL::uuid
+      FROM iveki.reposts r JOIN iveki.content c ON c.id = r.post_id AND ${publicContent('c')}
+      JOIN iveki.posts p ON p.content_id = c.id
+      WHERE r.account_id IN (SELECT id FROM accounts) AND c.author_id NOT IN (SELECT id FROM accounts) ${discoveryFilter(filter, 'p')}
+    ${narrow ? '' : `UNION ALL ${portalActivity('following')}`}
+    ${portalDiscussions('following', filter)}
+    ${narrow ? '' : `${feedWikiArticles('following')} ${feedRabbitFacts('following')}`}`
+    : narrow ? `${noEvents} ${portalDiscussions('portals', filter)}`
+      : `${portalActivity('portals')} ${portalDiscussions('portals')} ${feedWikiArticles('portals')} ${joinedPortalTriviaActivity()}`
+  return sql.replaceAll('$1', '$2')
+}
+
+async function getHotTimeline(db, accountId, before, mode = 'discover', filter) {
   const cursor = readHotCursor(before)
   const seed = cursor?.seed ?? randomBytes(4).toString('hex')
   const offset = cursor?.offset ?? 0
   const start = `(SELECT cutoff - interval '${windowHours} hours' FROM clock)`
   const stop = '(SELECT cutoff FROM clock)'
-  const candidates = `SELECT c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id,
-      NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id
-    FROM iveki.content c JOIN iveki.posts p ON p.content_id = c.id
-    WHERE c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia}
-    UNION ALL ${portalActivity('discover')}
-    ${portalDiscussions('discover')}
-    ${feedWikiArticles('discover')}
-    ${feedRabbitFacts('discover')}`
+  const candidates = hotCandidates(mode, filter)
+  const days = mode === 'discover' ? recommendedDays : 90
+  // Someone's own posts are left out of their Home feed, but stay in the feeds of the portals they joined.
+  const notOwn = mode === 'discover' ? `AND ($2::uuid IS NULL OR COALESCE(meta.author_id, meta_portal.owner_id) IS DISTINCT FROM $2::uuid)` : ''
 
   const run = excludeSeen => db.query(`WITH RECURSIVE clock AS (
     SELECT coalesce($1::timestamptz, statement_timestamp()) AS cutoff
+  ), accounts AS (
+    SELECT followed_id AS id FROM iveki.follows WHERE follower_id = $2::uuid
   ), recent_replies AS MATERIALIZED (
     SELECT c.id, r.discussion_id, r.parent_id, c.author_id, c.created_at
     FROM iveki.content c JOIN iveki.replies r ON r.content_id = c.id
@@ -313,11 +351,11 @@ async function getHotTimeline(db, accountId, before) {
       )) AS is_joined_portal
     FROM candidates event
     CROSS JOIN clock
-    LEFT JOIN ranking rank ON rank.content_id = event.feed_id
-    LEFT JOIN iveki.content meta ON meta.id = event.feed_id
+    LEFT JOIN ranking rank ON rank.content_id = COALESCE(event.post_id, event.feed_id)
+    LEFT JOIN iveki.content meta ON meta.id = COALESCE(event.post_id, event.feed_id)
     LEFT JOIN iveki.portals meta_portal ON meta_portal.id = event.portal_id
-    WHERE event.feed_at <= clock.cutoff AND event.feed_at > clock.cutoff - interval '${recommendedDays} days'
-      AND ($2::uuid IS NULL OR COALESCE(meta.author_id, meta_portal.owner_id) IS DISTINCT FROM $2::uuid)
+    WHERE event.feed_at <= clock.cutoff AND event.feed_at > clock.cutoff - interval '${days} days'
+      ${notOwn}
       AND ($3::boolean IS NOT TRUE OR event.feed_id NOT IN (
         SELECT feed_id FROM (SELECT feed_id FROM iveki.feed_seen WHERE account_id = $2::uuid AND seen_at <= clock.cutoff
           ORDER BY seen_at DESC LIMIT ${seenLimit}) seen))
@@ -391,7 +429,6 @@ async function getHotTimeline(db, accountId, before) {
 }
 
 async function getTimeline(db, accountId, before, mode, filter) {
-  if (mode === 'discover' && !filter) return getHotTimeline(db, accountId, before)
   const values = mode === 'discover' ? [] : [accountId]
   let older = ''
   if (typeof before === 'string') {
@@ -405,6 +442,8 @@ async function getTimeline(db, accountId, before, mode, filter) {
     }
   }
 
+  // Following and Portals narrowed to unanswered content keep only posts and topics that match.
+  const narrowed = mode !== 'discover' && mode !== 'profile' && narrowing(filter)
   let timeline
   if (mode === 'discover') {
     const candidates = `SELECT c.id AS post_id, c.id AS feed_id, c.created_at AS feed_at, NULL::uuid AS reposter_id,
@@ -417,16 +456,16 @@ async function getTimeline(db, accountId, before, mode, filter) {
     timeline = `WITH feed AS (${candidates})`
   }
   else if (mode === 'portals') timeline = `WITH feed AS (
-    ${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)} ${joinedPortalTriviaActivity()}
+    ${narrowed ? `${noEvents} ${portalDiscussions(mode, filter)}` : `${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)} ${joinedPortalTriviaActivity()}`}
   )`
   else timeline = `${timelineActivity(mode === 'profile')}, latest AS (
     SELECT DISTINCT ON (post_id) * FROM activity ORDER BY post_id, feed_at DESC, feed_id DESC
   ), feed AS (
     SELECT latest.*, NULL::uuid AS portal_id, NULL::uuid AS topic_id, NULL::uuid AS article_id FROM latest
-    UNION ALL ${portalActivity(mode)}
+    ${narrowed ? portalDiscussions(mode, filter) : `UNION ALL ${portalActivity(mode)}
     ${portalDiscussions(mode)}
     ${feedWikiArticles(mode)}
-    ${feedRabbitFacts(mode)}
+    ${feedRabbitFacts(mode)}`}
   )`
   const { rows } = await db.query(`${timeline}
   SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, event.reposter_id,
@@ -446,6 +485,7 @@ async function getTimeline(db, accountId, before, mode, filter) {
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
   WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL) ${older}
+  ${narrowed ? `AND (event.topic_id IS NOT NULL OR (c.id IS NOT NULL AND ${discoveryCondition(filter, 'p')}))` : ''}
   ORDER BY event.feed_at DESC, event.feed_id DESC LIMIT 21`, values)
   const page = rows.slice(0, 20)
   const [topics, articles] = await Promise.all([
@@ -464,31 +504,13 @@ async function getTimeline(db, accountId, before, mode, filter) {
   return { items: await withRabbitFacts(db, items), before: rows.length > 20 ? rows[19].feed_cursor : null }
 }
 
-export async function getFeed(db, mode, accountId = null, before = null, filter) {
-  if (filter === 'wiki') return listRecentWikiArticles(db, before)
-  if (filter === 'rabbit') {
-    const values = []
-    let older = ''
-    if (typeof before === 'string' && uuidPattern.test(before)) {
-      values.push(before)
-      older = `AND (c.created_at, c.id) < (SELECT b.created_at, b.id FROM iveki.content b WHERE b.id = $1 AND ${publicContent('b')})`
-    }
-    const { rows } = await db.query(`SELECT c.id FROM iveki.content c WHERE c.kind = 'rabbit' AND ${publicContent('c')} ${older}
-      ORDER BY c.created_at DESC, c.id DESC LIMIT 21`, values)
-    const items = await rabbitItems(db, rows.slice(0, 20).map(row => row.id))
-    return { items, before: rows.length > 20 ? rows[19].id : null }
-  }
-  if (filter !== 'opinion' && filter !== 'quote') return getTimeline(db, accountId, before, mode, filter)
-  const values = [filter]
-  let sql = `${postSelect} AND c.parent_article_id IS NULL AND p.designation = $1`
-  if (typeof before === 'string' && uuidPattern.test(before)) {
-    values.push(before)
-    sql += ` AND (c.created_at, c.id) < (
-      SELECT b.created_at, b.id FROM iveki.content b WHERE b.id = $${values.length} AND ${publicContent('b')}
-    )`
-  }
-  const { rows } = await db.query(`${sql} ORDER BY c.created_at DESC, c.id DESC LIMIT 21`, values)
-  return { items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].id : null }
+// Home feeds. `filter` is undefined or 'questions'. `sort` is 'hot' (ranked), 'latest', or 'unanswered' (questions without an answer, other content without a reply).
+export async function getFeed(db, mode, accountId = null, before = null, filter, sort) {
+  if (filter === 'latest') { filter = undefined; sort = 'latest' }
+  sort ??= mode === 'discover' && !filter ? 'hot' : 'latest'
+  if (sort === 'hot') return getHotTimeline(db, accountId, before, mode, filter)
+  if (sort === 'unanswered') return getTimeline(db, accountId, before, mode, filter === 'questions' ? 'unanswered' : 'open')
+  return getTimeline(db, accountId, before, mode, mode === 'discover' && !filter ? 'latest' : filter)
 }
 
 export async function getProfileActivity(db, accountId, before) {

@@ -56,13 +56,9 @@
   "home.joinedCount": "{count} 件参加中",
   "home.createdCount": "{count} 件作成",
   "home.bookmarks": "ブックマーク",
-  "home.recommended": "おすすめ",
   "home.questions": "質問",
-  "home.quotes": "引用",
   "home.unanswered": "未回答",
   "home.wiki": "Wiki",
-  "home.quickPicks": "クイック選択",
-  "home.reset": "リセット",
   "home.latest": "新着",
   "home.needsReply": "返信待ち",
   "home.following": "フォロー中",
@@ -1900,5 +1896,8 @@
   "invites.saveImage": "画像を保存",
   "invites.shareImage": "画像を共有",
   "composer.advanced": "詳細",
-  "composer.simple": "シンプル"
+  "composer.simple": "シンプル",
+  "home.all": "すべて",
+  "home.hot": "人気",
+  "home.sortFeed": "フィードの並べ替え"
 }
