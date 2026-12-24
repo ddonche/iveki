@@ -126,8 +126,11 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .composer-toolbar .button { min-height: 34px; }
 .composer-toolbar .button.primary { flex: none; margin-inline-start: auto; padding-inline: .95rem; }
 .composer .media-composer > [data-toggle-preview] { justify-self: start; }
-.composer [data-composer-advanced] { justify-self: start; font-size: .85rem; }
-.composer[data-composer-simple]:not([data-advanced-open]) :is(.composer-type, .composer-submit) { display: none; }
+.composer [data-composer-advanced] { font-size: .85rem; }
+.composer[data-composer-simple] .composer-submit { flex: 1; flex-wrap: nowrap; }
+.composer[data-composer-simple] [data-composer-advanced] { margin-inline-end: auto; }
+.composer[data-composer-simple]:not([data-advanced-open]) .composer-type { display: none; }
+.composer[data-composer-simple]:not([data-advanced-open]) .composer-submit > :not([data-composer-advanced]) { display: none; }
 .composer[data-composer-simple] [data-composer-long-toggle] { display: none; }
 .composer[data-composer-simple][data-advanced-open] > .composer-top > .avatar { display: none; }
 .composer[data-composer-simple] .composer-toolbar { justify-content: flex-start; }

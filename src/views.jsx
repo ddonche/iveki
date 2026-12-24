@@ -1985,12 +1985,12 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
         <MediaComposer mode="post" compactTools submit={<>
+          {simple && <Action type="button" tone="link" data-composer-advanced aria-expanded={advancedOpen}
+            data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{advancedOpen ? t('composer.simple') : t('composer.advanced')}</Action>}
           {longPosts && <Action type="button" icon="write" aria-expanded="false" aria-controls="composer-long-fields" data-composer-long-toggle>{t('blog.longPost')}</Action>}
           {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
           <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
         </>} />
-        {simple && <Action type="button" tone="link" data-composer-advanced aria-expanded={advancedOpen}
-          data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{advancedOpen ? t('composer.simple') : t('composer.advanced')}</Action>}
       </div>
     </div>
   </Panel>
