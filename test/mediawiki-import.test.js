@@ -51,16 +51,15 @@ test('MediaWiki import: previews, then creates patterns, tags with parents, arti
   assert.deepEqual(result.failed, [])
   assert.equal(result.created, 2)
   assert.equal(result.aliases, 1)
-  assert.deepEqual(result.patterns.sort(), ['Crew', 'Infobox character'])
+  assert.deepEqual(result.patterns.sort(), ['Infobox character'])
   assert.deepEqual(result.unconverted.map(entry => entry.name), ['Mystery'])
 
   const { rows: articles } = await db.query(`SELECT a.slug, a.article_status, r.title, r.infobox FROM iveki.wiki_articles a
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision WHERE a.origin_portal_id = $1 ORDER BY r.title`, [portal.id])
   assert.deepEqual(articles.map(row => [row.slug, row.article_status]), [['ann-lee', 'published'], ['bo-ray', 'stub']])
   const boxes = articles[0].infobox.patterns
-  assert.equal(boxes.length, 2)
+  assert.equal(boxes.length, 1)
   assert.equal(boxes[0].facts.find(fact => fact.label === 'Race').value, '[[p/everwind/wiki/human|human]]')
-  assert.match(boxes[1].facts[0].value, /\[\[p\/everwind\/wiki\/ann-lee\|Ann Lee\]\] · \[\[p\/everwind\/wiki\/bo-ray\|Bo Ray\]\]/)
   const { rows: aliases } = await db.query('SELECT alias_title FROM iveki.wiki_article_aliases')
   assert.deepEqual(aliases.map(row => row.alias_title), ['Annie Lee'])
   const { rows: tags } = await db.query(`SELECT t.name, (SELECT count(*)::int FROM iveki.wiki_tag_parents p WHERE p.tag_id = t.id) AS parents

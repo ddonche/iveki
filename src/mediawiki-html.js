@@ -234,7 +234,6 @@ function isInfobox(table) {
 
 // The "v · d · e" view/discuss/edit links and the collapse toggle that a navigation box carries in its title and footer.
 const navigationControls = /\s*\bv\s*[·•・.]\s*d\s*[·•・.]\s*e\b\s*|\s*\b(?:collapse|expand|hide|show)\s*$/gi
-const navigationText = node => clean(textOf(node).replace(navigationControls, ' '))
 
 // The tables directly inside a node, not the ones inside those.
 function innerTables(node) {
@@ -249,62 +248,14 @@ function innerTables(node) {
   return found
 }
 
-const isNavboxClass = table => /navbox|navigation-box|vertical-navbox/i.test(classes(table))
-
-// A navigation box is often a layout table (side banners around one cell) holding the real box, whose groups in turn hold
-// more tables. Every level is read: a header row names the groups under it, and a row's label joins the headers above it.
-function readNavigationBox(table, ctx) {
-  let title = ''
-  const groups = []
-  const visit = (box, outer) => {
-    let section = outer
-    for (const row of rowsOf(box)) {
-      const cells = cellsOf(row)
-      if (!cells.length) continue
-      const holders = cells.filter(cell => innerTables(cell).length)
-      if (holders.length) {
-        const lead = cells.filter(cell => !holders.includes(cell)).map(navigationText).find(Boolean) ?? ''
-        const inside = lead ? (section ? `${section}: ${lead}` : lead) : section
-        for (const cell of holders) {
-          for (const inner of innerTables(cell)) {
-            // A box already under way is not merged with a separate navigation box that follows inside it.
-            if (isNavboxClass(inner) && (groups.length || title)) {
-              const other = readNavigationBox(inner, ctx)
-              if (other.groups.length) ctx.navboxes.push(other)
-            } else visit(inner, inside)
-          }
-        }
-        continue
-      }
-      if (cells.length === 1) {
-        const text = navigationText(cells[0])
-        if (!text) continue
-        if (cells[0].tagName === 'th' && !title && !groups.length) title = text
-        else if (cells[0].tagName === 'th') section = outer ? `${outer}: ${text}` : text
-        else groups.push({ label: '', value: valueOf(cells[0], ctx), section })
-        continue
-      }
-      // A heading cell spanning several rows (Small Guns over Pistols, Shotguns, Rifles) names the rows beside and below it.
-      let cellsLeft = cells
-      if (cells.length >= 3 && cells[0].tagName === 'th' && spanOf(cells[0], 'rowspan')) {
-        spanning = { label: navigationText(cells[0]), rows: spanOf(cells[0], 'rowspan') }
-        cellsLeft = cells.slice(1)
-      }
-      const inherited = spanning && spanning.rows > 0 ? spanning.label : ''
-      if (spanning) { spanning.rows -= 1; if (spanning.rows <= 0 && cellsLeft === cells) spanning = null }
-      const own = navigationText(cellsLeft[0])
-      const label = inherited && own ? `${inherited}: ${own}` : own || inherited
-      const value = cellsLeft.slice(1).map(cell => valueOf(cell, ctx)).filter(Boolean).join(', ')
-      if (label || value) groups.push({ label, value, section })
-    }
-  }
-  let spanning = null
-  visit(table, '')
-  // A pattern field is found by its label, so a label used under two headers (Other, under Locations and Miscellaneous) carries its header.
-  const seen = new Map()
-  for (const group of groups) seen.set(group.label.toLowerCase(), (seen.get(group.label.toLowerCase()) ?? 0) + 1)
-  for (const group of groups) if (group.label && group.section && seen.get(group.label.toLowerCase()) > 1) group.label = `${group.section}: ${group.label}`
-  return { title, groups }
+// A table that only lays out other tables (banners around the real box) holds no text of its own.
+function layoutTables(table) {
+  const inner = []
+  for (const row of rowsOf(table)) for (const cell of cellsOf(row)) inner.push(...innerTables(cell))
+  if (!inner.length) return null
+  const outside = clean(textOf(table).replace(navigationControls, ' '))
+  const inside = clean(inner.map(textOf).join(' ').replace(navigationControls, ' '))
+  return outside === inside ? inner : null
 }
 
 function readInfobox(table, ctx) {
@@ -346,7 +297,7 @@ const spanOf = (cell, name) => {
   return Number.isSafeInteger(value) && value > 1 ? Math.min(value, 30) : 0
 }
 
-function dataTable(table, ctx) {
+function dataTable(table, ctx, navigation = false) {
   const nodes = []
   notePresentation(table, ctx)
   const caption = elements(table).find(child => child.tagName === 'caption')
@@ -356,7 +307,8 @@ function dataTable(table, ctx) {
     type: 'tableRow',
     content: cellsOf(row).map(cell => {
       const content = tidy(children(cell).flatMap(child => child.tagName && blockTags.has(child.tagName) && child.tagName !== 'table'
-        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)).filter(node => { if (node.type === 'image') ctx.drop?.('image inside a table cell'); return node.type !== 'image' }))
+        ? [...inlineNodes(child, ctx), { type: 'hardBreak' }] : inlineNodes(child, ctx)).filter(node => { if (node.type === 'image') ctx.drop?.('image inside a table cell'); return node.type !== 'image' })
+        .map(node => navigation && node.type === 'text' ? { ...node, text: node.text.replace(navigationControls, ' ') } : node).filter(node => node.type !== 'text' || node.text.trim()))
       notePresentation(cell, ctx)
       const attrs = { ...(spanOf(cell, 'colspan') && { colspan: spanOf(cell, 'colspan') }), ...(spanOf(cell, 'rowspan') && { rowspan: spanOf(cell, 'rowspan') }) }
       return { type: cell.tagName === 'th' ? 'tableHeader' : 'tableCell', ...(Object.keys(attrs).length && { attrs }),
@@ -367,10 +319,12 @@ function dataTable(table, ctx) {
   return nodes
 }
 
-function tableBlocks(table, ctx) {
-  if (isNavigationBox(table)) {
-    const box = readNavigationBox(table, ctx)
-    if (box.groups.length) { ctx.navboxes.push(box); return [] }
+// A navigation box keeps its own shape: title row, group headings, cells that span rows or columns.
+function tableBlocks(table, ctx, inNavigation = false) {
+  if (inNavigation || isNavigationBox(table)) {
+    const layout = layoutTables(table)
+    if (layout) return layout.flatMap(inner => tableBlocks(inner, ctx, true))
+    return dataTable(table, ctx, true)
   }
   if (isInfobox(table)) {
     const box = readInfobox(table, ctx)
