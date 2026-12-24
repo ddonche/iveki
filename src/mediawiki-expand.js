@@ -17,9 +17,11 @@ const stripComments = text => text.replace(/<!--[\s\S]*?-->/g, '')
 // converts like any other infobox. A data row whose parameter is empty is left out, as on Fandom.
 export function portableInfobox(text) {
   const attribute = (raw, name) => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(raw)?.[1]?.trim() ?? ''
-  const inner = (body, name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i').exec(body ?? '')?.[1]?.trim() ?? ''
+  const inner = (body, name) => new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(body ?? '')?.[1]?.trim() ?? ''
   const element = /<title\b([^>]*?)(?:\/>|>([\s\S]*?)<\/title>)|<image\b([^>]*?)(?:\/>|>([\s\S]*?)<\/image>)|<data\b([^>]*?)(?:\/>|>([\s\S]*?)<\/data>)|<header\b[^>]*>([\s\S]*?)<\/header>/gi
-  return text.replace(/<infobox\b[^>]*>([\s\S]*?)<\/infobox\s*>/gi, (_all, body) => {
+  return text.replace(/<infobox\b[^>]*>([\s\S]*?)<\/infobox\s*>/gi, (_all, whole) => {
+    // A panel's sections are headed by their labels, like groups of rows under a header.
+    const body = whole.replace(/<section\b[^>]*>\s*<label>([\s\S]*?)<\/label>/gi, '<header>$1</header>')
     const parts = []
     for (const match of body.matchAll(element)) {
       if (match[0].startsWith('<title')) {
@@ -31,7 +33,11 @@ export function portableInfobox(text) {
       } else if (match[0].startsWith('<data')) {
         const source = attribute(match[5], 'source')
         const label = inner(match[6], 'label') || source
-        parts.push(`{{#if:{{{${source}|}}}|<div class="pi-data" data-source="${source}"><h3 class="pi-data-label">${label}</h3><div class="pi-data-value">{{{${source}}}}</div></div>|}}`)
+        // <default> stands in for an empty parameter; <format> wraps the value, with the parameter written {{{source}}}.
+        const fallback = inner(match[6], 'default')
+        const value = `{{{${source}|${fallback}}}}`
+        const shown = inner(match[6], 'format') ? inner(match[6], 'format').replace(new RegExp(`\\{\\{\\{\\s*${source}\\s*\\}\\}\\}`, 'g'), value) : value
+        parts.push(`{{#if:${value}|<div class="pi-data" data-source="${source}"><h3 class="pi-data-label">${label}</h3><div class="pi-data-value">${shown}</div></div>|}}`)
       } else parts.push(`<h2 class="pi-header">${match[7].trim()}</h2>`)
     }
     return `<aside class="portable-infobox">${parts.join('')}</aside>`

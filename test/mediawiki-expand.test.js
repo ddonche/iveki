@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { expandTemplates, templateLibrary } from '../src/mediawiki-expand.js'
+import { expandTemplates, portableInfobox, templateLibrary } from '../src/mediawiki-expand.js'
 import { wikitextToHtml } from '../src/wikitext-parser.js'
 
 const template = (name, text) => ({ title: `Template:${name}`, text, namespace: 10 })
@@ -118,4 +118,18 @@ test('Brace runs are matched as MediaWiki does: parameters with parameter defaul
   assert.equal(run('{{{{a}}}} z').text, '{} z')
   assert.equal(run('{{#if:1|}}}}} done').text, '}}} done')
   assert.equal(run('{{#if:1|[[a|b]]}}').text, '[[a|b]]')
+})
+
+test('Portable infoboxes: panel sections, default and format are honoured', () => {
+  const text = `<infobox><title source="name"><default>{{PAGENAME}}</default></title>
+    <panel><section><label>Overview</label>
+      <data source="type"><label>Type</label></data>
+      <data source="founded"><label>Founded</label><format>Year {{{founded}}}</format></data>
+      <data source="status"><label>Status</label><default>Active</default></data>
+    </section></panel></infobox>`
+  const html = portableInfobox(text)
+  assert.match(html, /pi-header">Overview</)
+  assert.match(html, /\{\{#if:\{\{\{type\|\}\}\}/)
+  assert.match(html, /Year \{\{\{founded\|\}\}\}/)
+  assert.match(html, /\{\{#if:\{\{\{status\|Active\}\}\}/)
 })

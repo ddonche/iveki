@@ -198,7 +198,7 @@ function valueOf(node, ctx) {
   const walk = current => {
     if (current.nodeName === '#text') { parts.push(current.value); return }
     if (!current.tagName || isSkipped(current)) return
-    if (current.tagName === 'br' || (current.tagName === 'li' && parts.length)) { parts.push(' \u0000'); }
+    if (current.tagName === 'br' || (['li', 'div', 'p', 'hr', 'dd', 'dt'].includes(current.tagName) && parts.length)) { parts.push(' \u0000'); }
     if (current.tagName === 'a') {
       const title = internalTitle(current, ctx.origin)
       const reference = title ? ctx.referenceFor(title) : null
@@ -232,25 +232,68 @@ function isInfobox(table) {
   return false
 }
 
+// The "v · d · e" view/discuss/edit links and the collapse toggle that a navigation box carries in its title and footer.
+const navigationControls = /\s*\bv\s*[·•・.]\s*d\s*[·•・.]\s*e\b\s*|\s*\b(?:collapse|expand|hide|show)\s*$/gi
+const navigationText = node => clean(textOf(node).replace(navigationControls, ' '))
+
+// The tables directly inside a node, not the ones inside those.
+function innerTables(node) {
+  const found = []
+  const visit = parent => {
+    for (const child of children(parent)) {
+      if (child.tagName === 'table') found.push(child)
+      else if (child.childNodes && !isSkipped(child)) visit(child)
+    }
+  }
+  visit(node)
+  return found
+}
+
+const isNavboxClass = table => /navbox|navigation-box|vertical-navbox/i.test(classes(table))
+
+// A navigation box is often a layout table (side banners around one cell) holding the real box, whose groups in turn hold
+// more tables. Every level is read: a header row names the groups under it, and a row's label joins the headers above it.
 function readNavigationBox(table, ctx) {
   let title = ''
-  let section = ''
   const groups = []
-  for (const row of rowsOf(table)) {
-    const cells = cellsOf(row)
-    if (!cells.length) continue
-    if (cells.length === 1) {
-      const text = clean(textOf(cells[0]))
-      if (!text) continue
-      if (cells[0].tagName === 'th' && !title && !groups.length) title = text
-      else if (cells[0].tagName === 'th') section = text
-      else groups.push({ label: '', value: valueOf(cells[0], ctx), section })
-      continue
+  const visit = (box, outer) => {
+    let section = outer
+    for (const row of rowsOf(box)) {
+      const cells = cellsOf(row)
+      if (!cells.length) continue
+      const holders = cells.filter(cell => innerTables(cell).length)
+      if (holders.length) {
+        const lead = cells.filter(cell => !holders.includes(cell)).map(navigationText).find(Boolean) ?? ''
+        const inside = lead ? (section ? `${section}: ${lead}` : lead) : section
+        for (const cell of holders) {
+          for (const inner of innerTables(cell)) {
+            // A box already under way is not merged with a separate navigation box that follows inside it.
+            if (isNavboxClass(inner) && (groups.length || title)) {
+              const other = readNavigationBox(inner, ctx)
+              if (other.groups.length) ctx.navboxes.push(other)
+            } else visit(inner, inside)
+          }
+        }
+        continue
+      }
+      if (cells.length === 1) {
+        const text = navigationText(cells[0])
+        if (!text) continue
+        if (cells[0].tagName === 'th' && !title && !groups.length) title = text
+        else if (cells[0].tagName === 'th') section = outer ? `${outer}: ${text}` : text
+        else groups.push({ label: '', value: valueOf(cells[0], ctx), section })
+        continue
+      }
+      const label = navigationText(cells[0])
+      const value = cells.slice(1).map(cell => valueOf(cell, ctx)).filter(Boolean).join(', ')
+      if (label || value) groups.push({ label, value, section })
     }
-    const label = clean(textOf(cells[0]))
-    const value = cells.slice(1).map(cell => valueOf(cell, ctx)).filter(Boolean).join(', ')
-    if (label || value) groups.push({ label, value, section })
   }
+  visit(table, '')
+  // A pattern field is found by its label, so a label used under two headers (Other, under Locations and Miscellaneous) carries its header.
+  const seen = new Map()
+  for (const group of groups) seen.set(group.label.toLowerCase(), (seen.get(group.label.toLowerCase()) ?? 0) + 1)
+  for (const group of groups) if (group.label && group.section && seen.get(group.label.toLowerCase()) > 1) group.label = `${group.section}: ${group.label}`
   return { title, groups }
 }
 
@@ -367,6 +410,27 @@ function tabBlocks(node, ctx) {
   return out
 }
 
+// ---- quotes ----
+
+// Quote templates differ from wiki to wiki, but most mark their box with a class such as quote, cquote or quotation.
+const quoteClass = /(?:^|\s)(?:quote|quotes|cquote|quotation|quotebox|quote-box|pullquote|pull-quote|templatequote|template-quote|blockquote)(?:\s|$)/i
+const isQuoteBox = node => quoteClass.test(classes(node))
+const quoteMark = /^[\s"“”«»‘’'\u275d\u275e]*$/
+
+function quoteBlock(node, ctx) {
+  const holders = node.tagName === 'table' ? rowsOf(node).flatMap(cellsOf) : [node]
+  const inner = holders.flatMap(holder => blocksFrom(children(holder), ctx))
+    .filter(block => !(block.type === 'paragraph' && block.content?.every(part => part.type === 'text' && quoteMark.test(part.text))))
+  return inner.length ? { type: 'blockquote', content: inner } : null
+}
+
+// A paragraph that is one quoted passage followed by a dash and its source reads as a quotation, whatever template wrote it.
+function quotedParagraph(block) {
+  if (block.type !== 'paragraph' || !block.content?.length) return block
+  const text = block.content.map(part => part.text ?? '').join('').trim()
+  return text.length <= 1500 && /^[“"«].{3,}?[”"»]\s*[—–―]\s*\S/s.test(text) ? { type: 'blockquote', content: [block] } : block
+}
+
 // ---- blocks ----
 
 function blocksFrom(nodes, ctx) {
@@ -395,14 +459,16 @@ function blocksFrom(nodes, ctx) {
         out.push(...paragraphsOf(item.tagName === 'dt' ? inlineNodes(item, ctx, [{ type: 'bold' }]) : inlineNodes(item, ctx)))
       }
     } else if (tagName === 'p') {
-      out.push(...paragraphsOf(inlineNodes(node, ctx)))
+      out.push(...paragraphsOf(inlineNodes(node, ctx)).map(quotedParagraph))
     } else if (tagName === 'blockquote') {
       const inner = blocksFrom(children(node), ctx); if (inner.length) out.push({ type: 'blockquote', content: inner })
     } else if (tagName === 'pre') {
       const text = textOf(node).replace(/\n$/, '')
       if (text.trim()) out.push({ type: 'codeBlock', content: [{ type: 'text', text }] })
     } else if (tagName === 'hr') out.push({ type: 'horizontalRule' })
+    else if (tagName === 'table' && isQuoteBox(node)) { const quote = quoteBlock(node, ctx); if (quote) out.push(quote) }
     else if (tagName === 'table') out.push(...tableBlocks(node, ctx))
+    else if (isQuoteBox(node) && tagName !== 'li') { const quote = quoteBlock(node, ctx); if (quote) out.push(quote) }
     else if (tagName !== 'ul' && tagName !== 'ol' && tagName !== 'table' && columnCount(node)) {
       const columns = columnCount(node)
       const inner = blocksFrom(children(node), ctx)

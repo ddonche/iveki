@@ -53,3 +53,33 @@ test('An infobox with no matching template call goes into one shared pattern', (
   assert.equal(first.infoboxes[0].pattern, 'Imported infobox')
   assert.equal(first.infoboxes[0].pattern, second.infoboxes[0].pattern)
 })
+
+const link = title => `<a href="/wiki/${title.replace(/ /g, '_')}" title="${title}">${title}</a>`
+const readHtml = markup => convertHtml({ title: 'Page', html: markup }, { linkFor: wikiLinkFor('p'), referenceFor: wikiLinkFor('p'), imageFor: () => null, origin: 'https://x.test' })
+
+test('A navigation box nested inside layout tables is read group by group, with its headers', () => {
+  const result = readHtml(`<table class="navbox"><tr><td><img src="/images/a/a/Banner.png"></td><td>
+    <table><tr><th colspan="2">Legion <span>v • d • e</span></th></tr>
+    <tr><th colspan="2">Members</th></tr>
+    <tr><th>Leaders</th><td>${link('Caesar')} • ${link('Lanius')}</td></tr>
+    <tr><th>Ranks</th><td><div>${link('Alexus')}</div><hr><div>${link('Antony')}</div></td></tr>
+    <tr><th colspan="2">Locations</th></tr>
+    <tr><th>Other</th><td>${link('Fort Abandon')}</td></tr>
+    <tr><th colspan="2">Allies</th></tr>
+    <tr><th>Other</th><td>${link('Omertas')}</td></tr>
+    </table></td><td><img src="/images/a/a/Banner.png"></td></tr></table>`)
+  assert.equal(result.navboxes.length, 1)
+  assert.equal(result.navboxes[0].pattern, 'Legion', 'the view/discuss/edit links are not part of the title')
+  assert.deepEqual(result.navboxes[0].groups.map(group => group.label), ['Leaders', 'Ranks', 'Locations: Other', 'Allies: Other'])
+  assert.match(result.navboxes[0].groups[1].value, /Alexus.*, .*Antony/, 'separate blocks in a group are separated')
+  assert.doesNotMatch(JSON.stringify(result.document), /Members|Caesar/, 'nothing of the box is left in the article text')
+})
+
+test('Quotes: a quote box and a quoted paragraph with its source become blockquotes', () => {
+  const result = readHtml(`<div class="quote"><p>“Hold the line.”</p><p>— ${link('Caesar')}</p></div>
+    <table class="cquote"><tr><td>“</td><td>I came, I saw.</td><td>”</td></tr></table>
+    <p>“My Legion obeys me, even unto death.”— ${link('Caesar')}</p><p>An ordinary paragraph about “quotes” in the middle.</p>`)
+  assert.deepEqual(result.document.content.map(block => block.type), ['blockquote', 'blockquote', 'blockquote', 'paragraph'])
+  assert.match(JSON.stringify(result.document.content[1]), /I came, I saw/)
+  assert.doesNotMatch(JSON.stringify(result.document.content[1]), /"text":"“"/, 'the decorative quote marks are dropped')
+})
