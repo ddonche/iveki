@@ -132,7 +132,11 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .composer[data-composer-simple]:not([data-advanced-open]) .composer-type { display: none; }
 .composer[data-composer-simple]:not([data-advanced-open]) .composer-submit > :not([data-composer-advanced]) { display: none; }
 .composer[data-composer-simple] [data-composer-long-toggle] { display: none; }
-.composer[data-composer-simple][data-advanced-open] > .composer-top > .avatar { display: none; }
+.composer[data-composer-simple][data-advanced-open] > .composer-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem .7rem; }
+.composer[data-composer-simple][data-advanced-open] .composer-fields { display: contents; }
+.composer[data-composer-simple][data-advanced-open] .composer-fields > * { grid-column: 1 / -1; min-width: 0; }
+.composer[data-composer-simple][data-advanced-open] > .composer-top > .avatar { grid-row: 1; }
+.composer[data-composer-simple][data-advanced-open] .composer-fields > .composer-type { grid-column: 2; grid-row: 1; }
 .composer[data-composer-simple] .composer-toolbar { justify-content: flex-start; }
 .ui-badge[data-designation="quote"] {
   --badge-bg: var(--ui-surface-inset);
