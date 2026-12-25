@@ -56,7 +56,8 @@ import { getBlogPost } from './blog.js'
 import { openGraphFor } from './blog-feed.js'
 import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
-import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
+import { rabbitDirectoryPath, rabbitExplorer, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
+import { RabbitExplorer, RabbitStage } from './rabbit-explorer.jsx'
 import { RabbitFactPage, RabbitMap, RabbitNext, RabbitTree } from './rabbit-views.jsx'
 import { randomUUID } from 'node:crypto'
 import { editTrivia, publishTrivia, triviaCards, triviaForEdit, triviaLocked, triviaStats } from './trivia.js'
@@ -426,12 +427,22 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return renderContentFragment(res, <RabbitNext fact={fact} items={items} keyValue={randomUUID()} />)
   }
 
-  async function renderRabbitFact(res, id) {
-    const items = await rabbitItems(db, [id])
-    if (!items.length) throw fail(404, 'Fact not found.')
+  // The explorer for one fact, or just its stage (the fact card, the four ways out and the minimap) when the viewer moves within it.
+  async function renderRabbitFact(res, id, { full = false } = {}) {
+    const actor = res.locals.actor
+    const [data, items] = await Promise.all([rabbitExplorer(db, actor, id, { visit: true }), rabbitItems(db, [id])])
+    if (!data || !items.length) throw fail(404, 'Fact not found.')
+    await preparePostList(res, [], { rabbits: items })
+    if (actor) res.locals.flagDialogOptions = rabbitFlagOptions(actor)
+    data.keyValue = randomUUID()
+    const map = <RabbitMap nodes={data.nodes} fact={data.fact} />
+    return renderContentFragment(res, full ? <RabbitExplorer data={data} item={items[0]} map={map} /> : <RabbitStage data={data} item={items[0]} map={map} />)
+  }
+
+  // Rabbit Hole first facts as cards with working comment, like, share and notebook controls.
+  async function prepareRabbitCards(res, items) {
     await preparePostList(res, [], { rabbits: items })
     if (res.locals.actor) res.locals.flagDialogOptions = rabbitFlagOptions(res.locals.actor)
-    return renderContentFragment(res, <Post item={items[0]} kind="rabbit" />)
   }
 
   async function homeProgress(actor) {
@@ -1078,8 +1089,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       for (const ancestor of row.trail ?? []) if (ancestor) nodes.add(ancestor)
     }
     const replies = await getReplies(db, item.id, [...nodes].map(node => node.id))
-    const nextFacts = kind === 'rabbit' ? await rabbitItems(db, root.fact.children.slice(0, 1).map(child => child.id)) : []
-    const ancestors = kind === 'rabbit' ? await rabbitItems(db, root.fact.trail.slice(0, -1).map(step => step.id)) : []
+    const nextFacts = []
+    const ancestors = []
     const question = item.designation === 'question'
     const [sharing, marks, canMark, canResolve, canMarkDuplicate] = await Promise.all([fragment || kind === 'topic' || kind === 'article' || kind === 'rabbit' || kind === 'blog' || item.wiki_article ? null : preparePostSharing(db, actor, [item], origin.origin),
       question ? answerMarkStates(db, replies.filter(reply => !reply.deleted_at).map(reply => reply.id), actor?.id) : null,
@@ -1112,12 +1123,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const { fact, form = {} } = root
       const view = ['tree', 'map'].includes(req.query.view) ? req.query.view : 'read'
       const nodes = view === 'read' ? null : await rabbitHoleNodes(db, fact.hole_id)
+      const explorer = await rabbitExplorer(db, actor, fact.id, { visit: true })
+      explorer.keyValue = form.keyValue ?? randomUUID()
+      explorer.draft = form.draft
+      explorer.error = form.error
       res.locals.flagDialogOptions = rabbitFlagOptions(actor)
       res.locals.forumEditor = true
       res.locals.canonicalUrl = new URL(path, origin).href
-      return page(res, fact.hole_title, actor, <RabbitFactPage fact={fact} item={item} items={nextFacts} ancestors={ancestors} view={view} flagStates={res.locals.flagStates}
-        draft={form.draft} error={form.error} keyValue={form.keyValue ?? randomUUID()} discussion={discussion}
-        tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' && <RabbitMap nodes={nodes} fact={fact} />} />,
+      return page(res, fact.hole_title, actor, <RabbitFactPage explorer={explorer} item={item} view={view}
+        draft={form.draft} error={form.error}
+        tree={view === 'tree' && <RabbitTree nodes={nodes} fact={fact} />} map={view === 'map' ? <RabbitMap nodes={nodes} fact={fact} /> : <RabbitMap nodes={explorer.nodes} fact={fact} />} />,
       form.status ?? (draft ? 400 : 200))
     }
     if (kind === 'blog') {
@@ -2008,7 +2023,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   registerGrowthRoutes(app, { db, member, siteAdmin, origin })
   registerNotebookRoutes(app, { db, member, origin, preparePostList, preparePortalActions })
   registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions })
-  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact })
+  registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact, prepareRabbitCards })
   app.use((_req, _res) => { throw fail(404, 'That page could not be found.') })
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)

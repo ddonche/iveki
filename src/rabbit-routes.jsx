@@ -4,11 +4,11 @@ import { fail, inputText } from './accounts.js'
 import { rabbitAddress } from './addresses.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
-import { addRabbitSource, extendRabbitFact, rabbitFact, rabbitParent, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitNewPath, rabbitPath, startRabbitHole } from './rabbit-holes.js'
+import { addRabbitSource, extendRabbitFact, rabbitCategories, rabbitCategoryCounts, rabbitFact, rabbitParent, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitItems, rabbitNewPath, rabbitPath, rabbitRandomHole, rabbitResume, rabbitSorts, startRabbitHole } from './rabbit-holes.js'
 import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
-export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact }) {
+export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, discussionAt, renderRabbitNext, renderRabbitFact, prepareRabbitCards }) {
   const keyFor = draft => {
     const key = inputText(draft?.submissionKey)
     return uuidPattern.test(key) ? key : randomUUID()
@@ -21,10 +21,34 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
 
   app.get(rabbitDirectoryPath, async (req, res) => {
     const actor = res.locals.actor
+    if (req.query.random) {
+      const id = await rabbitRandomHole(db)
+      if (id) return res.redirect(303, await rabbitAddress(db, id))
+    }
     const q = inputText(req.query.q).slice(0, 100)
-    const view = ['new', 'deep', 'mine'].includes(req.query.view) && (req.query.view !== 'mine' || actor) ? req.query.view : 'active'
-    const [holes, canCreate] = await Promise.all([rabbitHoleDirectory(db, { q, view, actorId: actor?.id ?? null }), can(db, actor, 'rabbit.create')])
-    return page(res, 'Rabbit Holes', actor, <RabbitDirectoryPage holes={holes} canStart={canCreate} signedIn={Boolean(actor)} view={view} q={q} />)
+    const category = rabbitCategories.includes(req.query.category) ? req.query.category : ''
+    const sort = rabbitSorts.includes(req.query.sort) && (req.query.sort !== 'mine' || actor) ? req.query.sort : 'facts'
+    const [holes, canCreate, counts, latest] = await Promise.all([
+      rabbitHoleDirectory(db, { q, category, sort, actorId: actor?.id ?? null }), can(db, actor, 'rabbit.create'),
+      rabbitCategoryCounts(db), rabbitResume(db, actor?.id ?? null)])
+    const items = new Map((await rabbitItems(db, holes.map(hole => hole.id))).map(item => [item.id, item]))
+    await prepareRabbitCards(res, [...items.values()])
+    // The member's most recent hole, shown first as "Continue exploring" and marked on its own card.
+    const resumes = new Map()
+    let resume = null
+    if (latest) {
+      const [started] = holes.filter(hole => hole.id === latest.hole_id)
+      const row = started ?? (await rabbitHoleDirectory(db, { holeId: latest.hole_id }))[0]
+      const current = await rabbitFact(db, actor, latest.fact_id)
+      if (row && current) {
+        resumes.set(row.id, { fact_id: latest.fact_id, explored: latest.explored })
+        resume = { ...row, fact_id: latest.fact_id, body: current.body, display_name: current.display_name, username: current.username,
+          default_avatar: current.default_avatar, avatar_id: current.avatar_id, author_id: current.author_id, account_id: current.author_id,
+          starter_name: row.display_name, explored: latest.explored }
+      }
+    }
+    return page(res, 'Rabbit Holes', actor, <RabbitDirectoryPage holes={holes} items={items} resumes={resumes} resume={resume} canStart={canCreate}
+      signedIn={Boolean(actor)} q={q} category={category} sort={sort} counts={counts} />)
   })
 
   async function start(req, res) {
@@ -47,13 +71,15 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
   app.get(rabbitNewPath, member, start)
   app.post(rabbitNewPath, member, start)
 
-  app.get('/rabbit-holes/:id', (req, res) => factPage(req, res))
+  // The explorer opens in the feed and moves between facts without reloading: ?explorer=1 returns the whole explorer, ?stage=1 just the part that changes.
+  app.get('/rabbit-holes/:id', (req, res) => {
+    if (req.query.explorer || req.query.stage) return renderRabbitFact(res, req.params.id, { full: Boolean(req.query.explorer) })
+    return factPage(req, res)
+  })
 
   // The facts after this one, as a fragment that cards and the fact page open in place.
   app.get('/rabbit-holes/:id/next', async (req, res) => {
-    const fact = await rabbitFact(db, res.locals.actor, req.params.id)
-    if (!fact) throw fail(404, 'Fact not found.')
-    return renderRabbitNext(res, fact)
+    return renderRabbitFact(res, req.params.id)
   })
 
   // A sibling of this fact, as a finished fact card that replaces it in place.

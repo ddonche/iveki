@@ -2,7 +2,7 @@ import React from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { rabbitLimits, rabbitPath } from './rabbit-holes.js'
-import { Action, Badge, GameCard, HelpTooltip, Notice, PathTrail, TextAreaField, TextInputField } from './ui.jsx'
+import { Action, Badge, HelpTooltip, Notice, TextAreaField, TextInputField } from './ui.jsx'
 
 export function RabbitHelp({ id = 'rabbit-help' }) {
   const { t } = useI18n()
@@ -45,43 +45,19 @@ export function RabbitBadge() {
   return <Badge className="rabbit-badge" tone="neutral"><Icon name="rabbit" size={13} /> {t('rabbit.badge')}</Badge>
 }
 
-// A fact drawn as a game card inside the feed, a notebook, a profile timeline or the fact's own post page.
-export function RabbitCardBody({ card, text, standalone = false }) {
+// A Rabbit Hole in a feed, a notebook or a profile timeline: the explorer, loaded in place. Until it loads (or without scripts)
+// the viewer sees the hole's title, the fact, and a link into the explorer.
+export function RabbitFeedExplorer({ item }) {
   const { t } = useI18n()
-  const steps = card.trail.map((step, index) => ({ id: step.id, href: rabbitPath(step), label: index === 0 ? t('rabbit.start') : step.connection }))
-  let host = ''
-  try { host = new URL(card.source_url).hostname.replace(/^www\./, '') } catch { host = '' }
-  return <>
-    <GameCard className="rabbit-feed-card" data-rabbit-card={standalone ? undefined : ''}>
-    {!standalone && card.siblings?.total > 1 && <>
-      <Action className="rabbit-edge is-prev" icon="chevronLeft" data-rabbit-sibling="-1" aria-label={t('rabbit.prevBranch')} title={t('rabbit.prevBranch')}
-        disabled={card.siblings.place === 1} />
-      <Action className="rabbit-edge is-next" icon="chevronRight" data-rabbit-sibling="1" aria-label={t('rabbit.nextBranch')} title={t('rabbit.nextBranch')}
-        disabled={card.siblings.place === card.siblings.total} />
-    </>}
-    <div className="ui-game-top"><a className="ui-game-kicker" href={rabbitPath({ id: card.hole_id, slug: card.hole_slug })}><Icon name="rabbit" size={14} /> {card.hole_title}</a>
-      <span className="ui-game-top-tools">
-        {!standalone && card.trail.length > 1 && <Action className="rabbit-earlier" size="small" icon="chevronUp" data-rabbit-earlier
-          aria-label={t('rabbit.showEarlier')} title={t('rabbit.showEarlier')} />}
-        <RabbitHelp id={`rabbit-help-${card.id}`} /></span></div>
-    <PathTrail steps={steps} currentId={card.id} nextLabel={t('rabbit.yourFact')} label={t('rabbit.pathSoFar')} />
-    {card.connection && <p className="ui-game-via"><Icon name="link" size={13} /> {t('rabbit.via')} <strong>{card.connection}</strong></p>}
-    <p className="ui-game-fact">{text}</p>
-    {card.source_url
-      ? <p className="ui-game-source"><Icon name="citation" size={14} /> <a href={card.source_url} rel="noopener noreferrer nofollow ugc" target="_blank">{card.source_label || host}</a></p>
-      : <p className="ui-game-nosource"><strong>{t('rabbit.noSource')}</strong> <a href={`${rabbitPath(card)}#source`}>{t('rabbit.addSource')}</a></p>}
-    <div className="ui-game-foot">
-      <span className="ui-game-stats">
-        {card.siblings?.total > 1 && <span className="rabbit-branch">{t('rabbit.branchOf', { place: card.siblings.place, total: card.siblings.total })} · </span>}
-        {card.below > 0 ? t('rabbit.furtherCount', { count: card.below }) : t('rabbit.endpoint')}</span>
-      <Action href={standalone ? '#next' : rabbitPath(card)} tone="primary" icon="chevronRight"
-        {...(standalone ? { 'data-rabbit-jump': '' } : { 'data-rabbit-take': '' })}
-        {...(standalone ? {} : { 'aria-expanded': 'false' })}>
-        {standalone ? (card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')) : <>
-          <span data-when-closed>{card.below > 0 ? t('rabbit.takeFurther') : t('rabbit.beFirst')}</span>
-          <span data-when-open>{t('rabbit.hideFurther')}</span></>}</Action>
+  const card = item.rabbit
+  return <section className="rbx-explorer rbx-feed-explorer card ui-panel ui-panel-inset" data-rabbit-lazy={rabbitPath(card) + '?explorer=1'} aria-label={card.hole_title}>
+    <header className="rbx-hud">
+      <span className="rbx-hud-mark"><Icon name="rabbit" size={22} /></span>
+      <div className="rbx-hud-title"><p className="rbx-kicker">{t('rabbit.title')}</p><h2><a href={rabbitPath({ id: card.hole_id, slug: card.hole_slug })}>{card.hole_title}</a></h2></div>
+    </header>
+    <div className="rbx-lazy-body">
+      <p className="rbx-fact-text">{item.body}</p>
+      <Action tone="primary" icon="chevronRight" href={rabbitPath(card)}>{t('rabbit.explore')}</Action>
     </div>
-  </GameCard>
-    {!standalone && <div className="rabbit-next-panel" data-rabbit-next-url={rabbitPath(card) + '/next'} data-rabbit-sibling-url={rabbitPath(card) + '/sibling'} data-rabbit-prev-url={rabbitPath(card) + '/prev'} hidden />}
-  </>
+  </section>
 }

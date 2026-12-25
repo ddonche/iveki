@@ -1,12 +1,7 @@
-// Rabbit Holes: a chain of fact cards in one flat list. Click a card to open the facts after it below it; the
-// arrow on a card opens the fact before it above it. Cards never sit inside one another.
-// The panel next to a card only holds that card's addresses; what it loads is placed beside the card's post.
-const holder = card => card.nextElementSibling?.matches('.rabbit-next-panel') ? card.nextElementSibling : null
-const panelOf = card => {
-  const post = card.closest('.post-with-replies')
-  const next = post?.nextElementSibling
-  return next?.matches('.rabbit-next-panel[data-rabbit-opened]') ? next : null
-}
+// Rabbit Hole explorer. The header, the controls and the minimap stay where they are; only the fact card slides when the
+// viewer moves. Every move is an ordinary link, so without scripts each way out simply opens that fact's own page.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const slideFor = { up: 'top', down: 'bottom', left: 'left', right: 'right', start: 'top' }
 
 async function fetchHtml(url) {
   const response = await fetch(url, { headers: { Accept: 'text/html' }, redirect: 'error' })
@@ -14,135 +9,119 @@ async function fetchHtml(url) {
   return (await response.text()).trim()
 }
 
-async function load(panel) {
-  panel.innerHTML = await fetchHtml(panel.dataset.rabbitNextUrl)
-  panel.dataset.loaded = ''
+function parse(html) {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  return template.content.firstElementChild
 }
 
-async function open(card) {
-  let panel = panelOf(card)
-  if (!panel) {
-    panel = document.createElement('div')
-    panel.className = 'rabbit-next-panel'
-    panel.dataset.rabbitOpened = ''
-    panel.dataset.rabbitNextUrl = holder(card).dataset.rabbitNextUrl
-    card.closest('.post-with-replies').after(panel)
-    try { await load(panel) } catch (error) { panel.remove(); throw error }
-  }
-  panel.hidden = false
-  card.dataset.open = ''
-  card.querySelector('[data-rabbit-take]')?.setAttribute('aria-expanded', 'true')
-  return panel
+const withQuery = (url, query) => {
+  const target = new URL(url, location.href)
+  target.search = query
+  return target.pathname + target.search
 }
 
-function close(card) {
-  const panel = panelOf(card)
-  if (panel) panel.hidden = true
-  delete card.dataset.open
-  card.querySelector('[data-rabbit-take]')?.setAttribute('aria-expanded', 'false')
-}
-
-// Bring what just opened into view, under the sticky header.
-const reveal = element => element.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
-
-// Open the fact before this one above it.
-async function earlier(button) {
-  const card = button.closest('[data-rabbit-card]')
-  const post = card.closest('.post-with-replies')
-  button.disabled = true
+// Move to another fact inside this explorer.
+async function go(explorer, url, way) {
+  if (explorer.dataset.busy) return
+  explorer.dataset.busy = ''
   try {
-    const template = document.createElement('template')
-    template.innerHTML = await fetchHtml(holder(card).dataset.rabbitPrevUrl)
-    const previous = template.content.firstElementChild
-    previous.dataset.slideFrom = 'left'
-    post.before(previous)
-    button.hidden = true
-    reveal(previous)
+    const stage = parse(await fetchHtml(withQuery(url, 'stage=1')))
+    const slot = explorer.querySelector('[data-rabbit-stage-slot]')
+    const slide = stage.querySelector('[data-rabbit-slide]')
+    if (slide && !reduced.matches) slide.dataset.slideFrom = slideFor[way] ?? 'right'
+    slot.replaceChildren(stage)
+    if (explorer.closest('.rabbit-page')) history.replaceState(null, '', new URL(url, location.href).pathname)
+    stage.querySelector('[data-rabbit-fact]')?.setAttribute('tabindex', '-1')
+    stage.querySelector('[data-rabbit-fact]')?.focus({ preventScroll: true })
   } catch {
-    button.disabled = false
+    location.href = url
+  } finally {
+    delete explorer.dataset.busy
   }
 }
 
-function showForm(root) {
-  const form = root.querySelector(':scope > .rabbit-next > .rabbit-add > .rabbit-add-form')
-  if (!form) return
-  form.hidden = false
-  form.querySelector('[name=submissionKey]').value ||= crypto.randomUUID()
-  form.querySelector('[name=connection]').focus()
-}
+// A hole that appears in a feed loads the same explorer once it scrolls into view.
+const lazy = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue
+    lazy.unobserve(entry.target)
+    void hydrate(entry.target)
+  }
+}, { rootMargin: '300px' })
 
-// Move sideways to a sibling: its card replaces this one in place.
-async function sibling(button) {
-  const card = button.closest('[data-rabbit-card]')
-  const post = button.closest('.post-with-replies')
-  const url = holder(card).dataset.rabbitSiblingUrl
-  button.disabled = true
+async function hydrate(shell) {
   try {
-    const response = await fetch(`${url}?step=${button.dataset.rabbitSibling}`, { headers: { Accept: 'text/html' }, redirect: 'error' })
-    if (!response.ok) throw new Error(response.statusText)
-    const template = document.createElement('template')
-    template.innerHTML = (await response.text()).trim()
-    const next = template.content.firstElementChild
-    next.dataset.slideFrom = button.dataset.rabbitSibling === '1' ? 'right' : 'left'
-    panelOf(card)?.remove()
-    post.replaceWith(next)
-  } catch {
-    button.disabled = false
-  }
+    const explorer = parse(await fetchHtml(shell.dataset.rabbitLazy))
+    if (explorer?.matches('[data-rabbit-explorer]')) shell.replaceWith(explorer)
+  } catch { /* the title, the fact and the link to explore stay as they are */ }
 }
 
-const interactive = 'a, button, input, textarea, select, label, summary, details, .ui-help-button'
+function watch(root = document) {
+  for (const shell of root.querySelectorAll('[data-rabbit-lazy]')) lazy.observe(shell)
+}
+watch()
+document.addEventListener('iveki:portal-activity', event => watch(event.detail))
 
-document.addEventListener('click', async event => {
-  const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-  if (!plain) return
-  const jump = event.target.closest('[data-rabbit-jump]')
-  const take = event.target.closest('[data-rabbit-take]')
-  const cancel = event.target.closest('[data-rabbit-extend-cancel]')
-  const side = event.target.closest('[data-rabbit-sibling]')
-  const up = event.target.closest('[data-rabbit-earlier]')
+const plainClick = event => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+
+document.addEventListener('click', event => {
+  if (!plainClick(event)) return
+  const explorer = event.target.closest('[data-rabbit-explorer]')
+  if (!explorer) return
+  const open = event.target.closest('[data-rabbit-map-open]')
+  const close = event.target.closest('[data-rabbit-map-close]')
+  const dialog = explorer.querySelector('dialog[data-rabbit-map]')
   const add = event.target.closest('[data-rabbit-add]')
-  if (add) {
+  const cancel = event.target.closest('[data-rabbit-extend-cancel]')
+  const way = event.target.closest('[data-rabbit-go]')
+  const mapLink = event.target.closest('dialog[data-rabbit-map] a[href^="/rabbit-holes/"]')
+  if (open && dialog) {
     event.preventDefault()
-    showForm(add.closest('.rabbit-next-panel'))
-    add.hidden = true
-  } else if (up) {
+    dialog.showModal()
+  } else if (close) {
+    dialog?.close()
+  } else if (event.target === dialog) {
+    dialog.close()
+  } else if (add) {
     event.preventDefault()
-    if (!up.disabled) earlier(up)
-  } else if (side) {
-    event.preventDefault()
-    if (!side.disabled) sibling(side)
-  } else if (jump) {
-    // On the fact's own page the follow-ups are already below: go there and open the form.
-    event.preventDefault()
-    const panel = document.getElementById('next')
-    panel.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    showForm(panel)
-  } else if (take) {
-    event.preventDefault()
-    const card = take.closest('[data-rabbit-card]')
-    if (card.hasAttribute('data-open')) { close(card); return }
-    try {
-      const panel = await open(card)
-      if (!panel.querySelector(':scope > .rabbit-next > .rabbit-next-list')) showForm(panel)
-      reveal(panel)
-    } catch { location.href = take.href }
+    const form = explorer.querySelector('[data-rabbit-add-form]')
+    form.hidden = !form.hidden
+    if (!form.hidden) {
+      form.querySelector('[name=submissionKey]').value ||= crypto.randomUUID()
+      form.querySelector('[name=connection]').focus()
+    }
   } else if (cancel) {
-    cancel.closest('.rabbit-add-form').hidden = true
-  } else {
-    const card = event.target.closest('[data-rabbit-card]')
-    if (!card || event.target.closest(interactive)) return
-    if (!getSelection().isCollapsed) return
-    if (card.hasAttribute('data-open')) close(card)
-    else try { reveal(await open(card)) } catch { /* the card stays closed */ }
+    explorer.querySelector('[data-rabbit-add-form]').hidden = true
+  } else if (mapLink) {
+    event.preventDefault()
+    dialog.close()
+    void go(explorer, mapLink.getAttribute('href'), 'right')
+  } else if (way && !way.disabled) {
+    event.preventDefault()
+    void go(explorer, way.getAttribute('href'), way.dataset.rabbitWay)
   }
 })
 
+// Arrow keys move through the hole while the viewer is not typing.
+document.addEventListener('keydown', event => {
+  const keys = { ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right' }
+  const way = keys[event.key]
+  if (!way || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.target.closest('input, textarea, select, [contenteditable], dialog[open], summary, details[open]')) return
+  const explorer = event.target.closest?.('[data-rabbit-explorer]') ?? document.querySelector('.rabbit-page [data-rabbit-explorer]')
+  const link = explorer?.querySelector(`a[data-rabbit-way="${way}"]`)
+  if (!link) return
+  event.preventDefault()
+  link.click()
+})
+
+// Adding a fact: post it in place, then move to it.
 document.addEventListener('submit', async event => {
   const form = event.target.closest('[data-rabbit-extend-form]')
   if (!form) return
   event.preventDefault()
-  const panel = form.closest('.rabbit-next-panel')
+  const explorer = form.closest('[data-rabbit-explorer]')
   const error = form.querySelector('[data-rabbit-extend-error]')
   const buttons = form.querySelectorAll('button')
   error.hidden = true
@@ -160,14 +139,13 @@ document.addEventListener('submit', async event => {
       error.hidden = false
       return
     }
-    await load(panel)
+    // The new fact changes the hole's totals, so the whole explorer is loaded again at the new fact.
+    const reloaded = parse(await fetchHtml(withQuery(result.href, 'explorer=1')))
+    explorer.replaceWith(reloaded)
+    if (reloaded.closest('.rabbit-page')) history.replaceState(null, '', new URL(result.href, location.href).pathname)
   } catch {
     form.submit()
   } finally {
     for (const button of buttons) button.disabled = false
   }
 })
-
-// On a fact's own page the facts after it are already open.
-const focus = document.querySelector('[data-rabbit-focus] [data-rabbit-card]')
-if (focus && holder(focus)) open(focus).catch(() => {})

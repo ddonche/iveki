@@ -1,0 +1,119 @@
+/* Rabbit Hole explorer and discovery. Surfaces come from the shared panels; this file only arranges them. */
+.rbx-explorer { display: grid; gap: 1rem; }
+.rbx-hud { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem 1rem; }
+.rbx-hud .ui-stat-grid { grid-column: 1 / -1; }
+.rbx-hud-mark { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; color: var(--ui-accent); }
+.rbx-hud-title h2 { margin: 0; font-size: 1.3rem; line-height: 1.2; overflow-wrap: anywhere; }
+.rbx-hud-title h2 a { color: var(--ink); text-decoration: none; }
+.rbx-hud-title .rbx-kicker { display: flex; align-items: center; gap: .4rem; }
+.rbx-hud-actions { display: flex; gap: .5rem; }
+.rbx-kicker { margin: 0; color: var(--ui-accent); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+
+.rbx-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  grid-template-areas: "up side" "slide side" "ways side";
+  gap: .75rem 1.25rem;
+  align-items: start;
+}
+.rbx-up { grid-area: up; display: flex; justify-content: center; }
+.rbx-slide { grid-area: slide; min-inline-size: 0; }
+.rbx-ways { grid-area: ways; display: grid; grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: space-between; gap: .5rem; }
+.rbx-side { grid-area: side; display: grid; gap: .75rem; align-self: end; }
+.rbx-slide[data-slide-from] { animation: rbx-slide .26s ease-out; }
+.rbx-slide[data-slide-from="top"] { --from: 0 -2rem; }
+.rbx-slide[data-slide-from="bottom"] { --from: 0 2rem; }
+.rbx-slide[data-slide-from="left"] { --from: -2rem 0; }
+.rbx-slide[data-slide-from="right"] { --from: 2rem 0; }
+@keyframes rbx-slide { from { translate: var(--from); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rbx-slide[data-slide-from] { animation: none; } }
+
+.rbx-way { inline-size: 100%; justify-content: center; }
+.rbx-up .rbx-way { inline-size: auto; min-inline-size: 11rem; }
+.rbx-way-text { display: grid; text-align: start; line-height: 1.15; }
+.rbx-way-hint { font-size: .72rem; opacity: .8; }
+
+.rbx-fact { display: grid; gap: .85rem; min-inline-size: 0; }
+.rbx-fact-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .65rem; }
+.rbx-fact-author { display: grid; min-inline-size: 0; line-height: 1.2; overflow-wrap: anywhere; }
+.rbx-source-link { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.rbx-source-link.is-missing { color: var(--ui-accent); }
+.rbx-fact-meta { display: flex; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: .8rem; }
+.rbx-connection { color: var(--ui-accent); font-weight: 650; }
+.rbx-fact-image { overflow: hidden; border-radius: var(--ui-panel-radius); }
+.rbx-fact-image img { display: block; inline-size: 100%; max-block-size: 18rem; object-fit: cover; }
+.rbx-fact-text {
+  display: grid;
+  align-content: center;
+  min-block-size: 8rem;
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.rbx-fact-text[data-has-image] { min-block-size: 0; font-size: 1.2rem; text-align: start; }
+.rbx-fact .ui-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.rbx-minimap { display: grid; gap: .5rem; }
+.rbx-minimap-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.rbx-minimap-head h3 { margin: 0; }
+.rbx-minimap-graph { display: block; inline-size: 100%; block-size: auto; max-block-size: 11rem; }
+.rbx-line { fill: none; stroke: var(--line); stroke-width: 1.2; }
+.rbx-line.is-hot { stroke: var(--ui-accent); stroke-width: 1.8; }
+.rbx-dot { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; }
+.rbx-dot.is-seen { fill: var(--muted); }
+.rbx-dot.is-hot { fill: var(--ui-accent-soft); stroke: var(--ui-accent); }
+.rbx-dot.is-here { fill: var(--ui-accent); stroke: var(--ui-accent); }
+a:is(:hover, :focus-visible) > .rbx-dot { stroke-width: 2.5; }
+.rbx-here { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .8rem; }
+.rbx-here svg { flex: none; }
+.rbx-depth { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; font-size: .85rem; }
+.rbx-depth label { color: var(--muted); }
+.rbx-depth progress, .rbx-explored progress { accent-color: var(--ui-accent); }
+.rbx-depth progress { grid-column: 1 / -1; inline-size: 100%; block-size: .5rem; }
+.rbx-add-fact { inline-size: 100%; justify-content: center; }
+
+.rbx-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; font-size: .85rem; }
+.rbx-keys { display: inline-flex; align-items: center; gap: .2rem; }
+.rbx-explored { display: inline-flex; align-items: center; gap: .6rem; }
+.rbx-explored progress { inline-size: 5rem; block-size: .45rem; }
+.rbx-add-form[hidden] { display: none; }
+.rbx-map-dialog { inline-size: min(60rem, 94vw); max-block-size: 88vh; padding: 1rem; overflow: auto; }
+.rbx-map-head { display: flex; align-items: center; justify-content: space-between; margin-block-end: .5rem; }
+.rbx-map-head h3 { margin: 0; }
+.rbx-lazy-body { display: grid; gap: .75rem; justify-items: start; }
+.rbx-lazy-body .rbx-fact-text { text-align: start; min-block-size: 0; font-size: 1.15rem; }
+
+/* Discovery */
+.rbx-continue { display: grid; gap: .6rem; justify-items: start; margin-block-end: 1.25rem; }
+.rbx-continue h2 { margin: 0; font-size: 1.6rem; }
+.rbx-continue h2 a { color: var(--ink); text-decoration: none; }
+.rbx-continue p { margin: 0; }
+.rbx-continue-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; font-size: .9rem; }
+.rbx-discovery-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 20rem) auto; align-items: end; gap: .75rem 1rem; margin-block: 1rem; }
+.rbx-discovery-head h2 { margin: 0; }
+.rbx-discovery-head p { margin: 0; }
+.rbx-sort { display: flex; align-items: end; gap: .5rem; }
+.rbx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.rbx-summary { display: grid; gap: .75rem; block-size: 100%; align-content: start; }
+.rbx-summary-media { position: relative; display: grid; place-items: center; min-block-size: 9rem; overflow: hidden; color: var(--muted); }
+.rbx-summary-media img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.rbx-summary-media .ui-badge { position: absolute; inset-block-start: .5rem; inset-inline-start: .5rem; }
+.rbx-summary-body h3 { margin: 0 0 .25rem; font-size: 1.15rem; }
+.rbx-summary-body h3 a { color: var(--ink); text-decoration: none; }
+.rbx-summary-body p { margin: 0; color: var(--muted); }
+.rbx-summary-enter { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.rbx-summary-actions { padding-block-start: .25rem; }
+
+@media (max-width: 52rem) {
+  .rbx-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: "up" "slide" "ways" "side"; }
+  .rbx-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; align-self: stretch; }
+  .rbx-side .rbx-minimap { grid-row: span 3; }
+  .rbx-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rbx-fact-text { font-size: 1.35rem; }
+  .rbx-hud { grid-template-columns: auto minmax(0, 1fr); }
+  .rbx-hud-actions { grid-column: 1 / -1; }
+  .rbx-discovery-head { grid-template-columns: minmax(0, 1fr); }
+}

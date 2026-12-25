@@ -5,11 +5,15 @@ import { transaction } from './db.js'
 import { payCivicWork } from './economy.js'
 import { forumTag } from './forum-document.js'
 import { externalUrl, rabbitPath, uuidPattern } from './links.js'
+import { claimForumImages } from './media.js'
 import { authorizeWrite, can, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { queueTringLinks } from './tring.js'
 
-export const rabbitLimits = { title: 120, fact: 280, connection: 40, label: 120, url: 500, depth: 500, tags: 5 }
+export const rabbitLimits = { title: 120, fact: 280, connection: 40, label: 120, url: 500, depth: 500, tags: 5, imageAlt: 300 }
+export const rabbitCategories = ['space', 'nature', 'history', 'science', 'earth', 'technology', 'other']
+export const rabbitSorts = ['facts', 'new', 'active', 'mine']
+export const rabbitCategory = value => rabbitCategories.includes(value) ? value : 'other'
 export const rabbitPoints = { fact: 1, source: 1 }
 export const rabbitSourceReputation = 15
 export const rabbitDirectoryPath = '/rabbit-holes'
@@ -41,7 +45,17 @@ function readFact(input, { root = false } = {}) {
     source: readSource(input),
     // A fact without a source must be posted on purpose, so someone else can find it and add one.
     unsourcedOk: input.noSource === 'on' || input.noSource === 'true' || input.noSource === '1',
+    ...readImage(input),
   }
+}
+
+// A fact may carry one picture of its own. Facts never inherit the first fact's picture.
+function readImage(input) {
+  const imageId = inputText(input.imageId)
+  const imageAlt = inputText(input.imageAlt).trim()
+  if (imageId && !uuidPattern.test(imageId)) throw fail(400, 'Choose a valid image.', 'imageId')
+  if (imageAlt.length > rabbitLimits.imageAlt) throw fail(400, 'Use up to ' + rabbitLimits.imageAlt + ' characters of alt text.', 'imageAlt')
+  return { imageId: imageId || null, imageAlt: imageId ? imageAlt : '' }
 }
 
 function requireSourceChoice(fact) {
@@ -59,10 +73,11 @@ async function writeFact(client, actor, fact, { holeId, parentId, depth, key, si
   const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, participation_points)
     VALUES ('rabbit', $1, $1, $2) RETURNING id`, [actor.id, rabbitPoints.fact])
   await client.query(`INSERT INTO iveki.rabbit_facts
-    (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ${fact.source ? 'now()' : 'NULL'}, $10, $11)`,
+    (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key, image_id, image_alt)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ${fact.source ? 'now()' : 'NULL'}, $10, $11, $12, $13)`,
   [content.id, holeId, parentId, depth, fact.connection, fact.body, fact.source?.url ?? null, fact.source?.label ?? null,
-    fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
+    fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key, fact.imageId, fact.imageAlt])
+  if (fact.imageId) await claimForumImages(client, actor.id, content.id, [fact.imageId], 'imageId')
   await captureProfileLinks(client, content.id, fact.body, siteOrigin, { actorId: actor.id })
   queueTringLinks(client, {
     body: fact.body,
@@ -90,6 +105,7 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
   const fact = readFact(input, { root: true })
   requireSourceChoice(fact)
   const tags = [...new Set(inputText(input.tags).split(',').map(forumTag).filter(Boolean))].slice(0, rabbitLimits.tags)
+  const category = rabbitCategory(inputText(input.category))
   const key = submissionKey(input)
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'rabbit.create')
@@ -102,11 +118,12 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
     // The hole and its first fact share one id, so the first fact's address is the hole's address.
     const { rows: [content] } = await client.query(`INSERT INTO iveki.content (id, kind, author_id, owner_id, participation_points)
       VALUES ($1, 'rabbit', $2, $2, $3) RETURNING id`, [id, actor.id, rabbitPoints.fact])
-    await client.query('INSERT INTO iveki.rabbit_holes (content_id, title, tags) VALUES ($1, $2, $3)', [content.id, title, tags])
+    await client.query('INSERT INTO iveki.rabbit_holes (content_id, title, tags, category) VALUES ($1, $2, $3, $4)', [content.id, title, tags, category])
     await client.query(`INSERT INTO iveki.rabbit_facts
-      (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key)
-      VALUES ($1, $1, NULL, 1, NULL, $2, $3, $4, $5, ${fact.source ? 'now()' : 'NULL'}, $6, $7)`,
-    [content.id, fact.body, fact.source?.url ?? null, fact.source?.label ?? null, fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key])
+      (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key, image_id, image_alt)
+      VALUES ($1, $1, NULL, 1, NULL, $2, $3, $4, $5, ${fact.source ? 'now()' : 'NULL'}, $6, $7, $8, $9)`,
+    [content.id, fact.body, fact.source?.url ?? null, fact.source?.label ?? null, fact.source ? actor.id : null, fact.source ? rabbitPoints.source : 0, key, fact.imageId, fact.imageAlt])
+    if (fact.imageId) await claimForumImages(client, actor.id, content.id, [fact.imageId], 'imageId')
     await captureProfileLinks(client, content.id, fact.body, siteOrigin, { actorId: actor.id })
     queueTringLinks(client, {
       body: fact.body,
@@ -175,7 +192,7 @@ export async function addRabbitSource(db, actor, factId, input) {
 
 const factSelect = `SELECT f.content_id AS id, f.slug, (SELECT hf.slug FROM iveki.rabbit_facts hf WHERE hf.content_id = f.hole_id) AS hole_slug, f.hole_id, f.parent_id, f.depth, f.connection, f.source_url, f.source_label,
     f.source_added_by, f.body, c.author_id, c.owner_id, c.created_at, c.edited_at, u.username, p.display_name, p.default_avatar,
-    avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags
+    avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags, h.category AS hole_category, f.image_id, f.image_alt
   FROM iveki.rabbit_facts f
   JOIN iveki.content c ON c.id = f.content_id
   JOIN iveki.rabbit_holes h ON h.content_id = f.hole_id
@@ -259,7 +276,7 @@ export async function rabbitFact(db, actor, id) {
     trail: trailRows.map(row => ({ id: row.id, slug: row.slug, depth: row.depth, connection: row.connection })),
     children: children.map(child => ({ ...child, ...(counts.get(child.id) ?? { below: 0, deep: 0 }) })),
     ...(counts.get(id) ?? { below: 0, deep: 0 }),
-    hole: { id: fact.hole_id, slug: fact.hole_slug, title: fact.hole_title, tags: fact.hole_tags,
+    hole: { id: fact.hole_id, slug: fact.hole_slug, title: fact.hole_title, tags: fact.hole_tags, category: fact.hole_category,
       facts: Number(totals.facts), people: Number(totals.people), longest: Number(totals.longest) },
     viewer: { actor: actor?.id ? actor : null, canExtend, own, signedIn: Boolean(actor?.id),
       // Anyone may source their own fact. Sourcing someone else's needs the privilege.
@@ -267,33 +284,125 @@ export async function rabbitFact(db, actor, id) {
   }
 }
 
-export async function rabbitHoleDirectory(db, { limit = 30, q = '', view = 'active', actorId = null } = {}) {
+// The discovery list: one row per Rabbit Hole with its first fact, who started it, and its size.
+export async function rabbitHoleDirectory(db, { limit = 30, q = '', category = '', sort = 'facts', actorId = null, holeId = null } = {}) {
   const term = String(q ?? '').trim().slice(0, 100)
   const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`
-  const { rows } = await db.query(`SELECT h.content_id AS id, root.slug, h.title, h.tags, root.body, c.created_at,
-      p.display_name, u.username, c.author_id,
-      (SELECT count(*) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
-        WHERE f.hole_id = h.content_id) AS facts,
-      (SELECT count(DISTINCT fc.author_id) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
-        WHERE f.hole_id = h.content_id) AS people
+  const order = sort === 'new' ? 'c.created_at DESC'
+    : sort === 'active' ? 'activity DESC'
+      : 'facts DESC, c.created_at DESC'
+  const { rows } = await db.query(`SELECT h.content_id AS id, root.slug, h.title, h.tags, h.category, root.body, root.image_id, root.image_alt,
+      root.source_url, root.source_label, c.created_at, c.owner_id, c.author_id,
+      p.display_name, p.default_avatar, u.username, avatar.object_id AS avatar_id,
+      stats.facts, stats.people, stats.branches, stats.activity
     FROM iveki.rabbit_holes h
     JOIN iveki.content c ON c.id = h.content_id AND ${publicContent('c')}
     JOIN iveki.rabbit_facts root ON root.content_id = c.id
     JOIN iveki.profiles p ON p.account_id = c.author_id
     LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
+    LEFT JOIN iveki.profile_media avatar ON avatar.account_id = c.author_id AND avatar.slot = 'avatar'
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS facts, count(DISTINCT fc.author_id)::int AS people,
+        count(*) FILTER (WHERE f.parent_id = h.content_id)::int AS branches, max(fc.created_at) AS activity
+      FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
+      WHERE f.hole_id = h.content_id) stats
     WHERE ($2 = '' OR h.title ILIKE $3 OR root.body ILIKE $3 OR EXISTS (SELECT 1 FROM unnest(h.tags) tag WHERE tag ILIKE $3))
-      AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM iveki.rabbit_facts mine JOIN iveki.content mc ON mc.id = mine.content_id
-        WHERE mine.hole_id = h.content_id AND mc.author_id = $4))
-    ORDER BY ${view === 'new' ? 'c.created_at DESC' : view === 'deep' ? 'facts DESC, c.created_at DESC' : '(SELECT max(fc.created_at) FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id WHERE f.hole_id = h.content_id) DESC'}, h.content_id DESC
-    LIMIT $1`, [limit, term, like, view === 'mine' ? actorId : null])
-  return rows.map(row => ({ ...row, facts: Number(row.facts), people: Number(row.people) }))
+      AND ($4 = '' OR h.category = $4)
+      AND ($6::uuid IS NULL OR h.content_id = $6)
+      AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM iveki.rabbit_facts mine JOIN iveki.content mc ON mc.id = mine.content_id
+        WHERE mine.hole_id = h.content_id AND mc.author_id = $5))
+    ORDER BY ${order}
+    LIMIT $1`, [limit, term, like, rabbitCategories.includes(category) ? category : '', sort === 'mine' ? actorId : null, holeId])
+  return rows.map(row => ({ ...row, account_id: row.author_id, kind: 'rabbit' }))
+}
+
+// How many holes sit in each category, for the filter chips.
+export async function rabbitCategoryCounts(db) {
+  const { rows } = await db.query(`SELECT h.category, count(*)::int AS count FROM iveki.rabbit_holes h
+    JOIN iveki.content c ON c.id = h.content_id AND ${publicContent('c')} GROUP BY h.category`)
+  return new Map(rows.map(row => [row.category, row.count]))
+}
+
+// A random hole to drop into, for "Surprise me".
+export async function rabbitRandomHole(db) {
+  const { rows: [row] } = await db.query(`SELECT h.content_id AS id FROM iveki.rabbit_holes h
+    JOIN iveki.content c ON c.id = h.content_id AND ${publicContent('c')} ORDER BY random() LIMIT 1`)
+  return row?.id ?? null
+}
+
+// The hole this member explored most recently, and the fact they were last on, for "Continue exploring".
+export async function rabbitResume(db, accountId) {
+  if (!accountId) return null
+  const { rows: [row] } = await db.query(`SELECT p.hole_id, p.fact_id, p.visited_at,
+      (SELECT count(*)::int FROM iveki.rabbit_progress seen
+        JOIN iveki.content sc ON sc.id = seen.fact_id AND ${publicContent('sc')}
+        WHERE seen.account_id = $1 AND seen.hole_id = p.hole_id) AS explored
+    FROM iveki.rabbit_progress p
+    JOIN iveki.content c ON c.id = p.fact_id AND ${publicContent('c')}
+    WHERE p.account_id = $1 ORDER BY p.visited_at DESC LIMIT 1`, [accountId])
+  return row ?? null
+}
+
+// Everything the explorer shows around one fact: its place among its siblings, the way up and down, the counts
+// for the hole and for this fact's part of it, and how much of the hole the viewer has seen.
+export async function rabbitExplorer(db, actor, id, { visit = false } = {}) {
+  const fact = await rabbitFact(db, actor, id)
+  if (!fact) return null
+  if (visit) await recordRabbitVisit(db, actor?.id, fact)
+  const nodes = await rabbitHoleNodes(db, fact.hole_id)
+  const byId = new Map()
+  const collect = node => { byId.set(node.id, node); node.children.forEach(collect) }
+  if (nodes.root) collect(nodes.root)
+  const here = byId.get(fact.id)
+  const parent = here?.parent_id ? byId.get(here.parent_id) : null
+  const siblings = parent ? parent.children : [here]
+  const place = Math.max(1, siblings.findIndex(node => node.id === fact.id) + 1)
+  const people = new Set()
+  const gather = node => { people.add(node.author_id); node.children.forEach(gather) }
+  if (here) gather(here)
+  const visited = new Map()
+  if (actor?.id) {
+    const { rows } = await db.query(`SELECT fact_id, visited_at FROM iveki.rabbit_progress WHERE account_id = $1 AND hole_id = $2`, [actor.id, fact.hole_id])
+    for (const row of rows) visited.set(row.fact_id, row.visited_at)
+  }
+  // Going down returns to the child this member looked at last, or the first one.
+  const last = [...(here?.children ?? [])].filter(child => visited.has(child.id))
+    .sort((a, b) => visited.get(b.id) - visited.get(a.id))[0]
+  const root = nodes.root
+  return {
+    fact,
+    ways: {
+      up: parent ?? null,
+      left: parent ? siblings[place - 2] ?? null : null,
+      right: parent ? siblings[place] ?? null : null,
+      down: last ?? here?.children[0] ?? null,
+    },
+    place, total: siblings.length,
+    children: here?.children.length ?? 0,
+    below: here?.below ?? 0,
+    contributors: people.size,
+    hole: { ...fact.hole, branches: root?.children.length ?? 0, rootId: root?.id ?? fact.hole_id },
+    explored: [...visited.keys()].filter(key => byId.has(key)).length,
+    visited: new Set(visited.keys()),
+    nodes,
+    mapped: nodes.total <= mapLimit,
+  }
+}
+
+export const mapLimit = 200
+
+// Remember that this member has seen this fact, so the hole can show how much of it they have explored.
+export async function recordRabbitVisit(db, accountId, fact) {
+  if (!accountId) return
+  await db.query(`INSERT INTO iveki.rabbit_progress (account_id, fact_id, hole_id) VALUES ($1, $2, $3)
+    ON CONFLICT (account_id, fact_id) DO UPDATE SET visited_at = now()`, [accountId, fact.id, fact.hole_id])
 }
 
 // Every visible fact in a hole, for the Tree and Map views.
 export async function rabbitHoleNodes(db, holeId) {
   if (!uuidPattern.test(String(holeId ?? ''))) return []
   const { rows } = await db.query(`SELECT f.content_id AS id, f.slug, f.parent_id, f.depth, f.connection, f.source_url IS NOT NULL AS sourced,
-      left(f.body, 160) AS excerpt, p.display_name
+      left(f.body, 160) AS excerpt, p.display_name, c.author_id
     FROM iveki.rabbit_facts f
     JOIN iveki.content c ON c.id = f.content_id AND ${publicContent('c')}
     JOIN iveki.profiles p ON p.account_id = c.author_id
@@ -324,7 +433,7 @@ export async function rabbitItems(db, ids) {
   for (const row of trail) steps.set(row.origin, [...(steps.get(row.origin) ?? []), { id: row.id, slug: row.slug, depth: row.depth, connection: row.connection }])
   const byId = new Map(rows.map(row => [row.id, {
     ...row, kind: 'rabbit', account_id: row.author_id, path: rabbitPath(row),
-    rabbit: { id: row.id, slug: row.slug, hole_id: row.hole_id, hole_slug: row.hole_slug, hole_title: row.hole_title, depth: row.depth, connection: row.connection,
+    rabbit: { id: row.id, slug: row.slug, image_id: row.image_id, image_alt: row.image_alt, hole_id: row.hole_id, hole_slug: row.hole_slug, hole_title: row.hole_title, depth: row.depth, connection: row.connection,
       source_url: row.source_url, source_label: row.source_label, trail: steps.get(row.id) ?? [], below: counts.get(row.id)?.below ?? 0,
       siblings: places.get(row.id) ?? { place: 1, total: 1 } },
   }]))

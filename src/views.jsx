@@ -15,7 +15,7 @@ import { citationDraft, citationFields, citationKinds, citationStyles, citationT
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
-import { RabbitBadge, RabbitCardBody } from './rabbit-card.jsx'
+import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
 import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaDiscussion, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
 import { AchievementsWorkspace, ProfileBadgeSummary } from './growth-views.jsx'
@@ -421,6 +421,7 @@ export function page(res, title, actor, content, status = 200) {
         {(settingsWorkspace || res.locals.wikiStyles) && <link rel="stylesheet" href="/assets/wiki.css" />}
         {res.locals.economyStyles && <link rel="stylesheet" href="/assets/economy.css" />}
         {res.locals.triviaStyles && <link rel="stylesheet" href="/assets/trivia.css" />}
+        <link rel="stylesheet" href="/assets/rabbit.css" />
       </head>
       <body>
         <a className="skip" href="#main">{t('nav.skipToContent')}</a>
@@ -1368,11 +1369,11 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
     <div className="reply-action-row">
       {fact ? null : panelId ? replyActions?.canReply && <a className="reply-action" href={`${repliesHref}?compose=1#replies`}
         data-compose-reply="" aria-controls={panelId}><Icon name="reply" size={15} />{t('discussion.reply')}</a> : replyControl}
-      {fact ? null : panelId ? <a className="reply-action" href={`${repliesHref}#replies`} data-open-replies="" aria-controls={panelId} title={countLabel}>{count}</a>
+      {panelId ? <a className="reply-action" href={`${repliesHref}#replies`} data-open-replies="" aria-controls={panelId} title={countLabel}>{count}</a>
         : !standalone ? <a className="reply-action" href={href} title={countLabel}>{count}</a>
           : <span className="reply-action reply-count" data-direct-reply-count={countLabel} title={countLabel}>{count}</span>}
       {!deleted && <>
-        {!fact && <Interaction item={item} kind={kind} type="like" />}
+        <Interaction item={item} kind={kind} type="like" />
         {!fact && !item.trivia && <ReputationAward item={item} kind={kind} standalone={standalone} />}
         <DiscussionShareMenu {...{ item, kind, href }} />
         {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply' || kind === 'rabbit') && (actor ? (
@@ -1400,6 +1401,8 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
   const trivia = triviaCards?.get(item.id)
   const rabbit = kind === 'rabbit' ? item.rabbit : null
+  // A Rabbit Hole fact in a feed, profile or notebook is the explorer: it loads in place and moves between facts without leaving the page.
+  if (rabbit) return <RabbitFeedExplorer item={item} />
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
   const citations = discussionCitations(item)
@@ -1466,7 +1469,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
       {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} />
-        {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
+        {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
