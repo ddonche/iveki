@@ -176,12 +176,12 @@ const seenLimit = 200
 function readHotCursor(value) {
   if (typeof value !== 'string') return null
   const [prefix, asOf, seed, offsetText, extra] = value.split('|')
-  if (prefix !== 'hot' || extra !== undefined) return null
+  if (prefix !== 'hot' || (extra !== undefined && extra !== 'all')) return null
   if (!readActivityCursor(`${asOf}|00000000-0000-0000-0000-000000000000`)) return null
   if (!/^[0-9a-f]{8}$/.test(seed) || !/^\d{1,5}$/.test(offsetText)) return null
   const offset = Number(offsetText)
   if (offset < 0 || offset >= hotPoolLimit) return null
-  return { asOf, seed, offset }
+  return { asOf, seed, offset, includeSeen: extra === 'all' }
 }
 
 function seededUnit(seed, key) {
@@ -369,8 +369,13 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
   ORDER BY feed_at DESC, feed_id DESC
   LIMIT ${hotPoolLimit}`, [cursor?.asOf ?? null, accountId ?? null, excludeSeen])
   // Once someone has been shown nearly everything, offer the already-seen posts again instead of an empty page.
-  let { rows: poolRows } = await run(Boolean(accountId))
-  if (accountId && poolRows.length < hotPageSize) ({ rows: poolRows } = await run(false))
+  // The first page decides which pool the visit pages through, and the cursor carries that choice so every later page uses the same pool.
+  let includeSeen = cursor?.includeSeen ?? false
+  let { rows: poolRows } = await run(Boolean(accountId) && !includeSeen)
+  if (!cursor && accountId && poolRows.length < hotPageSize) {
+    includeSeen = true
+    ;({ rows: poolRows } = await run(false))
+  }
 
   if (!poolRows.length) return { items: [], before: null }
   const cutoffIso = poolRows[0].cutoff_iso
@@ -430,7 +435,7 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
     return topic ? [{ ...row, ...topic }] : []
   })
   const nextOffset = offset + pageSlice.length
-  return { items: await withRabbitFacts(db, items), before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}` : null }
+  return { items: await withRabbitFacts(db, items), before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}${includeSeen ? '|all' : ''}` : null }
 }
 
 async function getTimeline(db, accountId, before, mode, filter) {
