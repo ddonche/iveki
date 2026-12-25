@@ -35,9 +35,11 @@ async function setup(t) {
 
 const filters = (query = '') => triviaPlayFilters(new URLSearchParams(query), null)
 
-test('Trivia: difficulty is unrated below 25 answers, then 10 x the share answered wrongly', () => {
-  assert.equal(triviaDifficulty(3, 2), null)
-  assert.equal(triviaDifficulty(12, 12), null)
+test('Trivia: difficulty is unrated only with no answers, then 10 x the share answered wrongly', () => {
+  assert.equal(triviaDifficulty(0, 0), null)
+  assert.equal(triviaDifficulty(3, 0), 0)
+  assert.equal(triviaDifficulty(3, 2), 4)
+  assert.equal(triviaDifficulty(12, 12), 5)
   assert.equal(triviaDifficulty(18, 7), 2.8)
   assert.equal(triviaDifficulty(25, 0), 0)
   assert.equal(triviaDifficulty(0, 25), 10)
@@ -68,7 +70,7 @@ test('Trivia: nothing that gives the answer away leaves the server before a memb
   assert.equal(revealed.correctChoice, await correctOf(id))
   assert.deepEqual(revealed.tags.sort(), ['cephalopods', 'octopus'])
   assert.equal(revealed.incorrect_count, 2)
-  assert.equal(revealed.difficulty, null, 'two answers is too few to rate')
+  assert.equal(revealed.difficulty, 10, 'both answers were wrong, so it is as hard as it gets')
   const mine = await card(author, id)
   assert.deepEqual(mine.tags.sort(), ['cephalopods', 'octopus'], 'the author sees their own tags')
 })

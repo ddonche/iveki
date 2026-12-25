@@ -20,7 +20,7 @@ export const triviaLimits = { prompt: 500, choice: 160, imageAlt: 300, seed: 500
 export const triviaCategories = ['natural-world', 'science-space', 'history', 'geography', 'video-games', 'literature-arts', 'sports', 'technology', 'music', 'general']
 export const triviaCategory = value => triviaCategories.includes(value) ? value : null
 // A question shows a difficulty once this many members have answered it; fewer is "Unrated".
-export const triviaRating = { minimumAnswers: 25 }
+export const triviaRating = { minimumAnswers: 1 }
 // 0 means everyone answered correctly, 10 means nobody did.
 export function triviaDifficulty(correct, incorrect) {
   const answers = Number(correct) + Number(incorrect)
