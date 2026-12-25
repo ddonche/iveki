@@ -4,6 +4,7 @@ import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
 import { facebookEmbedText, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent, readableReply } from './policy.js'
+import { triviaLocked } from './trivia.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
 import { forumWriting, readPlainCitations, readRichCitations } from './forum-writing.js'
@@ -281,6 +282,7 @@ export async function publishReply(db, actor, discussion, input, siteOrigin) {
       WHERE c.id = $1 AND c.kind = $2 AND ${publicContent('c')}
       FOR SHARE OF c`, [discussion.id, discussion.kind])
     if (!root.rowCount) throw fail(404, `That ${discussion.kind} could not be found.`)
+    if (discussion.kind === 'post' && await triviaLocked(client, discussion.id, actor)) throw fail(403, 'Answer the question to join its discussion.')
     if (root.rows[0].duplicate_locked) {
       throw fail(403, 'Replies are paused while this question is marked as already asked. The author can dispute this mark to reopen replies.')
     }

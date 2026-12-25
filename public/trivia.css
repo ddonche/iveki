@@ -324,3 +324,5 @@
   mask-image: radial-gradient(closest-side, transparent calc(100% - .625rem), #000 calc(100% - .5625rem));
 }
 .trivia-accuracy-ring dd { order: -1; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+
+.trivia-pills { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-block-end: .5rem; }

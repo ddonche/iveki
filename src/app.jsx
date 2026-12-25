@@ -59,7 +59,7 @@ import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
 import { RabbitFactPage, RabbitMap, RabbitNext, RabbitTree } from './rabbit-views.jsx'
 import { randomUUID } from 'node:crypto'
-import { publishTrivia, triviaCards, triviaStats } from './trivia.js'
+import { publishTrivia, triviaCards, triviaLocked, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
 import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
 import { configureTringFromEnv } from './tring.js'
@@ -375,14 +375,15 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const cards = await triviaCards(db, actor?.id, items.map(item => item.id))
     if (!cards.size) return
     res.locals.triviaCards = cards
-    const ownsImage = [...cards.values()].some(card => card.image_id && hasOwnershipAccess(actor, card.owner_id))
+    const owns = [...cards.values()].some(card => hasOwnershipAccess(actor, card.owner_id))
     const questions = [...cards.values()]
-    const [canPlay, canCrop] = await Promise.all([
-      can(db, actor, 'trivia.play'), ownsImage && can(db, actor, 'post.edit', { accountId: actor.id }),
+    const [canPlay, canCrop, canCorrect] = await Promise.all([
+      can(db, actor, 'trivia.play'), owns && can(db, actor, 'post.edit', { accountId: actor.id }), can(db, actor, 'trivia.correct'),
       preparePortalActions(res, questions),
     ])
     res.locals.canPlayTrivia = canPlay
     res.locals.canCropTrivia = canCrop
+    res.locals.canCorrectTrivia = canCorrect
     res.locals.triviaStyles = true
     res.locals.triviaPortalColors = questions.some(question => question.portal_id)
   }
@@ -1033,8 +1034,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       return res.redirect(302, query.size ? `${path}?${query}` : path)
     }
     const actor = res.locals.actor
+    // A trivia question's discussion stays closed until the viewer has answered, so it cannot give the answer away.
+    const locked = kind === 'post' && await triviaLocked(db, item.id, actor)
     const [structure, canReply] = await Promise.all([
-      getReplyStructure(db, item.id, actor?.id), can(db, actor, 'discussion.reply'),
+      locked ? [] : getReplyStructure(db, item.id, actor?.id), !locked && can(db, actor, 'discussion.reply'),
     ])
     const replyIdOf = key => {
       if (key === undefined || key === 'all') return key

@@ -1394,7 +1394,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const { t } = useI18n()
   const href = discussionPath(item)
   const topic = kind === 'topic' || Boolean(item.wiki_article)
-  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
+  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, canCorrectTrivia, flagStates } = useContext(InlineActions)
   const trivia = triviaCards?.get(item.id)
   const rabbit = kind === 'rabbit' ? item.rabbit : null
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
@@ -1462,7 +1462,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
-      {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} />
+      {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} canCorrect={canCorrectTrivia} />
         {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
