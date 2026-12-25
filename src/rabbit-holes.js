@@ -1,3 +1,4 @@
+import { categoryIdBySlug, categorySlugPattern, checkSiteCategory } from './site-categories.js'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { activateInvitationIfEligible } from './invitations.js'
@@ -11,9 +12,7 @@ import { captureProfileLinks } from './profile-links.js'
 import { queueTringLinks } from './tring.js'
 
 export const rabbitLimits = { title: 120, fact: 280, connection: 40, label: 120, url: 500, depth: 500, tags: 5, imageAlt: 300 }
-export const rabbitCategories = ['space', 'nature', 'history', 'science', 'earth', 'technology', 'other']
 export const rabbitSorts = ['facts', 'new', 'active', 'mine']
-export const rabbitCategory = value => rabbitCategories.includes(value) ? value : 'other'
 export const rabbitPoints = { fact: 1, source: 1 }
 export const rabbitSourceReputation = 15
 export const rabbitDirectoryPath = '/rabbit-holes'
@@ -105,7 +104,8 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
   const fact = readFact(input, { root: true })
   requireSourceChoice(fact)
   const tags = [...new Set(inputText(input.tags).split(',').map(forumTag).filter(Boolean))].slice(0, rabbitLimits.tags)
-  const category = rabbitCategory(inputText(input.category))
+  const category = inputText(input.category)
+  if (category && !uuidPattern.test(category)) throw fail(400, 'Choose a category.', 'category')
   const key = submissionKey(input)
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'rabbit.create')
@@ -118,7 +118,7 @@ export async function startRabbitHole(db, actor, input, { siteOrigin } = {}) {
     // The hole and its first fact share one id, so the first fact's address is the hole's address.
     const { rows: [content] } = await client.query(`INSERT INTO iveki.content (id, kind, author_id, owner_id, participation_points)
       VALUES ($1, 'rabbit', $2, $2, $3) RETURNING id`, [id, actor.id, rabbitPoints.fact])
-    await client.query('INSERT INTO iveki.rabbit_holes (content_id, title, tags, category) VALUES ($1, $2, $3, $4)', [content.id, title, tags, category])
+    await client.query('INSERT INTO iveki.rabbit_holes (content_id, title, tags, category_id) VALUES ($1, $2, $3, $4)', [content.id, title, tags, await checkSiteCategory(client, category)])
     await client.query(`INSERT INTO iveki.rabbit_facts
       (content_id, hole_id, parent_id, depth, connection, body, source_url, source_label, source_added_by, source_added_at, source_points, submission_key, image_id, image_alt)
       VALUES ($1, $1, NULL, 1, NULL, $2, $3, $4, $5, ${fact.source ? 'now()' : 'NULL'}, $6, $7, $8, $9)`,
@@ -192,7 +192,7 @@ export async function addRabbitSource(db, actor, factId, input) {
 
 const factSelect = `SELECT f.content_id AS id, f.slug, (SELECT hf.slug FROM iveki.rabbit_facts hf WHERE hf.content_id = f.hole_id) AS hole_slug, f.hole_id, f.parent_id, f.depth, f.connection, f.source_url, f.source_label,
     f.source_added_by, f.body, c.author_id, c.owner_id, c.created_at, c.edited_at, u.username, p.display_name, p.default_avatar,
-    avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags, h.category AS hole_category, f.image_id, f.image_alt
+    avatar.object_id AS avatar_id, h.title AS hole_title, h.tags AS hole_tags, (SELECT name FROM iveki.wiki_categories WHERE id = h.category_id) AS hole_category, f.image_id, f.image_alt
   FROM iveki.rabbit_facts f
   JOIN iveki.content c ON c.id = f.content_id
   JOIN iveki.rabbit_holes h ON h.content_id = f.hole_id
@@ -291,7 +291,7 @@ export async function rabbitHoleDirectory(db, { limit = 30, q = '', category = '
   const order = sort === 'new' ? 'c.created_at DESC'
     : sort === 'active' ? 'activity DESC'
       : 'facts DESC, c.created_at DESC'
-  const { rows } = await db.query(`SELECT h.content_id AS id, root.slug, h.title, h.tags, h.category, root.body, root.image_id, root.image_alt,
+  const { rows } = await db.query(`SELECT h.content_id AS id, root.slug, h.title, h.tags, (SELECT name FROM iveki.wiki_categories WHERE id = h.category_id) AS category, root.body, root.image_id, root.image_alt,
       root.source_url, root.source_label, c.created_at, c.owner_id, c.author_id,
       p.display_name, p.default_avatar, u.username, avatar.object_id AS avatar_id,
       stats.facts, stats.people, stats.branches, stats.activity
@@ -307,20 +307,21 @@ export async function rabbitHoleDirectory(db, { limit = 30, q = '', category = '
       FROM iveki.rabbit_facts f JOIN iveki.content fc ON fc.id = f.content_id AND ${publicContent('fc')}
       WHERE f.hole_id = h.content_id) stats
     WHERE ($2 = '' OR h.title ILIKE $3 OR root.body ILIKE $3 OR EXISTS (SELECT 1 FROM unnest(h.tags) tag WHERE tag ILIKE $3))
-      AND ($4 = '' OR h.category = $4)
+      AND ($4 = '' OR h.category_id = ${categoryIdBySlug('$4')})
       AND ($6::uuid IS NULL OR h.content_id = $6)
       AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM iveki.rabbit_facts mine JOIN iveki.content mc ON mc.id = mine.content_id
         WHERE mine.hole_id = h.content_id AND mc.author_id = $5))
     ORDER BY ${order}
-    LIMIT $1`, [limit, term, like, rabbitCategories.includes(category) ? category : '', sort === 'mine' ? actorId : null, holeId])
+    LIMIT $1`, [limit, term, like, categorySlugPattern.test(category) ? category : '', sort === 'mine' ? actorId : null, holeId])
   return rows.map(row => ({ ...row, account_id: row.author_id, kind: 'rabbit' }))
 }
 
 // How many holes sit in each category, for the filter chips.
 export async function rabbitCategoryCounts(db) {
-  const { rows } = await db.query(`SELECT h.category, count(*)::int AS count FROM iveki.rabbit_holes h
-    JOIN iveki.content c ON c.id = h.content_id AND ${publicContent('c')} GROUP BY h.category`)
-  return new Map(rows.map(row => [row.category, row.count]))
+  const { rows } = await db.query(`SELECT cat.slug, count(*)::int AS count FROM iveki.rabbit_holes h
+    JOIN iveki.wiki_categories cat ON cat.id = h.category_id
+    JOIN iveki.content c ON c.id = h.content_id AND ${publicContent('c')} GROUP BY cat.slug`)
+  return new Map(rows.map(row => [row.slug, row.count]))
 }
 
 // A random hole to drop into, for "Surprise me".

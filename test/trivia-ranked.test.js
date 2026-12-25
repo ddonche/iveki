@@ -23,7 +23,7 @@ async function setup(t, questions = 4) {
   const author = await member('author')
   const ids = []
   for (let i = 0; i < questions; i++) {
-    ids.push(await publishTrivia(db, author, { prompt: `Question number ${i}?`, choices: ['A', 'B', 'C', 'D'].map(x => `${x}${i}`), correct: 0, category: 'general' }, { siteOrigin: origin }))
+    ids.push(await publishTrivia(db, author, { prompt: `Question number ${i}?`, choices: ['A', 'B', 'C', 'D'].map(x => `${x}${i}`), correct: 0, category: (await db.query("SELECT id FROM iveki.wiki_categories WHERE slug = 'life-sciences' AND parent_id IS NULL AND portal_id IS NULL")).rows[0].id }, { siteOrigin: origin }))
   }
   const correctOf = async id => (await db.query('SELECT correct_choice FROM iveki.trivia_questions WHERE content_id = $1', [id])).rows[0].correct_choice
   // Plays the whole round, answering every question right or wrong as asked.

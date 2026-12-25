@@ -22,15 +22,16 @@ async function setup(t) {
   }
   await migrate(db, new URL('../migrations/', import.meta.url), origin)
   const member = async name => ({ id: await register(db, { username: name, displayName: name, password: 'local test passphrase' }), username: name })
-  const ask = (actor, extra = {}) => publishTrivia(db, actor, {
-    prompt: 'How many hearts does an octopus have?', choices: ['One', 'Two', 'Three', 'Eight'], correct: 2, category: 'natural-world',
+  const categoryId = async slug => (await db.query('SELECT id FROM iveki.wiki_categories WHERE slug = $1 AND parent_id IS NULL AND portal_id IS NULL', [slug])).rows[0].id
+  const ask = async (actor, extra = {}) => publishTrivia(db, actor, {
+    prompt: 'How many hearts does an octopus have?', choices: ['One', 'Two', 'Three', 'Eight'], correct: 2, category: await categoryId('life-sciences'),
     tags: 'cephalopods, octopus', ...extra,
   }, { siteOrigin: origin })
   const card = async (actor, id) => (await triviaCards(db, actor?.id, [id])).get(id)
   // Choices are shuffled when a question is published, so tests ask which one is correct.
   const correctOf = async id => (await db.query('SELECT correct_choice FROM iveki.trivia_questions WHERE content_id = $1', [id])).rows[0].correct_choice
   const wrongOf = async id => (await correctOf(id)) === 0 ? 1 : 0
-  return { db, member, ask, card, correctOf, wrongOf }
+  return { db, member, ask, card, correctOf, wrongOf, categoryId }
 }
 
 const filters = (query = '') => triviaPlayFilters(new URLSearchParams(query), null)
@@ -59,7 +60,7 @@ test('Trivia: nothing that gives the answer away leaves the server before a memb
   assert.equal(hidden.correct_count, undefined)
   assert.equal(hidden.incorrect_count, undefined)
   assert.equal(hidden.difficulty, undefined)
-  assert.equal(hidden.category, 'natural-world')
+  assert.equal(hidden.category_name, 'Life Sciences')
   assert.ok(!JSON.stringify(hidden).includes('cephalopods'))
   const signedOut = await card(null, id)
   assert.deepEqual(signedOut.tags, [])
@@ -75,19 +76,19 @@ test('Trivia: nothing that gives the answer away leaves the server before a memb
   assert.deepEqual(mine.tags.sort(), ['cephalopods', 'octopus'], 'the author sees their own tags')
 })
 
-test('Trivia: a question has a category, defaulting to General Knowledge, and play can be limited to one', async t => {
-  const { db, member, ask } = await setup(t)
+test('Trivia: a question has a site-wide category, and play can be limited to one', async t => {
+  const { db, member, ask, categoryId } = await setup(t)
   const author = await member('author'), player = await member('player')
-  const space = await ask(author, { prompt: 'Which planet has the most moons?', choices: ['Mars', 'Saturn', 'Earth', 'Venus'], correct: 1, category: 'science-space' })
-  const general = await ask(author, { prompt: 'What colour is the sky?', choices: ['Blue', 'Red', 'Green', 'Pink'], correct: 0, category: undefined })
+  const space = await ask(author, { prompt: 'Which planet has the most moons?', choices: ['Mars', 'Saturn', 'Earth', 'Venus'], correct: 1, category: await categoryId('physical-and-space-sciences') })
   await assert.rejects(async () => ask(author, { prompt: 'Another question?', category: 'astrology' }), error => error.field === 'category')
-  assert.equal((await db.query('SELECT category FROM iveki.trivia_questions WHERE content_id = $1', [general])).rows[0].category, 'general')
+  const [sub] = (await db.query('SELECT id FROM iveki.wiki_categories WHERE parent_id IS NOT NULL LIMIT 1')).rows
+  await assert.rejects(async () => ask(author, { prompt: 'A subcategory is not a main category?', category: sub.id }), error => error.field === 'category', 'only the main categories can be chosen')
 
-  assert.equal(filters('category=music&category=sports').category, 'sports', 'the latest choice wins')
-  assert.equal(filters('category=astrology').category, null)
-  const onlySpace = await nextTrivia(db, player.id, { ...filters('category=science-space'), round: '11111111-1111-4111-8111-111111111111' })
+  assert.equal(filters('category=arts&category=sports-games-and-recreation').category, 'sports-games-and-recreation', 'the latest choice wins')
+  assert.equal(filters('category=Not A Slug!').category, null)
+  const onlySpace = await nextTrivia(db, player.id, { ...filters('category=physical-and-space-sciences'), round: '11111111-1111-4111-8111-111111111111' })
   assert.equal(onlySpace.question.id, space)
-  const none = await nextTrivia(db, player.id, { ...filters('category=music'), round: '11111111-1111-4111-8111-111111111111' })
+  const none = await nextTrivia(db, player.id, { ...filters('category=sports-games-and-recreation'), round: '11111111-1111-4111-8111-111111111111' })
   assert.equal(none.question, undefined)
 })
 
@@ -105,7 +106,7 @@ test('Trivia: the discussion opens only after answering', async t => {
 })
 
 test('Trivia: a correction regrades earlier answers, is recorded, and needs the author or the privilege', async t => {
-  const { db, member, ask, card, correctOf } = await setup(t)
+  const { db, member, ask, card, correctOf, categoryId } = await setup(t)
   const author = await member('author'), early = await member('early'), late = await member('late'), stranger = await member('stranger')
   const id = await ask(author)
   const [before] = (await db.query('SELECT choices, correct_choice FROM iveki.trivia_questions WHERE content_id = $1', [id])).rows
@@ -114,11 +115,11 @@ test('Trivia: a correction regrades earlier answers, is recorded, and needs the 
   await answerTrivia(db, early, id, newlyCorrect)
   await answerTrivia(db, late, id, originally)
 
-  const fix = extra => ({ prompt: 'How many hearts does an octopus have?', choices: before.choices, correct: newlyCorrect, category: 'natural-world', tags: 'octopus', ...extra })
+  const fix = async extra => ({ prompt: 'How many hearts does an octopus have?', choices: before.choices, correct: newlyCorrect, category: await categoryId('life-sciences'), tags: 'octopus', ...extra })
   await assert.rejects(triviaForEdit(db, stranger, id), error => error.status === 403)
-  await assert.rejects(async () => editTrivia(db, stranger, id, fix(), { siteOrigin: origin }), error => error.status === 403)
+  await assert.rejects(async () => editTrivia(db, stranger, id, await fix(), { siteOrigin: origin }), error => error.status === 403)
 
-  await editTrivia(db, author, id, fix(), { siteOrigin: origin })
+  await editTrivia(db, author, id, await fix(), { siteOrigin: origin })
   const [after] = (await db.query('SELECT choices, correct_choice, edited_at FROM iveki.trivia_questions WHERE content_id = $1', [id])).rows
   assert.deepEqual(after.choices, before.choices, 'choices keep their order')
   assert.equal(after.correct_choice, newlyCorrect)
@@ -136,13 +137,13 @@ test('Trivia: a correction regrades earlier answers, is recorded, and needs the 
   assert.equal(edits[0].after.correct, newlyCorrect)
   assert.equal((await db.query('SELECT body FROM iveki.posts WHERE content_id = $1', [id])).rows[0].body, 'How many hearts does an octopus have?')
 
-  await editTrivia(db, author, id, fix(), { siteOrigin: origin })
+  await editTrivia(db, author, id, await fix(), { siteOrigin: origin })
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.trivia_edits WHERE question_id = $1', [id])).rows[0].n, 1, 'saving nothing new records nothing')
 
   await transaction(db, client => recordPrivilege(client, { accountId: stranger.id, action: 'trivia.correct', decision: 'grant', reason: 'test' }))
-  await editTrivia(db, stranger, id, fix({ prompt: 'How many hearts does an octopus have, in total?' }), { siteOrigin: origin })
+  await editTrivia(db, stranger, id, await fix({ prompt: 'How many hearts does an octopus have, in total?' }), { siteOrigin: origin })
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.trivia_edits WHERE question_id = $1', [id])).rows[0].n, 2)
-  await assert.rejects(async () => editTrivia(db, author, id, fix({ choices: ['One', 'One', 'Three', 'Eight'] }), { siteOrigin: origin }), error => error.field === 'choices')
+  await assert.rejects(async () => editTrivia(db, author, id, await fix({ choices: ['One', 'One', 'Three', 'Eight'] }), { siteOrigin: origin }), error => error.field === 'choices')
 })
 
 test('Trivia: a question reported as wrong or unclear is not served until the report is settled', async t => {

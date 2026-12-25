@@ -55,6 +55,7 @@ import { BlogPostPage } from './blog-views.jsx'
 import { getBlogPost } from './blog.js'
 import { openGraphFor } from './blog-feed.js'
 import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
+import { siteCategoriesCached } from './site-categories.js'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { rabbitDirectoryPath, rabbitExplorer, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
 import { RabbitExplorer, RabbitStage } from './rabbit-explorer.jsx'
@@ -208,6 +209,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     })
     res.locals.siteOrigin = origin.origin
     if (!res.locals.actor) res.locals.authProviders = authProviders
+    res.locals.siteCategories = await siteCategoriesCached(db)
     if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !(req.path.endsWith('/flags') && req.query.partial === '1') && !/^\/(forum-images|audio-recordings|video-recordings)\//.test(req.path) && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions' && req.path !== '/notifications/recent' && req.path !== '/portals/sidebar') {
       const [unread, post, portal, trivia, rabbit, flagOptions, modQueueCount] = await Promise.all([

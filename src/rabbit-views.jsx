@@ -2,11 +2,12 @@ import React, { useContext } from 'react'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { profilePath } from './links.js'
-import { rabbitCategories, rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
+import { useSiteCategories } from './site-categories-context.jsx'
+import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
 import { Action, Badge, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, NavLink, Notice, PageHeading, Panel, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Avatar, ContentActions, DiscussionActions, InlineActions, Post } from './views.jsx'
-import { RabbitExplorer } from './rabbit-explorer.jsx'
-import { RabbitEarns, RabbitExtendForm, RabbitHelp } from './rabbit-card.jsx'
+import { Figures, RabbitExplorer } from './rabbit-explorer.jsx'
+import { RabbitEarns, RabbitExtendForm, RabbitHelp, RabbitImageField } from './rabbit-card.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
 
 
@@ -112,13 +113,13 @@ function RabbitSummary({ hole, item, resume }) {
     </header>
     <a className="rbx-summary-media" href={href} tabIndex={-1} aria-hidden="true" data-has-image={hole.image_id ? '' : undefined}>
       {hole.image_id ? <img src={'/forum-images/' + hole.image_id} alt="" loading="lazy" /> : <Icon name="rabbit" size={40} />}
-      <Badge tone="neutral">{t('rabbit.category.' + hole.category)}</Badge>
+      {hole.category && <Badge tone="neutral">{hole.category}</Badge>}
     </a>
     <div className="rbx-summary-body">
       <h3><a href={href}>{hole.title}</a></h3>
       <p>{hole.body}</p>
     </div>
-    <StatGrid stats={[
+    <Figures items={[
       { label: t('rabbit.facts'), value: number.format(hole.facts) },
       { label: t('rabbit.branchesShort'), value: number.format(hole.branches) },
       { label: t('rabbit.contributors'), value: number.format(hole.people) },
@@ -136,6 +137,7 @@ const sorts = ['facts', 'new', 'active']
 
 export function RabbitDirectoryPage({ holes, items = new Map(), resumes = new Map(), resume, canStart, signedIn, q = '', category = '', sort = 'facts', counts = new Map() }) {
   const { t } = useI18n()
+  const categories = useSiteCategories()
   const keep = (changes = {}) => {
     const params = new URLSearchParams()
     const next = { q, category, sort, ...changes }
@@ -172,18 +174,16 @@ export function RabbitDirectoryPage({ holes, items = new Map(), resumes = new Ma
       </div>
       <form method="get" action={rabbitDirectoryPath} className="rbx-sort" data-auto-submit>
         {q && <input type="hidden" name="q" value={q} />}
-        {category && <input type="hidden" name="category" value={category} />}
+        <SelectField label={t('rabbit.categoryLabel')} name="category" defaultValue={category}>
+          <option value="">{t('rabbit.all')}</option>
+          {categories.map(({ slug, name }) => <option key={slug} value={slug}>{name}{counts.get(slug) ? ` (${counts.get(slug)})` : ''}</option>)}
+        </SelectField>
         <SelectField label={t('rabbit.sortBy')} name="sort" defaultValue={sort}>
           {[...sorts, ...(signedIn ? ['mine'] : [])].map(value => <option key={value} value={value}>{t('rabbit.sort.' + value)}</option>)}
         </SelectField>
         <Action type="submit" size="small">{t('common.apply')}</Action>
       </form>
     </div>
-    <Tabs panel scrollable aria-label={t('rabbit.categories')}>
-      <a href={keep({ category: '' })} aria-current={!category ? 'page' : undefined}>{t('rabbit.all')}</a>
-      {rabbitCategories.map(value => <a key={value} href={keep({ category: value })} aria-current={category === value ? 'page' : undefined}>
-        {t('rabbit.category.' + value)}{counts.get(value) ? <span className="muted"> {counts.get(value)}</span> : null}</a>)}
-    </Tabs>
     {holes.length === 0 ? <Panel className="notebook-empty-state">
       <Icon name="rabbit" size={28} />
       <p className="muted">{sort === 'mine' ? t('rabbit.emptyMine') : q || category ? t('rabbit.emptySearch') : t('rabbit.empty')}</p>
@@ -196,6 +196,7 @@ export function RabbitDirectoryPage({ holes, items = new Map(), resumes = new Ma
 
 export function RabbitStartPage({ draft = {}, keyValue, error }) {
   const { t } = useI18n()
+  const categories = useSiteCategories()
   return <div className="container rabbit-page">
     <p className="privilege-back-link"><a href={rabbitDirectoryPath}>← {t('rabbit.title')}</a></p>
     <PageHeading title={t('rabbit.startAction')} description={t('rabbit.startIntro')} />
@@ -206,11 +207,13 @@ export function RabbitStartPage({ draft = {}, keyValue, error }) {
         <TextInputField label={t('rabbit.holeTitle')} name="title" required minLength={3} maxLength={rabbitLimits.title} defaultValue={draft.title} help={t('rabbit.holeTitleHelp')} />
         <TextAreaField label={t('rabbit.firstFact')} name="body" rows={3} required maxLength={rabbitLimits.fact} defaultValue={draft.body}
           placeholder={t('rabbit.firstFactPlaceholder')} help={t('rabbit.factHelp')} />
+        <RabbitImageField mode="rabbit-start" draft={draft} />
         <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" defaultValue={draft.sourceUrl} />
         <TextInputField label={t('rabbit.sourceLabel')} name="sourceLabel" maxLength={rabbitLimits.label} defaultValue={draft.sourceLabel} />
         <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" defaultChecked={Boolean(draft.noSource)} /> <span>{t('rabbit.noSourceCheck')}</span></label>
-        <SelectField label={t('rabbit.categoryLabel')} name="category" defaultValue={draft.category || 'other'}>
-          {rabbitCategories.map(value => <option key={value} value={value}>{t('rabbit.category.' + value)}</option>)}
+        <SelectField label={t('rabbit.categoryLabel')} name="category" defaultValue={draft.category || ''}>
+          <option value="">{t('rabbit.noCategory')}</option>
+          {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </SelectField>
         <TextInputField label={t('rabbit.tags')} name="tags" defaultValue={draft.tags} help={t('rabbit.tagsHelp')} />
         <EditorActions><Action href={rabbitDirectoryPath}>{t('common.cancel')}</Action><Action type="submit" tone="primary">{t('rabbit.startAction')}</Action><RabbitEarns /></EditorActions>

@@ -14,6 +14,7 @@ import { citationLocatorLimit, discussionLinkPreview, documentLimits, footnoteTe
 import { citationDraft, citationFields, citationKinds, citationStyles, citationTitle, discussionCitations, emptyCitations } from './wiki-citations.js'
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
+import { SiteCategoriesProvider } from './site-categories-context.jsx'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
@@ -385,7 +386,7 @@ export function page(res, title, actor, content, status = 200) {
   const activeLocale = localeMeta(res.locals.locale)
   const t = createTranslator(activeLocale.code)
   const settingsWorkspace = portal && /^\/p\/[^/]+\/settings(?:\/|$)/i.test(path)
-  const markup = renderToStaticMarkup(<I18nProvider locale={activeLocale.code}>
+  const markup = renderToStaticMarkup(<I18nProvider locale={activeLocale.code}><SiteCategoriesProvider categories={res.locals.siteCategories}>
     <html lang={activeLocale.code} dir={activeLocale.dir} data-theme="light">
       <head>
         <meta charSet="utf-8" />
@@ -475,7 +476,7 @@ export function page(res, title, actor, content, status = 200) {
         <script type="module" src="/assets/profile-preview.js" />
       </body>
     </html>
-  </I18nProvider>)
+  </SiteCategoriesProvider></I18nProvider>)
   return res.status(status).type('html').send(`<!doctype html>${markup}`)
 }
 

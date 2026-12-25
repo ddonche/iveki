@@ -1,10 +1,11 @@
+import { categorySlugPattern } from './site-categories.js'
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { rabbitAddress } from './addresses.js'
 import { uuidPattern } from './links.js'
 import { can } from './policy.js'
-import { addRabbitSource, extendRabbitFact, rabbitCategories, rabbitCategoryCounts, rabbitFact, rabbitParent, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitItems, rabbitNewPath, rabbitPath, rabbitRandomHole, rabbitResume, rabbitSorts, startRabbitHole } from './rabbit-holes.js'
+import { addRabbitSource, extendRabbitFact, rabbitCategoryCounts, rabbitFact, rabbitParent, rabbitSibling, rabbitDirectoryPath, rabbitHoleDirectory, rabbitItems, rabbitNewPath, rabbitPath, rabbitRandomHole, rabbitResume, rabbitSorts, startRabbitHole } from './rabbit-holes.js'
 import { RabbitDirectoryPage, RabbitStartPage } from './rabbit-views.jsx'
 import { page } from './views.jsx'
 
@@ -26,7 +27,7 @@ export function registerRabbitRoutes(app, { db, member, origin, showDiscussion, 
       if (id) return res.redirect(303, await rabbitAddress(db, id))
     }
     const q = inputText(req.query.q).slice(0, 100)
-    const category = rabbitCategories.includes(req.query.category) ? req.query.category : ''
+    const category = categorySlugPattern.test(req.query.category) ? req.query.category : ''
     const sort = rabbitSorts.includes(req.query.sort) && (req.query.sort !== 'mine' || actor) ? req.query.sort : 'facts'
     const [holes, canCreate, counts, latest] = await Promise.all([
       rabbitHoleDirectory(db, { q, category, sort, actorId: actor?.id ?? null }), can(db, actor, 'rabbit.create'),

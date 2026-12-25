@@ -1,5 +1,6 @@
 import React, { useContext } from 'react'
-import { Icon } from './icons.jsx'
+import { Icon, SubjectGlyph } from './icons.jsx'
+import { useSiteCategories } from './site-categories-context.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { forumImagePath } from './forum-document.js'
 import { forumTopicListPath, portalPath, portalReference, profilePath, socialVideo } from './links.js'
@@ -8,7 +9,7 @@ import { Avatar, ContentActions, DiscussionActions, DiscussionAuthor, Discussion
 import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
 import { rankedRules } from './trivia-ranked.js'
-import { myTriviaPortals, readImageFrame, triviaCategories, triviaCreatePath, triviaLimits, triviaMinePath, triviaPath, triviaPlayPath, triviaPoints } from './trivia.js'
+import { myTriviaPortals, readImageFrame, triviaCreatePath, triviaLimits, triviaMinePath, triviaPath, triviaPlayPath, triviaPoints } from './trivia.js'
 import { hasOwnershipAccess } from './policy.js'
 import { FeatureGuide } from './feature-guide.jsx'
 
@@ -80,7 +81,7 @@ export function TriviaBody({ question, actor, canPlay, canCrop, playReturn, tagL
   const answered = question.selected !== null
   return <div className="trivia-body">
     {!hideCategory && <div className="trivia-pills">
-      <Badge tone="neutral" className="trivia-category">{t('trivia.category.' + question.category)}</Badge>
+      {question.category_name && <Badge tone="neutral" className="trivia-category">{question.category_name}</Badge>}
       {question.under_review && <Badge tone="attention">{t('trivia.underReview')}</Badge>}
     </div>}
     <div className="trivia-board" data-has-media={hasMedia || undefined}>
@@ -166,7 +167,7 @@ function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccurac
       </>}
       <ContentActions item={{ id: question.id, owner_id: question.owner_id, account_id: question.author_id, trivia: true }} kind="post" href={question.discussion} />
       <div className="content-header-actions">
-        <Badge tone="neutral" className="trivia-category">{t('trivia.category.' + question.category)}</Badge>
+        {question.category_name && <Badge tone="neutral" className="trivia-category">{question.category_name}</Badge>}
         {question.under_review && <Badge tone="attention">{t('trivia.underReview')}</Badge>}
       </div>
     </header>
@@ -435,8 +436,9 @@ function TriviaRoundEmpty({ round, portals, canRevisit }) {
 
 function TriviaModeStrip({ filters, stats }) {
   const { t } = useI18n()
+  const categories = useSiteCategories()
   return <div className="trivia-mode-strip">
-    <strong>{t('trivia.quickPlay')} · {filters.category ? t('trivia.category.' + filters.category) : t('trivia.mixed')}</strong>
+    <strong>{t('trivia.quickPlay')} · {filters.category ? (categories.find(c => c.slug === filters.category)?.name ?? filters.category) : t('trivia.mixed')}</strong>
     {stats && <span><b>{statNumber.format(stats.correct)}</b> {t('trivia.correct').toLowerCase()} <b>{statNumber.format(stats.streak)}</b> {t('trivia.streak')}</span>}
   </div>
 }
@@ -463,18 +465,15 @@ export function TriviaPlayRound({ actor, canPlay, question, position, resume, po
   </section>
 }
 
-const categoryIcons = { 'natural-world': 'rabbit', 'science-space': 'rocket', history: 'history', geography: 'map', 'video-games': 'play',
-  'literature-arts': 'notebook', sports: 'trophy', technology: 'lightbulb', music: 'microphone', general: 'question' }
-
-function TriviaCategoryTile({ category, count, filters }) {
+function TriviaCategoryTile({ category, name, count, filters }) {
   const { t } = useI18n()
   const selected = filters.category === category
   return <li>
     <Panel as="a" className="ui-panel-inset trivia-category-tile" href={triviaScopeHref(filters, { category: selected ? null : category })}
       data-selected={selected || undefined} data-trivia-update data-trivia-facet="category" data-trivia-toggle={category}
       data-trivia-focus={'category-' + category}>
-      <Icon name={categoryIcons[category]} size={22} />
-      <span><strong>{t('trivia.category.' + category)}</strong><small>{t('trivia.unansweredCount', { count: statNumber.format(count) })}</small></span>
+      <SubjectGlyph slug={category} size={22} />
+      <span><strong>{name}</strong><small>{t('trivia.unansweredCount', { count: statNumber.format(count) })}</small></span>
     </Panel>
   </li>
 }
@@ -610,7 +609,7 @@ export function TriviaPlayPage({ actor, canCreate, options, stats, history, filt
     </PageColumns>
     <h2 className="trivia-browse-title" id="trivia-browse-heading">{t('trivia.browseCategories')}</h2>
     <ul className="trivia-categories" aria-labelledby="trivia-browse-heading">
-      {options.categories.map(({ category, count }) => <TriviaCategoryTile key={category} {...{ category, count, filters }} />)}
+      {options.categories.map(({ category, name, count }) => <TriviaCategoryTile key={category} {...{ category, name, count, filters }} />)}
     </ul>
     <PageColumns aside={<TriviaTagCloud filters={filters} availableTags={options.tags} />}>
       <TriviaPlayFilters {...{ filters, actor }} portals={options.portals} />
@@ -620,6 +619,7 @@ export function TriviaPlayPage({ actor, canCreate, options, stats, history, filt
 
 export function TriviaFields({ draft = {}, media = true }) {
   const { t } = useI18n()
+  const categories = useSiteCategories()
   const imageId = typeof draft.imageId === 'string' ? draft.imageId : ''
   const imageURL = /^[a-f0-9-]{36}$/i.test(imageId) ? forumImagePath(imageId) : undefined
   const imageFrame = imageURL ? readImageFrame(draft.imageFrame) : null
@@ -635,8 +635,9 @@ export function TriviaFields({ draft = {}, media = true }) {
           placeholder={t('trivia.answerChoice', { n: i + 1 })} defaultValue={choices[i]} />
       </div>)}
     </fieldset>
-    <SelectField name="category" label={t('trivia.categoryLabel')} help={t('trivia.categoryHelp')} defaultValue={draft.category || 'general'}>
-      {triviaCategories.map(category => <option key={category} value={category}>{t('trivia.category.' + category)}</option>)}
+    <SelectField name="category" label={t('trivia.categoryLabel')} help={t('trivia.categoryHelp')} defaultValue={draft.category || ''} required>
+      <option value="" disabled>{t('trivia.chooseCategory')}</option>
+      {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
     </SelectField>
     <ForumTagsField value={draft.tags} />
     <p className="muted">{t('trivia.spoilerHelp')}</p>

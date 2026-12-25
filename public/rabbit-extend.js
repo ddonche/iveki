@@ -1,3 +1,4 @@
+import { prepareEditorImage, uploadEditorImage } from './image-crop.js'
 // Rabbit Hole explorer. The header, the controls and the minimap stay where they are; only the fact card slides when the
 // viewer moves. Every move is an ordinary link, so without scripts each way out simply opens that fact's own page.
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -147,5 +148,31 @@ document.addEventListener('submit', async event => {
     form.submit()
   } finally {
     for (const button of buttons) button.disabled = false
+  }
+})
+
+// Optional picture on a fact: choose, crop and upload it, then keep its id in the form.
+document.addEventListener('change', async event => {
+  const input = event.target.closest?.('[data-rabbit-image-file]')
+  const field = input?.closest('[data-rabbit-image]')
+  const file = input?.files?.[0]
+  if (!field || !file) return
+  const status = field.querySelector('[data-rabbit-image-status]')
+  const preview = field.querySelector('[data-rabbit-image-preview]')
+  input.value = ''
+  input.disabled = true
+  status.textContent = ''
+  try {
+    const prepared = await prepareEditorImage(file)
+    status.textContent = 'Uploading image…'
+    const url = await uploadEditorImage(prepared, field.dataset.rabbitImage)
+    field.querySelector('input[name=imageId]').value = url.split('/').at(-1)
+    preview.src = url
+    preview.hidden = false
+    status.textContent = ''
+  } catch (error) {
+    status.textContent = error.message || 'The image could not be uploaded.'
+  } finally {
+    input.disabled = false
   }
 })

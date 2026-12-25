@@ -4,7 +4,7 @@ import { useI18n } from './i18n-context.jsx'
 import { profilePath } from './links.js'
 import { rabbitPath } from './rabbit-holes.js'
 import { RabbitExtendForm } from './rabbit-card.jsx'
-import { Action, Badge, Notice, Panel, StatGrid } from './ui.jsx'
+import { Action, Badge, Notice, Panel } from './ui.jsx'
 import { Avatar, ContentActions, DiscussionActions, InlineActions, RepliesPanel } from './views.jsx'
 
 const number = new Intl.NumberFormat('en')
@@ -77,6 +77,13 @@ function SourceLink({ fact }) {
   return <a className="rbx-source-link is-missing" href={`${rabbitPath(fact)}#source`}>{t('rabbit.noSource')}</a>
 }
 
+// Figures sit inline, a bold number and its label, rather than in boxes.
+export function Figures({ items, className = '' }) {
+  return <dl className={`rbx-figures ${className}`.trim()}>
+    {items.map(({ label, value }) => <div key={label}><dd>{value}</dd><dt>{label}</dt></div>)}
+  </dl>
+}
+
 // The fact card, its four ways out, the minimap with depth and exploring progress, and the way to add a fact.
 export function RabbitStage({ data, item, map }) {
   const { t } = useI18n()
@@ -109,7 +116,7 @@ export function RabbitStage({ data, item, map }) {
           </div>
           <FactImage item={item} />
           <p className="rbx-fact-text" data-has-image={fact.image_id ? '' : undefined}>{fact.body}</p>
-          <StatGrid stats={[
+          <Figures className="rbx-fact-figures" items={[
             { label: t('rabbit.branches'), value: number.format(data.children) },
             { label: t('rabbit.downstream'), value: number.format(data.below) },
             { label: t('rabbit.contributors'), value: number.format(data.contributors) },
@@ -136,9 +143,11 @@ export function RabbitStage({ data, item, map }) {
           <p className="muted rbx-here"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle className="rbx-dot is-here" cx="6" cy="6" r="5" /></svg> {t('rabbit.youAreHere')}</p>
         </Panel>
         <div className="rbx-depth">
-          <label htmlFor={`rabbit-depth-${fact.id}`}>{t('rabbit.depth')}</label>
+          <span>{t('rabbit.depth')}</span>
           <strong>{fact.depth} / {hole.longest}</strong>
-          <progress id={`rabbit-depth-${fact.id}`} value={fact.depth} max={hole.longest} />
+          <span className="rbx-segments" role="img" aria-label={`${fact.depth} / ${hole.longest}`}>
+            {Array.from({ length: hole.longest }, (_, i) => <span key={i} className="rbx-segment" data-on={i < fact.depth ? '' : undefined} />)}
+          </span>
         </div>
         {canAdd
           ? <Action type="button" icon="plus" className="rbx-add-fact" data-rabbit-add>{t('rabbit.addFact')}</Action>
@@ -184,14 +193,14 @@ export function RabbitExplorer({ data, item, map }) {
     <header className="rbx-hud">
       <span className="rbx-hud-mark"><Icon name="rabbit" size={22} /></span>
       <div className="rbx-hud-title">
-        <p className="rbx-kicker">{t('rabbit.title')} · <Badge tone="neutral">{t('rabbit.category.' + hole.category)}</Badge></p>
+        <p className="rbx-kicker">{t('rabbit.title')}{hole.category && <> · <Badge tone="neutral">{hole.category}</Badge></>}</p>
         <h2><a href={rabbitPath({ id: hole.id, slug: hole.slug })}>{hole.title}</a></h2>
       </div>
       <div className="rbx-hud-actions">
         {root && <Action icon="flag" href={rabbitPath(root)} data-rabbit-go={root.id} data-rabbit-way="start">{t('rabbit.start')}</Action>}
         {hole.facts > 1 && <Action type="button" icon="map" data-rabbit-map-open>{t('rabbit.map')}</Action>}
       </div>
-      <StatGrid stats={[
+      <Figures className="rbx-hud-figures" items={[
         { label: t('rabbit.totalFacts'), value: number.format(hole.facts) },
         { label: t('rabbit.mainBranches'), value: number.format(hole.branches) },
         { label: t('rabbit.contributorsAll'), value: number.format(hole.people) },

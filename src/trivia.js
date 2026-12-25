@@ -1,3 +1,4 @@
+import { categoryIdBySlug, categorySlugPattern, checkSiteCategory, siteCategories } from './site-categories.js'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
 import { syncAccountAchievements } from './achievements.js'
@@ -16,9 +17,8 @@ import { queueTringLinks } from './tring.js'
 
 export const triviaPoints = 1
 export const triviaLimits = { prompt: 500, choice: 160, imageAlt: 300, seed: 500 }
-// Broad subject areas, shown before a question is answered. Specific topics are tags, which stay hidden until then.
-export const triviaCategories = ['natural-world', 'science-space', 'history', 'geography', 'video-games', 'literature-arts', 'sports', 'technology', 'music', 'general']
-export const triviaCategory = value => triviaCategories.includes(value) ? value : null
+// Categories are the site-wide ones (see site-categories.js). Specific topics are tags, which stay hidden until a question is answered.
+export const triviaCategorySlug = value => categorySlugPattern.test(value) ? value : null
 // A question shows a difficulty once this many members have answered it; fewer is "Unrated".
 export const triviaRating = { minimumAnswers: 1 }
 // A score from 1 to 10: 1 means everyone answered correctly, 10 means nobody did.
@@ -49,7 +49,7 @@ export function triviaPlayFilters(params, actorId) {
   const portals = [...new Set(params.getAll('portal').map(value => inputText(value).toLowerCase())
     .filter(slug => portalSlugPattern.test(slug) || (actorId && slug === myTriviaPortals)))]
   const tag = forumTag(inputText(params.get('addTag')))
-  const category = triviaCategory(inputText(params.getAll('category').at(-1)))
+  const category = triviaCategorySlug(inputText(params.getAll('category').at(-1)))
   const tags = [...new Set([...params.getAll('tag').map(forumTag), tag].filter(Boolean))]
   const history = params.get('history')
   const mode = params.get('mode') === 'ranked' ? 'ranked' : ''
@@ -105,8 +105,8 @@ export function readImageFrame(value) {
 }
 
 export function readTrivia(input, { shuffle = true } = {}) {
-  const category = inputText(input.category) || 'general'
-  if (!triviaCategory(category)) throw fail(400, 'Choose a category.', 'category')
+  const category = inputText(input.category) || null
+  if (category && !uuidPattern.test(category)) throw fail(400, 'Choose a category.', 'category')
   const prompt = inputText(input.prompt)
   const choices = Array.isArray(input.choices) ? input.choices.map(inputText) : []
   const correct = answerIndex(input.correct)
@@ -147,10 +147,10 @@ async function writeTrivia(client, actor, question, { siteOrigin, portal, submis
     [content.id, question.prompt, JSON.stringify(citations), question.tags])
   if (question.imageId) await claimForumImages(client, actor.id, content.id, [question.imageId], 'imageId')
   await client.query(`INSERT INTO iveki.trivia_questions
-    (content_id, prompt, choices, correct_choice, image_id, image_alt, video_id, video_url, points, submission_key, seed_key, portal_id, image_frame, category)
+    (content_id, prompt, choices, correct_choice, image_id, image_alt, video_id, video_url, points, submission_key, seed_key, portal_id, image_frame, category_id)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, [content.id, question.prompt, question.choices, question.correct,
     question.imageId, question.imageAlt, question.videoId, question.videoUrl, seed ? 0 : triviaPoints, submissionKey ?? null,
-    seed ? question.seedKey : null, portal?.id ?? null, question.imageFrame ? JSON.stringify(question.imageFrame) : null, question.category])
+    seed ? question.seedKey : null, portal?.id ?? null, question.imageFrame ? JSON.stringify(question.imageFrame) : null, await checkSiteCategory(client, question.category)])
   await captureProfileLinks(client, content.id, question.prompt, siteOrigin, { actorId: actor.id })
   if (!seed) {
     queueTringLinks(client, {
@@ -292,7 +292,7 @@ const underReview = alias => `EXISTS (SELECT 1 FROM iveki.content_flags review_f
   AND review_flag.flag_code IN ('accuracy.inaccurate', 'accuracy.unclear_question')
   AND review_flag.status IN ('open', 'pending_review', 'disputed'))`
 
-const triviaSelect = `SELECT q.content_id AS id, q.slug, q.category, q.edited_at, ${underReview('c')} AS under_review, q.prompt, q.choices, q.correct_choice, q.image_id, q.image_alt, q.image_frame, q.video_id, q.video_url,
+const triviaSelect = `SELECT q.content_id AS id, q.slug, q.category_id, (SELECT name FROM iveki.wiki_categories WHERE id = q.category_id) AS category_name, q.edited_at, ${underReview('c')} AS under_review, q.prompt, q.choices, q.correct_choice, q.image_id, q.image_alt, q.image_frame, q.video_id, q.video_url,
     c.author_id, c.owner_id, c.created_at, u.username, p.display_name, p.default_avatar, avatar.object_id AS avatar_id,
     q.portal_id, portal.slug AS portal_slug, portal.name AS portal_name, portal.image_id AS portal_image_id,
     portal.accent AS portal_accent, portal.official_category_slug, portal.owner_id AS creator_id, post.citations, post.tags, post.slug,
@@ -341,7 +341,7 @@ const triviaPlayScope = `(cardinality($2::text[]) = 0 OR portal.slug = ANY($2::t
   OR ('${myTriviaPortals}' = ANY($2::text[]) AND ${joinedPortal}))`
 const triviaUnanswered = `($1::uuid IS NULL OR (c.author_id <> $1 AND mine.question_id IS NULL))`
 
-const triviaPlayMatch = `${triviaPlayScope} AND (cardinality($3::text[]) = 0 OR post.tags && $3::text[]) AND ($4::text IS NULL OR q.category = $4)`
+const triviaPlayMatch = `${triviaPlayScope} AND (cardinality($3::text[]) = 0 OR post.tags && $3::text[]) AND ($4::text IS NULL OR q.category_id = ${categoryIdBySlug('$4')})`
 
 async function scanTriviaPlay(db, actorId, { portals, tags, round, category }, after) {
   const upper = after && after < round ? round : maxQuestionId
@@ -379,7 +379,7 @@ async function scanTriviaPlay(db, actorId, { portals, tags, round, category }, a
   const { rows } = await db.query(`WITH ${portalPool} pool AS MATERIALIZED (${keys})
     SELECT pool.content_id AS id, c.id IS NOT NULL AND mine.question_id IS NULL AS playable
     FROM pool
-    LEFT JOIN iveki.trivia_questions cq ON cq.content_id = pool.content_id AND ($5::text IS NULL OR cq.category = $5)
+    LEFT JOIN iveki.trivia_questions cq ON cq.content_id = pool.content_id AND ($5::text IS NULL OR cq.category_id = ${categoryIdBySlug('$5')})
     LEFT JOIN iveki.content c ON c.id = cq.content_id AND ${publicContent('c')} AND NOT ${underReview('c')}
       AND ($1::uuid IS NULL OR c.author_id <> $1)
     LEFT JOIN iveki.trivia_attempts mine ON mine.question_id = c.id AND mine.account_id = $1
@@ -477,15 +477,16 @@ export async function triviaPlayTags(db, actorId, { portals, tagSearch, tags: se
 
 // How many questions in each category a member has not answered yet, within the chosen portals.
 export async function triviaPlayCategories(db, actorId, { portals }) {
-  const { rows } = await db.query(`SELECT q.category, count(*)::int AS count
+  const { rows } = await db.query(`SELECT cat.slug, count(*)::int AS count
       FROM iveki.trivia_questions q
       JOIN iveki.content c ON c.id = q.content_id AND ${publicContent('c')} AND NOT ${underReview('c')}
+      JOIN iveki.wiki_categories cat ON cat.id = q.category_id
       LEFT JOIN iveki.portals portal ON portal.id = q.portal_id
       LEFT JOIN iveki.trivia_attempts mine ON mine.question_id = c.id AND mine.account_id = $1
       WHERE ${triviaPlayScope} AND ${triviaUnanswered}
-      GROUP BY q.category`, [actorId, portals])
-  const counts = new Map(rows.map(row => [row.category, row.count]))
-  return triviaCategories.map(category => ({ category, count: counts.get(category) ?? 0 }))
+      GROUP BY cat.slug`, [actorId, portals])
+  const counts = new Map(rows.map(row => [row.slug, row.count]))
+  return (await siteCategories(db)).map(({ slug, name }) => ({ category: slug, name, count: counts.get(slug) ?? 0 }))
 }
 
 export async function recentTriviaAnswers(db, accountId, history) {
@@ -547,7 +548,7 @@ export async function triviaLocked(db, contentId, actor) {
 // What the edit form starts from. Only someone who may correct the question gets it.
 export async function triviaForEdit(db, actor, id) {
   if (!uuidPattern.test(id)) throw fail(404, 'That trivia question is unavailable.')
-  const { rows: [question] } = await db.query(`SELECT q.content_id AS id, q.slug, q.prompt, q.choices, q.correct_choice, q.category, q.portal_id,
+  const { rows: [question] } = await db.query(`SELECT q.content_id AS id, q.slug, q.prompt, q.choices, q.correct_choice, q.category_id AS category, q.portal_id,
       portal.slug AS portal_slug, c.owner_id, post.tags, post.citations
     FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
     JOIN iveki.posts post ON post.content_id = c.id
@@ -570,7 +571,7 @@ export function editTrivia(db, actor, id, input, { siteOrigin }) {
   const question = readTrivia(input, { shuffle: false })
   const citations = readPlainCitations(input.citations)
   return transaction(db, async client => {
-    const { rows: [current] } = await client.query(`SELECT q.prompt, q.choices, q.correct_choice, q.category, q.portal_id, q.video_url,
+    const { rows: [current] } = await client.query(`SELECT q.prompt, q.choices, q.correct_choice, q.category_id AS category, q.portal_id, q.video_url,
         c.owner_id, post.tags, post.citations
       FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
       JOIN iveki.posts post ON post.content_id = c.id
@@ -582,8 +583,8 @@ export function editTrivia(db, actor, id, input, { siteOrigin }) {
     const before = editable(current)
     const after = { prompt: question.prompt, choices: question.choices, correct: question.correct, category: question.category, tags: question.tags, citations }
     if (JSON.stringify(before) === JSON.stringify(after)) return id
-    await client.query(`UPDATE iveki.trivia_questions SET prompt = $2, choices = $3, correct_choice = $4, category = $5, edited_at = now()
-      WHERE content_id = $1`, [id, question.prompt, question.choices, question.correct, question.category])
+    await client.query(`UPDATE iveki.trivia_questions SET prompt = $2, choices = $3, correct_choice = $4, category_id = $5, edited_at = now()
+      WHERE content_id = $1`, [id, question.prompt, question.choices, question.correct, await checkSiteCategory(client, question.category)])
     await client.query('UPDATE iveki.posts SET body = $2, tags = $3, citations = $4 WHERE content_id = $1',
       [id, question.prompt, question.tags, JSON.stringify(citations)])
     if (before.correct !== question.correct) {

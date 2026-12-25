@@ -56,7 +56,7 @@ async function roundState(client, round, challenge) {
   const current = round.finished_at ? null : await settle(client, round, challenge)
   const { rows: [now] } = await client.query('SELECT now() AS now, finished_at FROM iveki.trivia_rounds WHERE id = $1', [round.id])
   if (!current) return { status: 'finished', total: challenge.question_ids.length, serverNow: now.now }
-  const { rows: [question] } = await client.query(`SELECT q.content_id AS id, q.prompt, q.choices, q.image_id, q.image_alt, q.image_frame, q.category
+  const { rows: [question] } = await client.query(`SELECT q.content_id AS id, q.prompt, q.choices, q.image_id, q.image_alt, q.image_frame, q.category_id
     FROM iveki.trivia_questions q WHERE q.content_id = $1`, [current.question_id])
   return { status: 'question', position: current.position, total: challenge.question_ids.length, question, issuedAt: current.issued_at,
     deadlineAt: current.deadline_at, serverNow: now.now, seconds: challenge.seconds }

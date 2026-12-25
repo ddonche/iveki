@@ -213,7 +213,7 @@ export async function getImage(db, store, id) {
 }
 
 const editorActions = { post: 'post.create', 'edit-post': 'post.edit', topic: 'topic.create', 'edit-topic': 'topic.edit',
-  article: 'article.create', 'edit-article': 'article.edit', trivia: 'trivia.create',
+  article: 'article.create', 'edit-article': 'article.edit', trivia: 'trivia.create', 'rabbit-start': 'rabbit.create', 'rabbit-extend': 'rabbit.extend',
   reply: 'discussion.reply', 'edit-reply': 'reply.edit', notebook: 'post.create', course: 'post.create', blog: 'blog.create' }
 
 export async function saveForumImage(db, store, actor, mode, body, requestedMime, { maxBytes = maxImage } = {}) {

@@ -23,6 +23,18 @@ export function RabbitEarns({ rates }) {
 }
 
 // The one form for adding the next fact. The fact page shows it in the page; feed and profile cards open it inside the card.
+// An optional picture for a fact. The script uploads it when one is chosen and fills the hidden fields.
+export function RabbitImageField({ mode, draft = {} }) {
+  const { t } = useI18n()
+  return <div className="rbx-image-field" data-rabbit-image={mode}>
+    <label className="field">{t('rabbit.imageLabel')} <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-rabbit-image-file /></label>
+    <input type="hidden" name="imageId" defaultValue={draft.imageId ?? ''} />
+    <img alt="" data-rabbit-image-preview hidden />
+    <TextInputField label={t('rabbit.imageAlt')} name="imageAlt" maxLength={rabbitLimits.imageAlt} defaultValue={draft.imageAlt} help={t('rabbit.imageHelp')} />
+    <p role="status" data-rabbit-image-status />
+  </div>
+}
+
 export function RabbitExtendForm({ factId, draft = {}, keyValue, inline = false }) {
   const { t } = useI18n()
   return <form method="post" action={rabbitPath(factId) + '/extend'} data-rabbit-extend-form={inline ? '' : undefined}>
@@ -31,6 +43,7 @@ export function RabbitExtendForm({ factId, draft = {}, keyValue, inline = false 
       defaultValue={draft.connection} help={t('rabbit.connectionHelp')} />
     <TextAreaField label={t('rabbit.fact')} name="body" rows={3} required maxLength={rabbitLimits.fact}
       defaultValue={draft.body} placeholder={t('rabbit.factPlaceholder')} help={t('rabbit.factHelp')} />
+    <RabbitImageField mode="rabbit-extend" draft={draft} />
     <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" defaultValue={draft.sourceUrl} />
     <TextInputField label={t('rabbit.sourceLabel')} name="sourceLabel" maxLength={rabbitLimits.label} defaultValue={draft.sourceLabel} />
     <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" defaultChecked={Boolean(draft.noSource)} /> <span>{t('rabbit.noSourceCheck')}</span></label>
