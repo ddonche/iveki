@@ -35,15 +35,15 @@ async function setup(t) {
 
 const filters = (query = '') => triviaPlayFilters(new URLSearchParams(query), null)
 
-test('Trivia: difficulty is unrated only with no answers, then 10 x the share answered wrongly', () => {
+test('Trivia: difficulty is unrated only with no answers, then runs from 1 (nobody missed it) to 10 (everybody did)', () => {
   assert.equal(triviaDifficulty(0, 0), null)
-  assert.equal(triviaDifficulty(3, 0), 0)
-  assert.equal(triviaDifficulty(3, 2), 4)
-  assert.equal(triviaDifficulty(12, 12), 5)
-  assert.equal(triviaDifficulty(18, 7), 2.8)
-  assert.equal(triviaDifficulty(25, 0), 0)
+  assert.equal(triviaDifficulty(3, 0), 1)
+  assert.equal(triviaDifficulty(3, 2), 4.6)
+  assert.equal(triviaDifficulty(12, 12), 5.5)
+  assert.equal(triviaDifficulty(18, 7), 3.5)
+  assert.equal(triviaDifficulty(25, 0), 1)
   assert.equal(triviaDifficulty(0, 25), 10)
-  assert.equal(triviaDifficulty(29, 21), 4.2)
+  assert.equal(triviaDifficulty(29, 21), 4.8)
 })
 
 test('Trivia: nothing that gives the answer away leaves the server before a member has answered', async t => {

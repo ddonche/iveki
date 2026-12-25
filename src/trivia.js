@@ -21,10 +21,10 @@ export const triviaCategories = ['natural-world', 'science-space', 'history', 'g
 export const triviaCategory = value => triviaCategories.includes(value) ? value : null
 // A question shows a difficulty once this many members have answered it; fewer is "Unrated".
 export const triviaRating = { minimumAnswers: 1 }
-// 0 means everyone answered correctly, 10 means nobody did.
+// A score from 1 to 10: 1 means everyone answered correctly, 10 means nobody did.
 export function triviaDifficulty(correct, incorrect) {
   const answers = Number(correct) + Number(incorrect)
-  return answers < triviaRating.minimumAnswers ? null : Math.round(100 * (1 - Number(correct) / answers)) / 10
+  return answers < triviaRating.minimumAnswers ? null : Math.round(10 * (1 + 9 * Number(incorrect) / answers)) / 10
 }
 // A question is addressed by its slug; pass the question (with .slug) or, failing that, its id.
 export const triviaPath = (question, portal) => {
