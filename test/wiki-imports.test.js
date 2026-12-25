@@ -98,7 +98,7 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal(stored[0].content_id, imported.id)
   assert.match(JSON.stringify(imported.rich_body), new RegExp(`/forum-images/${stored[0].id}`))
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_revisions')).rows[0].n, 0)
-  assert.deepEqual(current.result.patterns, ['Infobox person'])
+  assert.deepEqual(current.result.patterns, [], 'infoboxes stay in the article as tables, no patterns are made')
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
   // removing what the import created, so it can be run again
   assert.equal(await importedArticleCount(db, portal), 1)

@@ -23,35 +23,33 @@ const html = `<div class="mw-parser-output">
 <div id="toc">contents</div>
 </div>`
 
-test('Rendered HTML becomes a document, an infobox, a navigation box and a table without knowing any template', () => {
+test('Rendered HTML becomes a document with its infobox, navigation box and table kept as tables, without knowing any template', () => {
   const result = convertHtml({ title: 'Elric', html, text: '{{Character box|race=Melnibonean|affiliation=x}}' },
     { linkFor: wikiLinkFor('everwind'), referenceFor: wikiLinkFor(null), imageFor: () => null, origin: 'https://wiki.example' })
-  assert.equal(result.infoboxes.length, 1)
-  assert.equal(result.infoboxes[0].pattern, 'Character box')
-  assert.deepEqual(result.infoboxes[0].facts.map(fact => fact.label), ['Race', 'Affiliation'])
-  assert.equal(result.infoboxes[0].facts[0].value, '[[wiki/melnibonean|Melnibonean]]')
-  assert.match(result.infoboxes[0].facts[1].value, /^\[\[wiki\/melnibone\|Melniboné\]\], \[\[wiki\/pan-tang\|Pan Tang\]\]$/)
+  assert.equal(result.infoboxes.length, 0, 'an infobox stays a table in the article')
   assert.equal(result.navboxes.length, 0, 'a navigation box stays a table in the article')
   const types = result.document.content.map(node => node.type)
-  assert.deepEqual(types, ['paragraph', 'heading', 'bulletList', 'paragraph', 'table', 'table'])
-  const paragraph = result.document.content[0]
+  assert.deepEqual(types, ['table', 'paragraph', 'heading', 'bulletList', 'paragraph', 'table', 'table'])
+  const infobox = result.document.content[0]
+  assert.equal(infobox.content[0].content[0].attrs.colspan, 2, 'the title row spans the box')
+  assert.deepEqual(infobox.content.slice(2).map(row => row.content[0].content[0].content[0].text), ['Race', 'Affiliation'])
+  assert.match(JSON.stringify(infobox.content[2].content[1]), /"href":"\/p\/everwind\/wiki\/melnibonean"/, 'links in values stay links')
+  assert.match(JSON.stringify(infobox.content[3].content[1]), /Melniboné[\s\S]*Pan Tang/)
+  const paragraph = result.document.content[1]
   assert.ok(paragraph.content.some(node => node.type === 'footnote' && /Elric of Melniboné/.test(node.attrs.text)))
   assert.ok(paragraph.content.some(node => node.marks?.some(mark => mark.type === 'link' && mark.attrs.href === 'https://example.org/x')))
-  assert.equal(result.document.content[1].content[0].text, 'Powers')
-  assert.equal(result.document.content[2].content[0].content[1].type, 'bulletList')
+  assert.equal(result.document.content[2].content[0].text, 'Powers')
+  assert.equal(result.document.content[3].content[0].content[1].type, 'bulletList')
   assert.ok(parseForumDocument(JSON.stringify(result.document), documentLimits('article')))
   assert.deepEqual(result.images, ['Elric.png'])
 })
 
-test('An infobox with no matching template call goes into one shared pattern', () => {
+test('A floated label/value table is not pulled out of the article', () => {
   const ctx = { linkFor: wikiLinkFor('x'), referenceFor: wikiLinkFor(null), imageFor: () => null }
-  const box = '<table style="float:right"><tr><th>Race</th><td>Elf</td></tr><tr><th>Gender</th><td>F</td></tr></table>'
-  const first = convertHtml({ title: 'A', html: box }, ctx)
-  const second = convertHtml({ title: 'B', html: box }, ctx)
-  assert.equal(first.infoboxes[0].pattern, 'Imported infobox')
-  assert.equal(first.infoboxes[0].pattern, second.infoboxes[0].pattern)
+  const result = convertHtml({ title: 'A', html: '<table style="float:right"><tr><th>Race</th><td>Elf</td></tr><tr><th>Gender</th><td>F</td></tr></table><p>Text</p>' }, ctx)
+  assert.deepEqual(result.document.content.map(node => node.type), ['table', 'paragraph'])
+  assert.deepEqual(result.infoboxes, [])
 })
-
 const link = title => `<a href="/wiki/${title.replace(/ /g, '_')}" title="${title}">${title}</a>`
 const readHtml = markup => convertHtml({ title: 'Page', html: markup }, { linkFor: wikiLinkFor('p'), referenceFor: wikiLinkFor('p'), imageFor: () => null, origin: 'https://x.test' })
 

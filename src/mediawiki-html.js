@@ -1,13 +1,13 @@
 import { parseFragment } from 'parse5'
 import { footnoteTextLimit } from './forum-document.js'
-import { findTemplates, normalizeTitle, stripNoise } from './mediawiki-convert.js'
+import { normalizeTitle } from './mediawiki-convert.js'
 
 // Converts the HTML a MediaWiki server renders for a page (action=parse) into an Iveki document.
 // The wiki has already expanded every template, parser function and table, so nothing here depends on how a
-// particular wiki names or builds its templates. Boxes are recognised by how they are laid out:
-//   a floated table of label/value rows  -> an infobox (vertical pattern)
-//   a table of group/links rows          -> a navigation box (horizontal pattern)
-//   any other table                      -> a table block
+// particular wiki names or builds its templates. An infobox or a navigation box is wiki syntax like any other: it is
+// a table (or Fandom's portable-infobox markup, written as one), so it stays in the article as a table block, with its
+// headers, spanning cells, images and links. Iveki patterns are a way to write such boxes without the syntax; they are not
+// something the importer has to produce.
 
 const skipClasses = /(?:^|\s)(?:mw-editsection|noprint|mw-empty-elt|mw-cite-backlink|toc|mw-headline-anchor|printfooter|catlinks|metadata)(?:\s|$)/
 const skipIds = new Set(['toc', 'catlinks', 'mw-navigation', 'jump-to-nav'])
@@ -111,7 +111,17 @@ function inlineNodes(node, ctx, marks = []) {
   const mark = markFor[tagName]
   if (mark && !marks.some(entry => entry.type === mark)) next = [...marks, { type: mark }]
   if (tagName === 'a') {
-    if (children(node).some(child => child.tagName === 'img') && /(?:^|\s)image(?:\s|$)/.test(classes(node))) { const image = ctx.image(children(node).find(child => child.tagName === 'img')); return image ? [image] : [] }
+    if (children(node).some(child => child.tagName === 'img')) {
+      const picture = children(node).find(child => child.tagName === 'img')
+      const target = internalTitle(node, ctx.origin)
+      const image = ctx.image(picture)
+      // An image that links to a page (an emblem, an icon): the image cannot carry the link, so the page is linked beside it.
+      if (target) {
+        const label = clean(attr(node, 'title') || target)
+        return [...(image ? [image] : []), { type: 'text', text: label, marks: [...marks, { type: 'link', attrs: { href: ctx.linkFor(target) } }] }]
+      }
+      if (/(?:^|\s)image(?:\s|$)/.test(classes(node))) return image ? [image] : []
+    }
     const title = internalTitle(node, ctx.origin)
     const raw = attr(node, 'href')
     const fragment = title ? sectionAnchor(raw) : ''
@@ -202,44 +212,12 @@ const cellsOf = row => elements(row).filter(child => child.tagName === 'th' || c
 const hasTable = node => [...descendants(node)].some(child => child.tagName === 'table')
 const linksOf = node => [...descendants(node)].filter(child => child.tagName === 'a' && !isSkipped(child))
 
-// A box value as plain text, with wiki links written as Iveki references.
-function valueOf(node, ctx) {
-  const parts = []
-  const walk = current => {
-    if (current.nodeName === '#text') { parts.push(current.value); return }
-    if (!current.tagName || isSkipped(current)) return
-    if (current.tagName === 'br' || (['li', 'div', 'p', 'hr', 'dd', 'dt'].includes(current.tagName) && parts.length)) { parts.push(' \u0000'); }
-    if (current.tagName === 'a') {
-      const title = internalTitle(current, ctx.origin)
-      const reference = title ? ctx.referenceFor(title) : null
-      if (reference) {
-        const label = clean(textOf(current)).replace(/[[\]|]/g, '').slice(0, 120)
-        parts.push(label ? `[[${reference.replace(/^\//, '')}|${label}]]` : `[[${reference.replace(/^\//, '')}]]`)
-        return
-      }
-    }
-    if (current.tagName === 'img') { ctx.image(current); ctx.drop?.('image inside a box value'); return }
-    for (const child of children(current)) walk(child)
-  }
-  walk(node)
-  return parts.join('').replace(/\s+/g, ' ').replace(/ ?\u0000 ?/g, ', ').replace(/^[, ]+|[, ]+$/g, '').replace(/,\s*,/g, ',').trim()
-}
-
 function isNavigationBox(table) {
   if (/navbox|navigation-box|vertical-navbox|navbar/i.test(classes(table)) || attr(table, 'role') === 'navigation') return true
   const rows = rowsOf(table).filter(row => cellsOf(row).length)
   // group label + list of links, row after row
   const grouped = rows.filter(row => { const cells = cellsOf(row); return cells.length === 2 && cells[0].tagName === 'th' && linksOf(cells[1]).length >= 2 })
   return rows.length >= 2 && grouped.length >= Math.max(2, rows.length - 2)
-}
-
-function isInfobox(table) {
-  const style = attr(table, 'style')
-  if (/infobox|sidebar|vcard|floatright|floatleft/i.test(classes(table)) || /float\s*:\s*(?:right|left)/i.test(style) || /^(?:right|left)$/i.test(attr(table, 'align'))) {
-    const rows = rowsOf(table).filter(row => cellsOf(row).length === 2)
-    return rows.length >= 1
-  }
-  return false
 }
 
 // The "v · d · e" view/discuss/edit links and the collapse toggle that a navigation box carries in its title and footer.
@@ -266,40 +244,6 @@ function layoutTables(table) {
   const outside = clean(textOf(table).replace(navigationControls, ' '))
   const inside = clean(inner.map(textOf).join(' ').replace(navigationControls, ' '))
   return outside === inside ? inner : null
-}
-
-function readInfobox(table, ctx) {
-  const facts = []
-  let image = ''
-  let title = ''
-  for (const row of rowsOf(table)) {
-    const cells = cellsOf(row)
-    if (cells.length === 1) {
-      if ([...descendants(cells[0])].some(child => child.tagName === 'img')) { image = 'yes'; ctx.image([...descendants(cells[0])].find(child => child.tagName === 'img')) }
-      else if (!title && !facts.length) title = clean(textOf(cells[0]))
-      continue
-    }
-    if (cells.length < 2) continue
-    const label = clean(textOf(cells[0]))
-    const value = cells.slice(1).map(cell => valueOf(cell, ctx)).filter(Boolean).join(', ')
-    if (label) facts.push({ label, value })
-  }
-  return { facts, image, title }
-}
-
-// A pattern needs a name. The template that produced an infobox is the call in the page's own wikitext whose
-// parameter names match the box's labels best; failing that, every such box shares one pattern, whose fields are all the labels those boxes use.
-function nameInfobox(facts, calls) {
-  const labels = new Set(facts.flatMap(fact => [fact.label, fact.source].filter(Boolean).map(name => name.toLowerCase().replace(/[_\s]+/g, ' '))))
-  let best = null
-  let bestScore = 0
-  for (const call of calls) {
-    const keys = [...call.args.named.keys()].map(key => key.toLowerCase().replace(/[_\s]+/g, ' '))
-    const score = keys.filter(key => labels.has(key)).length
-    if (score > bestScore) { best = call; bestScore = score }
-  }
-  if (best && bestScore >= Math.min(2, labels.size)) return normalizeTitle(best.name)
-  return 'Imported infobox'
 }
 
 const spanOf = (cell, name) => {
@@ -344,33 +288,41 @@ function tableBlocks(table, ctx, inNavigation = false) {
     if (layout) return layout.flatMap(inner => tableBlocks(inner, ctx, true))
     return dataTable(table, ctx, true)
   }
-  if (isInfobox(table)) {
-    const box = readInfobox(table, ctx)
-    if (box.facts.length) { ctx.infoboxes.push(box); return [] }
-  }
   return dataTable(table, ctx)
 }
 
-// Fandom's portable infobox: a title, an image, and label/value rows (`pi-data`), each carrying the template parameter it came from.
-function readPortableInfobox(node, ctx) {
-  const facts = []
-  let image = ''
-  let title = ''
+// Fandom's portable infobox, written as the table it is: the title and each header span the box, an image is a row of its own,
+// and every data item is a label cell beside its value. Groups and panels are read in place; a horizontal group is a row of labels over a row of values.
+function portableInfoboxTable(node, ctx) {
   const has = (element, name) => new RegExp(`(?:^|\\s)${name}(?:\\s|$)`).test(classes(element))
-  for (const element of descendants(node)) {
-    if (!element.tagName) continue
-    if (has(element, 'pi-title') && !title) title = clean(textOf(element))
-    else if (element.tagName === 'figure' && has(element, 'pi-image')) {
-      const picture = [...descendants(element)].find(child => child.tagName === 'img')
-      if (picture && !image) { image = 'yes'; ctx.image(picture) }
-    } else if (has(element, 'pi-data')) {
-      const label = elements(element).find(child => has(child, 'pi-data-label'))
-      const value = elements(element).find(child => has(child, 'pi-data-value'))
-      const text = label ? clean(textOf(label)) : ''
-      if (text && value) facts.push({ label: text, value: valueOf(value, ctx), source: attr(element, 'data-source') })
+  const rows = []
+  const cell = (type, content, attrs) => ({ type, ...(attrs && { attrs }), content: content.length ? content : [{ type: 'paragraph' }] })
+  const row = (...cells) => rows.push({ type: 'tableRow', content: cells })
+  const line = element => { const content = tidy(inlineNodes(element, ctx)); return content.length ? [{ type: 'paragraph', content }] : [] }
+  const visit = parent => {
+    for (const element of elements(parent)) {
+      if (isSkipped(element)) continue
+      if (has(element, 'pi-title') || has(element, 'pi-header')) { const content = line(element); if (content.length) row(cell('tableHeader', content, { colspan: 2 })) }
+      else if (has(element, 'pi-image') || has(element, 'pi-image-collection') || /(?:^|\s)wds-tabs__wrapper(?:\s|$)/.test(classes(element))) {
+        const content = /(?:^|\s)wds-tabs__wrapper(?:\s|$)/.test(classes(element)) || has(element, 'pi-image-collection') ? tabBlocks(element, ctx) : blocksFrom([element], ctx)
+        if (content.length) row(cell('tableCell', content, { colspan: 2 }))
+      } else if (has(element, 'pi-data')) {
+        const label = elements(element).find(child => has(child, 'pi-data-label'))
+        const value = elements(element).find(child => has(child, 'pi-data-value'))
+        if (value) row(cell('tableHeader', label ? line(label) : []), cell('tableCell', blocksFrom(children(value), ctx)))
+      } else if (has(element, 'pi-horizontal-group')) {
+        const items = elements(element).flatMap(child => has(child, 'pi-horizontal-group-item') ? [child] : elements(child).filter(inner => has(inner, 'pi-horizontal-group-item')))
+        const labels = items.map(item => elements(item).find(child => has(child, 'pi-header')))
+        const values = items.map(item => elements(item).find(child => has(child, 'pi-data-value')))
+        if (items.length) {
+          if (labels.some(Boolean)) row(...labels.map(label => cell('tableHeader', label ? line(label) : [])))
+          row(...values.map(value => cell('tableCell', value ? blocksFrom(children(value), ctx) : [])))
+        }
+      } else visit(element)
     }
   }
-  return { facts, image, title }
+  visit(node)
+  return rows.length ? [{ type: 'table', content: rows }] : []
 }
 
 // Tabs (Fandom's tab view, the Tabber extension) become one section per tab, in order.
@@ -460,8 +412,7 @@ function blocksFrom(nodes, ctx) {
       if (!placed) ctx.drop?.('columns around content that is not a list')
       out.push(...inner)
     } else if (tagName === 'aside' && /(?:^|\s)portable-infobox(?:\s|$)/.test(classes(node))) {
-      const box = readPortableInfobox(node, ctx)
-      if (box.facts.length) ctx.infoboxes.push(box)
+      out.push(...portableInfoboxTable(node, ctx))
     } else if (/(?:^|\s)(?:wds-tabs__wrapper|tabber)(?:\s|$)/.test(classes(node))) out.push(...tabBlocks(node, ctx))
     else if (tagName === 'li' || tagName === 'dd' || tagName === 'dt') out.push(...blocksFrom(children(node), ctx))
     else if (tagName === 'figure' || /(?:^|\s)thumb(?:\s|$)/.test(classes(node))) {
@@ -473,6 +424,10 @@ function blocksFrom(nodes, ctx) {
         if (image.tagName !== 'img') continue
         const block = ctx.image(image)
         if (block) out.push({ ...block, attrs: { ...block.attrs, ...(captionText && { caption: captionText }), size: ['full', 'half', 'thumb', 'mini', 'icon'].includes(sized) ? sized : 'thumb', ...(floated && { align: floated }) } })
+        // An image that links to a page: the page is linked in a line of its own after the image.
+        const anchor = [...descendants(node)].find(child => child.tagName === 'a' && children(child).includes(image))
+        const target = anchor && internalTitle(anchor, ctx.origin)
+        if (target) out.push({ type: 'paragraph', content: [{ type: 'text', text: clean(attr(anchor, 'title') || target), marks: [{ type: 'link', attrs: { href: ctx.linkFor(target) } }] }] })
       }
     } else out.push(...blocksFrom(children(node), ctx))
   }
@@ -480,7 +435,7 @@ function blocksFrom(nodes, ctx) {
   return out
 }
 
-// html: the rendered body. wikitext: the page's source, used only to name infoboxes. categories: names from the API.
+// html: the rendered body. text is not used.
 export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor, imageFor, origin = 'https://wiki.invalid', keepRelative = false, useImageAttributes = false }) {
   const root = parseFragment(html)
   const state = { infoboxes: [], navboxes: [], images: new Set(), skippedCount: new Map() }
@@ -498,10 +453,9 @@ export function convertHtml({ title, html, text = '' }, { linkFor, referenceFor,
     },
   }
   const content = blocksFrom(children(root), ctx)
-  const calls = findTemplates(stripNoise(text)).filter(call => call.args.named.size)
   const result = {
     title, status: null, tags: [], collapsed: [], log: [], categories: [],
-    infoboxes: state.infoboxes.map(box => ({ pattern: nameInfobox(box.facts, calls), image: box.image, facts: box.facts })),
+    infoboxes: [],
     navboxes: state.navboxes.filter(box => box.groups.length).map(box => ({ pattern: box.title || 'Navigation', groups: box.groups })),
     images: [...state.images], skipped: Object.fromEntries(state.skippedCount),
   }

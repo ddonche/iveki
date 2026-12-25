@@ -20,7 +20,7 @@ const ctx = () => ({
   imageFor: name => name === 'Ann.png' ? { id: '3f1c2b0e-8a41-4d67-9b52-0c7a1e9d4f10', alt: 'Ann' } : null,
 })
 
-test('Fandom: a portable infobox template becomes a pattern named after its template, with the call\'s values', () => {
+test('Fandom: a portable infobox template becomes a table in the article, with the call\'s values', () => {
   const library = templateLibrary([{ title: 'Template:Infobox character', text: infoboxTemplate }])
   const result = convertWikitext('Ann Lee', `{{Infobox character|race=Elf|house=[[House Brant]]|image=Ann.png}}
 '''Ann''' is an elf.
@@ -28,12 +28,13 @@ test('Fandom: a portable infobox template becomes a pattern named after its temp
 <gallery>
 File:Ann.png|Ann at court
 </gallery>`, ctx(), library, { name: 'Fan Wiki' }, 'https://fan.example')
-  assert.equal(result.infoboxes.length, 1)
-  const [box] = result.infoboxes
-  assert.equal(box.pattern, 'Infobox character')
-  assert.deepEqual(box.facts.map(fact => [fact.label, fact.value]), [['Race', 'Elf'], ['House', '[[p/fan/wiki/house-brant|House Brant]]']])
-  assert.equal(box.image, 'yes')
+  assert.equal(result.infoboxes.length, 0)
   const kinds = result.document.content.map(node => node.type)
+  assert.equal(kinds[0], 'table')
+  const rows = result.document.content[0].content.map(row => row.content.map(cell => JSON.stringify(cell.content)))
+  assert.match(rows[0][0], /Ann Lee/)
+  assert.ok(rows.some(row => /Race/.test(row[0]) && /Elf/.test(row[1])))
+  assert.ok(rows.some(row => /House/.test(row[0]) && /House Brant/.test(row[1]) && /"type":"link"/.test(row[1])), 'links in a value stay links')
   assert.ok(kinds.includes('paragraph') && kinds.includes('image'))
   assert.deepEqual(result.log, [])
 })
@@ -46,7 +47,10 @@ test('Fandom: server-rendered portable infoboxes and tab views convert', () => {
     <div class="wds-tab__content"><p>Born in Kerith.</p></div><div class="wds-tab__content"><p>Moved to court.</p></div></div>
     <div class="tabber"><div class="tabbertab" title="Gear"><p>A sword.</p></div></div>`
   const result = convertHtml({ title: 'Ann Lee', html, text: '{{Infobox character|race=Elf}}' }, ctx())
-  assert.equal(result.infoboxes[0].facts[0].label, 'Race')
+  const box = result.document.content[0]
+  assert.equal(box.type, 'table')
+  assert.match(JSON.stringify(box), /Ann Lee[\s\S]*Race[\s\S]*Elf/)
+  assert.equal(box.content[0].content[0].attrs.colspan, 2, 'the title spans the box')
   assert.deepEqual(result.document.content.filter(node => node.type === 'heading').map(node => node.content[0].text), ['Early life', 'Later life', 'Gear'])
   assert.equal(result.document.content.filter(node => node.type === 'paragraph').length, 3)
 })

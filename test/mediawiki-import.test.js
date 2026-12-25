@@ -31,7 +31,7 @@ const pages = [
   page('Annie Lee', '#REDIRECT [[Ann Lee]]', 0, 'Ann Lee'),
 ]
 
-test('MediaWiki import: previews, then creates patterns, tags with parents, articles, aliases and a log', async t => {
+test('MediaWiki import: previews, then creates tags with parents, articles with their infobox and navbox as tables, aliases and a log', async t => {
   const db = await setup(t)
   const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
   const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
@@ -51,15 +51,18 @@ test('MediaWiki import: previews, then creates patterns, tags with parents, arti
   assert.deepEqual(result.failed, [])
   assert.equal(result.created, 2)
   assert.equal(result.aliases, 1)
-  assert.deepEqual(result.patterns.sort(), ['Infobox character'])
+  assert.deepEqual(result.patterns, [], 'infoboxes and navboxes are tables in the article, not patterns')
   assert.deepEqual(result.unconverted.map(entry => entry.name), ['Mystery'])
 
   const { rows: articles } = await db.query(`SELECT a.slug, a.article_status, r.title, r.infobox FROM iveki.wiki_articles a
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision WHERE a.origin_portal_id = $1 ORDER BY r.title`, [portal.id])
   assert.deepEqual(articles.map(row => [row.slug, row.article_status]), [['ann-lee', 'published'], ['bo-ray', 'stub']])
-  const boxes = articles[0].infobox.patterns
-  assert.equal(boxes.length, 1)
-  assert.equal(boxes[0].facts.find(fact => fact.label === 'Race').value, '[[p/everwind/wiki/human|human]]')
+  assert.equal(articles[0].infobox, null, 'no pattern is attached')
+  const body = JSON.stringify((await db.query(`SELECT r.rich_body FROM iveki.wiki_articles a JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+    WHERE a.slug = 'ann-lee'`)).rows[0].rich_body)
+  assert.match(body, /"type":"table"/)
+  assert.match(body, /Race[\s\S]*human/, 'the infobox rows are in the article')
+  assert.match(body, /Bridge[\s\S]*Ann Lee[\s\S]*Engine/, 'the crew navbox is a table too')
   const { rows: aliases } = await db.query('SELECT alias_title FROM iveki.wiki_article_aliases')
   assert.deepEqual(aliases.map(row => row.alias_title), ['Annie Lee'])
   const { rows: tags } = await db.query(`SELECT t.name, (SELECT count(*)::int FROM iveki.wiki_tag_parents p WHERE p.tag_id = t.id) AS parents
@@ -143,7 +146,7 @@ test('MediaWiki import: the owner can choose to replace existing articles; a rep
   assert.equal((await findArticle(db, { scope: slug, slug: 'bo-ray' })).article_status, 'published')
 })
 
-test('MediaWiki import: nothing is read ahead; patterns and tags are made as the articles need them', async t => {
+test('MediaWiki import: nothing is read ahead; tags are made as the articles need them', async t => {
   const db = await setup(t)
   const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
   const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
@@ -154,5 +157,5 @@ test('MediaWiki import: nothing is read ahead; patterns and tags are made as the
   assert.ok(!lines.some(line => /Reading .* articles|work out patterns/.test(line)))
   assert.equal(result.failed.length, 0)
   assert.ok(result.created > 0)
-  assert.ok(result.tags > 0 && result.patterns.length > 0)
+  assert.ok(result.tags > 0)
 })

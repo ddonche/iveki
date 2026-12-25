@@ -73,15 +73,16 @@ test('Import: a column template keeps its column count on the list', () => {
   assert.equal(wikitextToDocument(source, { portalSlug: 'everwind' }).document.content.find(node => node.attrs?.columns).attrs.columns, 3)
 })
 
-test('Import: an emblem that links to a page becomes a link to that page, so no infobox field is lost', () => {
+test('Import: an infobox stays a table in the article, with every field, its links and its image', () => {
   const result = convertWikitext('Aeryl', page, { ...ctx, infoboxes: [] }, library, { name: 'Everwind' }, 'https://wiki.example')
-  const [box] = result.infoboxes
-  const value = label => box.facts.find(fact => fact.label === label)?.value
-  assert.equal(value('Government'), 'Monarchy')
+  assert.deepEqual(result.infoboxes, [])
+  const box = result.document.content.find(node => node.type === 'table')
+  const value = label => JSON.stringify(box.content.find(row => JSON.stringify(row.content[0]).includes(label))?.content[1])
+  assert.match(value('Government'), /Monarchy/)
   assert.match(value('Leadership'), /House Brant/)
-  assert.match(value('Allies'), /\[\[p\/everwind\/wiki\/gruenormark\]\].*\[\[p\/everwind\/wiki\/andermark\]\]/)
-  assert.match(value('Rivals'), /\[\[p\/everwind\/wiki\/lothlan\]\]/)
-  assert.equal(box.image, 'yes')
+  assert.match(value('Allies'), /gruenormark[\s\S]*andermark/)
+  assert.match(value('Rivals'), /lothlan/)
+  assert.match(JSON.stringify(box), /"type":"image"/)
 })
 
 test('Import: image sizes, sides and captions, and footnote addresses are kept', () => {

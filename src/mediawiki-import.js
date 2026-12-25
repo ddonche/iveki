@@ -1,6 +1,5 @@
 import { fail } from './accounts.js'
 import { can } from './policy.js'
-import { savePattern } from './wiki-patterns.js'
 import { findPortalArticleByTitle, importWikiArticle, replaceArticleFromImport } from './wiki.js'
 import { findWikiTag, saveWikiTag } from './wiki-tags.js'
 import { normalizeTitle, wikiLinkFor } from './mediawiki-convert.js'
@@ -8,11 +7,10 @@ import { convertHtml } from './mediawiki-html.js'
 import { expandTemplates, templateLibrary } from './mediawiki-expand.js'
 import { wikitextToHtml } from './wikitext-parser.js'
 
-// Imports a MediaWiki export into a portal's wiki: patterns, tags, articles and aliases. Redirects become aliases,
-// categories become portal tags, infobox and navbox templates become portal patterns. Templates that cannot be
+// Imports a MediaWiki export into a portal's wiki: tags, articles and aliases. Redirects become aliases and categories become
+// portal tags. Infoboxes and navigation boxes are wiki syntax, so they stay in the article as tables. Templates that cannot be
 // converted stay in the article as quoted text and are counted in the result log.
 
-const isLinksFallback = label => label === 'Links'
 const isArticle = page => page.namespace === 0
 
 function stubFlag(result) {
@@ -142,25 +140,6 @@ export function previewImport(pages, { portalSlug = 'portal', origin } = {}) {
   return found.report(redirects, categoryParents)
 }
 
-async function createPattern(db, actor, portal, name, fields, orientation, hasImage, description) {
-  const labels = []
-  for (const field of fields) {
-    let label = String(field).slice(0, 80) || 'Item'
-    for (let n = 2; labels.some(existing => existing.toLowerCase() === label.toLowerCase()); n += 1) label = `${String(field).slice(0, 76)} ${n}`
-    labels.push(label)
-  }
-  // An earlier import into this portal may already have made this pattern with the same fields; use it again.
-  const { rows: [earlier] } = await db.query(`SELECT p.id, r.revision, r.fields FROM iveki.wiki_patterns p
-    JOIN iveki.wiki_pattern_revisions r ON r.pattern_id = p.id AND r.revision = p.current_revision
-    WHERE p.portal_id = $1 AND lower(r.name) = lower($2) AND r.description LIKE 'Imported from%' ORDER BY p.id LIMIT 1`, [portal.id, name.slice(0, 80)])
-  const labelOf = field => String(typeof field === 'string' ? field : field?.label ?? '')
-  if (earlier && JSON.stringify(earlier.fields.map(labelOf)) === JSON.stringify(labels.slice(0, 24))) return { ref: `${earlier.id}/${earlier.revision}`, fields: earlier.fields }
-  const pattern = await savePattern(db, actor, portal, null, {
-    name: name.slice(0, 80), description, fieldLabel: labels.slice(0, 24), orientation, hasImage: hasImage ? 'yes' : 'no', shared: 'no',
-  })
-  return { ref: `${pattern.id}/${pattern.revision}`, fields: pattern.fields }
-}
-
 const maxArticleImages = 24
 
 // An article holds a limited number of images; later ones are dropped (and counted).
@@ -179,19 +158,7 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   const { ctx, library, redirects, categoryParents } = prepareFixed(source, portal.slug, site, origin, imageFor)
   const log = { droppedImages: 0, revisions: 0, created: 0, skipped: 0, replaced: 0, failed: [], patterns: [], tags: 0, aliases: 0, unconverted: new Map(), images: new Set(), leftovers: [], leftoverCount: 0 }
 
-  // Nothing is read ahead of time: each article's pattern and tags are created the first time an article uses them.
-  const patternRefs = new Map()
-  const patternFor = async box => {
-    if (patternRefs.has(box.pattern)) return patternRefs.get(box.pattern)
-    const kind = box.facts ? 'vertical' : 'horizontal'
-    const labels = (box.facts ?? box.groups).map(item => item.label.slice(0, 80)).filter(Boolean)
-    const fields = labels.length ? labels : ['Links']
-    const ref = await createPattern(db, actor, portal, box.pattern, fields, kind, kind === 'vertical', `Imported from ${site.name ?? 'MediaWiki'}.`)
-    patternRefs.set(box.pattern, ref)
-    log.patterns.push(box.pattern)
-    onLog?.(`Created ${kind === 'vertical' ? 'infobox' : 'navigation'} pattern "${box.pattern}" with ${fields.length} fields`)
-    return ref
-  }
+  // Nothing is read ahead of time: each article's tags are created the first time an article uses them.
   onLog?.(`Importing ${source.count.toLocaleString('en')} articles`)
 
   // Tags, then their parents from the category pages
@@ -254,19 +221,6 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
           history.push({ timestamp: old.timestamp, editor: old.user, summary: old.comment, richBody: JSON.stringify(capImages(converted.document, { count: 0, dropped: 0 })) })
         } catch { /* an earlier revision that cannot be converted is left out */ }
       }
-      const slots = []
-      const boxes = [...result.infoboxes, ...result.navboxes]
-      for (const box of boxes) {
-        const ref = await patternFor(box)
-        const entries = box.facts ?? box.groups
-        const values = ref.fields.map((label) => (entries.find(entry => entry.label.slice(0, 80).toLowerCase() === label.toLowerCase()) ?? (isLinksFallback(label) ? entries[0] : null))?.value ?? '')
-        if (!values.some(Boolean) || slots.length >= 12) continue
-        const slot = String(slots.length + 1)
-        slots.push(slot)
-        input['pattern.' + slot + '.infoboxPattern'] = ref.ref
-        input['pattern.' + slot + '.infoboxValue'] = values.map(value => value.slice(0, 20000))
-      }
-      if (slots.length) { input.articlePatterns = 'yes'; input.articlePatternSlot = slots }
       const ids = []
       for (const name of new Set([...result.categories, ...result.tags])) { const id = await tagFor(name); if (id) ids.push(id) }
       const details = {
