@@ -1922,5 +1922,5 @@
   "trivia.unrated": "未評価",
   "trivia.underReview": "確認中",
   "trivia.correctQuestion": "この問題を修正",
-  "trivia.correctHelp": "文面、正解、カテゴリ、タグ、出典を修正できます。以前の回答は修正後の正解で採点し直され、変更は記録されます。"
+  "trivia.correctHelp": "文面、正解、カテゴリ、タグを修正できます。以前の回答は修正後の正解で採点し直され、変更は記録されます。"
 }

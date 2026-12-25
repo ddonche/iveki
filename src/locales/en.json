@@ -1922,5 +1922,5 @@
   "trivia.unrated": "Unrated",
   "trivia.underReview": "Under review",
   "trivia.correctQuestion": "Correct this question",
-  "trivia.correctHelp": "Fix wording, the correct answer, the category, tags or sources. Earlier answers are graded again against the corrected answer, and the change is recorded."
+  "trivia.correctHelp": "Fix wording, the correct answer, the category or tags. Earlier answers are graded again against the corrected answer, and the change is recorded."
 }

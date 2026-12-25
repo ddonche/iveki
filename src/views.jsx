@@ -861,14 +861,17 @@ export function TopicTags({ tags, path, filter, label = "Topic tags", linkFor })
 
 export function ContentActions({ item, kind, href }) {
   const { t } = useI18n()
-  const { actor, contentActions, triviaCards, flagStates } = useContext(InlineActions)
+  const { actor, contentActions, triviaCards, canCorrectTrivia, flagStates } = useContext(InlineActions)
   const ownsContent = hasOwnershipAccess(actor, item.owner_id)
-  const edit = ownsContent && !triviaCards?.has(item.id) && contentActions?.has(`${kind}.edit`)
+  // Someone granted the trivia correction privilege can fix a question they did not write.
+  const edit = item.trivia || triviaCards?.has(item.id) ? (ownsContent && contentActions?.has(`${kind}.edit`)) || Boolean(actor && canCorrectTrivia)
+    : ownsContent && contentActions?.has(`${kind}.edit`)
   const remove = ownsContent && contentActions?.has(`${kind}.delete`)
   const canFlag = Boolean(actor && item?.id && (actor.isSiteAdmin || (!ownsContent && item.account_id !== actor.id)))
   const summary = flagStates?.summaries?.get(item.id)
   if (!edit && !remove && !canFlag) return null
-  const editLabel = kind === 'rabbit' ? t('contentAction.editFact') : kind === 'reply' ? t('contentAction.editReply') : kind === 'topic' ? t('contentAction.editTopic') : t('contentAction.editPost')
+  const quiz = item.trivia || triviaCards?.has(item.id)
+  const editLabel = quiz ? t('trivia.correctQuestion') : kind === 'rabbit' ? t('contentAction.editFact') : kind === 'reply' ? t('contentAction.editReply') : kind === 'topic' ? t('contentAction.editTopic') : t('contentAction.editPost')
   const deleteLabel = kind === 'rabbit' ? t('contentAction.deleteFact') : kind === 'reply' ? t('contentAction.deleteReply') : kind === 'topic' ? t('contentAction.deleteTopic') : t('contentAction.deletePost')
   return <div className="content-header-actions">
     {canFlag && <Action type="button" size="small" icon="flag"
@@ -1394,7 +1397,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const { t } = useI18n()
   const href = discussionPath(item)
   const topic = kind === 'topic' || Boolean(item.wiki_article)
-  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, canCorrectTrivia, flagStates } = useContext(InlineActions)
+  const { actor, replyActions, sharing, triviaCards, canPlayTrivia, canCropTrivia, flagStates } = useContext(InlineActions)
   const trivia = triviaCards?.get(item.id)
   const rabbit = kind === 'rabbit' ? item.rabbit : null
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
@@ -1462,7 +1465,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     headerRight={<ContentActions item={item} kind={kind} href={href} />}
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
-      {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} canCorrect={canCorrectTrivia} />
+      {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} />
         {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : rabbit ? <RabbitCardBody card={rabbit} text={item.body} standalone={standalone} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
@@ -2851,7 +2854,7 @@ export function PostPage({ item, forumNav, ...discussion }) {
   </div>
 }
 
-export function ContentActionPage({ item, discussionUrl, kind, operation, forum, draft, error }) {
+export function ContentActionPage({ item, discussionUrl, kind, operation, forum, draft, error, trivia }) {
   const { t } = useI18n()
   const editing = operation === 'edit'
   const topic = kind === 'topic' || Boolean(item.parent_article_id)
@@ -2859,7 +2862,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
   const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item) : discussionUrl
   const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.number}` : path
   const heading = kind === 'rabbit' ? t(editing ? 'contentAction.editFact' : 'contentAction.deleteFact') : editing
-    ? (kind === 'reply' ? t('contentAction.editReply') : topic ? t('contentAction.editTopic') : t('contentAction.editPost'))
+    ? (trivia ? t('trivia.correctQuestion') : kind === 'reply' ? t('contentAction.editReply') : topic ? t('contentAction.editTopic') : t('contentAction.editPost'))
     : (kind === 'reply' ? t('contentAction.deleteReply') : topic ? t('contentAction.deleteTopic') : t('contentAction.deletePost'))
   return <div className={forum ? 'container forum-page forum-confirmation' : 'container narrow'}>
     <Panel className="form-card" data-content-action>
@@ -2867,7 +2870,14 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
       <form method="post" action={`${path}/${operation}`} data-content-operation={operation}>
         {editing ? <>
           {topic && <Field label={t('common.title')} name="title" required maxLength={150} defaultValue={draft?.title ?? item.title} />}
-          {kind === 'rabbit' ? <Field label={t('rabbit.fact')} name="body" multiline required maxLength={rabbitLimits.fact}
+          {trivia ? <>
+            <p className="muted">{t('trivia.correctHelp')}</p>
+            <Field label={t('trivia.questionLabel')} name="prompt" multiline rows={3} required maxLength={triviaLimits.prompt}
+              defaultValue={draft?.prompt ?? trivia.prompt} />
+            <TriviaFields media={false} draft={draft?.prompt !== undefined ? draft : { choices: trivia.choices, correct: trivia.correct_choice,
+              category: trivia.category, tags: trivia.tags.join(', ') }} />
+            <input type="hidden" name="citations" value={typeof draft?.citations === 'string' ? draft.citations : JSON.stringify(trivia.citations)} />
+          </> : kind === 'rabbit' ? <Field label={t('rabbit.fact')} name="body" multiline required maxLength={rabbitLimits.fact}
             defaultValue={draft?.body ?? item.body} /> : rich ? <ForumEditor id="forum-edit-body" label={topic ? t('forum.newTopic') : t('composer.reply')} mode={`edit-${kind}`}
             body={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} document={item.rich_body} richDraft={draft && (draft.richBody ?? '')}
             citations={item.citations} citationsDraft={draft?.citations}
@@ -2879,13 +2889,13 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
               <MediaComposer mode={`edit-${kind}`} item={item} draft={draft} />
             </>}
           {topic && <ForumTagsField value={draft?.tags ?? item.tags?.join(', ')} />}
-          {kind !== 'reply' && kind !== 'rabbit' && <label className="field">{topic ? t('contentAction.topicType') : t('contentAction.postType')}
+          {!trivia && kind !== 'reply' && kind !== 'rabbit' && <label className="field">{topic ? t('contentAction.topicType') : t('contentAction.postType')}
             <DesignationSelect options={topic ? forumDesignations : postDesignations}
               unclassified={kind === 'topic' && !item.designation}
               defaultValue={draft?.designation ?? item.designation ?? ''}
               data-edit-designation={!topic ? '' : undefined} />
           </label>}
-          {!topic && kind === 'post' && <div className="composer-attribution" data-quote-attribution-row
+          {!trivia && !topic && kind === 'post' && <div className="composer-attribution" data-quote-attribution-row
             hidden={(draft?.designation ?? item.designation) !== 'quote'}>
             <span className="composer-attribution-dash" aria-hidden="true">—</span>
             <input type="text" name="quoteAttribution" maxLength={160}

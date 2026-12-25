@@ -1922,5 +1922,5 @@
   "trivia.unrated": "Nicht bewertet",
   "trivia.underReview": "In Prüfung",
   "trivia.correctQuestion": "Frage korrigieren",
-  "trivia.correctHelp": "Korrigiere Formulierung, richtige Antwort, Kategorie, Tags oder Quellen. Frühere Antworten werden mit der korrigierten Antwort neu bewertet, und die Änderung wird protokolliert."
+  "trivia.correctHelp": "Korrigiere Formulierung, richtige Antwort, Kategorie oder Tags. Frühere Antworten werden mit der korrigierten Antwort neu bewertet, und die Änderung wird protokolliert."
 }

@@ -851,7 +851,7 @@ if (contentDialog) {
         }
         const updated = document.getElementById(source.id)
         opener = updated?.querySelector('.content-options-header summary') ?? updated ?? threadTrigger(panel, '[data-open-replies]')
-      } else if (source.hasAttribute('data-forum-topic')) {
+      } else if (source.hasAttribute('data-forum-topic') || source.hasAttribute('data-content-reload')) {
         location.reload()
       } else if (operation === 'delete') {
         if (location.pathname.toLowerCase().replace(/\/$/, '') === source.dataset.postUrl) {

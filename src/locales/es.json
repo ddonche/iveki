@@ -1922,5 +1922,5 @@
   "trivia.unrated": "Sin valorar",
   "trivia.underReview": "En revisión",
   "trivia.correctQuestion": "Corregir esta pregunta",
-  "trivia.correctHelp": "Corrige la redacción, la respuesta correcta, la categoría, las etiquetas o las fuentes. Las respuestas anteriores se califican de nuevo con la respuesta corregida y el cambio queda registrado."
+  "trivia.correctHelp": "Corrige la redacción, la respuesta correcta, la categoría o las etiquetas. Las respuestas anteriores se califican de nuevo con la respuesta corregida y el cambio queda registrado."
 }

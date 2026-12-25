@@ -59,7 +59,7 @@ import { registerTriviaRoutes } from './trivia-routes.jsx'
 import { rabbitDirectoryPath, rabbitFact, rabbitHoleNodes, rabbitItems, rabbitPath } from './rabbit-holes.js'
 import { RabbitFactPage, RabbitMap, RabbitNext, RabbitTree } from './rabbit-views.jsx'
 import { randomUUID } from 'node:crypto'
-import { publishTrivia, triviaCards, triviaLocked, triviaStats } from './trivia.js'
+import { editTrivia, publishTrivia, triviaCards, triviaForEdit, triviaLocked, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
 import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
 import { configureTringFromEnv } from './tring.js'
@@ -1307,12 +1307,13 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const item = replyId ? uuidPattern.test(replyId) && (await getReplies(db, root.item.id, [replyId.toLowerCase()]))[0] : root.item
     if (!item || item.deleted_at) throw fail(404, 'Content unavailable.')
     const kind = replyId ? 'reply' : root.kind
-    if (!(await can(db, actor, `${kind}.${operation}`, { accountId: item.owner_id }))) {
+    // A trivia question is corrected here too. Its author, or someone granted the correction privilege, may do so.
+    const trivia = !replyId && operation === 'edit' && kind === 'post' && await triviaForEdit(db, actor, item.id).catch(failure => {
+      if (failure.status === 404) return null
+      throw failure
+    })
+    if (!trivia && !(await can(db, actor, `${kind}.${operation}`, { accountId: item.owner_id }))) {
       throw fail(403, 'You can only change your own content.')
-    }
-    if (!replyId && operation === 'edit') {
-      const trivia = await db.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [item.id])
-      if (trivia.rowCount) throw fail(400, 'Published trivia questions keep their original answers and wording.')
     }
     if (kind !== 'topic' && kind !== 'rabbit' && operation === 'edit') await loadPostMedia(db, [item])
     await prepareDiscussionPortal(res, root.item)
@@ -1320,7 +1321,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.forumEditor = (forum || kind === 'reply') && operation === 'edit'
     const renderPage = forum ? forumPage : page
     return renderPage(res, operation === 'edit' ? `Edit ${kind}` : `Delete ${kind}`, actor,
-      <ContentActionPage item={item} discussionUrl={root.path} kind={kind} operation={operation} forum={forum}
+      <ContentActionPage item={item} discussionUrl={root.path} kind={kind} operation={operation} forum={forum} trivia={trivia || undefined}
         draft={error && req.body} error={error?.message} />, error?.status ?? 200)
   }
 
@@ -1339,7 +1340,9 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const json = req.get('accept') === 'application/json'
       const article = !json && !root && !replyId && operation === 'delete' && (await getPost(db, id))?.wiki_article
       try {
-        await changeContent(db, res.locals.actor, { postId: id, rootKind: root?.kind, replyId, operation, input: req.body ?? {}, siteOrigin: origin.origin })
+        const quiz = operation === 'edit' && !replyId && !root && (await db.query('SELECT 1 FROM iveki.trivia_questions WHERE content_id = $1', [id])).rowCount
+        if (quiz) await editTrivia(db, res.locals.actor, id, req.body ?? {}, { siteOrigin: origin.origin })
+        else await changeContent(db, res.locals.actor, { postId: id, rootKind: root?.kind, replyId, operation, input: req.body ?? {}, siteOrigin: origin.origin })
       } catch (error) {
         if (error.status !== 400) throw error
         if (json) return res.status(400).json({ message: error.message })

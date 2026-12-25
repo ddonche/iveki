@@ -1922,5 +1922,5 @@
   "trivia.unrated": "Ej betygsatt",
   "trivia.underReview": "Granskas",
   "trivia.correctQuestion": "Rätta frågan",
-  "trivia.correctHelp": "Rätta formuleringen, rätt svar, kategorin, taggarna eller källorna. Tidigare svar rättas om mot det rättade svaret och ändringen sparas."
+  "trivia.correctHelp": "Rätta formuleringen, rätt svar, kategorin eller taggarna. Tidigare svar rättas om mot det rättade svaret och ändringen sparas."
 }

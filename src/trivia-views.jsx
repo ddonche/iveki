@@ -4,7 +4,7 @@ import { useI18n } from './i18n-context.jsx'
 import { forumImagePath } from './forum-document.js'
 import { forumTopicListPath, portalPath, portalReference, profilePath, socialVideo } from './links.js'
 import { Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, SelectField, StatGrid, Tabs } from './ui.jsx'
-import { Avatar, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
+import { Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
 import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
 import { myTriviaPortals, readImageFrame, triviaCategories, triviaCreatePath, triviaLimits, triviaMinePath, triviaPath, triviaPlayPath, triviaPoints } from './trivia.js'
@@ -84,16 +84,14 @@ export function TriviaSources({ question }) {
   </div>
 }
 
-export function TriviaBody({ question, actor, canPlay, canCrop, canCorrect, playReturn, tagLinkFor, showAccuracy }) {
+export function TriviaBody({ question, actor, canPlay, canCrop, playReturn, tagLinkFor, showAccuracy }) {
   const { t } = useI18n()
-  const mayCorrect = actor && ((canCrop && hasOwnershipAccess(actor, question.owner_id)) || canCorrect)
   const preview = question.video_url && socialVideo(question.video_url)
   const hasMedia = Boolean(question.image_id || question.video_id || preview)
   return <div className="trivia-body">
     <div className="trivia-pills">
       <Badge tone="neutral" className="trivia-category">{t('trivia.category.' + question.category)}</Badge>
       {question.under_review && <Badge tone="attention">{t('trivia.underReview')}</Badge>}
-      {mayCorrect && <Action size="small" icon="edit" href={triviaCreatePath(question.portal_slug) + '?edit=' + question.id}>{t('trivia.correctQuestion')}</Action>}
     </div>
     <div className="trivia-board" data-has-media={hasMedia || undefined}>
       <p className="trivia-prompt">
@@ -160,10 +158,10 @@ export function TriviaDiscussion({ question, actor }) {
   </div>
 }
 
-function TriviaCard({ question, actor, canPlay, canCrop, canCorrect, playReturn, showAccuracy, tagLinkFor, portalContext }) {
+function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor, portalContext }) {
   const created = new Date(question.created_at)
   const user = { ...question, account_id: question.author_id }
-  return <ContentCard className="trivia-card ui-panel-inset">
+  return <ContentCard className="trivia-card ui-panel-inset" data-content-reload>
     <header className={question.portal_id ? 'post-header trivia-byline trivia-portal-header' : 'post-header trivia-byline'}>
       {question.portal_id ? (!portalContext && <TriviaPortalSource question={question} />) : <>
         <Avatar user={user} />
@@ -175,6 +173,7 @@ function TriviaCard({ question, actor, canPlay, canCrop, canCorrect, playReturn,
           <time className="post-date" dateTime={created.toISOString()}>{publicationDate.format(created)}</time>
         </div>
       </>}
+      <ContentActions item={{ id: question.id, owner_id: question.owner_id, account_id: question.author_id, trivia: true }} kind="post" href={question.discussion} />
       <div className="content-header-actions">
         <TriviaBadge />
         <a className="trivia-discussion" href={question.discussion} aria-label="Open discussion" title="Open discussion">
@@ -182,7 +181,7 @@ function TriviaCard({ question, actor, canPlay, canCrop, canCorrect, playReturn,
         </a>
       </div>
     </header>
-    <TriviaBody {...{ question, actor, canPlay, canCrop, canCorrect, playReturn, showAccuracy, tagLinkFor }} />
+    <TriviaBody {...{ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor }} />
     {question.portal_id && <TriviaAuthorCredit question={question} />}
     <TriviaDiscussion question={question} actor={actor} />
   </ContentCard>
@@ -241,7 +240,7 @@ function TriviaAuthorSummary({ summary }) {
   </Panel>
 }
 
-export function TriviaMyQuestions({ questions, actor, canCrop, canCorrect, canCreate, before, summary }) {
+export function TriviaMyQuestions({ questions, actor, canCrop, canCreate, before, summary }) {
   const { t } = useI18n()
   return <TriviaWorkspace>
     <PageHeading title={t('trivia.myQuestions')} actions={<div className="trivia-page-actions">
@@ -249,12 +248,12 @@ export function TriviaMyQuestions({ questions, actor, canCrop, canCorrect, canCr
       {canCreate && <Action href={triviaCreatePath()} tone="primary" icon="plus">{t('trivia.writeQuestion')}</Action>}
     </div>} />
     <TriviaAuthorSummary summary={summary} />
-    <TriviaQuestionList {...{ questions, actor, canCrop, canCorrect }} showAccuracy empty={t('trivia.noPublishedMine')} />
+    <TriviaQuestionList {...{ questions, actor, canCrop }} showAccuracy empty={t('trivia.noPublishedMine')} />
     {before && <Action tone="more" href={forumTopicListPath(triviaMinePath, { before })}>{t('trivia.moreQuestions')}</Action>}
   </TriviaWorkspace>
 }
 
-export function TriviaPage({ questions, question, actor, canPlay, canCrop, canCorrect, canCreate, before, portal, tag }) {
+export function TriviaPage({ questions, question, actor, canPlay, canCrop, canCreate, before, portal, tag }) {
   const { t } = useI18n()
   const base = triviaPath(undefined, portal?.slug)
   return <TriviaWorkspace portal={portal}>
@@ -263,7 +262,7 @@ export function TriviaPage({ questions, question, actor, canPlay, canCrop, canCo
       <span>#{tag}</span>
       <Action size="small" icon="close" href={base}>{t('trivia.clear')}</Action>
     </div>}
-    <TriviaQuestionList questions={question ? [question] : questions} {...{ actor, canPlay, canCrop, canCorrect }} portalContext={Boolean(portal)}
+    <TriviaQuestionList questions={question ? [question] : questions} {...{ actor, canPlay, canCrop }} portalContext={Boolean(portal)}
       empty={tag ? t('trivia.noMatchTag') : t('trivia.empty')} />
     {before && <Action tone="more" href={forumTopicListPath(base, { before, tag })}>{t('trivia.moreQuestions')}</Action>}
   </TriviaWorkspace>
@@ -458,13 +457,13 @@ function TriviaRoundEmpty({ round, portals, canRevisit }) {
   </Panel>
 }
 
-export function TriviaPlayRound({ actor, canPlay, canCorrect, question, position, resume, portals, filters, canRevisit }) {
+export function TriviaPlayRound({ actor, canPlay, question, position, resume, portals, filters, canRevisit }) {
   const { t } = useI18n()
   const answered = question && question.selected !== null
   const advance = triviaPlayPath({ ...filters, before: position ?? resume, review: null })
   return <section id="trivia-round" className="trivia-round" aria-label={t('trivia.title')} tabIndex={-1}>
     {question ? <>
-      <TriviaCard question={question} {...{ actor, canPlay, canCorrect }} playReturn={advance}
+      <TriviaCard question={question} {...{ actor, canPlay }} playReturn={advance}
         tagLinkFor={tag => triviaTagToggle(filters, tag, 'question-tag')} />
       <div className="trivia-round-actions">
         <Action tone={answered ? 'primary' : 'secondary'} icon="chevronRight" href={advance + '#trivia-round'}
@@ -538,26 +537,25 @@ export function TriviaFields({ draft = {}, media = true }) {
   </>
 }
 
-export function TriviaForm({ portal, draft = {}, keyValue, error, rate, editing }) {
+export function TriviaForm({ portal, draft = {}, keyValue, error, rate }) {
   const { t } = useI18n()
   const back = triviaPath(undefined, portal?.slug)
   return <TriviaWorkspace portal={portal}>
     <Panel className="form-card">
-      <PageHeading title={editing ? t('trivia.correctQuestion') : t('quests.writeTriviaTitle')} />
-      {editing ? <p className="muted">{t('trivia.correctHelp')}</p>
-        : <p className="muted">+{triviaPoints} pt{rate?.enabled && BigInt(rate.amount_milli) > 0n ? ' · ' + formatMarks(BigInt(rate.amount_milli), { signed: true }) : ''}</p>}
+      <PageHeading title={t('quests.writeTriviaTitle')} />
+      <p className="muted">+{triviaPoints} pt{rate?.enabled && BigInt(rate.amount_milli) > 0n ? ' · ' + formatMarks(BigInt(rate.amount_milli), { signed: true }) : ''}</p>
       {error && <p className="form-error" role="alert">{error.message}</p>}
       <form method="post" action={triviaCreatePath(portal?.slug)} data-trivia-compose>
-        {editing ? <input type="hidden" name="edit" value={editing} /> : <input type="hidden" name="submissionKey" value={keyValue} />}
+        <input type="hidden" name="submissionKey" value={keyValue} />
         <Field name="prompt" label={t('trivia.questionLabel')} multiline rows={3} required maxLength={triviaLimits.prompt} defaultValue={draft.prompt} />
         <div className="media-tools" role="group" aria-label="Editor tools">
           <SourcesButton compact />
         </div>
         <SourcesDrawer draft={draft} />
-        <TriviaFields draft={draft} media={!editing} />
+        <TriviaFields draft={draft} />
         <EditorActions>
           <Action href={back}>{t('common.cancel')}</Action>
-          <Action type="submit" tone="primary">{editing ? t('common.saveChanges') : t('trivia.publishTrivia')}</Action>
+          <Action type="submit" tone="primary">{t('trivia.publishTrivia')}</Action>
         </EditorActions>
       </form>
     </Panel>

@@ -1922,5 +1922,5 @@
   "trivia.unrated": "Non évaluée",
   "trivia.underReview": "En cours d’examen",
   "trivia.correctQuestion": "Corriger cette question",
-  "trivia.correctHelp": "Corrigez la formulation, la bonne réponse, la catégorie, les tags ou les sources. Les réponses précédentes sont notées de nouveau avec la réponse corrigée, et la modification est enregistrée."
+  "trivia.correctHelp": "Corrigez la formulation, la bonne réponse, la catégorie ou les tags. Les réponses précédentes sont notées de nouveau avec la réponse corrigée, et la modification est enregistrée."
 }
