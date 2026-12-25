@@ -69,3 +69,19 @@ test('Home feed addresses: a tab plus a sort, hot by default', () => {
   assert.equal(feedPath('questions', 'latest'), '/?type=question&sort=latest')
   assert.equal(feedPath('portals', 'hot'), '/following/portals')
 })
+
+test('Home feed: still loads when the database refuses the write that records what was shown', async t => {
+  const { db, member } = await setup(t)
+  const alice = await member('alice'), bob = await member('bob')
+  await publishPost(db, bob, { body: 'bob plain' }, origin)
+  const readOnly = { ...db, async query(sql, values) {
+    if (/feed_seen/.test(sql) && /^\s*(INSERT|DELETE)/i.test(sql)) throw Object.assign(new Error('cannot execute INSERT in a read-only transaction'), { code: '25006' })
+    return db.query(sql, values)
+  } }
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    for (const mode of ['discover', 'following', 'portals']) assert.ok(await getFeed(readOnly, mode, alice.id), mode)
+    assert.deepEqual(bodies(await getFeed(readOnly, 'discover', alice.id)), ['bob plain'])
+  } finally { console.error = originalError }
+})

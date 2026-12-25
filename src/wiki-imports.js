@@ -208,6 +208,7 @@ export async function startScan(db, actor, portal, address, { get, run = true } 
   const source = inputText(address).slice(0, 300)
   if (!source) throw fail(400, 'Enter the web address of the wiki.', 'address')
   const { rows: [job] } = await db.query('INSERT INTO iveki.wiki_imports (portal_id, started_by, source) VALUES ($1, $2, $3) RETURNING *', [portal.id, actor.id, source])
+  await purgeStaging(db, portal.id, job.id)
   const work = async () => {
     try {
       const log = text => logLine(db, job.id, text)
@@ -366,6 +367,15 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
 }
 
 // One step: reads the wiki and imports it.
+// Pages saved for an import that is no longer running are only a copy of the source wiki. A new import for the same portal, or removing
+// the imported articles, clears them (an import that was stopped keeps its pages until then, so Continue still works).
+async function purgeStaging(db, portalId, exceptId = null) {
+  for (const table of ['wiki_import_pages', 'wiki_import_revisions']) {
+    await db.query(`DELETE FROM iveki.${table} WHERE import_id IN (
+      SELECT id FROM iveki.wiki_imports WHERE portal_id = $1 AND ($2::uuid IS NULL OR id <> $2) AND status NOT IN ('scanning', 'importing'))`, [portalId, exceptId])
+  }
+}
+
 const historyMode = value => (value === 'latest' ? 'latest' : 'all')
 
 export async function startWikiImport(db, actor, portal, address, { siteOrigin, get, store, run = true, existing = 'skip', history = 'all' } = {}) {
@@ -374,6 +384,7 @@ export async function startWikiImport(db, actor, portal, address, { siteOrigin, 
   if (!source) throw fail(400, 'Enter the web address of the wiki.', 'address')
   const { rows: [job] } = await db.query('INSERT INTO iveki.wiki_imports (portal_id, started_by, source, on_existing, history_mode) VALUES ($1, $2, $3, $4, $5) RETURNING *',
     [portal.id, actor.id, source, existing === 'overwrite' ? 'overwrite' : 'skip', historyMode(history)])
+  await purgeStaging(db, portal.id, job.id)
   const work = () => runJob(db, actor, portal, job, { siteOrigin, get, store })
   if (run) setImmediate(work)
   return { job, work }
@@ -463,6 +474,7 @@ export async function startFileImport(db, actor, portal, stream, { name = 'expor
   if (/\.7z$|\.zip$|\.bz2$/i.test(fileName)) throw fail(400, 'Unpack that file first: Iveki reads .xml and .xml.gz exports.')
   const { rows: [job] } = await db.query("INSERT INTO iveki.wiki_imports (portal_id, started_by, source, kind, on_existing, step) VALUES ($1, $2, $3, 'file', $4, 'Reading the file') RETURNING *",
     [portal.id, actor.id, fileName, existing === 'overwrite' ? 'overwrite' : 'skip'])
+  await purgeStaging(db, portal.id, job.id)
   await logLine(db, job.id, `Receiving ${fileName}`)
   live.add(job.id)
   try {
@@ -525,6 +537,7 @@ export async function removeImportedArticles(db, store, actor, portal) {
   await authorize(db, actor, portal)
   const running = await db.query("SELECT 1 FROM iveki.wiki_imports WHERE portal_id = $1 AND status IN ('scanning', 'importing') AND updated_at > now() - interval '10 minutes'", [portal.id])
   if (running.rowCount) throw fail(409, 'An import is running. Wait for it to finish first.')
+  await purgeStaging(db, portal.id)
   let images = []
   let removed = 0
   try {

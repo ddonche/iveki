@@ -232,12 +232,17 @@ function composeRecommended(rows, seed) {
   return order
 }
 
+// Remembering what someone has been shown is a convenience. If the write fails (a read-only or overloaded database), the feed still loads.
 async function markFeedSeen(db, accountId, feedIds) {
   if (!accountId || !feedIds.length) return
-  await db.query(`INSERT INTO iveki.feed_seen (account_id, feed_id) SELECT $1::uuid, unnest($2::uuid[])
-    ON CONFLICT (account_id, feed_id) DO UPDATE SET seen_at = statement_timestamp()`, [accountId, feedIds])
-  await db.query(`DELETE FROM iveki.feed_seen WHERE account_id = $1 AND feed_id NOT IN (
-    SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit})`, [accountId])
+  try {
+    await db.query(`INSERT INTO iveki.feed_seen (account_id, feed_id) SELECT $1::uuid, unnest($2::uuid[])
+      ON CONFLICT (account_id, feed_id) DO UPDATE SET seen_at = statement_timestamp()`, [accountId, feedIds])
+    await db.query(`DELETE FROM iveki.feed_seen WHERE account_id = $1 AND feed_id NOT IN (
+      SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit})`, [accountId])
+  } catch (error) {
+    console.error('Could not record seen posts', error?.code ?? error?.name)
+  }
 }
 
 // Everything a ranked feed can draw from for one tab. Following and Portals read the signed-in account as $1 (the hot query passes it as $2).

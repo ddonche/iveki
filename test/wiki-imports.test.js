@@ -360,3 +360,29 @@ test('Wiki imports: an uploaded export file (plain or gzip) is read as it arrive
   assert.equal(stopped.status, 'failed')
   assert.match(stopped.error, /upload did not finish/)
 })
+
+test('Wiki imports: saved source pages of an earlier, unfinished import are cleared when another starts or the import is removed', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+  const pages = job => db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job]).then(result => result.rows[0].n)
+
+  const first = await startScan(db, owner, portal, 'https://wiki.example', { get, run: false })
+  await first.work()
+  assert.equal(await pages(first.job.id), 2)
+  const second = await startScan(db, owner, portal, 'https://wiki.example', { get, run: false })
+  assert.equal(await pages(first.job.id), 0, 'the earlier scan\'s pages are cleared')
+  await second.work()
+  assert.equal(await pages(second.job.id), 2, 'the running job keeps its own')
+  const store = await mediaStore(await mkdtemp(join(tmpdir(), 'import-')))
+  assert.equal(await removeImportedArticles(db, store, owner, portal), 0)
+  assert.equal(await pages(second.job.id), 0, 'removing the import clears what is left')
+})
