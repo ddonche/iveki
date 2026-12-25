@@ -1373,7 +1373,7 @@ export function DiscussionActions({ item, kind, href, repliesHref = href, total,
           : <span className="reply-action reply-count" data-direct-reply-count={countLabel} title={countLabel}>{count}</span>}
       {!deleted && <>
         {!fact && <Interaction item={item} kind={kind} type="like" />}
-        {!fact && <ReputationAward item={item} kind={kind} standalone={standalone} />}
+        {!fact && !item.trivia && <ReputationAward item={item} kind={kind} standalone={standalone} />}
         <DiscussionShareMenu {...{ item, kind, href }} />
         {(kind === 'post' || kind === 'topic' || kind === 'article' || kind === 'reply' || kind === 'rabbit') && (actor ? (
           <Action type="button" className="engagement-button notebook-save-trigger" icon="notebook"

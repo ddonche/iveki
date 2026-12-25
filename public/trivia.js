@@ -459,3 +459,85 @@ document.addEventListener('click', async event => {
     button.focus({ preventScroll: true })
   }
 })
+
+// Ranked rounds. The server holds the clock and the answers; this only draws the countdown and asks the server what happens next.
+const rankedSelector = '[data-trivia-ranked]'
+let rankedTimers = []
+
+function stopRankedTimers() {
+  rankedTimers.forEach(timer => { clearInterval(timer); clearTimeout(timer) })
+  rankedTimers = []
+}
+
+async function swapRankedRound(section, delay = 0) {
+  if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+  const response = await fetch('/trivia?mode=ranked', { headers: { 'X-Iveki-Trivia': 'ranked' } })
+  if (!response.ok) throw new Error()
+  const next = new DOMParser().parseFromString(await response.text(), 'text/html').body.firstElementChild
+  stopRankedTimers()
+  if (next?.matches(rankedSelector)) {
+    section.replaceWith(next)
+    startRanked(next)
+  } else {
+    location.reload()
+  }
+}
+
+function startRanked(section) {
+  const issued = Date.parse(section.dataset.issued)
+  const deadline = Date.parse(section.dataset.deadline)
+  const offset = Date.parse(section.dataset.serverNow) - Date.now()
+  const fill = section.querySelector('[data-trivia-ranked-fill]')
+  const seconds = section.querySelector('[data-trivia-ranked-seconds]')
+  const form = section.querySelector('[data-trivia-ranked-answer]')
+  const status = section.querySelector('[data-trivia-ranked-status]')
+  const buttons = [...form.querySelectorAll('button')]
+  const total = deadline - issued
+  const now = () => Date.now() + offset
+  let answered = false
+  buttons.forEach(button => { button.disabled = now() < issued })
+  rankedTimers.push(setInterval(() => {
+    if (answered) return
+    const left = Math.max(0, deadline - now())
+    if (now() >= issued) buttons.forEach(button => { button.disabled = false })
+    if (fill) fill.value = now() < issued ? 1 : left / total
+    if (seconds) seconds.textContent = Math.ceil(left / 1000) + 's'
+  }, 100))
+  // Time ran out: after the server's grace period, ask it to settle the question and move on.
+  rankedTimers.push(setTimeout(async () => {
+    if (answered) return
+    answered = true
+    buttons.forEach(button => { button.disabled = true })
+    status.textContent = 'Time is up.'
+    try {
+      await fetch('/trivia/ranked/answer', { method: 'POST', headers: { Accept: 'application/json' },
+        body: new URLSearchParams({ position: section.dataset.position }) })
+    } catch { /* the page is reloaded below either way */ }
+    swapRankedRound(section, 1500).catch(() => location.reload())
+  }, Math.max(0, deadline - now()) + 1100))
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (answered || !event.submitter) return
+    answered = true
+    const body = new URLSearchParams(new FormData(form, event.submitter))
+    buttons.forEach(button => { button.disabled = true })
+    try {
+      const response = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, body })
+      if (!response.ok) throw new Error()
+      const result = await response.json()
+      if (result.answered) {
+        buttons[result.answered.choice]?.setAttribute(result.answered.correct ? 'data-correct' : 'data-incorrect', '')
+        if (!result.answered.correct) buttons[result.answered.correctChoice]?.setAttribute('data-correct', '')
+        status.dataset.result = result.answered.correct ? 'correct' : 'incorrect'
+        status.textContent = result.answered.correct ? 'Correct.' : 'Incorrect.'
+      }
+      swapRankedRound(section, result.late ? 0 : 1500).catch(() => location.reload())
+    } catch {
+      location.reload()
+    }
+  })
+}
+
+stopRankedTimers()
+for (const section of document.querySelectorAll(rankedSelector)) startRanked(section)

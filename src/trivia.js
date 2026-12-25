@@ -52,12 +52,14 @@ export function triviaPlayFilters(params, actorId) {
   const category = triviaCategory(inputText(params.getAll('category').at(-1)))
   const tags = [...new Set([...params.getAll('tag').map(forumTag), tag].filter(Boolean))]
   const history = params.get('history')
+  const mode = params.get('mode') === 'ranked' ? 'ranked' : ''
   const review = params.get('review')
   const pivot = params.get('round')?.toLowerCase()
   const round = uuidPattern.test(pivot) && !params.has('addTag') ? pivot : null
   const before = round && readPlayPosition(params.get('before'))
   return {
     portals,
+    mode,
     category,
     tags,
     tagSearch: forumTag(inputText(params.get('tagSearch'))),
@@ -280,7 +282,9 @@ export async function changeTriviaImageFrame(db, actor, id, imageId, frameInput)
 }
 
 const triviaAttemptCounts = `SELECT count(*) FILTER (WHERE a.correct)::int AS correct,
-    count(*) FILTER (WHERE NOT a.correct)::int AS incorrect
+    count(*) FILTER (WHERE NOT a.correct)::int AS incorrect,
+    count(*) FILTER (WHERE a.choice = 0)::int AS c0, count(*) FILTER (WHERE a.choice = 1)::int AS c1,
+    count(*) FILTER (WHERE a.choice = 2)::int AS c2, count(*) FILTER (WHERE a.choice = 3)::int AS c3
   FROM iveki.trivia_attempts a WHERE a.question_id = c.id`
 
 // A question members have reported as wrong or unclear stays out of play until the report is settled.
@@ -293,7 +297,7 @@ const triviaSelect = `SELECT q.content_id AS id, q.slug, q.category, q.edited_at
     q.portal_id, portal.slug AS portal_slug, portal.name AS portal_name, portal.image_id AS portal_image_id,
     portal.accent AS portal_accent, portal.official_category_slug, portal.owner_id AS creator_id, post.citations, post.tags, post.slug,
     mine.choice AS selected, mine.correct AS answered_correct,
-    results.correct AS correct_count, results.incorrect AS incorrect_count,
+    results.correct AS correct_count, results.incorrect AS incorrect_count, results.c0, results.c1, results.c2, results.c3,
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || c.id AS cursor
   FROM iveki.trivia_questions q JOIN iveki.content c ON c.id = q.content_id
   JOIN iveki.profiles p ON p.account_id = c.author_id
@@ -308,11 +312,11 @@ const triviaSelect = `SELECT q.content_id AS id, q.slug, q.category, q.edited_at
 // Until a member has answered (or wrote the question), nothing that could give the answer away leaves the server:
 // not the correct choice, the sources, the specific tags, or how others answered.
 function visibleQuestion(row, actorId) {
-  const { correct_choice, citations, tags, correct_count, incorrect_count, ...visible } = row
+  const { correct_choice, citations, tags, correct_count, incorrect_count, c0, c1, c2, c3, ...visible } = row
   const canReview = row.selected !== null || row.author_id === actorId
   return { ...visible, correctChoice: canReview ? correct_choice : undefined, citations: canReview ? citations : undefined,
     tags: canReview ? tags : [],
-    ...(canReview ? { correct_count, incorrect_count, difficulty: triviaDifficulty(correct_count, incorrect_count) } : {}),
+    ...(canReview ? { correct_count, incorrect_count, choiceCounts: [c0, c1, c2, c3], difficulty: triviaDifficulty(correct_count, incorrect_count) } : {}),
     discussion: postPath({ id: row.id, slug: row.slug, username: row.username, account_id: row.author_id }) }
 }
 
@@ -520,7 +524,13 @@ export async function triviaAuthorSummary(db, accountId) {
 
 export async function triviaStats(db, accountId) {
   const { rows: [stats] } = await db.query(`SELECT count(*)::int AS attempted,
-    count(*) FILTER (WHERE correct)::int AS correct, count(*) FILTER (WHERE NOT correct)::int AS incorrect
+    count(*) FILTER (WHERE correct)::int AS correct, count(*) FILTER (WHERE NOT correct)::int AS incorrect,
+    -- the run of right answers since the last wrong one
+    COALESCE((SELECT count(*) FROM (
+      SELECT correct, row_number() OVER (ORDER BY attempted_at DESC, question_id DESC) AS n FROM iveki.trivia_attempts WHERE account_id = $1
+    ) recent WHERE n < COALESCE((SELECT min(n) FROM (
+      SELECT correct, row_number() OVER (ORDER BY attempted_at DESC, question_id DESC) AS n FROM iveki.trivia_attempts WHERE account_id = $1
+    ) latest WHERE NOT correct), 1000000000)), 0)::int AS streak
     FROM iveki.trivia_attempts WHERE account_id = $1`, [accountId])
   return stats
 }

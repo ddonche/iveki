@@ -3,10 +3,11 @@ import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { forumImagePath } from './forum-document.js'
 import { forumTopicListPath, portalPath, portalReference, profilePath, socialVideo } from './links.js'
-import { Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, SelectField, StatGrid, Tabs } from './ui.jsx'
+import { Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, Notice, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, SelectField, StatGrid, Tabs } from './ui.jsx'
 import { Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
 import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
+import { rankedRules } from './trivia-ranked.js'
 import { myTriviaPortals, readImageFrame, triviaCategories, triviaCreatePath, triviaLimits, triviaMinePath, triviaPath, triviaPlayPath, triviaPoints } from './trivia.js'
 import { hasOwnershipAccess } from './policy.js'
 import { FeatureGuide } from './feature-guide.jsx'
@@ -24,18 +25,14 @@ export function TriviaBadge() {
 
 export function TriviaChoices({ question, actor, canPlay, playReturn, showAccuracy }) {
   const { t } = useI18n()
-  const { selected, correctChoice, answered_correct: correct, correct_count: right, incorrect_count: wrong } = question
+  const { selected, correctChoice, answered_correct: correct, correct_count: right, incorrect_count: wrong, choiceCounts, difficulty } = question
   const answered = selected !== null
   const author = actor?.id === question.author_id
   const active = Boolean(actor && canPlay && !answered && !author)
   const result = answered ? (correct ? 'correct' : 'incorrect') : undefined
   const revealed = right !== undefined
   const attempts = revealed ? right + wrong : 0
-  const stats = [
-    { label: t('trivia.attempts'), icon: 'members', count: attempts },
-    { label: t('trivia.correct'), icon: 'answer', count: right },
-    { label: t('trivia.incorrect'), icon: 'close', count: wrong },
-  ]
+  const share = index => revealed && attempts ? Math.round(100 * choiceCounts[index] / attempts) : undefined
   return <div className="trivia-response" data-trivia-response={question.id}>
     <form className="trivia-choices" data-trivia-answer method="post" action={triviaPath(question.id) + '/answer'}
       aria-label="Trivia answers">
@@ -43,15 +40,16 @@ export function TriviaChoices({ question, actor, canPlay, playReturn, showAccura
       {question.choices.map((text, index) => {
         const isCorrect = index === correctChoice
         const isIncorrect = index === selected && !correct
+        const percentage = share(index)
         return <button key={index} type="submit" name="answer" value={index}
           className="button secondary trivia-choice" disabled={!active}
+          style={percentage === undefined ? undefined : { '--share': percentage + '%' }}
           data-correct={isCorrect ? '' : undefined} data-incorrect={isIncorrect ? '' : undefined}>
           <span className="trivia-choice-mark" aria-hidden="true">
-            {isCorrect && <Icon name="check" size={12} />}
-            {isIncorrect && <Icon name="close" size={12} />}
+            {isCorrect ? <Icon name="check" size={13} /> : isIncorrect ? <Icon name="close" size={13} /> : String.fromCharCode(65 + index)}
           </span>
-          <span className="trivia-choice-letter" aria-hidden="true">{String.fromCharCode(65 + index)}.</span>
           <span className="trivia-choice-text">{text}</span>
+          {percentage !== undefined && <span className="trivia-choice-share">{percentage}%</span>}
           {isCorrect && <span className="visually-hidden">Correct answer</span>}
           {isIncorrect && <span className="visually-hidden">Your answer</span>}
         </button>
@@ -62,19 +60,10 @@ export function TriviaChoices({ question, actor, canPlay, playReturn, showAccura
         author ? t('trivia.youWrote') : !actor ? <a href="/login">{t('trivia.signInToAnswer')}</a> :
           !canPlay ? t('trivia.canViewOnly') : null}
     </p>
-    {revealed && <dl className="trivia-stats" aria-label="Question stats">
-      {stats.map(({ label, icon, count }) => <div key={label}>
-        <dt><Icon name={icon} size={14} />{label}</dt><dd>{statNumber.format(count)}</dd>
-      </div>)}
-      {showAccuracy && <div>
-        <dt><Icon name="answer" size={14} />{t('trivia.accuracy')}</dt>
-        <dd>{formatAccuracy(right, attempts)}</dd>
-      </div>}
-      <div>
-        <dt><Icon name="trophy" size={14} />{t('trivia.difficulty')}</dt>
-        <dd>{question.difficulty === null ? t('trivia.unrated') : question.difficulty.toFixed(1) + '/10'}</dd>
-      </div>
-    </dl>}
+    {revealed && <p className="trivia-result-meta" aria-label="Question stats">
+      <span>{statNumber.format(attempts)} {t('trivia.attempts').toLowerCase()} · {statNumber.format(right)} {t('trivia.correct').toLowerCase()} · {statNumber.format(wrong)} {t('trivia.incorrect').toLowerCase()}</span>
+      <span>{t('trivia.difficulty')} <b>{difficulty === null ? t('trivia.unrated') : difficulty.toFixed(1) + '/10'}</b></span>
+    </p>}
   </div>
 }
 
@@ -84,25 +73,24 @@ export function TriviaSources({ question }) {
   </div>
 }
 
-export function TriviaBody({ question, actor, canPlay, canCrop, playReturn, tagLinkFor, showAccuracy }) {
+export function TriviaBody({ question, actor, canPlay, canCrop, playReturn, tagLinkFor, showAccuracy, hideCategory }) {
   const { t } = useI18n()
   const preview = question.video_url && socialVideo(question.video_url)
   const hasMedia = Boolean(question.image_id || question.video_id || preview)
+  const answered = question.selected !== null
   return <div className="trivia-body">
-    <div className="trivia-pills">
+    {!hideCategory && <div className="trivia-pills">
       <Badge tone="neutral" className="trivia-category">{t('trivia.category.' + question.category)}</Badge>
       {question.under_review && <Badge tone="attention">{t('trivia.underReview')}</Badge>}
-    </div>
+    </div>}
     <div className="trivia-board" data-has-media={hasMedia || undefined}>
-      <p className="trivia-prompt">
-        <Icon name="question" size={24} /><span>{question.prompt}</span>
-      </p>
+      <h2 className="trivia-prompt">{question.prompt}</h2>
       {hasMedia && <div className="trivia-media">
         {question.image_id && <div className="trivia-image">
           <EnlargeableImage href={forumImagePath(question.image_id)} alt={question.image_alt} className="trivia-image-frame"
             data-trivia-image-frame={question.id}
             data-image-selection={question.image_frame ? JSON.stringify(question.image_frame) : undefined} />
-          {canCrop && hasOwnershipAccess(actor, question.owner_id) && <>
+          {canCrop && actor?.id === question.owner_id && <>
             <Action className="trivia-frame-action" type="button" size="small" icon="crop" aria-label="Crop image" title="Crop image"
               aria-haspopup="dialog" data-trivia-frame-action={triviaPath(question.id) + '/image-frame'} data-image-id={question.image_id} />
             <p className="trivia-image-status" role="status" />
@@ -140,28 +128,31 @@ export function TriviaAuthorCredit({ question, discussionHref, children }) {
   </div>
 }
 
-// The regular reply bar (reply, like, share, save to notebook, quick reply), shown once the question has been answered.
+// The regular reply bar (reply, like, share, save to notebook, quick reply). Until the question is answered it shows only that the discussion is locked.
 export function TriviaDiscussion({ question, actor }) {
+  const { t } = useI18n()
   const { replyActions } = useContext(InlineActions)
   const open = question.selected !== null || actor?.id === question.author_id
   const href = question.discussion
   const panelId = `replies-${question.id}`
   const { total = 0 } = replyActions?.activity?.get(question.id) ?? {}
-  return <div className="trivia-discussion-bar" data-trivia-discussion={question.id} hidden={!open}>
-    {open && <>
+  return <div className="trivia-discussion-bar" data-trivia-discussion={question.id}>
+    {open ? <>
       <div className="feed-card-actions">
-        <DiscussionActions item={{ id: question.id, title: '', body: question.prompt }} kind="post" href={href} total={total} panelId={panelId} />
+        <DiscussionActions item={{ id: question.id, title: '', body: question.prompt, trivia: true }} kind="post" href={href} total={total} panelId={panelId} />
       </div>
       {replyActions?.canReply && <QuickReplyForm action={`${href}/replies`} panelId={panelId} />}
       <RepliesPanel postId={question.id} collapsed />
-    </>}
+    </> : <Notice tone="info" className="trivia-locked"><Icon name="lock" size={15} />{t('trivia.discussionLocked')}</Notice>}
   </div>
 }
 
-function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor, portalContext }) {
+function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor, portalContext, modeStrip, children }) {
+  const { t } = useI18n()
   const created = new Date(question.created_at)
   const user = { ...question, account_id: question.author_id }
   return <ContentCard className="trivia-card ui-panel-inset" data-content-reload>
+    {modeStrip}
     <header className={question.portal_id ? 'post-header trivia-byline trivia-portal-header' : 'post-header trivia-byline'}>
       {question.portal_id ? (!portalContext && <TriviaPortalSource question={question} />) : <>
         <Avatar user={user} />
@@ -175,14 +166,13 @@ function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccurac
       </>}
       <ContentActions item={{ id: question.id, owner_id: question.owner_id, account_id: question.author_id, trivia: true }} kind="post" href={question.discussion} />
       <div className="content-header-actions">
-        <TriviaBadge />
-        <a className="trivia-discussion" href={question.discussion} aria-label="Open discussion" title="Open discussion">
-          <Icon name="replies" />
-        </a>
+        <Badge tone="neutral" className="trivia-category">{t('trivia.category.' + question.category)}</Badge>
+        {question.under_review && <Badge tone="attention">{t('trivia.underReview')}</Badge>}
       </div>
     </header>
-    <TriviaBody {...{ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor }} />
+    <TriviaBody {...{ question, actor, canPlay, canCrop, playReturn, showAccuracy, tagLinkFor }} hideCategory />
     {question.portal_id && <TriviaAuthorCredit question={question} />}
+    {children}
     <TriviaDiscussion question={question} actor={actor} />
   </ContentCard>
 }
@@ -278,17 +268,7 @@ function TriviaPortalChoice({ slug, name, filters }) {
   </Action>
 }
 
-function TriviaCategoryChoice({ category, count, filters }) {
-  const { t } = useI18n()
-  const selected = filters.category === category
-  return <Action size="small" icon={selected ? 'check' : undefined} href={triviaScopeHref(filters, { category: selected ? null : category })}
-    data-selected={selected || undefined} data-trivia-update data-trivia-facet="category" data-trivia-toggle={category}
-    data-trivia-focus={'category-' + category}>
-    {t('trivia.category.' + category)} <span className="muted">{statNumber.format(count)}</span>
-  </Action>
-}
-
-function TriviaPlayFilters({ filters, actor, portals, categories }) {
+function TriviaPlayFilters({ filters, actor, portals }) {
   const { t } = useI18n()
   const { portals: selected, tags } = filters
   const names = new Map(portals.map(({ slug, name }) => [slug, name]))
@@ -318,10 +298,6 @@ function TriviaPlayFilters({ filters, actor, portals, categories }) {
       })}
     </ul>}
     <p className="muted trivia-portal-empty" data-trivia-portal-empty hidden role="status">{t('trivia.noPortalsMatch')}</p>
-    <h3 className="ui-panel-heading" id="trivia-categories-heading">{t('trivia.categories')}</h3>
-    <ul className="trivia-portal-options" aria-labelledby="trivia-categories-heading">
-      {categories.map(({ category, count }) => <li key={category}><TriviaCategoryChoice {...{ category, count, filters }} /></li>)}
-    </ul>
     {tags.length > 0 && <ul className="trivia-selected-tags" aria-label={t('trivia.tags')}>
       {tags.map(tag => <li key={tag}>
         <Action size="small" icon="close" href={triviaScopeHref(filters, { tags: tags.filter(value => value !== tag) })}
@@ -457,39 +433,187 @@ function TriviaRoundEmpty({ round, portals, canRevisit }) {
   </Panel>
 }
 
-export function TriviaPlayRound({ actor, canPlay, question, position, resume, portals, filters, canRevisit }) {
+function TriviaModeStrip({ filters, stats }) {
+  const { t } = useI18n()
+  return <div className="trivia-mode-strip">
+    <strong>{t('trivia.quickPlay')} · {filters.category ? t('trivia.category.' + filters.category) : t('trivia.mixed')}</strong>
+    {stats && <span><b>{statNumber.format(stats.correct)}</b> {t('trivia.correct').toLowerCase()} <b>{statNumber.format(stats.streak)}</b> {t('trivia.streak')}</span>}
+  </div>
+}
+
+export function TriviaPlayRound({ actor, canPlay, question, position, resume, portals, filters, canRevisit, stats }) {
   const { t } = useI18n()
   const answered = question && question.selected !== null
   const advance = triviaPlayPath({ ...filters, before: position ?? resume, review: null })
+  const rate = answered && question.difficulty !== undefined && question.correct_count + question.incorrect_count > 0
+    ? Math.round(100 * question.correct_count / (question.correct_count + question.incorrect_count)) : null
   return <section id="trivia-round" className="trivia-round" aria-label={t('trivia.title')} tabIndex={-1}>
-    {question ? <>
-      <TriviaCard question={question} {...{ actor, canPlay }} playReturn={advance}
-        tagLinkFor={tag => triviaTagToggle(filters, tag, 'question-tag')} />
-      <div className="trivia-round-actions">
-        <Action tone={answered ? 'primary' : 'secondary'} icon="chevronRight" href={advance + '#trivia-round'}
+    {question ? <TriviaCard question={question} {...{ actor, canPlay }} playReturn={advance}
+      tagLinkFor={tag => triviaTagToggle(filters, tag, 'question-tag')} modeStrip={<TriviaModeStrip filters={filters} stats={stats} />}>
+      <div className="trivia-card-actions">
+        <span className="muted">{answered ? (rate === null ? '' : t('trivia.percentCorrect', { percent: rate })) : t('trivia.chooseAnswer')}</span>
+        <Action tone={answered ? 'primary' : 'more'} icon="chevronRight" href={advance + '#trivia-round'}
           data-trivia-update data-trivia-advance data-trivia-focus="round">
           {answered ? t('trivia.nextQuestion') : t('trivia.skip')}
         </Action>
       </div>
-    </> : resume ? <Panel className="ui-panel-inset trivia-round-empty">
+    </TriviaCard> : resume ? <Panel className="ui-panel-inset trivia-round-empty">
       <Action href={advance + '#trivia-round'} data-trivia-update data-trivia-advance data-trivia-focus="round">{t('trivia.keepLooking')}</Action>
     </Panel> : <TriviaRoundEmpty round={filters} portals={portals} canRevisit={canRevisit} />}
   </section>
 }
 
-export function TriviaPlayPage({ actor, canCreate, options, stats, history, filters, ...round }) {
+const categoryIcons = { 'natural-world': 'rabbit', 'science-space': 'rocket', history: 'history', geography: 'map', 'video-games': 'play',
+  'literature-arts': 'notebook', sports: 'trophy', technology: 'lightbulb', music: 'microphone', general: 'question' }
+
+function TriviaCategoryTile({ category, count, filters }) {
   const { t } = useI18n()
+  const selected = filters.category === category
+  return <li>
+    <Panel as="a" className="ui-panel-inset trivia-category-tile" href={triviaScopeHref(filters, { category: selected ? null : category })}
+      data-selected={selected || undefined} data-trivia-update data-trivia-facet="category" data-trivia-toggle={category}
+      data-trivia-focus={'category-' + category}>
+      <Icon name={categoryIcons[category]} size={22} />
+      <span><strong>{t('trivia.category.' + category)}</strong><small>{t('trivia.unansweredCount', { count: statNumber.format(count) })}</small></span>
+    </Panel>
+  </li>
+}
+
+function TriviaRankedCard({ overview, actor }) {
+  const { t } = useI18n()
+  return <Panel className="ui-panel-inset trivia-ranked-card" aria-labelledby="trivia-ranked-heading">
+    <p className="trivia-eyebrow">{t('trivia.rankedEyebrow')}</p>
+    <h2 className="trivia-ranked-title" id="trivia-ranked-heading">{t('trivia.ranked')}</h2>
+    <p className="muted">{t('trivia.rankedIntro')}</p>
+    <StatGrid stats={[{ label: t('trivia.questionsLabel'), value: overview.questions }, { label: t('trivia.perQuestion'), value: overview.seconds + 's' }]} />
+    {!actor ? <Action href="/login" tone="primary" className="trivia-ranked-start">{t('trivia.signInToAnswer')}</Action>
+      : !overview.available ? <p className="muted">{t('trivia.rankedUnavailable')}</p>
+        : overview.played ? <Action href="/trivia?mode=ranked" className="trivia-ranked-start">{t('trivia.rankedReview')}</Action>
+          : <form method="post" action="/trivia/ranked/answer" data-trivia-ranked-start>
+            <input type="hidden" name="action" value="start" />
+            <Action type="submit" tone="primary" className="trivia-ranked-start">
+              {overview.inProgress ? t('trivia.rankedContinue') : t('trivia.rankedStart')}
+            </Action>
+          </form>}
+  </Panel>
+}
+
+const raceTime = ms => (ms / 1000).toFixed(1) + 's'
+
+function TriviaLeaderboard({ board, total, playing }) {
+  const { t } = useI18n()
+  return <Panel className="ui-panel-inset trivia-leaderboard" aria-labelledby="trivia-leaderboard-heading">
+    <header className="trivia-leaderboard-head">
+      <h2 className="ui-panel-heading" id="trivia-leaderboard-heading">{t('trivia.leaderboardToday')}</h2>
+      <span className="muted">{t('trivia.scoreTime')}</span>
+    </header>
+    {board.length > 0 ? <ol>
+      {board.map(row => <li key={row.account_id}>
+        <span className="trivia-place">{row.place}</span>
+        <Avatar user={row} />
+        <a href={profilePath(row.username ?? row.account_id)} data-profile-preview={row.account_id}>
+          <strong>{row.display_name}</strong><small>{raceTime(row.ms)}</small>
+        </a>
+        <b>{row.score}/{row.answered}</b>
+      </li>)}
+    </ol> : <p className="muted">{t('trivia.leaderboardEmpty')}</p>}
+    {playing > 0 && <p className="muted trivia-presence" role="status"><Icon name="members" size={15} />{t('trivia.playingNow', { count: playing })}</p>}
+  </Panel>
+}
+
+// One ranked question, or the result of the round. Nothing here shows an answer until the player has given one.
+export function TriviaRankedRound({ state, review = [], actor }) {
+  const { t } = useI18n()
+  if (!state) return <TriviaRankedIntro official />
+  if (state.status === 'finished') {
+    const score = review.filter(row => row.correct).length
+    return <section className="trivia-ranked-round" data-trivia-ranked-result aria-live="polite">
+      <Panel className="ui-panel-inset trivia-ranked-summary">
+        <h2 className="ui-panel-heading">{t('trivia.roundComplete')}</h2>
+        <p className="trivia-ranked-score">{score}/{review.length}</p>
+        {state.official === false && <p className="muted">{t('trivia.rankedOfficialNote')}</p>}
+        <Action tone="primary" href="/trivia">{t('trivia.returnToDiscover')}</Action>
+      </Panel>
+      <Panel className="ui-panel-inset">
+        <h2 className="ui-panel-heading">{t('trivia.reviewQuestions')}</h2>
+        <ol className="trivia-review">
+          {review.map(row => <li key={row.id}><Notice tone={row.correct ? 'success' : 'error'}>
+            <a href={triviaPath(row.id)}><strong>{row.prompt}</strong></a>
+            <span>{row.choice === null ? t('trivia.timedOut') : <>{t('trivia.yourAnswer')}: {row.choices[row.choice]}</>}</span>
+            {!row.correct && <span>{t('trivia.correctAnswerIs')}: {row.choices[row.correct_choice]}</span>}
+          </Notice></li>)}
+        </ol>
+      </Panel>
+    </section>
+  }
+  const { question } = state
+  return <section className="trivia-ranked-round" data-trivia-ranked data-position={state.position} data-deadline={new Date(state.deadlineAt).toISOString()}
+    data-issued={new Date(state.issuedAt).toISOString()} data-server-now={new Date(state.serverNow).toISOString()} data-seconds={state.seconds}>
+    <Panel className="ui-panel-inset trivia-ranked-question">
+      <div className="trivia-mode-strip">
+        <strong>{t('trivia.questionOf', { n: state.position + 1, total: state.total })}</strong>
+        <span data-trivia-ranked-clock aria-live="off"><b data-trivia-ranked-seconds>{state.seconds}s</b></span>
+      </div>
+      <progress className="trivia-ranked-timer" max="1" value="1" aria-hidden="true" data-trivia-ranked-fill />
+      <div className="trivia-board" data-has-media={question.image_id ? '' : undefined}>
+        <h2 className="trivia-prompt">{question.prompt}</h2>
+        {question.image_id && <div className="trivia-media"><div className="trivia-image">
+          <EnlargeableImage href={forumImagePath(question.image_id)} alt={question.image_alt} className="trivia-image-frame"
+            data-image-selection={question.image_frame ? JSON.stringify(question.image_frame) : undefined} />
+        </div></div>}
+        <form className="trivia-choices" method="post" action="/trivia/ranked/answer" data-trivia-ranked-answer aria-label="Ranked answers">
+          <input type="hidden" name="position" value={state.position} />
+          {question.choices.map((text, index) => <Action key={index} type="submit" name="choice" value={index} className="trivia-choice">
+            <span className="trivia-choice-mark" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
+            <span className="trivia-choice-text">{text}</span>
+          </Action>)}
+        </form>
+        <p className="trivia-result" role="status" data-trivia-ranked-status />
+      </div>
+    </Panel>
+  </section>
+}
+
+function TriviaRankedIntro({ official = true }) {
+  const { t } = useI18n()
+  return <Panel className="ui-panel-inset trivia-ranked-summary">
+    <h2 className="ui-panel-heading">{t('trivia.rankedCompeteTitle')}</h2>
+    <p>{t('trivia.rankedRules', { questions: rankedRules.questions, seconds: rankedRules.seconds })}</p>
+    {!official && <p className="muted">{t('trivia.rankedOfficialNote')}</p>}
+    <form method="post" action="/trivia/ranked/answer" data-trivia-ranked-start>
+      <input type="hidden" name="action" value="start" />
+      <Action type="submit" tone="primary">{t('trivia.rankedStart')}</Action>
+    </form>
+  </Panel>
+}
+
+export function TriviaPlayPage({ actor, canCreate, options, stats, history, filters, ranked, overview, leaderboard, playing, ...round }) {
+  const { t } = useI18n()
+  const rankedMode = filters.mode === 'ranked'
+  const tabs = [['', '/trivia', t('trivia.tabDiscover')], ['ranked', '/trivia?mode=ranked', t('trivia.tabRanked')]]
   return <div className="container ui-page-frame trivia-page trivia-play-page" data-trivia-play data-trivia-round={filters.round}>
     <PageHeading title={t('trivia.title')} actions={<TriviaPageActions {...{ actor, canCreate }} />} />
     <FeatureGuide feature="trivia" />
     <p className="form-error" data-trivia-play-error role="alert" hidden />
+    <Tabs panel aria-label={t('trivia.title')}>
+      {tabs.map(([mode, href, label]) => <a key={mode} href={href} aria-current={filters.mode === mode ? 'page' : undefined}>{label}</a>)}
+      {canCreate && <a href={triviaCreatePath()}>{t('trivia.tabCreate')}</a>}
+    </Tabs>
     <PageColumns aside={<>
-      <TriviaTagCloud filters={filters} availableTags={options.tags} />
-      {actor && <TriviaProfileStats stats={stats} heading={t('trivia.yourTrivia')} showPlayLink={false} showAccuracyChart />}
+      <TriviaRankedCard overview={overview} actor={actor} />
+      <TriviaLeaderboard board={leaderboard} playing={playing} />
+      {actor && !rankedMode && <TriviaProfileStats stats={stats} heading={t('trivia.yourTrivia')} showPlayLink={false} showAccuracyChart />}
     </>}>
-      <TriviaPlayFilters {...{ filters, actor }} portals={options.portals} categories={options.categories} />
-      <TriviaPlayRound {...round} {...{ actor, filters }} portals={options.portals} />
-      {actor && <TriviaHistory answers={history} filters={filters} />}
+      {rankedMode ? (actor ? <TriviaRankedRound {...ranked} actor={actor} /> : <TriviaRankedIntro />)
+        : <TriviaPlayRound {...round} {...{ actor, filters, stats }} portals={options.portals} />}
+      {actor && !rankedMode && <TriviaHistory answers={history} filters={filters} />}
+    </PageColumns>
+    <h2 className="trivia-browse-title" id="trivia-browse-heading">{t('trivia.browseCategories')}</h2>
+    <ul className="trivia-categories" aria-labelledby="trivia-browse-heading">
+      {options.categories.map(({ category, count }) => <TriviaCategoryTile key={category} {...{ category, count, filters }} />)}
+    </ul>
+    <PageColumns aside={<TriviaTagCloud filters={filters} availableTags={options.tags} />}>
+      <TriviaPlayFilters {...{ filters, actor }} portals={options.portals} />
     </PageColumns>
   </div>
 }

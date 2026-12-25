@@ -9,7 +9,8 @@ import { uuidPattern } from './links.js'
 import { can } from './policy.js'
 import { answerTrivia, changeTriviaImageFrame, listTrivia, nextTrivia, publishTrivia, recentTriviaAnswers, seedTrivia, triviaAuthorSummary, triviaCards,
   triviaCreatePath, triviaMinePath, triviaPath, triviaPlayFilters, triviaPlayOptions, triviaPlayPath, triviaPlayPortals, triviaPlayTags, triviaStats } from './trivia.js'
-import { TriviaChoices, TriviaDiscussion, TriviaForm, TriviaMyQuestions, TriviaPage, TriviaPlayPage, TriviaPlayRound, TriviaSeed, TriviaSources, TriviaTagResults } from './trivia-views.jsx'
+import { TriviaChoices, TriviaDiscussion, TriviaRankedRound, TriviaForm, TriviaMyQuestions, TriviaPage, TriviaPlayPage, TriviaPlayRound, TriviaSeed, TriviaSources, TriviaTagResults } from './trivia-views.jsx'
+import { answerRound, currentRound, playersNow, rankedLeaderboard, rankedOverview, roundReview, startRound } from './trivia-ranked.js'
 import { page, renderContentFragment } from './views.jsx'
 
 export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, portalAt, preparePortalHeader, prepareTriviaCardActions }) {
@@ -17,6 +18,28 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     res.locals.triviaStyles = true
     res.locals.triviaPortalColors = true
     return page(res, title, res.locals.actor, view, status)
+  }
+
+  // Where the player is in today's ranked round, with the review once it is over.
+  async function rankedState(actor) {
+    const state = await currentRound(db, actor.id)
+    return { state, review: state?.status === 'finished' ? await roundReview(db, actor.id) : [] }
+  }
+
+  async function rankedAction(req, res) {
+    const actor = res.locals.actor
+    if (!await can(db, actor, 'trivia.play')) throw fail(403, 'You do not have permission to play trivia.')
+    const body = req.body ?? {}
+    try {
+      const result = body.action === 'start' ? await startRound(db, actor)
+        : await answerRound(db, actor, { position: body.position, choice: body.choice })
+      if (req.get('accept') === 'application/json') return res.json(result)
+    } catch (error) {
+      if (!error.status || error.status >= 500) throw error
+      if (req.get('accept') === 'application/json') return res.status(error.status).json({ message: error.message })
+      throw error
+    }
+    return res.redirect(303, '/trivia?mode=ranked')
   }
 
   async function sitePlayPage(req, res) {
@@ -30,6 +53,10 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
       return res.type('html').send(renderToStaticMarkup(<I18nProvider locale={res.locals.locale}><TriviaTagResults {...{ availableTags, filters }} /></I18nProvider>))
     }
     filters.round ??= randomUUID()
+    if (filters.mode === 'ranked' && req.get('x-iveki-trivia') === 'ranked') {
+      const ranked = actor ? await rankedState(actor) : null
+      return renderContentFragment(res, <TriviaRankedRound {...ranked} actor={actor} />)
+    }
     const roundOnly = req.get('x-iveki-trivia') === 'round'
     const [canPlay, canCorrect, step, details] = await Promise.all([
       can(db, actor, 'trivia.play'), can(db, actor, 'trivia.correct'), nextTrivia(db, actorId, filters),
@@ -46,12 +73,17 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
     }
     res.locals.canCorrectTrivia = canCorrect
     const roundProps = { actor, canPlay, ...step, filters, canRevisit }
+    const [ranked, side] = await Promise.all([
+      filters.mode === 'ranked' && actor ? rankedState(actor) : null,
+      Promise.all([rankedOverview(db, actorId), rankedLeaderboard(db), playersNow(db)]),
+    ])
     if (roundOnly) {
       const portals = step.question || step.resume ? [] : await triviaPlayPortals(db, filters.portals)
       return renderContentFragment(res, <TriviaPlayRound {...roundProps} portals={portals} />)
     }
     const [canWrite, canPost, options, stats, history] = details
-    return render(res, 'Trivia', <TriviaPlayPage {...roundProps} {...{ options, stats, history }} canCreate={canWrite && canPost} />)
+    const [overview, leaderboard, playing] = side
+    return render(res, 'Trivia', <TriviaPlayPage {...roundProps} {...{ options, stats, history, ranked, overview, leaderboard, playing }} canCreate={canWrite && canPost} />)
   }
 
   async function playPage(req, res) {
@@ -148,6 +180,8 @@ export function registerTriviaRoutes(app, { db, member, siteAdmin, origin, porta
   app.post('/trivia/:id/answer', member, async (req, res) => {
     const actor = res.locals.actor
     const { id } = req.params
+    // Ranked rounds are answered through the same address: /trivia/ranked/answer.
+    if (id === 'ranked') return rankedAction(req, res)
     await answerTrivia(db, actor, id, req.body?.answer)
     const returnTo = inputText(req.body?.playReturn)
     const round = returnTo && URL.parse(returnTo, origin)

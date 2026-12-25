@@ -59,7 +59,7 @@ export function registerAddressRoutes(app, { db }) {
       }
 
       match = req.path.match(readableTrivia)
-      if (match && !uuidPattern.test(match[2]) && !['new', 'mine', 'seed'].includes(match[2])) {
+      if (match && !uuidPattern.test(match[2]) && !['new', 'mine', 'seed', 'ranked'].includes(match[2])) {
         const { rows: [question] } = await db.query('SELECT content_id FROM iveki.trivia_questions WHERE slug = $1', [match[2]])
         if (!question) throw fail(404, 'That trivia question is unavailable.')
         const addressed = req.path
