@@ -2008,7 +2008,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (res.headersSent) return next(error)
     const status = error.status >= 400 && error.status < 500 ? error.status : 500
     const message = status === 500 ? 'Try again in a moment.' : error.message
-    if (status === 500) console.error('Request failed', req.method, error.code ?? error.name)
+    // Which route failed and why. A database message is added only for errors about the query itself (bad column, timeout, resource limit), never for ones that quote stored values.
+    if (status === 500) console.error('Request failed', req.method, req.route?.path ?? 'no route', error.code ?? error.name, /^(?:42|53|54|57)/.test(String(error.code ?? '')) ? String(error.message).slice(0, 300) : '')
     if (req.path.toLowerCase().startsWith('/settings/images/') || req.path.toLowerCase().startsWith('/forum-images/') ||
       /^\/portals\/[^/]+\/(?:image|banner)\/?$/i.test(req.path)) {
       return res.status(status).json({ message })
