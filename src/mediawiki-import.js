@@ -151,7 +151,7 @@ function capImages(node, state) {
   }) }
 }
 
-export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, existing: onExisting = 'skip' } = {}) {
+export async function runImport(db, actor, portal, pages, { siteOrigin, site = {}, onProgress, onLog, origin, images, revisionsFor, onChunk, shouldStop, existing: onExisting = 'skip', importId = null } = {}) {
   if (!await can(db, actor, 'portal.update', { accountId: portal.owner_id })) throw fail(403, 'You do not have permission to import into this portal.')
   const imageFor = name => images?.get(normalizeTitle(name))
   const source = Array.isArray(pages) ? arraySource(pages) : pages
@@ -166,7 +166,11 @@ export async function runImport(db, actor, portal, pages, { siteOrigin, site = {
   const tagFor = async name => {
     if (tagIds.has(name)) return tagIds.get(name)
     let id
-    try { id = await saveWikiTag(db, actor, null, { name }, portal) } catch (error) {
+    try {
+      id = await saveWikiTag(db, actor, null, { name }, portal)
+      // remembered, so removing the import can remove the tags it made
+      if (importId && id) await db.query('UPDATE iveki.wiki_tags SET import_id = $2 WHERE id = $1', [id, importId])
+    } catch (error) {
       if (error.status !== 409) { log.failed.push({ title: `Tag ${name}`, message: error.message }); return null }
       id = (await db.query('SELECT id FROM iveki.wiki_tags WHERE portal_id = $1 AND lower(name) = lower($2)', [portal.id, name])).rows[0]?.id
     }

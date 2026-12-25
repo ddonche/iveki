@@ -1899,5 +1899,9 @@
   "composer.simple": "シンプル",
   "home.all": "すべて",
   "home.hot": "人気",
-  "home.sortFeed": "フィードの並べ替え"
+  "home.sortFeed": "フィードの並べ替え",
+  "wiki.importHistory": "編集履歴",
+  "wiki.importHistoryHelp": "「最新版のみ」は大きなウィキで多くの容量を節約します。各記事は現在の本文だけがインポートされ、過去の版は含まれません。",
+  "wiki.importHistoryAll": "すべての編集をインポート",
+  "wiki.importHistoryLatest": "最新版のみ"
 }

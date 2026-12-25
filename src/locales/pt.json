@@ -1899,5 +1899,9 @@
   "composer.simple": "Simples",
   "home.all": "Tudo",
   "home.hot": "Em alta",
-  "home.sortFeed": "Ordenar o feed"
+  "home.sortFeed": "Ordenar o feed",
+  "wiki.importHistory": "Histórico de edições",
+  "wiki.importHistoryHelp": "«Apenas a versão mais recente» poupa muito espaço numa wiki grande. Cada artigo é importado com o texto atual, sem revisões anteriores.",
+  "wiki.importHistoryAll": "Importar todas as edições",
+  "wiki.importHistoryLatest": "Apenas a versão mais recente"
 }

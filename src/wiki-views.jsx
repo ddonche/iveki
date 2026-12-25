@@ -2345,6 +2345,10 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
           <option value="skip">{t('wiki.importExistingSkip')}</option>
           <option value="overwrite">{t('wiki.importExistingOverwrite')}</option>
         </SelectField>
+        <SelectField label={t('wiki.importHistory')} name="history" defaultValue="all" help={t('wiki.importHistoryHelp')}>
+          <option value="all">{t('wiki.importHistoryAll')}</option>
+          <option value="latest">{t('wiki.importHistoryLatest')}</option>
+        </SelectField>
         <EditorActions>
           <Action type="submit" name="importAction" value="start" tone="primary" icon="plus">{t('wiki.importGo')}</Action>
         </EditorActions>
@@ -2381,6 +2385,10 @@ export function WikiImportPage({ portal, job, error, logLines = [], importedCoun
             <SelectField label={t('wiki.importExisting')} name="existing" defaultValue="skip" help={t('wiki.importExistingHelp')}>
               <option value="skip">{t('wiki.importExistingSkip')}</option>
               <option value="overwrite">{t('wiki.importExistingOverwrite')}</option>
+            </SelectField>
+            <SelectField label={t('wiki.importHistory')} name="history" defaultValue="all" help={t('wiki.importHistoryHelp')}>
+              <option value="all">{t('wiki.importHistoryAll')}</option>
+              <option value="latest">{t('wiki.importHistoryLatest')}</option>
             </SelectField>
             <Action type="submit" name="importAction" value="import" tone="primary" icon="plus">
               {t('wiki.importStart', { count: count.format(report?.articles ?? 0) })}

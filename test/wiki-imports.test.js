@@ -100,10 +100,16 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_revisions')).rows[0].n, 0)
   assert.deepEqual(current.result.patterns, [], 'infoboxes stay in the article as tables, no patterns are made')
   assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_articles WHERE origin_portal_id = $1', [portal.id])).rows[0].n, 1)
+  // tags an import made are remembered; one written by hand is not
+  await db.query("INSERT INTO iveki.wiki_tags (portal_id, slug, name) VALUES ($1, 'by-hand', 'By hand')", [portal.id])
+  const madeByImport = (await db.query('SELECT count(*)::int AS n FROM iveki.wiki_tags WHERE import_id = $1', [job.id])).rows[0].n
+  assert.ok(madeByImport > 0, 'the import marks the tags it creates')
   // removing what the import created, so it can be run again
   assert.equal(await importedArticleCount(db, portal), 1)
   await assert.rejects(removeImportedArticles(db, store, other, portal), { status: 403 })
   assert.equal(await removeImportedArticles(db, store, owner, portal), 1)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_tags WHERE import_id = $1', [job.id])).rows[0].n, 0, 'removing the import removes its tags')
+  assert.deepEqual((await db.query('SELECT slug FROM iveki.wiki_tags WHERE portal_id = $1', [portal.id])).rows.map(row => row.slug), ['by-hand'])
   assert.equal(await importedArticleCount(db, portal), 0)
   for (const table of ['wiki_articles', 'wiki_article_revisions', 'wiki_article_origin', 'wiki_revision_origin', 'forum_images']) {
     assert.equal((await db.query(`SELECT count(*)::int AS n FROM iveki.${table}`)).rows[0].n, 0, table)
@@ -120,6 +126,45 @@ test('Wiki imports: scan, confirm, import; only the portal owner may', async t =
   const failing = await startScan(db, owner, portal, 'https://nope.example', { get: async () => { throw new Error('down') }, run: false })
   await failing.work()
   assert.equal((await findImport(db, portal, failing.job.id)).status, 'failed')
+})
+
+test('Wiki imports: scan, confirm, import; latest version only keeps no earlier revisions', async t => {
+  const postgres = new PGlite()
+  t.after(() => postgres.close())
+  const db = {
+    async query(sql, values) { const r = values ? await postgres.query(sql, values) : (await postgres.exec(sql)).at(-1); return { ...r, rowCount: r.affectedRows || r.rows.length } },
+    async connect() { return { query: db.query, release() {} } },
+  }
+  await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
+  const owner = { id: await register(db, { username: 'owner', displayName: 'Owner', password: 'local test passphrase' }) }
+  const other = { id: await register(db, { username: 'other', displayName: 'Other', password: 'local test passphrase' }) }
+  const slug = await createPortal(db, owner, { name: 'Everwind', slug: 'everwind' })
+  await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
+  const portal = await findPortal(db, slug)
+
+  await assert.rejects(startScan(db, other, portal, 'https://wiki.example', { get, run: false }), { status: 403 })
+  const { job, work } = await startScan(db, owner, portal, 'https://wiki.example', { get, run: false })
+  await work()
+  let current = await findImport(db, portal, job.id)
+  assert.equal(current.status, 'ready')
+  assert.equal(current.report.articles, 1)
+  assert.equal(current.report.redirects, 1)
+  assert.equal(current.site_name, 'Everwind')
+  const scanLog = await readImportLog(db, portal, job.id, 0)
+  assert.ok(scanLog.lines.some(line => /Found "Everwind"/.test(line.text)))
+  assert.ok(scanLog.lines.some(line => /Asking the wiki to render those 1 articles/.test(line.text)))
+  assert.match(scanLog.lines.at(-1).text, /Scan finished/)
+  assert.equal((await readImportLog(db, portal, job.id, scanLog.last)).lines.length, 0)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_import_pages WHERE import_id = $1', [job.id])).rows[0].n, 2)
+
+  await assert.rejects(startImport(db, other, portal, job.id, { get, run: false }), { status: 403 })
+  const store = await mediaStore(await mkdtemp(join(tmpdir(), 'import-')))
+  const started = await startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, store, run: false, history: 'latest' })
+  await assert.rejects(startImport(db, owner, portal, job.id, { siteOrigin: 'http://127.0.0.1', get, store, run: false }), { status: 409 })
+  await started.work()
+  const imported = await findArticle(db, { scope: 'everwind', slug: 'ann-lee' })
+  assert.equal(imported.current_revision, 1)
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM iveki.wiki_article_revisions WHERE content_id = $1', [imported.id])).rows[0].n, 1)
 })
 
 test('Wiki imports: the log shows each request, its timing and its failure as it happens', async t => {

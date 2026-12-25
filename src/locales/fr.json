@@ -1899,5 +1899,9 @@
   "composer.simple": "Simple",
   "home.all": "Tout",
   "home.hot": "Tendance",
-  "home.sortFeed": "Trier le fil"
+  "home.sortFeed": "Trier le fil",
+  "wiki.importHistory": "Historique des modifications",
+  "wiki.importHistoryHelp": "« Dernière version uniquement » économise beaucoup d’espace sur un grand wiki. Chaque article est importé avec son texte actuel, sans révisions antérieures.",
+  "wiki.importHistoryAll": "Importer toutes les modifications",
+  "wiki.importHistoryLatest": "Dernière version uniquement"
 }

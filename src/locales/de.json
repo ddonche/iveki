@@ -1899,5 +1899,9 @@
   "composer.simple": "Einfach",
   "home.all": "Alle",
   "home.hot": "Beliebt",
-  "home.sortFeed": "Feed sortieren"
+  "home.sortFeed": "Feed sortieren",
+  "wiki.importHistory": "Bearbeitungsverlauf",
+  "wiki.importHistoryHelp": "„Nur die neueste Version“ spart bei einem großen Wiki viel Speicherplatz. Jeder Artikel wird mit seinem aktuellen Text importiert, ohne frühere Versionen.",
+  "wiki.importHistoryAll": "Alle Bearbeitungen importieren",
+  "wiki.importHistoryLatest": "Nur die neueste Version"
 }

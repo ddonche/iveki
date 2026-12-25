@@ -1899,5 +1899,9 @@
   "composer.simple": "Enkel",
   "home.all": "Alla",
   "home.hot": "Hett",
-  "home.sortFeed": "Sortera flödet"
+  "home.sortFeed": "Sortera flödet",
+  "wiki.importHistory": "Redigeringshistorik",
+  "wiki.importHistoryHelp": "”Endast senaste versionen” sparar mycket utrymme på en stor wiki. Varje artikel importeras med sin nuvarande text, utan tidigare versioner.",
+  "wiki.importHistoryAll": "Importera alla redigeringar",
+  "wiki.importHistoryLatest": "Endast senaste versionen"
 }

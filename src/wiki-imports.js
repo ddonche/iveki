@@ -335,7 +335,8 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
         }
       }
       histories.clear()
-      const need = api ? chunkPages.filter(page => (page.history?.count ?? 0) > 1) : []
+      // Earlier edits are read only when the import asked for them; otherwise each article is imported as its latest text.
+      const need = api && job.history_mode !== 'latest' ? chunkPages.filter(page => (page.history?.count ?? 0) > 1) : []
       let next = 0
       const worker = async () => {
         while (next < need.length) {
@@ -349,7 +350,7 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
     }
     const result = await runImport(db, actor, portal, source, {
       siteOrigin, site: { name: job.site_name }, origin,
-      onLog: log, images, onChunk, shouldStop, existing: job.on_existing,
+      onLog: log, images, onChunk, shouldStop, existing: job.on_existing, importId: job.id,
       // the newest edit is the article's current text, which is written as the article itself
       revisionsFor: async title => (histories.get(title) ?? []).slice(0, -1),
       onProgress: (done, total) => { if (done % 5 === 0 || done === total) touch(db, job.id, { progress: done, total }).catch(() => {}) },
@@ -365,12 +366,14 @@ async function runJob(db, actor, portal, job, { siteOrigin, get, store }) {
 }
 
 // One step: reads the wiki and imports it.
-export async function startWikiImport(db, actor, portal, address, { siteOrigin, get, store, run = true, existing = 'skip' } = {}) {
+const historyMode = value => (value === 'latest' ? 'latest' : 'all')
+
+export async function startWikiImport(db, actor, portal, address, { siteOrigin, get, store, run = true, existing = 'skip', history = 'all' } = {}) {
   await authorize(db, actor, portal)
   const source = inputText(address).slice(0, 300)
   if (!source) throw fail(400, 'Enter the web address of the wiki.', 'address')
-  const { rows: [job] } = await db.query('INSERT INTO iveki.wiki_imports (portal_id, started_by, source, on_existing) VALUES ($1, $2, $3, $4) RETURNING *',
-    [portal.id, actor.id, source, existing === 'overwrite' ? 'overwrite' : 'skip'])
+  const { rows: [job] } = await db.query('INSERT INTO iveki.wiki_imports (portal_id, started_by, source, on_existing, history_mode) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+    [portal.id, actor.id, source, existing === 'overwrite' ? 'overwrite' : 'skip', historyMode(history)])
   const work = () => runJob(db, actor, portal, job, { siteOrigin, get, store })
   if (run) setImmediate(work)
   return { job, work }
@@ -498,13 +501,13 @@ export async function continueImport(db, actor, portal, id, { siteOrigin, get, s
   return { job: claimed, work }
 }
 
-export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true, existing = 'skip' } = {}) {
+export async function startImport(db, actor, portal, id, { siteOrigin, get, store, run = true, existing = 'skip', history = 'all' } = {}) {
   await authorize(db, actor, portal)
   const job = await findImport(db, portal, id)
   if (!job) throw fail(404, 'That import could not be found.')
-  const { rowCount } = await db.query("UPDATE iveki.wiki_imports SET status = 'importing', progress = 0, on_existing = $2, updated_at = now() WHERE id = $1 AND status = 'ready'", [job.id, existing === 'overwrite' ? 'overwrite' : 'skip'])
+  const { rowCount } = await db.query("UPDATE iveki.wiki_imports SET status = 'importing', progress = 0, on_existing = $2, history_mode = $3, updated_at = now() WHERE id = $1 AND status = 'ready'", [job.id, existing === 'overwrite' ? 'overwrite' : 'skip', historyMode(history)])
   if (!rowCount) throw fail(409, 'This import has already started.')
-  const work = () => runJob(db, actor, portal, { ...job, on_existing: existing === 'overwrite' ? 'overwrite' : 'skip' }, { siteOrigin, get, store })
+  const work = () => runJob(db, actor, portal, { ...job, on_existing: existing === 'overwrite' ? 'overwrite' : 'skip', history_mode: historyMode(history) }, { siteOrigin, get, store })
   if (run) setImmediate(work)
   return { job, work }
 }
@@ -533,6 +536,15 @@ export async function removeImportedArticles(db, store, actor, portal) {
       images = (await client.query('DELETE FROM iveki.forum_images WHERE content_id = ANY($1::uuid[]) RETURNING id', [ids])).rows.map(row => row.id)
       await client.query('DELETE FROM iveki.content WHERE id = ANY($1::uuid[])', [ids])
       removed = ids.length
+      // The tags this portal's imports created go too, unless an article that is still here uses them (or something under them).
+      await client.query(`WITH RECURSIVE kept AS (
+          SELECT DISTINCT at.tag_id AS id FROM iveki.wiki_article_tags at JOIN iveki.wiki_tags t ON t.id = at.tag_id WHERE t.portal_id = $1
+          UNION
+          SELECT p.parent_id FROM iveki.wiki_tag_parents p JOIN kept ON kept.id = p.tag_id
+        )
+        DELETE FROM iveki.wiki_tags t
+        WHERE t.portal_id = $1 AND t.import_id IN (SELECT id FROM iveki.wiki_imports WHERE portal_id = $1)
+          AND t.id NOT IN (SELECT id FROM kept)`, [portal.id])
     })
   } catch (error) {
     if (error.code === '23503') throw fail(409, 'Some imported articles have discussions or forks and cannot be removed.')
