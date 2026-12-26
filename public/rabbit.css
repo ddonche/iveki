@@ -105,16 +105,6 @@ a:is(:hover, :focus-visible) > .rbx-dot { stroke-width: 2.5; }
 .rbx-summary-enter { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .rbx-summary-actions { padding-block-start: .25rem; }
 
-@media (max-width: 52rem) {
-  .rbx-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: "up" "slide" "ways" "side"; }
-  .rbx-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; align-self: stretch; }
-  .rbx-side .rbx-minimap { grid-row: span 3; }
-  .rbx-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .rbx-fact-text { font-size: 1.35rem; }
-  .rbx-hud { grid-template-columns: auto minmax(0, 1fr); }
-  .rbx-hud-actions { grid-column: 1 / -1; }
-  .rbx-discovery-head { grid-template-columns: minmax(0, 1fr); }
-}
 
 /* Inline figures, segmented depth and the picture field */
 .rbx-figures { display: flex; flex-wrap: wrap; gap: .35rem 1.75rem; margin: 0; }
@@ -132,3 +122,35 @@ a:is(:hover, :focus-visible) > .rbx-dot { stroke-width: 2.5; }
 .rbx-image-field img { max-inline-size: 16rem; max-block-size: 10rem; object-fit: cover; }
 .rbx-summary .rbx-figures { font-size: .9rem; }
 .rbx-summary .rbx-figures dd { color: var(--ui-accent); font-size: .95rem; }
+
+@media (max-width: 52rem) {
+  .rbx-explorer { gap: .6rem; }
+  .rbx-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: "up" "slide" "ways" "side"; gap: .5rem; }
+  .rbx-up { justify-content: stretch; }
+  .rbx-up .rbx-way { inline-size: 100%; min-inline-size: 0; }
+  .rbx-up .rbx-way, .rbx-ways .rbx-way { min-block-size: 2.4rem; padding-block: .3rem; }
+  .rbx-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; align-self: stretch; gap: .5rem; }
+  .rbx-side .rbx-minimap { grid-row: span 3; }
+  .rbx-minimap-graph { max-block-size: 7rem; }
+  .rbx-here { display: none; }
+  .rbx-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  .rbx-way-hint { display: none; }
+  .rbx-fact { gap: .6rem; }
+  .rbx-fact-head { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .5rem; }
+  .rbx-fact-text { min-block-size: 0; font-size: 1.2rem; text-align: start; }
+  .rbx-fact-meta { font-size: .78rem; }
+  .rbx-hud { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .rbx-hud-mark { display: none; }
+  .rbx-hud-title h2 { font-size: 1.1rem; }
+  .rbx-hud-actions { grid-column: 1; }
+  .rbx-hud-actions .ui-action { flex: 1; justify-content: center; }
+  .rbx-hud-title .rbx-kicker { flex-wrap: wrap; }
+  .rbx-hud-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; text-align: center; }
+  .rbx-hud-figures > div { flex-direction: column; align-items: center; gap: .15rem; }
+  .rbx-hud-figures dt { font-size: .7rem; }
+  .rbx-keys { display: none; }
+  .rbx-foot { justify-content: space-between; }
+  .rbx-discovery-head { grid-template-columns: minmax(0, 1fr); }
+  .rbx-sort { flex-wrap: wrap; }
+}
+
