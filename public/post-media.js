@@ -422,13 +422,17 @@ function initComposerLong(form, body, syncBodyRequired) {
   const status = panel.querySelector('[data-long-status]')
   const filing = initBlogFiling(form)
   const isNeeded = () => [panel.dataset.audioNeeded, panel.dataset.videoNeeded].includes(status.textContent)
+  // Closed, the composer is only the text box, the icons and the Advanced link. Advanced opens the type dropdown and the full editor.
+  const startsOpen = form.hasAttribute('data-advanced-open')
+  let advanced = startsOpen
   let rich = false
   function sync() {
     const option = designation.selectedOptions[0]
     const shelf = option.dataset.composerShelf ?? null
     const plain = !shelf && !['trivia', 'rabbit'].includes(option.value)
-    if (!plain) rich = false
-    const open = Boolean(shelf) || rich
+    if (option.value !== 'post') advanced = true
+    if (shelf) rich = true
+    const open = plain ? rich : Boolean(shelf)
     panel.hidden = panel.disabled = !open
     bodyField.hidden = open
     body.disabled = open
@@ -437,18 +441,25 @@ function initComposerLong(form, body, syncBodyRequired) {
     filing.setKind(shelf)
     bodyLabel.hidden = !shelf
     bodyLabel.textContent = option.dataset.composerBody ?? ''
-    toggle.hidden = !plain
-    toggle.setAttribute('aria-expanded', String(rich))
-    toggle.textContent = rich ? toggle.dataset.labelOpen : toggle.dataset.labelClosed
+    toggle.setAttribute('aria-expanded', String(advanced))
+    toggle.textContent = advanced ? toggle.dataset.labelOpen : toggle.dataset.labelClosed
     if (isNeeded()) status.textContent = ''
     draftButton.hidden = !shelf
     if (shelf) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
     form.toggleAttribute('data-long-mode', open)
-    form.toggleAttribute('data-advanced-open', open || option.value !== 'post')
+    form.toggleAttribute('data-advanced-open', advanced)
     if (option.value !== 'rabbit') form.setAttribute('action', shelf ? panel.dataset.blogAction : postAction)
     syncBodyRequired()
   }
-  toggle.addEventListener('click', () => { rich = !rich; sync() })
+  toggle.addEventListener('click', () => {
+    advanced = rich = !advanced
+    // Simple goes back to a plain post.
+    if (!advanced && designation.value !== 'post') {
+      designation.value = 'post'
+      designation.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    sync()
+  })
   for (const button of blogFields.querySelectorAll('[data-long-record]')) {
     button.addEventListener('click', () => {
       if (isNeeded()) status.textContent = ''
@@ -507,7 +518,7 @@ function initComposerLong(form, body, syncBodyRequired) {
   }
   queueMicrotask(openFromHash)
   window.addEventListener('hashchange', openFromHash)
-  form.addEventListener('reset', () => { rich = false })
+  form.addEventListener('reset', () => { advanced = startsOpen; rich = false; queueMicrotask(sync) })
   return sync
 }
 

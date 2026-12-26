@@ -1952,7 +1952,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
   const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
   const modes = localizedModes.filter(({ value, shelf }) => (!shelf || longPosts) && (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
   const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
-  // Home and profile ask what you are creating. A plain post is just the text box and tool icons, and Enter posts it.
+  // Home and profile show only the text box, the tool icons and the Advanced link. Enter posts. Everything else, the type dropdown
+  // included, waits behind Advanced. The owner asked for this default; do not add to it.
   const simple = longPosts
   const advancedOpen = simple && initialMode !== 'post'
   return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer
@@ -2027,8 +2028,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
         <MediaComposer mode="post" compactTools submit={<>
-          {longPosts && <Action type="button" tone="link" data-composer-long-toggle aria-expanded="false" aria-controls="composer-long-fields"
-            data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{t('composer.advanced')}</Action>}
+          {longPosts && <Action type="button" tone="link" data-composer-long-toggle aria-expanded={advancedOpen} aria-controls="composer-long-fields"
+            data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{advancedOpen ? t('composer.simple') : t('composer.advanced')}</Action>}
           {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
           <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
         </>} />
