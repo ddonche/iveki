@@ -24,6 +24,7 @@
     "GET /bank/admin",
     "GET /blog/:id/delete",
     "GET /blog/:id/edit",
+    "GET /blogs",
     "GET /content/:id/flags",
     "GET /courses",
     "GET /courses/:slug",
