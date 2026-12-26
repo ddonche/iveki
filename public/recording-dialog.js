@@ -1,7 +1,7 @@
 import { createLiveAudioMeter, waveformLines } from './audio-waveform.js'
 
 const limits = { audio: 60, video: 30 }
-const maxUploadBytes = { audio: 25 * 1024 * 1024, video: 100 * 1024 * 1024 }
+const maxUploadBytes = { audio: 100 * 1024 * 1024, video: 100 * 1024 * 1024 }
 const uploadAccept = {
   audio: 'audio/mpeg,audio/mp4,audio/x-m4a,audio/ogg,audio/wav,audio/webm,.mp3,.m4a,.ogg,.wav,.webm',
   video: 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov',

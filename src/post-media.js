@@ -9,7 +9,7 @@ const noMedia = { images: [], recording_id: null, captionless: false, hide_previ
 export async function loadPostMedia(db, items) {
   if (!items.length) return
   const { rows } = await db.query(`SELECT m.*, split_part(r.mime, '/', 1) AS recording_kind,
-      r.poster_id IS NOT NULL AS has_poster, r.audio_peaks, r.audio_duration_ms
+      r.mime AS recording_mime, r.byte_size, r.poster_id IS NOT NULL AS has_poster, r.audio_peaks, r.audio_duration_ms
     FROM iveki.post_media m LEFT JOIN iveki.media_recordings r ON r.id = m.recording_id
     WHERE m.content_id = ANY($1::uuid[])`, [items.map(item => item.id)])
   const byId = new Map(rows.map(row => [row.content_id, row]))

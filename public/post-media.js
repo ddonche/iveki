@@ -421,11 +421,15 @@ function initComposerLong(form, body, syncBodyRequired) {
   const status = panel.querySelector('[data-long-status]')
   function sync() {
     const open = toggle.getAttribute('aria-expanded') === 'true'
-    const blog = open && radios.some(radio => radio.checked && radio.value === 'blog')
+    const shelf = open ? radios.find(radio => radio.checked)?.value ?? null : null
+    const blog = Boolean(shelf)
     panel.hidden = panel.disabled = !open
     bodyField.hidden = open
     body.disabled = open
     blogFields.hidden = blogFields.disabled = !blog
+    for (const field of blogFields.querySelectorAll('[data-audio-only]')) field.hidden = shelf === 'blog'
+    if (status.textContent === panel.dataset.audioNeeded) status.textContent = ''
+    for (const button of blogFields.querySelectorAll('[data-shelf-only]')) button.hidden = button.dataset.shelfOnly !== shelf
     if (draftButton) draftButton.hidden = !blog
     if (blog) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
     form.toggleAttribute('data-long-mode', open)
@@ -436,6 +440,22 @@ function initComposerLong(form, body, syncBodyRequired) {
     toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))
     sync()
   })
+  for (const button of blogFields.querySelectorAll('[data-long-record]')) {
+    button.addEventListener('click', () => {
+      if (status.textContent === panel.dataset.audioNeeded) status.textContent = ''
+      form.querySelector(`[data-record-open="${button.dataset.longRecord}"]`)?.click()
+    })
+  }
+  // A podcast, song or audiobook needs its audio file, so say so here instead of after the page has gone.
+  form.addEventListener('submit', event => {
+    const shelf = radios.find(radio => radio.checked)?.value
+    if (event.submitter === draftButton || panel.disabled || !shelf || shelf === 'blog') return
+    if (form.elements.namedItem('recordingId')?.value && form.elements.namedItem('recordingKind')?.value === 'audio') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    status.textContent = panel.dataset.audioNeeded
+    blogFields.querySelector('[data-long-record="audio"]').focus()
+  }, { capture: true })
   // Saving a draft stays on the page. The first save creates the draft; later saves and Post update that same draft.
   form.addEventListener('submit', event => {
     if (event.submitter !== draftButton) return

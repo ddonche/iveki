@@ -1,7 +1,7 @@
 import { mediaKind } from './media-mix.js'
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
-import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
+import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, deleteBlogPost, findBlogPostBySlug, findSeries, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
 import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
 import { discoverCounts, discoverHref, discoverType, discoverTypes } from './discover.js'
@@ -9,6 +9,8 @@ import { DiscoverPage } from './discover-views.jsx'
 import { plainParagraphsDocument } from './forum-document.js'
 import { portalPath, profilePath, uuidPattern } from './links.js'
 import { can } from './policy.js'
+import { loadPostMedia } from './post-media.js'
+import { categorySlugPattern } from './site-categories.js'
 import { findPortal } from './portals.js'
 import { forumTag } from './forum-document.js'
 import { replyActivity } from './replies.js'
@@ -45,7 +47,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   async function prepareList(res, items) {
     const activity = await replyActivity(db, items.filter(item => !item.draft).map(item => item.id))
     res.locals.replyActions = { activity, canReply: false }
-    await Promise.all([prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
+    await Promise.all([loadPostMedia(db, items), prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
   }
 
   // The list query: paging by date, plus an optional tag. The link to the next page keeps the tag.
@@ -61,11 +63,30 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     return `${href}?${query}`
   }
 
+  // A show, album or book is the owner's blog list narrowed to it, and so is its feed: ?series=<slug>.
+  async function seriesFor(req, scopeId) {
+    const slug = inputText(req.query.series)
+    if (!slug) return null
+    const series = await findSeries(db, scopeId, slug)
+    if (!series) throw fail(404, 'That show, album or book could not be found.')
+    return series
+  }
+  async function sendFeed(res, { owner, name, listHref, description, series, filter }) {
+    const { items } = await listBlogPosts(db, series ? { ...filter, seriesId: series.id, limit: 300 } : { ...filter, limit: pageSize })
+    await loadPostMedia(db, items)
+    const query = series ? `?series=${series.slug}` : ''
+    return res.type('application/rss+xml').send(feedXml({
+      title: series ? series.title : `${name} · Iveki blog`, link: new URL(listHref + query, origin).href,
+      self: new URL(`${listHref}.rss${query}`, origin).href, description: series ? `${series.title}, by ${owner} on Iveki.` : description, author: owner, items, origin,
+    }))
+  }
+
   async function writePage(req, res, { post = null, draft = null, error = null, saved = false } = {}) {
     const actor = res.locals.actor
     if (!(await can(db, actor, 'blog.create'))) throw fail(403, 'You do not have permission to write posts.')
-    const portals = post ? [] : await blogPortalsFor(db, actor)
-    const element = <BlogEditorPage {...{ post, draft, error, portals, saved }} />
+    const { portals, series } = await blogComposerOptions(db, actor)
+    if (post) await loadPostMedia(db, [post])
+    const element = <BlogEditorPage {...{ post, draft, error, portals: post ? [] : portals, series, saved }} />
     return editor(res, { title: post ? 'Edit post' : 'Write a post', element }, error?.status ?? 200)
   }
 
@@ -134,21 +155,23 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   app.get('/discover', async (req, res) => {
     const type = discoverType(inputText(req.query.type))
     const q = inputText(req.query.q).trim().slice(0, 100)
+    const category = categorySlugPattern.test(inputText(req.query.category)) ? req.query.category : ''
     const blogs = type === 'blogs'
-    const { before, tag } = blogs ? listQuery(req) : { before: null, tag: null }
+    const before = type ? listQuery(req).before : null
+    const tag = blogs ? listQuery(req).tag : null
     const made = blogs ? mediaKind(inputText(req.query.made)) : null
     const shown = discoverTypes.filter(entry => entry.list && (!type || entry.key === type))
     const [counts, tags, ...lists] = await Promise.all([
-      discoverCounts(db, { q }),
+      discoverCounts(db, { q, category: category || null }),
       blogs ? listBlogTags(db) : [],
-      ...shown.map(entry => entry.list(db, { q, before, tag, mix: made, limit: type ? pageSize : 6 })),
+      ...shown.map(entry => entry.list(db, { q, category: category || null, before, tag, mix: made, limit: type ? pageSize : 6 })),
     ])
     const sections = shown.map((entry, index) => ({ type: entry.key, ...lists[index] })).filter(section => section.items.length)
-    await prepareList(res, sections.find(section => section.type === 'blogs')?.items ?? [])
+    await prepareList(res, sections.flatMap(section => section.items))
     res.locals.wikiStyles = true
     const last = type && sections[0]?.more ? sections[0].items.at(-1) : null
-    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, made, tag, tags, counts, sections }}
-      nextHref={last && discoverHref({ type, q, made, tag, before: new Date(last.published_at).toISOString() })} />)
+    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, category, made, tag, tags, counts, sections }}
+      nextHref={last && discoverHref({ type, q, category, made, tag, before: new Date(last.latest_at ?? last.published_at).toISOString() })} />)
   })
 
   // Each person's and each portal's posts, with a feed.
@@ -157,27 +180,24 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     if (!profile) throw fail(404, 'Profile not found.')
     const actor = res.locals.actor
     const { before, tag } = listQuery(req)
-    const { items, more } = await listBlogPosts(db, { authorId: profile.id, before, tag, limit: pageSize })
-    const tags = await listBlogTags(db, { authorId: profile.id })
+    const series = await seriesFor(req, profile.id)
+    const { items, more } = await listBlogPosts(db, series ? { authorId: profile.id, seriesId: series.id, limit: 300 } : { authorId: profile.id, before, tag, limit: pageSize })
+    const tags = series ? [] : await listBlogTags(db, { authorId: profile.id })
     await prepareList(res, items)
     const address = profile.username ?? profile.id
-    res.locals.feeds = [{ title: `${profile.display_name} · Blog`, href: `${profilePath(address)}/blog.rss` }]
+    res.locals.feeds = [{ title: series?.title ?? `${profile.display_name} · Blog`, href: `${profilePath(address)}/blog.rss${series ? `?series=${series.slug}` : ''}` }]
     const own = actor?.id === profile.id
     res.locals.wikiStyles = true
-    return page(res, `${profile.display_name} · Blog`, actor, <BlogListPage owner={{ name: profile.display_name, address }} items={items} more={more}
+    return page(res, series?.title ?? `${profile.display_name} · Blog`, actor, <BlogListPage series={series} owner={{ name: profile.display_name, address }} items={items} more={more}
       own={own} listHref={`${profilePath(address)}/blog`}
-      tag={tag} tags={tags} nextHref={nextLink(`${profilePath(address)}/blog`, items, more, tag)} />)
+      tag={tag} tags={tags} nextHref={series ? null : nextLink(`${profilePath(address)}/blog`, items, more, tag)} />)
   })
 
   app.get('/u/:address/blog.rss', async (req, res) => {
     const profile = await findProfile(db, req.params.address)
     if (!profile) throw fail(404, 'Profile not found.')
-    const { items } = await listBlogPosts(db, { authorId: profile.id, limit: pageSize })
-    const address = profile.username ?? profile.id
-    return res.type('application/rss+xml').send(feedXml({
-      title: `${profile.display_name} · Iveki blog`, link: new URL(`${profilePath(address)}/blog`, origin).href,
-      self: new URL(`${profilePath(address)}/blog.rss`, origin).href, description: `Posts by ${profile.display_name} on Iveki.`, items, origin,
-    }))
+    return sendFeed(res, { owner: profile.display_name, name: profile.display_name, listHref: `${profilePath(profile.username ?? profile.id)}/blog`,
+      description: `Posts by ${profile.display_name} on Iveki.`, series: await seriesFor(req, profile.id), filter: { authorId: profile.id } })
   })
 
   async function portalBlog(req) {
@@ -190,27 +210,25 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const portal = await portalBlog(req)
     const actor = res.locals.actor
     const { before, tag } = listQuery(req)
-    const { items, more } = await listBlogPosts(db, { portalId: portal.id, before, tag, limit: pageSize })
-    const tags = await listBlogTags(db, { portalId: portal.id })
+    const series = await seriesFor(req, portal.id)
+    const { items, more } = await listBlogPosts(db, series ? { portalId: portal.id, seriesId: series.id, limit: 300 } : { portalId: portal.id, before, tag, limit: pageSize })
+    const tags = series ? [] : await listBlogTags(db, { portalId: portal.id })
     await prepareList(res, items)
     if (!res.locals.portalHeader) await preparePortalHeader(res, portal)
     res.locals.portal = portal
     res.locals.portalSection = 'blog'
-    res.locals.feeds = [{ title: `${portal.name} · Blog`, href: `${portalPath(portal.slug)}/blog.rss` }]
+    res.locals.feeds = [{ title: series?.title ?? `${portal.name} · Blog`, href: `${portalPath(portal.slug)}/blog.rss${series ? `?series=${series.slug}` : ''}` }]
     const manages = Boolean(actor) && await can(db, actor, 'portal.update', { accountId: portal.owner_id })
     res.locals.wikiStyles = true
-    return page(res, `${portal.name} · Blog`, actor, <BlogListPage owner={{ name: portal.name, portal }} items={items} more={more}
+    return page(res, series?.title ?? `${portal.name} · Blog`, actor, <BlogListPage series={series} owner={{ name: portal.name, portal }} items={items} more={more}
       listHref={`${portalPath(portal.slug)}/blog`}
-      tag={tag} tags={tags} nextHref={nextLink(`${portalPath(portal.slug)}/blog`, items, more, tag)} />)
+      tag={tag} tags={tags} nextHref={series ? null : nextLink(`${portalPath(portal.slug)}/blog`, items, more, tag)} />)
   })
 
   app.get('/p/:slug/blog.rss', async (req, res) => {
     const portal = await portalBlog(req)
-    const { items } = await listBlogPosts(db, { portalId: portal.id, limit: pageSize })
-    return res.type('application/rss+xml').send(feedXml({
-      title: `${portal.name} · Iveki blog`, link: new URL(`${portalPath(portal.slug)}/blog`, origin).href,
-      self: new URL(`${portalPath(portal.slug)}/blog.rss`, origin).href, description: portal.description || `Posts from ${portal.name} on Iveki.`, items, origin,
-    }))
+    return sendFeed(res, { owner: portal.name, name: portal.name, listHref: `${portalPath(portal.slug)}/blog`,
+      description: portal.description || `Posts from ${portal.name} on Iveki.`, series: await seriesFor(req, portal.id), filter: { portalId: portal.id } })
   })
 
 }

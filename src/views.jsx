@@ -14,7 +14,7 @@ import { citationLocatorLimit, discussionLinkPreview, documentLimits, footnoteTe
 import { citationDraft, citationFields, citationKinds, citationStyles, citationTitle, discussionCitations, emptyCitations } from './wiki-citations.js'
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
-import { SiteCategoriesProvider } from './site-categories-context.jsx'
+import { SiteCategoriesProvider, useSiteCategories } from './site-categories-context.jsx'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
@@ -666,8 +666,10 @@ function PublishedMedia({ item, card, preview }) {
   </div>
 }
 
-function AudioPlayer({ src, peaks, duration }) {
-  return <div className="audio-player" data-audio-player data-audio-peaks={peaks} data-audio-duration={duration}>
+export function AudioPlayer({ src, peaks, duration }) {
+  // Anything over a minute shows its length and how far along it is.
+  const long = duration > 65000
+  return <div className="audio-player" data-audio-long={long || undefined} data-audio-player data-audio-peaks={peaks} data-audio-duration={duration}>
     <audio className="post-audio-player" controls preload="none" aria-label="Audio recording" src={src} />
     <div className="audio-player-controls" data-audio-controls hidden>
       <button type="button" className="audio-player-toggle" aria-label="Play audio" title="Play audio" data-audio-toggle>
@@ -681,6 +683,7 @@ function AudioPlayer({ src, peaks, duration }) {
         </svg>
         <input type="range" min={0} max={1000} defaultValue={0} step={1} aria-label="Audio position" data-audio-seek disabled />
       </div>
+      {long && <span className="audio-player-time muted" data-audio-time />}
     </div>
     <p className="media-status" role="status" data-audio-player-status />
   </div>
@@ -1831,7 +1834,7 @@ export function ForumEditor({ field = 'body', hideLabel, optional, recording = t
     ? <CitationControls initial={citationsDraft === undefined ? (citations ?? emptyCitations) : citationDraft(citationsDraft)} kind={mode} />
     : null)
   const replyFooter = Boolean(children)
-  const canRecord = recording && (replyFooter || mode === 'edit-reply' || mode === 'course')
+  const canRecord = recording && (replyFooter || mode === 'edit-reply' || mode === 'course' || mode === 'blog')
   const mediaTools = <>
     <ForumTool command="image" label={t('editor.uploadImage')} compact={replyFooter} />
     {canRecord && <RecordingTools />}
@@ -1919,9 +1922,29 @@ const composerModes = [
   { value: 'trivia', label: 'Trivia', icon: 'question', placeholder: 'Write a trivia question…' },
 ]
 
+// Where a long post goes: a show, album or book, a category, and the portal it is posted as.
+export function BlogFilingFields({ portals = [], series = [], values = {} }) {
+  const { t } = useI18n()
+  const categories = useSiteCategories()
+  const list = useId()
+  return <>
+    <TextInputField label={t('blog.series')} name="series" maxLength={150} defaultValue={values.series} list={list} autoComplete="off"
+      help={t('blog.seriesHelp')} fieldProps={{ 'data-audio-only': '' }} />
+    <datalist id={list}>{series.map(title => <option key={title} value={title} />)}</datalist>
+    <SelectField label={t('rabbit.categoryLabel')} name="category" defaultValue={values.category ?? ''}>
+      <option value="">{t('rabbit.noCategory')}</option>
+      {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+    </SelectField>
+    {portals.length > 0 && <SelectField label={t('blog.postAs')} name="portalId" defaultValue={values.portalId ?? ''}>
+      <option value="">{t('blog.postAsYou')}</option>
+      {portals.map(portal => <option key={portal.id} value={portal.id}>{portal.name}</option>)}
+    </SelectField>}
+  </>
+}
+
 export function Composer({ actor, mode, filter, action = '/posts', extraFields = null }) {
   const { t } = useI18n()
-  const { headerCreation } = useContext(InlineActions)
+  const { headerCreation, blogComposer } = useContext(InlineActions)
   const question = ['questions', 'unanswered'].includes(filter)
   const quote = filter === 'quote'
   const initialMode = question ? 'question' : quote ? 'quote' : filter === 'rabbit' && headerCreation?.rabbit ? 'rabbit' : 'post'
@@ -1964,11 +1987,11 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
         {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog"
-          data-draft-saved={t('blog.draftSaved')} hidden disabled aria-label={t('blog.longPost')}>
+          data-draft-saved={t('blog.draftSaved')} data-audio-needed={t('blog.audioNeeded')} hidden disabled aria-label={t('blog.longPost')}>
           <div className="composer-publish-as" role="radiogroup" aria-label={t('composer.publishAs')}>
             <span className="muted">{t('composer.publishAs')}</span>
-            <label className="portal-type-choice"><input type="radio" name="publishAs" value="blog" />{t('composer.asBlog')}</label>
-            <label className="portal-type-choice"><input type="radio" name="publishAs" value="podcast" disabled />{t('composer.asPodcast')} <small>{t('composer.podcastSoon')}</small></label>
+            {['blog', 'podcast', 'music', 'audiobook'].map(shelf => <label key={shelf} className="portal-type-choice">
+              <input type="radio" name="publishAs" value={shelf} />{t('blog.shelf.' + shelf)}</label>)}
           </div>
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
             <CoverImagePicker icon="write" aspect="16/9" mode="blog" />
@@ -1976,7 +1999,14 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
               <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} placeholder={t('blog.titlePlaceholder')} />
               <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} />
             </div>
+            <div className="composer-blog-options">
+              <BlogFilingFields portals={blogComposer?.portals} series={blogComposer?.series} />
+            </div>
             <ForumTagsField />
+            <div className="composer-blog-media">
+              <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
+              <Action type="button" icon="camera" data-long-record="video" data-shelf-only="blog">{t('editor.addVideo')}</Action>
+            </div>
           </fieldset>
           <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} hideLabel optional recording={false} previewLinks={false}
             placeholder={t('blog.bodyPlaceholder')} />

@@ -12,3 +12,18 @@
 .discover-section-heading > h2 { margin: 0; font-size: 1.2rem; }
 .discover-section-heading > a { font-size: .85rem; font-weight: 600; }
 [data-discover-types] > a { display: inline-flex; align-items: center; gap: .4rem; }
+/* Audio on Discover: square covers for shows and albums, tall ones for books, beside or above the player. */
+.audio-directory { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); align-items: start; }
+.audio-card .blog-card-media { aspect-ratio: 1; }
+.audio-card[data-shelf="audiobook"] .blog-card-media { aspect-ratio: 2 / 3; }
+html[data-directory-layout="list"] .audio-card .blog-card-media { width: 150px; min-height: 0; aspect-ratio: 1; align-self: start; }
+.audio-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem .6rem; margin: 0; }
+.audio-card-part { margin: 0; }
+.blog-card .audio-player { margin: 0; }
+@media (max-width: 640px) {
+  .audio-directory .audio-card, html[data-directory-layout="list"] .audio-directory .audio-card { flex-direction: row; }
+  .audio-directory .audio-card .blog-card-media, html[data-directory-layout="list"] .audio-directory .audio-card .blog-card-media { flex: none; width: 104px; height: auto; align-self: start; }
+}
+.composer-blog-options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .55rem .75rem; }
+.composer-blog-media { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem; }
+.composer-blog-media [hidden], .composer-blog-options [hidden] { display: none; }

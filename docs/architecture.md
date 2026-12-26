@@ -225,9 +225,12 @@ A long post is `iveki.content` kind `blog` with a row in `iveki.blog_posts`: tit
 
 - A published post is read at `/u/<member>/blog/<slug>` or `/p/<portal>/blog/<slug>`. The slug comes from the title at first publish, is unique within the member or portal, and survives title changes. Drafts, editing and deleting keep the private `/blog/<id>` address, and `/blog/<id>` (and old `/post/<id>`) links redirect to the readable address. Replies, likes and editing run on the id through an internal rewrite.
 - The editor is `ForumEditor mode="blog"` with the shared cover picker and sticky `EditorActions`. The home and profile composer has a "Write a long post" button that opens it with the typed text carried over.
-- Discover (`/discover`) is the one place to browse content across the site. Its type bar switches between All, Podcasts, Music, Blog posts, Audiobooks, and Videos, and each type is a view of that page (`?type=`), never a page of its own. A type is added in `src/discover.js`. Only blog posts have content today.
+- Discover (`/discover`) is the one place to browse content across the site. Its type bar switches between All, Podcasts, Music, Blog posts, Audiobooks, and Videos, and each type is a view of that page (`?type=`), never a page of its own. A type is added in `src/discover.js`. Videos has no content yet. Every type can be narrowed by search and by site-wide category.
+- Podcasts, music and audiobooks are long posts with an audio file, not separate structures. `blog_posts.shelf` (`blog`, `podcast`, `music`, `audiobook`) is the author's "Publish as" choice and decides the Discover tab. An audio post needs its file to publish and can go without text; the file is attached through `iveki.post_media` like any other recording. A blog post may carry audio or video too.
+- A show, album or book is a row in `iveki.series`, owned by a member or portal, and `iveki.series_posts` joins its posts to it in order. It starts when an author names it, goes when its last post is taken out, and uses its posts' covers. Its page is the owner's blog list narrowed by `?series=<slug>`, and `…/blog.rss?series=<slug>` is its podcast feed. Discover lists one entry per show, album or book.
+- Recordings stream from storage a part at a time, up to 100 MB each.
 - Lists: `/u/:address/blog`, `/p/:slug/blog`, own drafts at `/blog/drafts`. RSS 2.0 at `…/blog.rss`; posts emit OpenGraph and Twitter card tags.
-- Not built yet: podcasts, lead audio/video, discovery.
+- Not built yet: video hosting (Discover's Videos tab), remembering where a listener stopped, reordering the parts of an album or book.
 
 ## Portal themes (planned)
 

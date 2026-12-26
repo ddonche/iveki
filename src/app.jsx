@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream'
 import React from 'react'
 import { postAddress, rabbitAddress, registerAddressRoutes, topicAddress } from './addresses.js'
 import express from 'express'
@@ -52,7 +53,7 @@ import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerBlogRoutes } from './blog-routes.jsx'
 import { BlogPostPage } from './blog-views.jsx'
-import { getBlogPost } from './blog.js'
+import { blogComposerOptions, getBlogPost } from './blog.js'
 import { openGraphFor } from './blog-feed.js'
 import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
 import { siteCategoriesCached } from './site-categories.js'
@@ -269,19 +270,34 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const raw = express.raw({ type: kind + '/*', limit: maxRecordingBytes[kind], inflate: false })
     const read = async (req, res) => {
       const poster = req.path.endsWith('/poster')
-      const media = await getRecording(db, store, req.params.id, res.locals.actor?.id, kind, { poster })
+      // Podcast apps expect the address to end in the file type, which is otherwise ignored.
+      const media = await getRecording(db, store, req.params.id.replace(/\.[a-z0-9]{2,4}$/, ''), res.locals.actor?.id, kind, { poster })
       if (!media) return res.sendStatus(404)
       res.type(media.mime)
       if (poster) return res.send(media.body)
 
-      const range = req.range(media.body.length)
+      const range = req.range(media.size)
       res.set('Accept-Ranges', 'bytes')
-      if (range === -1) return res.status(416).set('Content-Range', 'bytes */' + media.body.length).end()
-      if (range && range.type === 'bytes' && range.length === 1) {
-        const [{ start, end }] = range
-        return res.status(206).set('Content-Range', `bytes ${start}-${end}/${media.body.length}`).send(media.body.subarray(start, end + 1))
+      if (range === -1) return res.status(416).set('Content-Range', 'bytes */' + media.size).end()
+      const part = range && range.type === 'bytes' && range.length === 1
+      const { start, end } = part ? range[0] : { start: 0, end: media.size - 1 }
+      if (part) res.status(206).set('Content-Range', `bytes ${start}-${end}/${media.size}`)
+      if (media.body) return res.send(part ? media.body.subarray(start, end + 1) : media.body)
+      res.set('Content-Length', String(end - start + 1))
+      if (req.method === 'HEAD') return res.end()
+      // A listener who leaves or skips ahead stops the read from storage as well.
+      const stopped = new AbortController()
+      res.once('close', () => stopped.abort())
+      let stream
+      try { stream = await store.open(media.id, start, end, stopped.signal) } catch (error) {
+        if (stopped.signal.aborted) return
+        res.removeHeader('Content-Length')
+        throw error
       }
-      return res.send(media.body)
+      if (!stream) return res.removeHeader('Content-Length'), res.sendStatus(404)
+      return pipeline(stream, res, error => {
+        if (error && !stopped.signal.aborted) console.error('Recording playback stopped', error.code ?? error.name)
+      })
     }
     app.get(path + '/:id', read)
     app.post(path + '/:mode', member, limitMedia, raw, async (req, res) => {
@@ -474,7 +490,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       listPortals(db, undefined, { view: 'new', compact: true, accountId: actor?.id }),
     ])
     if (canPost && res.locals.headerCreation?.trivia) res.locals.triviaStyles = true
-    if (canPost && actor) res.locals.forumEditor = true
+    if (canPost && actor) {
+      res.locals.forumEditor = true
+      res.locals.blogComposer = await blogComposerOptions(db, actor)
+    }
     const rabbits = feed.items.filter(item => item.kind === 'rabbit')
     const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article' && item.kind !== 'rabbit')
     const topics = feed.items.filter(item => item.topic_id)
@@ -1016,6 +1035,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (req.path.startsWith('/blog/')) {
       const post = await getBlogPost(db, id, req.res.locals.actor?.id ?? null)
       if (!post) throw fail(404, 'That post could not be found.')
+      await loadPostMedia(db, [post])
+      if (post.postMedia) post.postMedia.captionless = !post.body
       return { item: post, kind: 'blog', path: post.path }
     }
     if (req.path.startsWith('/rabbit-holes/')) {
@@ -1685,7 +1706,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       : null
     res.locals.triviaStyles = true
     res.locals.triviaPortalColors = true
-    if (canPost && actor) res.locals.forumEditor = true
+    if (canPost && actor) {
+      res.locals.forumEditor = true
+      res.locals.blogComposer = await blogComposerOptions(db, actor)
+    }
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
       canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}

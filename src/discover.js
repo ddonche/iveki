@@ -1,24 +1,26 @@
-import { countBlogPosts, listBlogPosts } from './blog.js'
+import { countShelf, listAudio, listBlogPosts } from './blog.js'
 
-// The kinds of content Discover browses, in the order the type bar shows them. A type gains `list` and `count` when it has
-// content behind it, and nothing else on the page changes. A type without them counts zero and has no section on All.
+// The kinds of content Discover browses, in the order the type bar shows them. Podcasts, music and audiobooks are the same
+// audio posts on different shelves. A type without `list` counts zero and has no section on All.
+const audio = (key, shelf, icon) => ({ key, shelf, icon, list: (db, options) => listAudio(db, { ...options, shelf }) })
 export const discoverTypes = [
-  { key: 'podcasts', icon: 'microphone' },
-  { key: 'music', icon: 'music' },
-  { key: 'blogs', icon: 'write', list: listBlogPosts, count: countBlogPosts },
-  { key: 'audiobooks', icon: 'headphones' },
+  audio('podcasts', 'podcast', 'microphone'),
+  audio('music', 'music', 'music'),
+  { key: 'blogs', shelf: 'blog', icon: 'write', list: (db, options) => listBlogPosts(db, { ...options, shelf: 'blog' }) },
+  audio('audiobooks', 'audiobook', 'headphones'),
   { key: 'videos', icon: 'camera' },
 ]
 export const discoverType = value => discoverTypes.find(type => type.key === value)?.key ?? null
+export const shelfIcon = shelf => discoverTypes.find(type => type.shelf === shelf)?.icon ?? 'write'
 
-export function discoverHref({ type = null, q = '', made = null, tag = null, before = null } = {}) {
+export function discoverHref({ type = null, q = '', category = '', made = null, tag = null, before = null } = {}) {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries({ type, q, made, tag, before })) if (value) params.set(key, value)
+  for (const [key, value] of Object.entries({ type, q, category, made, tag, before })) if (value) params.set(key, value)
   return params.size ? `/discover?${params}` : '/discover'
 }
 
-// How much of each type a reader can see, narrowed by the search when there is one.
-export async function discoverCounts(db, { q = '' } = {}) {
-  const counts = await Promise.all(discoverTypes.map(type => type.count ? type.count(db, { q }) : 0))
+// How much of each type a reader can see, narrowed by the search and category when there are any.
+export async function discoverCounts(db, { q = '', category = null } = {}) {
+  const counts = await Promise.all(discoverTypes.map(({ shelf }) => shelf ? countShelf(db, { shelf, q, category }) : 0))
   return Object.fromEntries(discoverTypes.map((type, index) => [type.key, counts[index]]))
 }

@@ -1,7 +1,9 @@
 import { shrinkImage } from './image-shrink.js'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { Readable } from 'node:stream'
 import { fail } from './accounts.js'
 import { defaultAvatars } from './avatars.js'
 import { transaction } from './db.js'
@@ -33,7 +35,9 @@ export function mediaStore(env) {
     async function request(path, method, mime, body) {
       const headers = { apikey: key, Authorization: `Bearer ${key}` }
       if (mime) headers['Content-Type'] = mime
-      const response = await fetch(new URL(`${base}/${path}`, url), { method, headers, body, signal: AbortSignal.timeout(10000) })
+      // Ten seconds is plenty for pictures; a long audio or video file needs time to match its size.
+      const timeout = Math.max(10000, Math.ceil((body?.length ?? 0) / (1024 * 1024)) * 3000)
+      const response = await fetch(new URL(`${base}/${path}`, url), { method, headers, body, signal: AbortSignal.timeout(timeout) })
       if (response.status === 404 && method !== 'POST') return null
       if (!response.ok) throw new Error(`Object storage returned ${response.status}`)
       return response
@@ -43,6 +47,19 @@ export function mediaStore(env) {
       async get(id) {
         const response = await request(`authenticated/${bucketPath}/${id}`, 'GET')
         return response && Buffer.from(await response.arrayBuffer())
+      },
+      // Part of a file as a stream, so playing a long recording never holds the whole file in memory.
+      async open(id, start, end, signal) {
+        const response = await fetch(new URL(`${base}/authenticated/${bucketPath}/${id}`, url), {
+          headers: { apikey: key, Authorization: `Bearer ${key}`, Range: `bytes=${start}-${end}` }, signal })
+        if (response.status === 404) return null
+        // Storage may answer with the whole file instead of the part.
+        if (response.status === 200) return Readable.from([Buffer.from(await response.arrayBuffer()).subarray(start, end + 1)])
+        if (response.status !== 206) {
+          await response.body?.cancel()
+          throw new Error(`Object storage returned ${response.status} for part of a file`)
+        }
+        return Readable.fromWeb(response.body)
       },
       async remove(id) { await request(bucketPath, 'DELETE', 'application/json', JSON.stringify({ prefixes: [id] })) },
     }
@@ -59,6 +76,11 @@ export function mediaStore(env) {
         if (error.code === 'ENOENT') return null
         throw error
       }
+    },
+    async open(id, start, end) {
+      const file = resolve(directory, id)
+      try { await access(file) } catch { return null }
+      return createReadStream(file, { start, end })
     },
     async remove(id) { await rm(resolve(directory, id), { force: true }) },
   }
@@ -238,7 +260,7 @@ export async function saveForumImage(db, store, actor, mode, body, requestedMime
   return id
 }
 
-export const maxRecordingBytes = { audio: 25 * 1024 * 1024, video: 100 * 1024 * 1024 }
+export const maxRecordingBytes = { audio: 100 * 1024 * 1024, video: 100 * 1024 * 1024 }
 export const recordingPath = (id, kind) => '/' + kind + '-recordings/' + id
 
 const audioMimeAliases = {
@@ -281,7 +303,7 @@ function validMediaBytes(kind, mime, body) {
 }
 
 export async function saveRecording(db, store, actor, kind, mode, body, requestedMime, envelope, durationHeader) {
-  if (!['post', 'edit-post', 'reply', 'edit-reply', 'course'].includes(mode)) throw fail(404, 'That editor could not be found.')
+  if (!['post', 'edit-post', 'reply', 'edit-reply', 'course', 'blog'].includes(mode)) throw fail(404, 'That editor could not be found.')
   await authorizeWrite(db, actor, editorActions[mode], { accountId: actor.id })
   const rawMime = String(requestedMime ?? '').toLowerCase().trim()
   const mime = kind === 'audio' ? audioMimeAliases[rawMime] : videoMimeAliases[rawMime]
@@ -297,8 +319,8 @@ export async function saveRecording(db, store, actor, kind, mode, body, requeste
   const id = randomUUID()
   await store.put(id, mime, body)
   try {
-    await db.query('INSERT INTO iveki.media_recordings (id, uploader_id, mime, audio_peaks, audio_duration_ms) VALUES ($1, $2, $3, $4, $5)',
-      [id, actor.id, mime, peaks, durationMs])
+    await db.query('INSERT INTO iveki.media_recordings (id, uploader_id, mime, audio_peaks, audio_duration_ms, byte_size) VALUES ($1, $2, $3, $4, $5, $6)',
+      [id, actor.id, mime, peaks, durationMs, body.length])
   } catch (error) {
     try {
       const { rowCount } = await db.query('SELECT 1 FROM iveki.media_recordings WHERE id = $1', [id])
@@ -330,24 +352,31 @@ export async function saveRecordingPoster(db, store, actor, id, body) {
 export async function getRecording(db, store, id, actorId, kind, { poster = false } = {}) {
   if (!uuid.test(id)) return null
   const { rows: [record] } = await db.query(`WITH RECURSIVE selected AS (
-    SELECT r.mime, r.poster_id, r.uploader_id, m.content_id FROM iveki.media_recordings r
+    SELECT r.mime, r.poster_id, r.uploader_id, r.byte_size, m.content_id FROM iveki.media_recordings r
     LEFT JOIN iveki.post_media m ON m.recording_id = r.id WHERE r.id = $1 AND r.mime LIKE $3
   ), ${reachableReplies('SELECT content_id FROM selected')}
-    SELECT s.mime, s.poster_id FROM selected s
+    SELECT s.mime, s.poster_id, s.byte_size FROM selected s
     LEFT JOIN iveki.content c ON c.id = s.content_id
     LEFT JOIN iveki.replies r ON r.content_id = c.id
     LEFT JOIN iveki.content root ON root.id = r.discussion_id
     WHERE (s.content_id IS NULL AND s.uploader_id = $2)
       OR (c.kind = 'course_lesson' AND c.owner_id = $2)
-      OR ((c.kind IN ('post', 'course_lesson') AND ${publicContent('c')} OR c.id IN (SELECT reply_id FROM reachable_replies))
+      OR (c.kind = 'blog' AND c.publication = 'draft' AND c.deleted_at IS NULL AND c.owner_id = $2)
+      OR ((c.kind IN ('post', 'course_lesson', 'blog') AND ${publicContent('c')} OR c.id IN (SELECT reply_id FROM reachable_replies))
         AND NOT EXISTS (
           SELECT 1 FROM iveki.wiki_articles a JOIN iveki.portals portal ON portal.id = a.origin_portal_id
           WHERE a.content_id = COALESCE(c.parent_article_id, root.parent_article_id) AND NOT portal.wiki_enabled
         ))`, [id, actorId ?? null, kind + '/%'])
   const object = poster ? record?.poster_id : record && id
   if (!object) return null
+  if (!poster && record.byte_size) return { id, mime: record.mime, size: Number(record.byte_size) }
   const body = await store.get(object)
-  return body ? { mime: poster ? 'image/jpeg' : record.mime, body } : null
+  // Recordings saved before sizes were kept get theirs the first time they are played.
+  if (body && !poster) {
+    await db.query('UPDATE iveki.media_recordings SET byte_size = $2 WHERE id = $1 AND byte_size IS NULL', [id, body.length])
+      .catch(error => console.error('Recording size was not saved', error.code ?? error.name))
+  }
+  return body ? { mime: poster ? 'image/jpeg' : record.mime, body, size: body.length } : null
 }
 
 export async function claimForumImages(client, actorId, contentId, ids, field = 'body', { allowPublicArticleImages = false } = {}) {

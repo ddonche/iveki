@@ -12,6 +12,7 @@ function mountPlayer(panel) {
   const track = panel.querySelector('[data-audio-track]')
   const progress = panel.querySelector('[data-audio-progress]')
   const status = panel.querySelector('[data-audio-player-status]')
+  const time = panel.querySelector('[data-audio-time]')
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   let lines = waveformLines(panel.dataset.audioPeaks ?? '')
@@ -23,6 +24,8 @@ function mountPlayer(panel) {
   }
 
   function spokenTime(seconds) {
+    const hours = Math.floor(seconds / 3600)
+    if (hours) return hours + ':' + String(Math.floor(seconds / 60) % 60).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
     return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
   }
 
@@ -33,6 +36,7 @@ function mountPlayer(panel) {
     seek.disabled = !total
     seek.value = Math.round(ratio * 1000)
     seek.setAttribute('aria-valuetext', spokenTime(position) + ' of ' + spokenTime(total))
+    if (time) time.textContent = position ? spokenTime(position) + ' / ' + spokenTime(total) : spokenTime(total)
     const played = lines.length ? lines.slice(0, Math.round(ratio * lines.length)).join('') : 'M0 16H' + (288 * ratio)
     progress.setAttribute('d', ratio ? played : '')
   }
@@ -52,7 +56,8 @@ function mountPlayer(panel) {
 
   async function loadLegacyWaveform() {
     // Existing recordings can draw a waveform as soon as their audio has played.
-    if (lines.length || loadingWaveform || !globalThis.OfflineAudioContext) return
+    // Drawing it reads the whole file, which a phone can't do for an hour of audio, so long recordings keep the plain line.
+    if (lines.length || loadingWaveform || !globalThis.OfflineAudioContext || !(duration() <= 300)) return
     loadingWaveform = true
     try {
       const res = await fetch(audio.src, { signal: listeners.signal })
