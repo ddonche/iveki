@@ -115,8 +115,7 @@ if (dialog) {
   })
 }
 
-const coverField = document.querySelector('[data-notebook-cover-field]')
-if (coverField) {
+for (const coverField of document.querySelectorAll('[data-notebook-cover-field]')) {
   const hiddenInput = coverField.querySelector('[data-notebook-cover-input]')
   const fileInput = coverField.querySelector('[data-notebook-cover-file]')
   const previewBox = coverField.querySelector('[data-notebook-cover-box]')
@@ -127,9 +126,13 @@ if (coverField) {
   const removeBtn = coverField.querySelector('[data-notebook-cover-remove]')
   const statusEl = coverField.querySelector('[data-notebook-cover-status]')
   const allowedCoverTypes = ['image/png', 'image/jpeg', 'image/webp']
-  const [aspectWidth, aspectHeight] = (coverField.dataset.coverAspect || '5/2').split('/').map(Number)
   const coverMode = coverField.dataset.coverMode || 'notebook'
-  const cropOptions = { aspect: aspectWidth / aspectHeight, maxWidth: 1000, maxHeight: Math.round(1000 * aspectHeight / aspectWidth) }
+  // The shape can change with the type of post, so it is read each time. Podcast apps want square covers of at least 1400 pixels.
+  const cropOptions = () => {
+    const [aspectWidth, aspectHeight] = (coverField.dataset.coverAspect || '5/2').split('/').map(Number)
+    const maxWidth = aspectWidth === aspectHeight ? 1500 : 1000
+    return { aspect: aspectWidth / aspectHeight, maxWidth, maxHeight: Math.round(maxWidth * aspectHeight / aspectWidth) }
+  }
   let cropSource = null
   let cropSelection = undefined
   let busy = false
@@ -161,7 +164,7 @@ if (coverField) {
       const { chooseImageCrop } = await import('./image-crop.js')
       let selected
       const cropped = await chooseImageCrop(file, {
-        ...cropOptions,
+        ...cropOptions(),
         selection,
         nextLabel: 'Apply crop',
         onSelect: crop => { selected = crop },

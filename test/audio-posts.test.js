@@ -47,27 +47,41 @@ async function setup(t) {
     const response = await send('/blog', who, { body: new URLSearchParams({ intent: 'publish', body: '', ...fields }) })
     return { status: response.status, ...(await response.json()) }
   }
-  return { db, origin, member, send, read, text, upload, post }
+  const series = async (who, fields) => {
+    const response = await send('/blog', who, { body: new URLSearchParams({ intent: 'series', ...fields }) })
+    return { status: response.status, ...(await response.json()) }
+  }
+  const picture = async who => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    const response = await send('/forum-images/blog', who, { type: 'image/png', body: png })
+    assert.equal(response.status, 201)
+    return (await response.json()).url.split('/').at(-1)
+  }
+  return { db, origin, member, send, read, text, upload, post, series, picture }
 }
 
 test('Audio posts: a podcast is posts in a show, listed on Discover with a feed podcast apps can play', async t => {
-  const { db, origin, member, read, text, upload, post } = await setup(t)
+  const { db, origin, member, read, text, upload, post, series } = await setup(t)
   const ann = await member('ann')
   const category = (await siteCategories(db))[0]
 
-  const missing = await post(ann, { publishAs: 'podcast', title: 'No file' })
+  const solo = await series(ann, { shelf: 'podcast', title: 'The Solo Stack', description: 'Building alone.' })
+  assert.equal(solo.status, 200)
+  const missing = await post(ann, { publishAs: 'podcast', title: 'No file', seriesId: solo.id })
   assert.deepEqual([missing.status, missing.message], [400, 'Add the audio file before publishing.'])
-  const video = await post(ann, { publishAs: 'podcast', title: 'Video', recordingId: await upload(ann, 9, 'video') })
+  const video = await post(ann, { publishAs: 'podcast', title: 'Video', seriesId: solo.id, recordingId: await upload(ann, 9, 'video') })
   assert.equal(video.status, 400, 'a video is not an episode')
+  const loose = await post(ann, { publishAs: 'podcast', title: 'Loose', recordingId: await upload(ann, 8) })
+  assert.deepEqual([loose.status, loose.message], [400, 'Choose the podcast this belongs to.'])
   assert.equal((await db.query('SELECT 1 FROM iveki.blog_posts')).rows.length, 0, 'a refused post leaves nothing behind')
 
-  const first = await post(ann, { publishAs: 'podcast', title: 'Pilot', series: 'The Solo Stack', category: category.id, recordingId: await upload(ann, 1) })
+  const first = await post(ann, { publishAs: 'podcast', title: 'Pilot', seriesId: solo.id, category: category.id, recordingId: await upload(ann, 1) })
   assert.equal(first.status, 201, 'an episode needs no text')
   const secondFile = await upload(ann, 2)
-  const second = await post(ann, { publishAs: 'podcast', title: 'Second one', series: 'the solo stack', recordingId: secondFile })
+  const second = await post(ann, { publishAs: 'podcast', title: 'Second one', seriesId: solo.id, recordingId: secondFile })
   await post(ann, { publishAs: 'music', title: 'Loose song', recordingId: await upload(ann, 3) })
-  await post(ann, { publishAs: 'blog', title: 'Words', body: 'Just words.', series: 'Ignored' })
-  assert.equal((await db.query('SELECT 1 FROM iveki.series')).rows.length, 1, 'the same name joins the same show')
+  await post(ann, { publishAs: 'blog', title: 'Words', body: 'Just words.', seriesId: solo.id })
+  assert.equal((await db.query('SELECT 1 FROM iveki.series_posts')).rows.length, 2, 'a blog post never joins a podcast')
 
   const all = await text('/discover')
   for (const [label, count] of [['Podcasts', 1], ['Music', 1], ['Blog posts', 1], ['Audiobooks', 0]]) {
@@ -90,6 +104,7 @@ test('Audio posts: a podcast is posts in a show, listed on Discover with a feed 
   assert.equal((feed.match(/<item>/g) ?? []).length, 2)
   const url = `${origin.origin}/audio-recordings/${secondFile}.mp3`
   assert.ok(feed.includes(`<enclosure url="${url}" length="1000" type="audio/mpeg" />`), feed)
+  assert.match(feed, /<description>Building alone\.<\/description>/)
   assert.match(feed, /<itunes:duration>90<\/itunes:duration>/)
 
   const part = await read(url, null, { range: 'bytes=10-19' })
@@ -106,10 +121,11 @@ test('Audio posts: a podcast is posts in a show, listed on Discover with a feed 
 })
 
 test('Audio posts: drafts and removed posts keep their audio private, and albums play from the first track', async t => {
-  const { db, member, send, read, text, upload, post } = await setup(t)
+  const { db, member, send, read, text, upload, post, series } = await setup(t)
   const ann = await member('ann'), bob = await member('bob')
   const file = await upload(ann, 1)
-  const draft = await post(ann, { intent: 'draft', publishAs: 'music', title: 'Track one', series: 'Longhand', recordingId: file })
+  const album = await series(ann, { shelf: 'music', title: 'Longhand' })
+  const draft = await post(ann, { intent: 'draft', publishAs: 'music', title: 'Track one', seriesId: album.id, recordingId: file })
   assert.equal(draft.status, 201)
   assert.equal((await read(`/audio-recordings/${file}`, ann)).status, 200)
   for (const who of [bob, null]) assert.equal((await read(`/audio-recordings/${file}`, who)).status, 404)
@@ -120,7 +136,7 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
   const save = fields => send(`/blog/${draft.id}/edit`, ann, { body: new URLSearchParams({ intent: 'publish', title: 'Track one', body: '', recordingId: file, ...fields }) })
   assert.equal((await save({})).status, 200)
   const secondFile = await upload(ann, 2)
-  const second = await post(ann, { publishAs: 'music', title: 'Track two', series: 'Longhand', recordingId: secondFile })
+  const second = await post(ann, { publishAs: 'music', title: 'Track two', seriesId: album.id, recordingId: secondFile })
   const music = await text('/discover?type=music')
   assert.match(music, /2 tracks/)
   assert.match(music, new RegExp(`/audio-recordings/${file}"`), 'an album starts at its first track')
@@ -130,22 +146,67 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
   assert.equal((await read(`/audio-recordings/${secondFile}`, ann)).status, 404)
   assert.match(await text('/discover?type=music'), /1 track</)
 
-  assert.equal((await save({ publishAs: 'blog', body: 'Now it is writing.', series: '' })).status, 200)
+  assert.equal((await save({ publishAs: 'blog', body: 'Now it is writing.' })).status, 200)
   assert.equal((await db.query("SELECT 1 FROM iveki.series_posts WHERE content_id = $1", [draft.id])).rows.length, 0)
   assert.match(await text('/discover?type=blogs&made=audio'), /Track one/, 'a blog post with audio is found by what it is made of')
 })
 
 test('Audio posts: a portal publishes its own show, and only through the people who manage it', async t => {
-  const { db, member, text, upload, post } = await setup(t)
+  const { db, member, text, upload, post, series } = await setup(t)
   const ann = await member('ann'), bob = await member('bob')
   const portal = await createPortal(db, ann, { name: 'Everwind', slug: 'everwind', description: 'Books and games.' })
   const { rows: [{ id }] } = await db.query("SELECT id FROM iveki.portals WHERE slug = 'everwind'")
   assert.ok(portal)
-  assert.equal((await post(bob, { publishAs: 'audiobook', title: 'Mine', portalId: id, recordingId: await upload(bob, 1) })).status, 403)
-  const chapter = await post(ann, { publishAs: 'audiobook', title: 'Chapter 1', series: 'Arcanum', portalId: id, recordingId: await upload(ann, 2) })
+  const book = await series(ann, { shelf: 'audiobook', title: 'Arcanum', portalId: id })
+  assert.equal((await series(bob, { shelf: 'audiobook', title: 'Not mine', portalId: id })).status, 403)
+  assert.equal((await post(bob, { publishAs: 'audiobook', title: 'Mine', seriesId: book.id, recordingId: await upload(bob, 1) })).status, 403)
+  const chapter = await post(ann, { publishAs: 'audiobook', title: 'Chapter 1', seriesId: book.id, recordingId: await upload(ann, 2) })
   assert.match(chapter.location, /^\/p\/everwind\/blog\//)
   assert.match(await text('/p/everwind/blog?series=arcanum'), /1 chapter/)
   assert.match(await text('/p/everwind/blog.rss?series=arcanum'), /<itunes:author>Everwind<\/itunes:author>/)
   assert.match(await text('/', ann), /name="portalId"/)
   assert.doesNotMatch(await text('/', bob), /name="portalId"/)
+})
+
+test('Audio posts: only its owner can see an empty podcast, change it, reorder it or delete it', async t => {
+  const { member, send, read, text, upload, post, series, picture } = await setup(t)
+  const ann = await member('ann'), bob = await member('bob')
+  const cover = await picture(ann)
+  const album = await series(ann, { shelf: 'music', title: 'Longhand', coverImageId: cover })
+  assert.equal(album.path, '/u/ann/blog?series=longhand')
+  assert.equal((await series(ann, { shelf: 'music', title: 'longhand' })).status, 400, 'one album per name')
+  assert.equal((await series(ann, { shelf: 'podcast', title: 'Longhand' })).status, 200)
+  assert.equal((await series(bob, { shelf: 'music', title: 'Stolen', coverImageId: cover })).status, 400)
+  assert.equal((await series(null, { shelf: 'music', title: 'Nobody' }).catch(() => ({ status: 401 }))).status, 401)
+
+  assert.match(await text(album.path, ann), /Delete album|Add a song/)
+  assert.equal((await read(album.path, bob)).status, 404)
+  assert.equal((await read(`/forum-images/${cover}`, bob)).status, 404)
+  assert.doesNotMatch(await text('/u/ann/blog', bob), /Longhand/)
+
+  const ids = []
+  for (const [index, title] of ['One', 'Two', 'Three'].entries()) {
+    ids.push((await post(ann, { publishAs: 'music', title: `Track ${title}`, seriesId: album.id, recordingId: await upload(ann, index + 1) })).id)
+  }
+  assert.equal((await read(`/forum-images/${cover}`)).status, 200, 'the cover is public once the album is')
+  assert.match(await text('/discover?type=music'), new RegExp(`/forum-images/${cover}`))
+  const order = async () => [...(await text(album.path)).matchAll(/>(Track \w+)<\/a><\/h2>/g)].map(match => match[1])
+  assert.deepEqual(await order(), ['Track One', 'Track Two', 'Track Three'])
+  const act = (who, fields) => send('/blog', who, { body: new URLSearchParams({ seriesId: album.id, ...fields }) })
+  assert.equal((await act(ann, { intent: 'series-move', postId: ids[2], direction: 'up' })).status, 200)
+  assert.deepEqual(await order(), ['Track One', 'Track Three', 'Track Two'])
+  await act(ann, { intent: 'series-move', postId: ids[0], direction: 'up' })
+  assert.deepEqual(await order(), ['Track One', 'Track Three', 'Track Two'], 'the first one stays first')
+
+  for (const fields of [{ intent: 'series-move', postId: ids[0], direction: 'down' }, { intent: 'series', title: 'Mine now' }, { intent: 'series-delete' }]) {
+    assert.equal((await act(bob, fields)).status, 403, fields.intent)
+  }
+  assert.equal((await post(bob, { publishAs: 'music', title: 'Sneaky', seriesId: album.id, recordingId: await upload(bob, 7) })).status, 403)
+  assert.doesNotMatch(await text(album.path, bob), /Move up|Add a song/)
+  assert.equal((await act(ann, { intent: 'series', title: 'Longhand II', description: 'Remastered.', coverImageId: cover })).status, 200)
+  assert.match(await text(album.path, bob), /Longhand II[\s\S]*Remastered\./)
+  assert.equal((await act(ann, { intent: 'series-delete' })).status, 400, 'an album with songs cannot be deleted')
+  for (const id of ids) await send(`/blog/${id}/delete`, ann, { body: '' })
+  assert.equal((await act(ann, { intent: 'series-delete' })).status, 200)
+  assert.equal((await read(album.path, ann)).status, 404)
 })

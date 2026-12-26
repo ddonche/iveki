@@ -1,3 +1,4 @@
+import { BlogDetailFields, SeriesFields, SeriesPicker, coverAspect } from './blog-fields.jsx'
 import { MediaMix } from './media-mix-views.jsx'
 import React, { useId } from 'react'
 import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves } from './blog.js'
@@ -12,7 +13,7 @@ import {
   Pill, SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
-  AudioPlayer, Avatar, BlogFilingFields, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, TopicTags,
+  AudioPlayer, Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, TopicTags,
 } from './views.jsx'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -28,8 +29,9 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
   const id = useId()
   const values = draft ?? {
     title: post?.draft && post.title === 'Untitled draft' ? '' : post?.title ?? '', summary: post?.summary ?? '', coverImageId: post?.cover_image_id ?? '', portalId: post?.portal_id ?? '',
-    publishAs: post?.shelf ?? 'blog', series: post?.series_title ?? '', category: post?.category_id ?? '',
+    publishAs: post?.shelf ?? 'blog', seriesId: post?.series_id ?? '', category: post?.category_id ?? '',
   }
+  const shelf = blogShelves.includes(values.publishAs) ? values.publishAs : 'blog'
   const published = post && !post.draft
   const back = post ? (post.draft ? `${blogPath(post.id)}/edit` : post.path) : '/'
   return <div className="container narrow">
@@ -38,16 +40,17 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
       <PageHeading title={post ? t('blog.editTitle') : t('blog.newTitle')} />
       {saved && <Notice>{t('blog.draftSaved')}</Notice>}
       {error && <p className="form-error" role="alert">{error.message}</p>}
-      <form className="ui-form-stack wiki-editor-form" method="post" action={post ? `${blogPath(post.id)}/edit` : '/blog'}>
-        <CoverImagePicker imageId={values.coverImageId} icon="write" help={t('blog.coverHelp')} aspect="16/9" mode="blog" />
+      <form className="ui-form-stack wiki-editor-form" method="post" data-blog-edit action={post ? `${blogPath(post.id)}/edit` : '/blog'}>
+        <SelectField label={t('composer.what')} name="publishAs" defaultValue={shelf}>
+          {['blog', 'podcast', 'audiobook', 'music'].map(kind => <option key={kind} value={kind}>{t('composer.mode.' + kind)}</option>)}
+        </SelectField>
+        <SeriesPicker shelf={shelf} series={series} value={values.seriesId ?? ''} portals={portals} scopePortalId={post?.portal_id ?? ''} />
+        <CoverImagePicker imageId={values.coverImageId} icon={shelfIcon(shelf)} help={t('blog.coverHelp')} aspect={coverAspect(shelf)} mode="blog" />
         <TextInputField label={t('blog.titleLabel')} name="title" maxLength={150} defaultValue={values.title}
-          placeholder={t('blog.titlePlaceholder')} aria-invalid={error?.field === 'title' || undefined} />
+          aria-invalid={error?.field === 'title' || undefined} />
         <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} defaultValue={values.summary} help={t('blog.summaryHelp')} />
         <ForumTagsField value={draft ? draft.tags : (post?.tags ?? []).join(',')} />
-        <SelectField label={t('composer.publishAs')} name="publishAs" defaultValue={values.publishAs || 'blog'}>
-          {blogShelves.map(shelf => <option key={shelf} value={shelf}>{t('blog.shelf.' + shelf)}</option>)}
-        </SelectField>
-        <BlogFilingFields portals={post ? [] : portals} series={series} values={values} />
+        <BlogDetailFields portals={portals} values={values} />
         <ForumEditor mode="blog" id={`${id}-body`} label={t('blog.bodyLabel')} optional
           recordingId={draft?.recordingId ?? post?.postMedia?.recording_id} recordingKind={draft?.recordingKind ?? post?.postMedia?.recording_kind} previewLinks={false}
           body={draft?.body ?? post?.body ?? ''} document={draft ? undefined : post?.rich_body ?? undefined} richDraft={draft?.richBody}
@@ -92,7 +95,7 @@ export function BlogPostPage({ item, ...discussion }) {
         {item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
         {item.category_name && <Badge tone="neutral" href={discoverHref({ category: item.category_slug })}>{item.category_name}</Badge>}
       </div>
-      {item.cover_image_id && <div className="forum-rich-body"><EnlargeableImage href={forumImagePath(item.cover_image_id)} alt="" /></div>}
+      {item.shown_cover_id && <div className="forum-rich-body"><EnlargeableImage href={forumImagePath(item.shown_cover_id)} alt="" /></div>}
       <DiscussionBody item={item} previewLinks={false} />
       <TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${listHref}?tag=${encodeURIComponent(tag)}` })} />
       {!item.draft && <section className="wiki-inline-discussion post-with-replies">
@@ -116,7 +119,7 @@ function CardAudio({ item }) {
 // A show, album or book on Discover, or an audio post that stands alone. The player starts its newest episode or first part.
 export function AudioCard({ item }) {
   const { t } = useI18n()
-  const cover = item.series_cover_id ?? item.cover_image_id
+  const cover = item.series_cover_id ?? item.part_cover_id ?? item.cover_image_id
   const href = item.seriesPath ?? item.path
   const total = item.series_total
   return <Panel as="li" className="blog-card audio-card" data-shelf={item.shelf} aria-labelledby={`audio-${item.id}`}>
@@ -135,7 +138,7 @@ export function AudioCard({ item }) {
   </Panel>
 }
 
-export function BlogCard({ item, tagHref, inSeries = false }) {
+export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   const { t } = useI18n()
   const { replyActions } = React.useContext(InlineActions)
   const { interactions } = React.useContext(InlineActions)
@@ -148,7 +151,7 @@ export function BlogCard({ item, tagHref, inSeries = false }) {
   const accent = portal?.accent && /^[a-z]+$/.test(portal.accent) ? portal.accent : 'indigo'
   return <Panel as="li" className="blog-card" aria-labelledby={`blog-${item.id}`}>
     <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
-      {item.cover_image_id ? <img src={forumImagePath(item.cover_image_id)} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
+      {item.shown_cover_id ? <img src={forumImagePath(item.shown_cover_id)} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
     </a>
     {item.draft && <span className="blog-card-status"><Badge tone="neutral">{t('blog.draftBadge')}</Badge></span>}
     <div className="blog-card-body">
@@ -173,26 +176,77 @@ export function BlogCard({ item, tagHref, inSeries = false }) {
         </span>
       </footer>
     </div>
+    {order}
+  </Panel>
+}
+
+// Moves one part of a podcast, album or audiobook up or down its list.
+function PartOrder({ series, item, first, last }) {
+  const { t } = useI18n()
+  const move = (direction, icon, label) => <form method="post" action="/blog">
+    <input type="hidden" name="intent" value="series-move" />
+    <input type="hidden" name="seriesId" value={series.id} />
+    <input type="hidden" name="postId" value={item.id} />
+    <input type="hidden" name="direction" value={direction} />
+    <Action type="submit" size="small" icon={icon} aria-label={label} title={label} />
+  </form>
+  return <div className="series-order">
+    {!first && move('up', 'chevronUp', t('notebooks.moveUp'))}
+    {!last && move('down', 'chevronDown', t('notebooks.moveDown'))}
+  </div>
+}
+
+function SeriesEditor({ series, href }) {
+  const { t } = useI18n()
+  return <Panel className="form-card">
+    <form className="ui-form-stack" method="post" action="/blog">
+      <input type="hidden" name="intent" value="series" />
+      <input type="hidden" name="seriesId" value={series.id} />
+      <SeriesFields series={series} shelf={series.shelf} />
+      <EditorActions>
+        <div className="wiki-actions"><Action href={href}>{t('common.cancel')}</Action></div>
+        <div className="wiki-actions">
+          {series.is_empty && <Action type="submit" name="intent" value="series-delete" formNoValidate form="series-delete">{t('series.delete.' + series.shelf)}</Action>}
+          <Action type="submit" tone="primary">{t('blog.saveChanges')}</Action>
+        </div>
+      </EditorActions>
+    </form>
+    {series.is_empty && <form id="series-delete" method="post" action="/blog"><input type="hidden" name="seriesId" value={series.id} /></form>}
   </Panel>
 }
 
 // A person's or a portal's posts, in a grid or a list. People see their own drafts on a second tab.
-export function BlogListPage({ owner, series = null, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
+export function BlogListPage({ owner, series = null, shelves = [], manages = false, editing = false, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
   const { t } = useI18n()
   const home = owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address)
+  const seriesHref = series && `${listHref}?series=${series.slug}`
   return <div className="container ui-page-frame">
     <Breadcrumbs items={[{ label: owner.name, href: home }, { label: t('blog.title'), href: series ? listHref : undefined }, ...(series ? [{ label: series.title }] : [])]} />
     <PageHeading title={series?.title ?? t('blog.title')}
-      description={series && `${t('blog.shelf.' + series.shelf)} · ${t(`blog.${items.length === 1 ? 'one' : 'many'}.${series.shelf}`, { count: items.length })}`}
+      description={series && `${t('series.kind.' + series.shelf)} · ${t(`blog.${items.length === 1 ? 'one' : 'many'}.${series.shelf}`, { count: items.length })}`}
       actions={<div className="wiki-actions">
+        {series && manages && !editing && <>
+          <Action href={`/#new-${series.shelf}-${series.id}`} tone="primary" icon="plus">{t('series.add.' + series.shelf)}</Action>
+          <Action href={`${seriesHref}&edit=1`} icon="edit">{t('series.edit')}</Action>
+        </>}
         <Action href={blogRssPath(owner) + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>
       </div>} />
-    <DirectoryToolbar>
+    {series && manages && editing ? <SeriesEditor series={series} href={seriesHref} />
+      : series && (series.cover_image_id || series.description) && <Panel as="div" className="ui-panel-inset series-heading">
+        {series.cover_image_id && <img src={forumImagePath(series.cover_image_id)} alt="" />}
+        {series.description && <p>{series.description}</p>}
+      </Panel>}
+    {!series && <DirectoryToolbar>
       {own ? <Tabs panel scrollable aria-label={t('blog.title')}>
         <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
         <a href={blogDraftsPath} aria-current={view === 'drafts' ? 'page' : undefined}>{t('blog.myDrafts')}</a>
       </Tabs> : <span />}
-    </DirectoryToolbar>
+    </DirectoryToolbar>}
+    {view === 'published' && shelves.length > 0 && <nav className="blog-tag-filter" aria-label={t('series.all')}>
+      <ul className="forum-topic-tags">
+        {shelves.map(entry => <li key={entry.id}><Pill href={`${listHref}?series=${entry.slug}`}><Icon name={shelfIcon(entry.shelf)} size={13} /> {entry.title}</Pill></li>)}
+      </ul>
+    </nav>}
     {view === 'published' && (tags.length > 0 || tag) && <nav className="blog-tag-filter" aria-label={t('blog.filterByTag')}>
       <ul className="forum-topic-tags">
         <li><Pill href={listHref} aria-current={tag ? undefined : 'true'}>{t('blog.allTags')}</Pill></li>
@@ -201,11 +255,12 @@ export function BlogListPage({ owner, series = null, items, more, view = 'publis
         </li>)}
       </ul>
     </nav>}
-    {items.length === 0 ? <Panel className="notebook-empty-state">
-      <Icon name="write" size={28} />
-      <p className="muted">{view === 'drafts' ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
-    </Panel> : <ul className="blog-directory" data-directory-switchable="">
-      {items.map(item => <BlogCard key={item.id} item={item} tagHref={listHref} inSeries={Boolean(series)} />)}
+    {editing && manages && series ? null : items.length === 0 ? <Panel className="notebook-empty-state">
+      <Icon name={shelfIcon(series?.shelf)} size={28} />
+      <p className="muted">{series ? t('series.empty') : view === 'drafts' ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
+    </Panel> : <ul className={series ? 'blog-directory series-parts' : 'blog-directory'} data-directory-switchable="">
+      {items.map((item, index) => <BlogCard key={item.id} item={item} tagHref={listHref} inSeries={Boolean(series)}
+        order={series && manages && items.length > 1 && <PartOrder series={series} item={item} first={index === 0} last={index === items.length - 1} />} />)}
     </ul>}
     {more && nextHref && <p><Action href={nextHref}>{t('home.olderPosts')}</Action></p>}
   </div>

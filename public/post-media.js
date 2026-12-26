@@ -1,5 +1,6 @@
 import './media-recorder.js'
 import './audio-player.js'
+import { initBlogFiling } from './blog-filing.js'
 import { prepareEditorImage, uploadEditorImage } from './image-crop.js'
 import { facebookEmbedText, previewForText, socialPlayerUrl, videoProviderNames } from './links.js'
 
@@ -359,11 +360,10 @@ function initComposerModes(form, syncBodyRequired) {
     attributionInput.disabled = !isQuote
   }
 
+  const syncLong = initComposerLong(form, body, syncBodyRequired)
+
   if (designation) {
-    const triviaOption = designation.querySelector('option[value="trivia"]')
-    if (triviaOption) triviaOption.disabled = false
-    const rabbitOption = designation.querySelector('option[value="rabbit"]')
-    if (rabbitOption) rabbitOption.disabled = false
+    for (const option of designation.options) option.disabled = false
     let current = designation.value
     function syncMode() {
       const option = designation.selectedOptions[0]
@@ -388,6 +388,7 @@ function initComposerModes(form, syncBodyRequired) {
       }
       syncAttribution(current)
       syncBodyRequired()
+      syncLong()
     }
     designation.addEventListener('change', () => {
       if (submit.disabled) designation.value = current
@@ -397,8 +398,6 @@ function initComposerModes(form, syncBodyRequired) {
     syncMode()
   }
 
-  initComposerLong(form, body, syncBodyRequired)
-
   const editSelect = form.querySelector('[data-edit-designation]')
   if (editSelect) {
     editSelect.addEventListener('change', () => syncAttribution(editSelect.value))
@@ -406,40 +405,49 @@ function initComposerModes(form, syncBodyRequired) {
   }
 }
 
-// "Write a long post" opens the rich editor inside the composer. With nothing else chosen it is still a feed post.
-// Choosing Blog adds the blog fields and sends the same form to /blog instead.
+// The type dropdown decides what the composer asks for. A blog post, podcast episode, story or song opens the rich editor with its
+// own fields and goes to /blog. For the others, "Advanced" opens the rich editor in place and it is still a feed post.
 function initComposerLong(form, body, syncBodyRequired) {
   const toggle = form.querySelector('[data-composer-long-toggle]')
   const panel = form.querySelector('[data-long-fields]')
-  if (!toggle || !panel) return
+  const designation = form.querySelector('[data-composer-designation]')
+  if (!toggle || !panel || !designation) return () => {}
   const blogFields = panel.querySelector('[data-blog-fields]')
-  const radios = [...panel.querySelectorAll('input[name="publishAs"]')]
+  const publishAs = blogFields.querySelector('input[name="publishAs"]')
+  const bodyLabel = panel.querySelector('[data-long-label]')
   const postAction = form.getAttribute('action')
   const bodyField = body.closest('.mention-field') ?? body
   const draftButton = form.querySelector('[data-composer-draft]')
   const submit = form.querySelector('[data-composer-submit]')
   const status = panel.querySelector('[data-long-status]')
+  const filing = initBlogFiling(form)
+  let rich = false
   function sync() {
-    const open = toggle.getAttribute('aria-expanded') === 'true'
-    const shelf = open ? radios.find(radio => radio.checked)?.value ?? null : null
-    const blog = Boolean(shelf)
+    const option = designation.selectedOptions[0]
+    const shelf = option.dataset.composerShelf ?? null
+    const plain = !shelf && !['trivia', 'rabbit'].includes(option.value)
+    if (!plain) rich = false
+    const open = Boolean(shelf) || rich
     panel.hidden = panel.disabled = !open
     bodyField.hidden = open
     body.disabled = open
-    blogFields.hidden = blogFields.disabled = !blog
-    for (const field of blogFields.querySelectorAll('[data-audio-only]')) field.hidden = shelf === 'blog'
+    blogFields.hidden = blogFields.disabled = !shelf
+    publishAs.value = shelf ?? ''
+    filing.setKind(shelf)
+    bodyLabel.hidden = !shelf
+    bodyLabel.textContent = option.dataset.composerBody ?? ''
+    toggle.hidden = !plain
+    toggle.setAttribute('aria-expanded', String(rich))
+    toggle.textContent = rich ? toggle.dataset.labelOpen : toggle.dataset.labelClosed
     if (status.textContent === panel.dataset.audioNeeded) status.textContent = ''
-    for (const button of blogFields.querySelectorAll('[data-shelf-only]')) button.hidden = button.dataset.shelfOnly !== shelf
-    if (draftButton) draftButton.hidden = !blog
-    if (blog) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
+    draftButton.hidden = !shelf
+    if (shelf) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
     form.toggleAttribute('data-long-mode', open)
-    form.setAttribute('action', blog ? panel.dataset.blogAction : postAction)
+    form.toggleAttribute('data-advanced-open', open || option.value !== 'post')
+    if (option.value !== 'rabbit') form.setAttribute('action', shelf ? panel.dataset.blogAction : postAction)
     syncBodyRequired()
   }
-  toggle.addEventListener('click', () => {
-    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'))
-    sync()
-  })
+  toggle.addEventListener('click', () => { rich = !rich; sync() })
   for (const button of blogFields.querySelectorAll('[data-long-record]')) {
     button.addEventListener('click', () => {
       if (status.textContent === panel.dataset.audioNeeded) status.textContent = ''
@@ -448,13 +456,12 @@ function initComposerLong(form, body, syncBodyRequired) {
   }
   // A podcast, song or audiobook needs its audio file, so say so here instead of after the page has gone.
   form.addEventListener('submit', event => {
-    const shelf = radios.find(radio => radio.checked)?.value
-    if (event.submitter === draftButton || panel.disabled || !shelf || shelf === 'blog') return
+    if (event.submitter === draftButton || blogFields.disabled || publishAs.value === 'blog') return
     if (form.elements.namedItem('recordingId')?.value && form.elements.namedItem('recordingKind')?.value === 'audio') return
     event.preventDefault()
     event.stopImmediatePropagation()
     status.textContent = panel.dataset.audioNeeded
-    blogFields.querySelector('[data-long-record="audio"]').focus()
+    blogFields.querySelector('[data-for~="podcast"] [data-long-record="audio"]').focus()
   }, { capture: true })
   // Saving a draft stays on the page. The first save creates the draft; later saves and Post update that same draft.
   form.addEventListener('submit', event => {
@@ -479,24 +486,26 @@ function initComposerLong(form, body, syncBodyRequired) {
       }
     })
   })
-  // A chosen radio can be clicked again to go back to a plain feed post.
-  for (const radio of radios) {
-    radio.addEventListener('click', () => {
-      if (radio.dataset.wasChecked === 'true') radio.checked = false
-      for (const other of radios) other.dataset.wasChecked = String(other.checked)
-      sync()
-    })
-  }
+  // Links from elsewhere open the composer on a type: #long-post for a blog post, #new-podcast-<id> for an episode of that podcast.
   const openFromHash = () => {
-    if (location.hash === '#long-post' && toggle.getAttribute('aria-expanded') !== 'true') toggle.click()
+    const [, kind, series] = location.hash.match(/^#new-(podcast|music|audiobook)(?:-([a-f0-9-]{36}))?$/) ?? []
+    const wanted = kind ?? (location.hash === '#long-post' ? 'blog' : null)
+    if (!wanted) return
+    if (designation.value !== wanted) {
+      designation.value = wanted
+      designation.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    const list = series && form.querySelector(`[data-series-select="${wanted}"]`)
+    if (list && [...list.options].some(option => option.value === series)) {
+      list.value = series
+      list.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    form.scrollIntoView({ block: 'start' })
   }
-  openFromHash()
+  queueMicrotask(openFromHash)
   window.addEventListener('hashchange', openFromHash)
-  form.addEventListener('reset', () => queueMicrotask(() => {
-    toggle.setAttribute('aria-expanded', 'false')
-    for (const radio of radios) radio.dataset.wasChecked = 'false'
-    sync()
-  }))
+  form.addEventListener('reset', () => { rich = false })
+  return sync
 }
 
 export function createDraftPreview(draft) {

@@ -249,6 +249,7 @@ export async function saveForumImage(db, store, actor, mode, body, requestedMime
       AND NOT EXISTS (SELECT 1 FROM iveki.wiki_draft_images held WHERE held.image_id = image.id)
       AND NOT EXISTS (SELECT 1 FROM iveki.notebooks nb WHERE nb.cover_image_id = image.id)
       AND NOT EXISTS (SELECT 1 FROM iveki.courses c WHERE c.cover_image_id = image.id)
+      AND NOT EXISTS (SELECT 1 FROM iveki.series s WHERE s.cover_image_id = image.id)
       AND NOT EXISTS (SELECT 1 FROM iveki.course_lessons cl WHERE cl.rich_body IS NOT NULL AND cl.rich_body::text LIKE '%' || image.id::text || '%')
       AND NOT EXISTS (
         SELECT 1 FROM iveki.notebook_items ni, jsonb_array_elements(ni.images) elem
@@ -423,6 +424,11 @@ export async function getForumImage(db, store, id, actorId) {
         JOIN iveki.notebooks nb ON nb.id = ni.notebook_id,
         jsonb_array_elements(ni.images) elem
         WHERE elem->>'id' = i.id::text AND (nb.visibility = 'public' OR nb.owner_id = $2)
+      )
+      OR EXISTS (
+        SELECT 1 FROM iveki.series s JOIN iveki.series_posts sp ON sp.series_id = s.id
+        JOIN iveki.content part ON part.id = sp.content_id
+        WHERE s.cover_image_id = i.id AND ${publicContent('part')}
       )`, [id, actorId ?? null])
   if (!record) return null
   const body = await store.get(id)

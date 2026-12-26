@@ -1,7 +1,7 @@
 import { mediaKind } from './media-mix.js'
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
-import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, deleteBlogPost, findBlogPostBySlug, findSeries, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
+import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, deleteBlogPost, deleteSeries, findBlogPostBySlug, findSeries, getBlogPost, listBlogPosts, listBlogTags, listSeries, moveSeriesPost, saveBlogPost, saveSeries } from './blog.js'
 import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
 import { discoverCounts, discoverHref, discoverType, discoverTypes } from './discover.js'
@@ -64,10 +64,10 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   }
 
   // A show, album or book is the owner's blog list narrowed to it, and so is its feed: ?series=<slug>.
-  async function seriesFor(req, scopeId) {
+  async function seriesFor(req, scopeId, manages = false) {
     const slug = inputText(req.query.series)
     if (!slug) return null
-    const series = await findSeries(db, scopeId, slug)
+    const series = await findSeries(db, scopeId, slug, { manages })
     if (!series) throw fail(404, 'That show, album or book could not be found.')
     return series
   }
@@ -77,14 +77,14 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const query = series ? `?series=${series.slug}` : ''
     return res.type('application/rss+xml').send(feedXml({
       title: series ? series.title : `${name} · Iveki blog`, link: new URL(listHref + query, origin).href,
-      self: new URL(`${listHref}.rss${query}`, origin).href, description: series ? `${series.title}, by ${owner} on Iveki.` : description, author: owner, items, origin,
+      self: new URL(`${listHref}.rss${query}`, origin).href, description: series ? series.description || `${series.title}, by ${owner} on Iveki.` : description, author: owner, coverId: series?.cover_image_id, items, origin,
     }))
   }
 
   async function writePage(req, res, { post = null, draft = null, error = null, saved = false } = {}) {
     const actor = res.locals.actor
     if (!(await can(db, actor, 'blog.create'))) throw fail(403, 'You do not have permission to write posts.')
-    const { portals, series } = await blogComposerOptions(db, actor)
+    const { portals, series } = await blogComposerOptions(db, actor, { scopeId: post?.scope_id })
     if (post) await loadPostMedia(db, [post])
     const element = <BlogEditorPage {...{ post, draft, error, portals: post ? [] : portals, series, saved }} />
     return editor(res, { title: post ? 'Edit post' : 'Write a post', element }, error?.status ?? 200)
@@ -93,14 +93,22 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   // Writing happens in the home composer, so the old new-post address sends people there.
   app.get(blogNewPath, member, (_req, res) => res.redirect(303, '/#long-post'))
 
+  // Podcasts, albums and audiobooks are made and managed here too: the form says which with `intent`.
+  const seriesActions = { series: saveSeries, 'series-move': moveSeriesPost, 'series-delete': (database, actor, { seriesId }) => deleteSeries(database, actor, seriesId) }
   app.post('/blog', member, async (req, res) => {
+    const seriesAction = Object.hasOwn(seriesActions, req.body?.intent ?? '') ? seriesActions[req.body.intent] : null
     try {
+      if (seriesAction) {
+        const done = await seriesAction(db, res.locals.actor, req.body)
+        if (req.accepts(['html', 'json']) === 'json') return res.status(200).json(done)
+        return res.redirect(303, done.path)
+      }
       const saved = await saveBlogPost(db, res.locals.actor, { input: req.body ?? {}, siteOrigin: origin.origin })
       if (req.accepts(['html', 'json']) === 'json') return res.status(201).json({ id: saved.id, published: saved.published, location: saved.path })
       return res.redirect(303, saved.published ? saved.path : `${blogPath(saved.id)}/edit?saved=1`)
     } catch (error) {
       if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
-      if (!error.field) throw error
+      if (seriesAction || !error.field) throw error
       return writePage(req, res, { draft: req.body ?? {}, error })
     }
   })
@@ -180,15 +188,16 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     if (!profile) throw fail(404, 'Profile not found.')
     const actor = res.locals.actor
     const { before, tag } = listQuery(req)
-    const series = await seriesFor(req, profile.id)
+    const own = actor?.id === profile.id
+    const series = await seriesFor(req, profile.id, own)
+    const shelves = series ? [] : await listSeries(db, profile.id, { manages: own })
     const { items, more } = await listBlogPosts(db, series ? { authorId: profile.id, seriesId: series.id, limit: 300 } : { authorId: profile.id, before, tag, limit: pageSize })
     const tags = series ? [] : await listBlogTags(db, { authorId: profile.id })
     await prepareList(res, items)
     const address = profile.username ?? profile.id
     res.locals.feeds = [{ title: series?.title ?? `${profile.display_name} · Blog`, href: `${profilePath(address)}/blog.rss${series ? `?series=${series.slug}` : ''}` }]
-    const own = actor?.id === profile.id
     res.locals.wikiStyles = true
-    return page(res, series?.title ?? `${profile.display_name} · Blog`, actor, <BlogListPage series={series} owner={{ name: profile.display_name, address }} items={items} more={more}
+    return page(res, series?.title ?? `${profile.display_name} · Blog`, actor, <BlogListPage series={series} shelves={shelves} manages={own} editing={req.query.edit === '1'} owner={{ name: profile.display_name, address }} items={items} more={more}
       own={own} listHref={`${profilePath(address)}/blog`}
       tag={tag} tags={tags} nextHref={series ? null : nextLink(`${profilePath(address)}/blog`, items, more, tag)} />)
   })
@@ -210,7 +219,9 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const portal = await portalBlog(req)
     const actor = res.locals.actor
     const { before, tag } = listQuery(req)
-    const series = await seriesFor(req, portal.id)
+    const manages = Boolean(actor) && await can(db, actor, 'portal.update', { accountId: portal.owner_id })
+    const series = await seriesFor(req, portal.id, manages)
+    const shelves = series ? [] : await listSeries(db, portal.id, { manages })
     const { items, more } = await listBlogPosts(db, series ? { portalId: portal.id, seriesId: series.id, limit: 300 } : { portalId: portal.id, before, tag, limit: pageSize })
     const tags = series ? [] : await listBlogTags(db, { portalId: portal.id })
     await prepareList(res, items)
@@ -218,9 +229,8 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     res.locals.portal = portal
     res.locals.portalSection = 'blog'
     res.locals.feeds = [{ title: series?.title ?? `${portal.name} · Blog`, href: `${portalPath(portal.slug)}/blog.rss${series ? `?series=${series.slug}` : ''}` }]
-    const manages = Boolean(actor) && await can(db, actor, 'portal.update', { accountId: portal.owner_id })
     res.locals.wikiStyles = true
-    return page(res, series?.title ?? `${portal.name} · Blog`, actor, <BlogListPage series={series} owner={{ name: portal.name, portal }} items={items} more={more}
+    return page(res, series?.title ?? `${portal.name} · Blog`, actor, <BlogListPage series={series} shelves={shelves} manages={manages} editing={req.query.edit === '1'} owner={{ name: portal.name, portal }} items={items} more={more}
       listHref={`${portalPath(portal.slug)}/blog`}
       tag={tag} tags={tags} nextHref={series ? null : nextLink(`${portalPath(portal.slug)}/blog`, items, more, tag)} />)
   })

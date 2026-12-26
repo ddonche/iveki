@@ -22,9 +22,9 @@ function enclosure(item, base) {
 }
 
 // An RSS 2.0 feed of published posts. Feed readers get the plain text of each post, and podcast apps get the audio.
-export function feedXml({ title, link, self, description, author = null, items, origin }) {
+export function feedXml({ title, link, self, description, author = null, coverId = null, items, origin }) {
   const base = new URL(origin).origin
-  const cover = items.find(item => item.cover_image_id)
+  const channelCover = coverId ?? items.find(item => item.cover_image_id)?.cover_image_id
   const entries = items.map(item => {
     const href = new URL(item.path, base).href
     const published = new Date(item.published_at ?? item.created_at).toUTCString()
@@ -49,8 +49,8 @@ export function feedXml({ title, link, self, description, author = null, items, 
 <link>${escape(link)}</link>
 <description>${escape(clean(description))}</description>
 <language>en</language>${author ? `
-<itunes:author>${escape(clean(author))}</itunes:author>` : ''}${cover ? `
-<itunes:image href="${escape(new URL(forumImagePath(cover.cover_image_id), base).href)}" />` : ''}
+<itunes:author>${escape(clean(author))}</itunes:author>` : ''}${channelCover ? `
+<itunes:image href="${escape(new URL(forumImagePath(channelCover), base).href)}" />` : ''}
 <lastBuildDate>${built}</lastBuildDate>
 <atom:link href="${escape(self)}" rel="self" type="application/rss+xml" />
 ${entries}
@@ -67,7 +67,7 @@ export function openGraphFor(item, origin) {
     title: item.title,
     description: blogExcerpt(item, 200),
     url: new URL(item.path, base).href,
-    image: item.cover_image_id ? new URL(forumImagePath(item.cover_image_id), base).href : null,
+    image: item.shown_cover_id ? new URL(forumImagePath(item.shown_cover_id), base).href : null,
     author: item.display_name,
     published: item.published_at ? new Date(item.published_at).toISOString() : null,
     authorUrl: new URL(profilePath(item.username ?? item.account_id), base).href,

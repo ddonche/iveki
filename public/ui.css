@@ -4068,10 +4068,6 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .ui-game-card .ui-path-label { color: var(--ui-header-ink); opacity: .7; }
 .ui-game-card .ui-path-step.is-here .ui-path-label { color: var(--ui-header-ink); opacity: 1; }
 .composer-rabbit-fields, .composer-long-fields, .composer-blog-fields { display: grid; gap: .55rem; min-width: 0; padding: 0; border: 0; }
-.composer-publish-as { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1.1rem; font-size: .875rem; }
-.composer-publish-as .portal-type-choice { align-items: center; }
-.composer-publish-as .portal-type-choice input { margin: 0; }
-.composer-publish-as small { color: var(--muted); font-size: .78rem; }
 .composer-blog-fields { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); align-items: start; gap: .75rem; }
 .composer-blog-fields > .forum-tag-field { grid-column: 1 / -1; }
 .composer-blog-text { display: grid; gap: .55rem; min-width: 0; }
@@ -4084,7 +4080,6 @@ a.ui-path-label:hover { text-decoration-color: currentColor; }
 .composer-toolbar [data-composer-draft][hidden] { display: none; }
 .mention-field[hidden], .composer-rabbit-fields[hidden], .composer-long-fields[hidden], .composer-blog-fields[hidden] { display: none; }
 [data-rabbit-mode] .composer-toolbar .media-tools, [data-long-mode] .composer-toolbar .media-tools { display: none; }
-[data-rabbit-mode] [data-composer-long-toggle], [data-trivia-mode] [data-composer-long-toggle] { display: none; }
 .rabbit-next-panel { display: grid; gap: .75rem; padding-top: .75rem; }
 .rabbit-next-panel[hidden], .rabbit-next-panel [hidden] { display: none; }
 .rabbit-next { display: grid; gap: .75rem; }

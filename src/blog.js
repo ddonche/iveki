@@ -20,13 +20,14 @@ export { blogPath }
 // Where a long post is browsed. Everything but a blog post carries an audio file; the post is otherwise the same thing.
 export const audioShelves = ['podcast', 'music', 'audiobook']
 export const blogShelves = ['blog', ...audioShelves]
+export const seriesDescriptionLimit = 2000
 
 const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
   COALESCE(mix.mix, '{}') AS media_mix, b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
   portal.name AS portal_name, portal.slug AS portal_slug, portal.image_id AS portal_image_id, portal.accent AS portal_accent,
   portal.owner_id AS portal_owner_id,
   b.shelf, b.category_id, category.name AS category_name, category.slug AS category_slug,
-  series.id AS series_id, series.title AS series_title, series.slug AS series_slug,
+  series.id AS series_id, series.title AS series_title, series.slug AS series_slug, series.cover_image_id AS series_cover_id,
   u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
 
 const relations = `iveki.blog_posts b
@@ -84,7 +85,7 @@ export async function listAudio(db, { shelf, q = '', category = null, before = n
         (SELECT pb.cover_image_id FROM iveki.series_posts part JOIN iveki.blog_posts pb ON pb.content_id = part.content_id
           JOIN iveki.content pc ON pc.id = pb.content_id
           WHERE part.series_id = sp.series_id AND pb.cover_image_id IS NOT NULL AND ${publicContent('pc')}
-          ORDER BY part.position LIMIT 1) AS series_cover_id
+          ORDER BY part.position LIMIT 1) AS part_cover_id
       FROM ${relations} WHERE ${audioMatches}
       ORDER BY ${audioEntry}, CASE WHEN b.shelf = 'podcast' THEN -sp.position ELSE sp.position END
     ) entry
@@ -102,20 +103,31 @@ export async function countShelf(db, { shelf, q = '', category = null }) {
   return total
 }
 
-// A show, album or book by its address, once it has something published in it.
-export async function findSeries(db, scopeId, slug) {
-  const { rows: [series] } = await db.query(`SELECT s.id, s.title, s.slug, s.shelf FROM iveki.series s
-    WHERE s.scope_id = $1 AND s.slug = $2 AND EXISTS (SELECT 1 FROM iveki.series_posts sp JOIN iveki.content c ON c.id = sp.content_id
-      WHERE sp.series_id = s.id AND ${publicContent('c')})`, [scopeId, slug])
+const seriesColumns = 's.id, s.title, s.slug, s.shelf, s.scope_id, s.description, s.cover_image_id'
+const seriesPublic = `EXISTS (SELECT 1 FROM iveki.series_posts sp JOIN iveki.content c ON c.id = sp.content_id
+  WHERE sp.series_id = s.id AND ${publicContent('c')})`
+// A podcast, album or audiobook by its address. Readers see it once something is published in it; its owner always does.
+export async function findSeries(db, scopeId, slug, { manages = false } = {}) {
+  const { rows: [series] } = await db.query(`SELECT ${seriesColumns}, NOT EXISTS (SELECT 1 FROM iveki.series_posts sp
+      JOIN iveki.content c ON c.id = sp.content_id WHERE sp.series_id = s.id AND c.deleted_at IS NULL) AS is_empty
+    FROM iveki.series s WHERE s.scope_id = $1 AND s.slug = $2 AND ($3 OR ${seriesPublic})`, [scopeId, slug, manages])
   return series ?? null
 }
+export async function listSeries(db, scopeId, { manages = false } = {}) {
+  const { rows } = await db.query(`SELECT ${seriesColumns} FROM iveki.series s
+    WHERE s.scope_id = $1 AND ($2 OR ${seriesPublic}) ORDER BY lower(s.title) LIMIT 200`, [scopeId, manages])
+  return rows
+}
 
-// What the composer and the edit page offer: the portals a member can post as, and the names of their shows, albums and books.
-export async function blogComposerOptions(db, actor) {
-  const portals = await blogPortalsFor(db, actor)
-  const { rows } = await db.query('SELECT DISTINCT title FROM iveki.series WHERE scope_id = ANY($1::uuid[]) ORDER BY title LIMIT 200',
-    [[actor.id, ...portals.map(portal => portal.id)]])
-  return { portals, series: rows.map(row => row.title) }
+// What the composer and the edit page offer: the portals a member can post as, and the podcasts, albums and audiobooks to post in.
+// A saved post stays with its owner, so its edit page offers only that owner's.
+export async function blogComposerOptions(db, actor, { scopeId = null } = {}) {
+  const portals = scopeId ? [] : await blogPortalsFor(db, actor)
+  const { rows } = await db.query(`SELECT s.id, s.title, s.shelf, portal.id AS portal_id, portal.name AS portal_name
+    FROM iveki.series s LEFT JOIN iveki.portals portal ON portal.id = s.scope_id
+    WHERE s.scope_id = ANY($1::uuid[]) ORDER BY lower(s.title) LIMIT 500`,
+  [scopeId ? [scopeId] : [actor.id, ...portals.map(portal => portal.id)]])
+  return { portals, series: rows }
 }
 
 // The tags used on an owner's published posts, most used first.
@@ -142,6 +154,8 @@ export function blogAddress(row) {
 function decorate(row) {
   const list = `${row.portal_slug ? portalPath(row.portal_slug) : profilePath(row.username ?? row.account_id)}/blog`
   return { ...row, kind: 'blog', path: blogAddress(row), draft: row.publication === 'draft',
+    // A post without a cover of its own shows the one its podcast, album or book has.
+    shown_cover_id: row.cover_image_id ?? row.series_cover_id ?? null,
     seriesPath: row.series_slug ? `${list}?series=${row.series_slug}` : null }
 }
 
@@ -183,40 +197,120 @@ function readInput(input) {
   const writing = forumWriting(input, 'blog', { allowEmpty: true })
   // Absent fields keep what a saved post already has.
   const shelf = input.publishAs === undefined ? null : blogShelves.includes(input.publishAs) ? input.publishAs : 'blog'
-  const series = input.series === undefined ? null : inputText(input.series).replace(/\s+/g, ' ').trim()
-  if (series?.length > blogLimits.title) throw fail(400, `Use up to ${blogLimits.title} characters for the show, album or book.`, 'series')
+  const series = input.seriesId === undefined ? null : inputText(input.seriesId).toLowerCase()
+  if (series && !uuidPattern.test(series)) throw fail(400, 'Choose from your list again.', 'seriesId')
   const category = input.category === undefined ? null : inputText(input.category)
   if (category && !uuidPattern.test(category)) throw fail(400, 'Choose a category.', 'category')
   return { shelf, series, category, title, summary, tags: forumTags(input), coverImageId: cover ? cover.toLowerCase() : null, writing }
 }
 
-// Saves a draft or publishes. A published post stays published when it is edited.
-// Puts a post in the show, album or book its author named, starting it if it is new. An empty name takes the post out.
-async function fileInSeries(client, postId, scopeId, shelf, title) {
-  const { rows: [current] } = await client.query(`SELECT s.id, s.shelf, lower(s.title) AS title FROM iveki.series_posts sp
-    JOIN iveki.series s ON s.id = sp.series_id WHERE sp.content_id = $1`, [postId])
-  const wanted = shelf === 'blog' ? '' : title
-  if (current && wanted && current.shelf === shelf && current.title === wanted.toLowerCase()) return
-  if (current) {
-    await client.query('DELETE FROM iveki.series_posts WHERE content_id = $1', [postId])
-    await client.query('DELETE FROM iveki.series s WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM iveki.series_posts WHERE series_id = s.id)', [current.id])
+// A podcast, album or audiobook belongs to a member or to a portal, and only that member or the portal's managers can change it.
+async function authorizeSeries(client, actor, scopeId) {
+  if (scopeId === actor.id) return authorizeWrite(client, actor, 'blog.create', {})
+  const { rows: [portal] } = await client.query('SELECT owner_id FROM iveki.portals WHERE id = $1', [scopeId])
+  if (!portal || !(await can(client, actor, 'portal.update', { accountId: portal.owner_id }))) {
+    throw fail(403, 'You can only change your own podcasts, albums and audiobooks.')
   }
-  if (!wanted) return
-  // One save at a time per owner, so two posts sent together share one new show and get different places in it.
-  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 126))', [scopeId])
-  let { rows: [series] } = await client.query('SELECT id FROM iveki.series WHERE scope_id = $1 AND shelf = $2 AND lower(title) = lower($3)', [scopeId, shelf, wanted])
-  if (!series) {
-    const slug = await freeSlug(client, 'iveki.series', scopeId, slugifyWikiTitle(wanted) || shelf)
-    ;({ rows: [series] } = await client.query('INSERT INTO iveki.series (scope_id, shelf, title, slug) VALUES ($1, $2, $3, $4) RETURNING id', [scopeId, shelf, wanted, slug]))
-  }
-  await client.query(`INSERT INTO iveki.series_posts (content_id, series_id, position)
-    SELECT $1, $2, COALESCE(max(position), 0) + 1 FROM iveki.series_posts WHERE series_id = $2`, [postId, series.id])
+}
+async function lockSeries(client, actor, id) {
+  const { rows: [series] } = uuidPattern.test(inputText(id))
+    ? await client.query(`SELECT ${seriesColumns} FROM iveki.series s WHERE s.id = $1 FOR UPDATE`, [id]) : { rows: [] }
+  if (!series) throw fail(404, 'That podcast, album or audiobook could not be found.')
+  await authorizeSeries(client, actor, series.scope_id)
+  return series
+}
+async function seriesPath(client, { scope_id, slug }) {
+  const { rows: [owner] } = await client.query(`SELECT portal.slug, u.username FROM (SELECT $1::uuid AS id) scope
+    LEFT JOIN iveki.portals portal ON portal.id = scope.id
+    LEFT JOIN iveki.usernames u ON u.account_id = scope.id AND u.is_current`, [scope_id])
+  return `${owner.slug ? portalPath(owner.slug) : profilePath(owner.username ?? scope_id)}/blog?series=${slug}`
 }
 
+const seriesNames = { podcast: 'podcast', music: 'album', audiobook: 'audiobook' }
+export async function saveSeries(db, actor, input) {
+  const title = inputText(input.title).replace(/\s+/g, ' ').trim()
+  if (!title) throw fail(400, 'Give it a name.', 'title')
+  if (title.length > blogLimits.title) throw fail(400, `Use up to ${blogLimits.title} characters for the name.`, 'title')
+  const description = inputText(input.description).replace(/\r\n?/g, '\n').trim()
+  if (description.length > seriesDescriptionLimit) throw fail(400, `Use up to ${seriesDescriptionLimit} characters for the description.`, 'description')
+  const cover = inputText(input.coverImageId).toLowerCase() || null
+  if (cover && !uuidPattern.test(cover)) throw fail(400, 'Choose the picture again.', 'coverImageId')
+  return transaction(db, async client => {
+    let series = input.seriesId ? await lockSeries(client, actor, input.seriesId) : null
+    const shelf = series?.shelf ?? input.shelf
+    if (!audioShelves.includes(shelf)) throw fail(400, 'Choose a podcast, album or audiobook.')
+    const scopeId = series?.scope_id ?? (inputText(input.portalId).toLowerCase() || actor.id)
+    if (!series) {
+      if (!uuidPattern.test(scopeId)) throw fail(400, 'Choose a portal you manage.', 'portalId')
+      await authorizeSeries(client, actor, scopeId)
+    }
+    if (cover && cover !== series?.cover_image_id) {
+      const { rowCount } = await client.query('SELECT 1 FROM iveki.forum_images WHERE id = $1 AND uploader_id = $2', [cover, actor.id])
+      if (!rowCount) throw fail(400, 'Choose the picture again.', 'coverImageId')
+    }
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 126))', [scopeId])
+    const { rowCount: taken } = await client.query(`SELECT 1 FROM iveki.series
+      WHERE scope_id = $1 AND shelf = $2 AND lower(title) = lower($3) AND id IS DISTINCT FROM $4::uuid`, [scopeId, shelf, title, series?.id ?? null])
+    if (taken) throw fail(400, `There is already ${shelf === 'podcast' ? 'a' : 'an'} ${seriesNames[shelf]} with that name.`, 'title')
+    if (series) {
+      await client.query('UPDATE iveki.series SET title = $2, description = $3, cover_image_id = $4 WHERE id = $1', [series.id, title, description, cover])
+    } else {
+      const slug = await freeSlug(client, 'iveki.series', scopeId, slugifyWikiTitle(title) || shelf)
+      ;({ rows: [series] } = await client.query(`INSERT INTO iveki.series AS s (scope_id, shelf, title, slug, description, cover_image_id)
+        VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${seriesColumns}`, [scopeId, shelf, title, slug, description, cover]))
+    }
+    return { id: series.id, title, shelf, portalId: scopeId === actor.id ? '' : scopeId, path: await seriesPath(client, series) }
+  })
+}
+
+// Only an empty one can be deleted, so no post is ever lost with it.
+export async function deleteSeries(db, actor, id) {
+  return transaction(db, async client => {
+    const series = await lockSeries(client, actor, id)
+    const { rowCount } = await client.query(`SELECT 1 FROM iveki.series_posts sp JOIN iveki.content c ON c.id = sp.content_id
+      WHERE sp.series_id = $1 AND c.deleted_at IS NULL LIMIT 1`, [series.id])
+    if (rowCount) throw fail(400, 'Move or delete everything in it first.')
+    await client.query('DELETE FROM iveki.series WHERE id = $1', [series.id])
+    return { path: (await seriesPath(client, series)).split('?')[0] }
+  })
+}
+
+// Swaps a published part with the one shown above or below it. A podcast shows its newest episode first, so up means later.
+export async function moveSeriesPost(db, actor, { seriesId, postId, direction }) {
+  return transaction(db, async client => {
+    const series = await lockSeries(client, actor, seriesId)
+    const { rows } = await client.query(`SELECT sp.content_id, sp.position FROM iveki.series_posts sp JOIN iveki.content c ON c.id = sp.content_id
+      WHERE sp.series_id = $1 AND ${publicContent('c')} ORDER BY sp.position, sp.content_id`, [series.id])
+    if (series.shelf === 'podcast') rows.reverse()
+    const index = rows.findIndex(row => row.content_id === postId)
+    const other = rows[index + (direction === 'up' ? -1 : 1)]
+    if (index >= 0 && other) {
+      await client.query(`UPDATE iveki.series_posts SET position = CASE content_id WHEN $1::uuid THEN $4::int ELSE $3::int END
+        WHERE content_id IN ($1::uuid, $2::uuid)`, [postId, other.content_id, rows[index].position, other.position])
+    }
+    return { path: await seriesPath(client, series) }
+  })
+}
+
+// Puts a post in the podcast, album or audiobook its author picked. An empty choice takes the post out.
+async function fileInSeries(client, postId, scopeId, shelf, seriesId) {
+  const { rows: [current] } = await client.query('SELECT series_id FROM iveki.series_posts WHERE content_id = $1', [postId])
+  const wanted = shelf === 'blog' ? null : seriesId || null
+  if ((current?.series_id ?? null) === wanted) return
+  if (current) await client.query('DELETE FROM iveki.series_posts WHERE content_id = $1', [postId])
+  if (!wanted) return
+  // Locking it gives two posts saved together different places in the order.
+  const { rowCount } = await client.query('SELECT 1 FROM iveki.series WHERE id = $1 AND scope_id = $2 AND shelf = $3 FOR UPDATE', [wanted, scopeId, shelf])
+  if (!rowCount) throw fail(400, `Choose the ${seriesNames[shelf]} again.`, 'seriesId')
+  await client.query(`INSERT INTO iveki.series_posts (content_id, series_id, position)
+    SELECT $1, $2, COALESCE(max(position), 0) + 1 FROM iveki.series_posts WHERE series_id = $2`, [postId, wanted])
+}
+
+// Saves a draft or publishes. A published post stays published when it is edited.
 export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) {
   const wanted = input.intent === 'publish' ? 'publish' : 'draft'
   const { title, summary, tags, coverImageId, writing, ...filing } = readInput(input)
-  const portalId = inputText(input.portalId)
+  let portalId = inputText(input.portalId)
   return transaction(db, async client => {
     let postId = id
     let published = false
@@ -237,6 +331,11 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     // An audio file can stand on its own; a blog post needs words.
     if (publishing && !writing.body && shelf === 'blog') throw fail(400, 'Write something before publishing.', 'body')
 
+    // An episode is posted by whoever its podcast belongs to, so picking a portal's podcast posts as that portal.
+    if (!id && filing.series && shelf !== 'blog' && !portalId) {
+      const { rows: [owner] } = await client.query('SELECT scope_id FROM iveki.series WHERE id = $1', [filing.series])
+      if (owner && owner.scope_id !== actor.id) portalId = owner.scope_id
+    }
     let portal = null
     if (!id && portalId) {
       if (!uuidPattern.test(portalId)) throw fail(400, 'Choose a portal you manage.', 'portalId')
@@ -282,7 +381,11 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     const { rows: [{ scope_id: scopeId }] } = await client.query(`UPDATE iveki.blog_posts
       SET shelf = $2, category_id = CASE WHEN $3 THEN $4::uuid ELSE category_id END WHERE content_id = $1 RETURNING scope_id`,
     [postId, shelf, filing.category !== null, category])
-    if (filing.series !== null || shelf === 'blog') await fileInSeries(client, postId, scopeId, shelf, filing.series ?? '')
+    if (filing.series !== null || shelf === 'blog') await fileInSeries(client, postId, scopeId, shelf, filing.series)
+    if (publishing && shelf !== 'blog') {
+      const { rows: [held] } = await client.query('SELECT s.shelf FROM iveki.series_posts sp JOIN iveki.series s ON s.id = sp.series_id WHERE sp.content_id = $1', [postId])
+      if (held ? held.shelf !== shelf : shelf === 'podcast') throw fail(400, `Choose the ${seriesNames[shelf]} this belongs to.`, 'seriesId')
+    }
     await recordBlogMediaMix(client, postId)
     if (publishing) {
       await captureProfileLinks(client, postId, writing.linkText ?? writing.body, siteOrigin, { editing: Boolean(id), actorId: actor.id })

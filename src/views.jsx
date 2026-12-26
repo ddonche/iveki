@@ -14,7 +14,9 @@ import { citationLocatorLimit, discussionLinkPreview, documentLimits, footnoteTe
 import { citationDraft, citationFields, citationKinds, citationStyles, citationTitle, discussionCitations, emptyCitations } from './wiki-citations.js'
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
-import { SiteCategoriesProvider, useSiteCategories } from './site-categories-context.jsx'
+import { SiteCategoriesProvider } from './site-categories-context.jsx'
+import { BlogDetailFields, SeriesPicker } from './blog-fields.jsx'
+import { shelfIcon } from './discover.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
@@ -1922,26 +1924,6 @@ const composerModes = [
   { value: 'trivia', label: 'Trivia', icon: 'question', placeholder: 'Write a trivia question…' },
 ]
 
-// Where a long post goes: a show, album or book, a category, and the portal it is posted as.
-export function BlogFilingFields({ portals = [], series = [], values = {} }) {
-  const { t } = useI18n()
-  const categories = useSiteCategories()
-  const list = useId()
-  return <>
-    <TextInputField label={t('blog.series')} name="series" maxLength={150} defaultValue={values.series} list={list} autoComplete="off"
-      help={t('blog.seriesHelp')} fieldProps={{ 'data-audio-only': '' }} />
-    <datalist id={list}>{series.map(title => <option key={title} value={title} />)}</datalist>
-    <SelectField label={t('rabbit.categoryLabel')} name="category" defaultValue={values.category ?? ''}>
-      <option value="">{t('rabbit.noCategory')}</option>
-      {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-    </SelectField>
-    {portals.length > 0 && <SelectField label={t('blog.postAs')} name="portalId" defaultValue={values.portalId ?? ''}>
-      <option value="">{t('blog.postAsYou')}</option>
-      {portals.map(portal => <option key={portal.id} value={portal.id}>{portal.name}</option>)}
-    </SelectField>}
-  </>
-}
-
 export function Composer({ actor, mode, filter, action = '/posts', extraFields = null }) {
   const { t } = useI18n()
   const { headerCreation, blogComposer } = useContext(InlineActions)
@@ -1950,16 +1932,17 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
   const initialMode = question ? 'question' : quote ? 'quote' : filter === 'rabbit' && headerCreation?.rabbit ? 'rabbit' : 'post'
   const localizedModes = [
     { value: 'post', label: t('composer.mode.post'), icon: 'edit', placeholder: t('composer.placeholder') },
+    ...['blog', 'podcast', 'audiobook', 'music'].map(shelf => ({ value: shelf, shelf, label: t('composer.mode.' + shelf), icon: shelfIcon(shelf), placeholder: '' })),
     { value: 'question', label: t('composer.mode.question'), icon: 'question', placeholder: t('composer.placeholder.question') },
     { value: 'quote', label: t('composer.mode.quote'), icon: 'blockquote', placeholder: t('composer.placeholder.quote') },
     { value: 'trivia', label: t('composer.mode.trivia'), icon: 'question', placeholder: t('composer.placeholder.trivia') },
     { value: 'rabbit', label: t('composer.mode.rabbit'), icon: 'rabbit', placeholder: t('composer.placeholder.rabbit') },
   ]
-  const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
-  const modes = localizedModes.filter(({ value }) => (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
-  const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
   const longPosts = Boolean(actor) && (mode === 'discover' || mode === 'profile')
-  // Home and profile show only the text box and tool icons. Enter posts; "Advanced" reveals post type, long posts and the Post button.
+  const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
+  const modes = localizedModes.filter(({ value, shelf }) => (!shelf || longPosts) && (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
+  const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
+  // Home and profile ask what you are creating. A plain post is just the text box and tool icons, and Enter posts it.
   const simple = longPosts
   const advancedOpen = simple && initialMode !== 'post'
   return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer
@@ -1973,10 +1956,11 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           {modes.map(({ value, icon }) => <span key={value} data-composer-type-icon={value} hidden={value !== initialMode}>
             <Icon name={icon} size={15} />
           </span>)}
-          <select name="designation" defaultValue={initialMode} data-composer-designation aria-label="Post type">
-            {modes.map(({ value, label, placeholder }) => <option key={value} value={value} data-composer-mode={value}
+          <select name="designation" defaultValue={initialMode} data-composer-designation aria-label={t('composer.what')}>
+            <optgroup label={t('composer.what')}>{modes.map(({ value, shelf, label, placeholder }) => <option key={value} value={value} data-composer-mode={value}
               data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : value === 'rabbit' ? rabbitLimits.fact : postBodyLimit}
-              disabled={value === 'trivia' || value === 'rabbit'}>{label}</option>)}
+              data-composer-shelf={shelf} data-composer-body={shelf && t('composer.body.' + shelf)}
+              disabled={Boolean(shelf) || value === 'trivia' || value === 'rabbit'}>{label}</option>)}</optgroup>
           </select>
         </div>
         <label className="visually-hidden" htmlFor="body" data-composer-body-label>{t('header.writePost')}</label>
@@ -1988,26 +1972,32 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
         </div>
         {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog"
           data-draft-saved={t('blog.draftSaved')} data-audio-needed={t('blog.audioNeeded')} hidden disabled aria-label={t('blog.longPost')}>
-          <div className="composer-publish-as" role="radiogroup" aria-label={t('composer.publishAs')}>
-            <span className="muted">{t('composer.publishAs')}</span>
-            {['blog', 'podcast', 'music', 'audiobook'].map(shelf => <label key={shelf} className="portal-type-choice">
-              <input type="radio" name="publishAs" value={shelf} />{t('blog.shelf.' + shelf)}</label>)}
-          </div>
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
-            <CoverImagePicker icon="write" aspect="16/9" mode="blog" />
+            <input type="hidden" name="publishAs" />
+            <SeriesPicker portals={blogComposer?.portals} series={blogComposer?.series} />
+            <CoverImagePicker icon="image" aspect="16/9" mode="blog" />
             <div className="composer-blog-text">
-              <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} placeholder={t('blog.titlePlaceholder')} />
-              <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} />
+              <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} />
+              <div className="composer-blog-media" data-for="podcast music audiobook" hidden>
+                <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
+              </div>
             </div>
-            <div className="composer-blog-options">
-              <BlogFilingFields portals={blogComposer?.portals} series={blogComposer?.series} />
-            </div>
-            <ForumTagsField />
-            <div className="composer-blog-media">
-              <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
-              <Action type="button" icon="camera" data-long-record="video" data-shelf-only="blog">{t('editor.addVideo')}</Action>
-            </div>
+            <details className="composer-more">
+              <summary>{t('composer.moreOptions')}</summary>
+              <div className="composer-more-fields">
+                <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
+                <div className="composer-blog-options">
+                  <BlogDetailFields portals={blogComposer?.portals} />
+                </div>
+                <ForumTagsField />
+                <div className="composer-blog-media" data-for="blog" hidden>
+                  <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
+                  <Action type="button" icon="camera" data-long-record="video">{t('editor.addVideo')}</Action>
+                </div>
+              </div>
+            </details>
           </fieldset>
+          <span className="forum-editor-label" data-long-label hidden />
           <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} hideLabel optional recording={false} previewLinks={false}
             placeholder={t('blog.bodyPlaceholder')} />
           <p className="media-status" data-long-status role="status"></p>
@@ -2024,9 +2014,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
         <MediaComposer mode="post" compactTools submit={<>
-          {simple && <Action type="button" tone="link" data-composer-advanced aria-expanded={advancedOpen}
-            data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{advancedOpen ? t('composer.simple') : t('composer.advanced')}</Action>}
-          {longPosts && <Action type="button" icon="write" aria-expanded="false" aria-controls="composer-long-fields" data-composer-long-toggle>{t('blog.longPost')}</Action>}
+          {longPosts && <Action type="button" tone="link" data-composer-long-toggle aria-expanded="false" aria-controls="composer-long-fields"
+            data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{t('composer.advanced')}</Action>}
           {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
           <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
         </>} />
