@@ -187,18 +187,19 @@ const signalHalfLifeHours = 12
 const recentSignalLimit = 2000
 const hotPoolLimit = 400
 const hotPageSize = 20
+const recommendedDays = 14
 const freshHours = 72
 const seenLimit = 200
 
 function readHotCursor(value) {
   if (typeof value !== 'string') return null
   const [prefix, asOf, seed, offsetText, extra] = value.split('|')
-  if (prefix !== 'hot' || (extra !== undefined && !uuidPattern.test(extra))) return null
+  if (prefix !== 'hot' || (extra !== undefined && extra !== 'all')) return null
   if (!readActivityCursor(`${asOf}|00000000-0000-0000-0000-000000000000`)) return null
   if (!/^[0-9a-f]{8}$/.test(seed) || !/^\d{1,5}$/.test(offsetText)) return null
   const offset = Number(offsetText)
   if (offset < 0 || offset >= hotPoolLimit) return null
-  return { asOf, seed, offset, beforeId: extra ?? null }
+  return { asOf, seed, offset, includeSeen: extra === 'all' }
 }
 
 function seededUnit(seed, key) {
@@ -255,9 +256,8 @@ async function markFeedSeen(db, accountId, feedIds) {
   try {
     await db.query(`INSERT INTO iveki.feed_seen (account_id, feed_id) SELECT $1::uuid, unnest($2::uuid[])
       ON CONFLICT (account_id, feed_id) DO UPDATE SET seen_at = statement_timestamp()`, [accountId, feedIds])
-    // Keeps more than are read, so paging through one visit never changes what counted as seen when it began.
     await db.query(`DELETE FROM iveki.feed_seen WHERE account_id = $1 AND feed_id NOT IN (
-      SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit + hotPoolLimit})`, [accountId])
+      SELECT feed_id FROM iveki.feed_seen WHERE account_id = $1 ORDER BY seen_at DESC LIMIT ${seenLimit})`, [accountId])
   } catch (error) {
     console.error('Could not record seen posts', error?.code ?? error?.name)
   }
@@ -291,8 +291,6 @@ function hotCandidates(mode, filter) {
   return sql.replaceAll('$1', '$2')
 }
 
-// Hot is everything on the site: nothing is left out for being old, already seen or the reader's own. What they have not been shown
-// yet comes first. It is ordered a pool of items at a time, and each pool continues where the one before it ended.
 async function getHotTimeline(db, accountId, before, mode = 'discover', filter) {
   const cursor = readHotCursor(before)
   const seed = cursor?.seed ?? randomBytes(4).toString('hex')
@@ -300,8 +298,11 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
   const start = `(SELECT cutoff - interval '${windowHours} hours' FROM clock)`
   const stop = '(SELECT cutoff FROM clock)'
   const candidates = hotCandidates(mode, filter)
+  const days = mode === 'discover' ? recommendedDays : 90
+  // Someone's own posts are left out of their Home feed, but stay in the feeds of the portals they joined.
+  const notOwn = mode === 'discover' ? `AND ($2::uuid IS NULL OR COALESCE(meta.author_id, meta_portal.owner_id) IS DISTINCT FROM $2::uuid)` : ''
 
-  const { rows: poolRows } = await db.query(`WITH RECURSIVE clock AS (
+  const run = excludeSeen => db.query(`WITH RECURSIVE clock AS (
     SELECT coalesce($1::timestamptz, statement_timestamp()) AS cutoff
   ), accounts AS (
     SELECT followed_id AS id FROM iveki.follows WHERE follower_id = $2::uuid
@@ -355,14 +356,9 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
     GROUP BY s.content_id, s.account_id
   ), ranking AS MATERIALIZED (
     SELECT content_id, sum(points) AS engagement FROM contributions GROUP BY content_id
-  ), candidates AS NOT MATERIALIZED (${candidates}), pool AS MATERIALIZED (
-    SELECT event.* FROM candidates event CROSS JOIN clock
-    WHERE CASE WHEN $3::uuid IS NULL THEN event.feed_at <= clock.cutoff ELSE (event.feed_at, event.feed_id) < (clock.cutoff, $3::uuid) END
-    ORDER BY event.feed_at DESC, event.feed_id DESC LIMIT ${hotPoolLimit}
-  ), enriched AS (
+  ), candidates AS NOT MATERIALIZED (${candidates}), enriched AS (
     SELECT event.*,
-      ${feedStamp('clock.cutoff')} AS cutoff_iso, ${feedStamp('event.feed_at')} AS feed_iso,
-      seen.feed_id IS NOT NULL AS is_seen,
+      ${feedStamp('clock.cutoff')} AS cutoff_iso,
       COALESCE(meta.author_id, meta_portal.owner_id) AS author_id,
       COALESCE(rank.engagement, 0::double precision) AS engagement,
       greatest(0::double precision, extract(epoch FROM (clock.cutoff - event.feed_at)) / 3600.0) AS age_hours,
@@ -376,23 +372,36 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
           WHERE pf.portal_id = event.portal_id AND pf.account_id = $2::uuid
         )
       )) AS is_joined_portal
-    FROM pool event
+    FROM candidates event
     CROSS JOIN clock
-    LEFT JOIN (SELECT feed_id FROM iveki.feed_seen, clock WHERE account_id = $2::uuid AND seen_at <= clock.cutoff
-      ORDER BY seen_at DESC LIMIT ${seenLimit}) seen ON seen.feed_id = event.feed_id
     LEFT JOIN ranking rank ON rank.content_id = COALESCE(event.post_id, event.feed_id)
     LEFT JOIN iveki.content meta ON meta.id = COALESCE(event.post_id, event.feed_id)
     LEFT JOIN iveki.portals meta_portal ON meta_portal.id = event.portal_id
+    WHERE event.feed_at <= clock.cutoff AND event.feed_at > clock.cutoff - interval '${days} days'
+      ${notOwn}
+      AND ($3::boolean IS NOT TRUE OR event.feed_id NOT IN (
+        SELECT feed_id FROM (SELECT feed_id FROM iveki.feed_seen WHERE account_id = $2::uuid AND seen_at <= clock.cutoff
+          ORDER BY seen_at DESC LIMIT ${seenLimit}) seen))
   )
   SELECT * FROM enriched
-  ORDER BY feed_at DESC, feed_id DESC`, [cursor?.asOf ?? null, accountId ?? null, cursor?.beforeId ?? null])
+  ORDER BY feed_at DESC, feed_id DESC
+  LIMIT ${hotPoolLimit}`, [cursor?.asOf ?? null, accountId ?? null, excludeSeen])
+  // Once someone has been shown nearly everything, offer the already-seen posts again instead of an empty page.
+  // The first page decides which pool the visit pages through, and the cursor carries that choice so every later page uses the same pool.
+  let includeSeen = cursor?.includeSeen ?? false
+  let { rows: poolRows } = await run(Boolean(accountId) && !includeSeen)
+  if (!cursor && accountId && poolRows.length < hotPageSize) {
+    includeSeen = true
+    ;({ rows: poolRows } = await run(false))
+  }
 
   if (!poolRows.length) return { items: [], before: null }
   const cutoffIso = poolRows[0].cutoff_iso
-  const picked = [...composeRecommended(poolRows.filter(row => !row.is_seen), seed), ...composeRecommended(poolRows.filter(row => row.is_seen), seed)]
+  const picked = composeRecommended(poolRows, seed)
   const pageSlice = picked.slice(offset, offset + hotPageSize)
   if (!pageSlice.length) return { items: [], before: null }
-  await markFeedSeen(db, accountId, pageSlice.filter(row => !row.is_seen).map(row => row.feed_id))
+  await markFeedSeen(db, accountId, pageSlice.map(row => row.feed_id))
+  const hasMore = picked.length > offset + hotPageSize
 
   const payload = pageSlice.map((row, index) => ({
     ord: index,
@@ -444,10 +453,7 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
     return topic ? [{ ...row, ...topic }] : []
   })
   const nextOffset = offset + pageSlice.length
-  const last = poolRows.at(-1)
-  const next = nextOffset < picked.length ? `hot|${cutoffIso}|${seed}|${nextOffset}${cursor?.beforeId ? `|${cursor.beforeId}` : ''}`
-    : poolRows.length === hotPoolLimit ? `hot|${last.feed_iso}|${seed}|0|${last.feed_id}` : null
-  return { items: await withFactsAndLongPosts(db, items), before: next }
+  return { items: await withFactsAndLongPosts(db, items), before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}${includeSeen ? '|all' : ''}` : null }
 }
 
 async function getTimeline(db, accountId, before, mode, filter) {
