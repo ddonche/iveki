@@ -1,3 +1,4 @@
+import { MediaMix } from './media-mix-views.jsx'
 import React, { useId } from 'react'
 import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
@@ -129,6 +130,7 @@ export function BlogCard({ item, tagHref }) {
             : <a className="blog-card-author" href={profilePath(author)}><Avatar user={item} />{item.display_name}</a>}
           <time dateTime={created.toISOString()}>{date.format(created)}</time>
           <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>
+          <MediaMix mix={item.media_mix} />
         </span>
         <span className="blog-card-counts">
           <span><Icon name="like" size={14} /> {likes}<span className="visually-hidden"> {t('discussion.like')}</span></span>

@@ -423,6 +423,7 @@ export function page(res, title, actor, content, status = 200) {
         {res.locals.economyStyles && <link rel="stylesheet" href="/assets/economy.css" />}
         {res.locals.triviaStyles && <link rel="stylesheet" href="/assets/trivia.css" />}
         <link rel="stylesheet" href="/assets/rabbit.css" />
+        <link rel="stylesheet" href="/assets/media.css" />
       </head>
       <body>
         <a className="skip" href="#main">{t('nav.skipToContent')}</a>

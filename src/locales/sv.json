@@ -1992,5 +1992,11 @@
   "rabbit.noCategory": "Ingen kategori",
   "rabbit.imageLabel": "Bild (valfritt)",
   "rabbit.imageAlt": "Beskriv bilden",
-  "rabbit.imageHelp": "För den som inte kan se den."
+  "rabbit.imageHelp": "För den som inte kan se den.",
+  "media.madeOf": "Består av",
+  "media.text": "Text",
+  "media.audio": "Ljud",
+  "media.video": "Video",
+  "media.code": "Kod",
+  "media.image": "Bilder"
 }

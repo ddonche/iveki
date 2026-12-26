@@ -102,3 +102,21 @@ test('Long posts: a rich post from the composer is a feed post, not a blog post'
   assert.deepEqual(row, { kind: 'post', body: 'A long thought that stays in the feed.', rich: true })
   assert.equal((await listBlogPosts(db, { viewerId: ann.id })).items.length, 0)
 })
+
+test('Long posts: a post records what it is made of and a rewrite updates it', async t => {
+  const { db, member } = await setup(t)
+  const ann = await member('ann')
+  const plain = await saveBlogPost(db, ann, { input: { title: 'Plain', richBody: doc('Only words.'), intent: 'publish' }, siteOrigin: origin })
+  assert.deepEqual((await getBlogPost(db, plain.id)).media_mix, ['text'])
+
+  const withCode = JSON.stringify({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Here is the loop.' }] },
+    { type: 'codeBlock', attrs: { language: 'js' }, content: [{ type: 'text', text: 'for (;;) {}' }] }] })
+  const mixed = await saveBlogPost(db, ann, { input: { title: 'Mixed', richBody: withCode, intent: 'publish' }, siteOrigin: origin })
+  assert.deepEqual([...(await getBlogPost(db, mixed.id)).media_mix].sort(), ['code', 'text'])
+
+  await saveBlogPost(db, ann, { id: mixed.id, input: { title: 'Mixed', richBody: doc('The code is gone.'), intent: 'publish' }, siteOrigin: origin })
+  assert.deepEqual((await getBlogPost(db, mixed.id)).media_mix, ['text'], 'removing the code removes the label')
+  assert.deepEqual(
+    (await db.query("SELECT mix FROM iveki.content_media_mix WHERE content_id = $1", [plain.id])).rows[0].mix, ['text'])
+})

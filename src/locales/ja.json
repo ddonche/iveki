@@ -1992,5 +1992,11 @@
   "rabbit.noCategory": "カテゴリなし",
   "rabbit.imageLabel": "画像（任意）",
   "rabbit.imageAlt": "画像の説明",
-  "rabbit.imageHelp": "見えない方のために。"
+  "rabbit.imageHelp": "見えない方のために。",
+  "media.madeOf": "構成",
+  "media.text": "テキスト",
+  "media.audio": "音声",
+  "media.video": "動画",
+  "media.code": "コード",
+  "media.image": "画像"
 }

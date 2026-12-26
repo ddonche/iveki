@@ -1,0 +1,3 @@
+/* Badges for what content is made of. */
+.media-mix { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.media-mix .ui-badge { display: inline-flex; align-items: center; gap: .2rem; }

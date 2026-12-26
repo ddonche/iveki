@@ -1,3 +1,4 @@
+import { recordBlogMediaMix } from './media-mix.js'
 import { fail, inputText } from './accounts.js'
 import { payCivicWork } from './economy.js'
 import { transaction } from './db.js'
@@ -16,7 +17,7 @@ export const blogDraftsPath = '/blog/drafts'
 export { blogPath }
 
 const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
-  b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
+  COALESCE(mix.mix, '{}') AS media_mix, b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
   portal.name AS portal_name, portal.slug AS portal_slug, portal.image_id AS portal_image_id, portal.accent AS portal_accent,
   portal.owner_id AS portal_owner_id,
   u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
@@ -26,7 +27,8 @@ const relations = `iveki.blog_posts b
   JOIN iveki.profiles p ON p.account_id = c.author_id
   LEFT JOIN iveki.usernames u ON u.account_id = c.author_id AND u.is_current
   LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
-  LEFT JOIN iveki.portals portal ON portal.id = b.portal_id`
+  LEFT JOIN iveki.portals portal ON portal.id = b.portal_id
+  LEFT JOIN iveki.content_media_mix mix ON mix.content_id = b.content_id`
 
 // Readers see published posts. Authors also see their own drafts.
 const visible = `(${publicContent('c')} OR (c.publication = 'draft' AND c.author_id = $2 AND c.deleted_at IS NULL))`
@@ -169,6 +171,7 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     const images = [...new Set([...writing.imageIds, ...(coverImageId ? [coverImageId] : [])])]
     await attachForumImages(client, actor.id, postId, images)
     await client.query('UPDATE iveki.blog_posts SET cover_image_id = $2 WHERE content_id = $1', [postId, coverImageId])
+    await recordBlogMediaMix(client, postId)
     if (publishing) {
       await captureProfileLinks(client, postId, writing.linkText ?? writing.body, siteOrigin, { editing: Boolean(id), actorId: actor.id })
       queueTringLinks(client, {

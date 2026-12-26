@@ -1992,5 +1992,11 @@
   "rabbit.noCategory": "Aucune catégorie",
   "rabbit.imageLabel": "Image (facultative)",
   "rabbit.imageAlt": "Décrivez l’image",
-  "rabbit.imageHelp": "Pour les personnes qui ne peuvent pas la voir."
+  "rabbit.imageHelp": "Pour les personnes qui ne peuvent pas la voir.",
+  "media.madeOf": "Composé de",
+  "media.text": "Texte",
+  "media.audio": "Audio",
+  "media.video": "Vidéo",
+  "media.code": "Code",
+  "media.image": "Images"
 }
