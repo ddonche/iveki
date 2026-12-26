@@ -57,7 +57,7 @@ test('Long posts: drafts stay private to the author until published', async t =>
   assert.equal((await getBlogPost(db, again.id)).slug, 'notes-on-tides-2')
   await saveBlogPost(db, ann, { id: draft.id, input: { title: 'A different title', tags: 'Tides, ocean', richBody: doc('Tides follow the moon.'), intent: 'publish' }, siteOrigin: origin })
   assert.equal((await getBlogPost(db, draft.id)).slug, 'notes-on-tides')
-  assert.equal(await findBlogPostBySlug(db, { authorId: ann.id, slug: 'notes-on-tides' }), draft.id)
+  assert.equal((await findBlogPostBySlug(db, { authorId: ann.id, slug: 'notes-on-tides' })).id, draft.id)
   assert.equal(await findBlogPostBySlug(db, { authorId: bob.id, slug: 'notes-on-tides' }), null)
   assert.deepEqual((await getBlogPost(db, draft.id)).tags, ['tides', 'ocean'])
   assert.equal((await listBlogPosts(db, { authorId: ann.id, tag: 'ocean' })).items.length, 1)

@@ -213,7 +213,16 @@ test('A video goes from upload to playing, and only for people who may see it', 
   assert.match(page, new RegExp(`/video-recordings/${id}/poster`))
   assert.match(page, />0:08</)
   const { rows: [post] } = await db.query('SELECT slug FROM iveki.blog_posts WHERE content_id = $1', [draft.id])
-  assert.match(await (await visit(`/u/ada/blog/${post.slug}`)).text(), /data-hosted-video/)
+  const watch = await (await visit(`/u/ada/video/${post.slug}`)).text()
+  assert.match(watch, /data-hosted-video/)
+  assert.doesNotMatch(watch.match(/<nav class="ui-breadcrumbs".*?<\/nav>/s)[0], /Blog/, 'a video is not a blog post')
+  // It is in the feed and on the profile, and it plays there.
+  for (const feed of ['/', '/?sort=latest', '/u/ada']) {
+    const html = await (await visit(feed)).text()
+    assert.match(html, /data-long-post="video"/, feed)
+    assert.match(html, new RegExp(`/video-recordings/${id}\\.m3u8`), feed)
+    assert.ok(html.includes(`href="/u/ada/video/${post.slug}"`), feed)
+  }
   // Taking the post down stops the video too.
   await db.query("UPDATE iveki.content SET deleted_at = now(), publication = 'withdrawn' WHERE id = $1", [draft.id])
   assert.equal((await visit(`/video-recordings/${id}.m3u8`)).status, 404)

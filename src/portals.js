@@ -2,6 +2,7 @@ import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { portalSlugPattern, readActivityCursor, uuidPattern } from './links.js'
 import { payCivicWork } from './economy.js'
+import { shelfCounts } from './blog.js'
 import { authorizeWrite, publicContent, reachableReplies } from './policy.js'
 
 export const portalAccents = {
@@ -177,11 +178,9 @@ export async function countPortalMembers(db, portal) {
 export async function portalSectionCounts(db, portal) {
   const { rows: [counts] } = await db.query(`SELECT ${portalDirectoryStats}
     FROM iveki.portals p WHERE p.id = $1`, [portal.id])
-  const { rows: [blogs] } = await db.query(`SELECT count(*)::int AS total FROM iveki.blog_posts b
-    JOIN iveki.content c ON c.id = b.content_id
-    WHERE b.portal_id = $1 AND c.publication = 'published' AND c.deleted_at IS NULL`, [portal.id])
+  const shelves = await shelfCounts(db, { portalId: portal.id })
   return {
-    blogCount: blogs?.total ?? 0,
+    shelves,
     memberCount: counts?.members ?? 0,
     topicCount: counts?.topic_count ?? 0,
     articleCount: counts?.article_count ?? 0,

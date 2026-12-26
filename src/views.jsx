@@ -16,7 +16,8 @@ import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { SiteCategoriesProvider } from './site-categories-context.jsx'
 import { BlogDetailFields, SeriesPicker } from './blog-fields.jsx'
-import { shelfIcon } from './discover.js'
+import { blogExcerpt, blogShelves } from './blog.js'
+import { shelfIcon, shelfTitle } from './discover.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
@@ -1616,6 +1617,7 @@ function ActivityList({ feed, empty, path, showCreator = true, moreLabel = 'Olde
     <div className="activity-list" data-activity-list>
       {items.map(item => {
         if (item.kind === 'rabbit') return <Post key={item.id} item={item} kind="rabbit" />
+        if (item.kind === 'blog') return <LongPostCard key={item.id} item={item} />
         if (item.kind) return <PortalActivityCard key={item.feed_cursor} item={item} showPortal />
         if (item.topic_id || item.wiki_article) return <ForumTopicCard key={item.id} item={item} showPortal />
         if (!item.id && item.portal_id) return <PortalCreation key={`portal-${item.portal_id}`} item={item} showCreator={showCreator} />
@@ -2527,7 +2529,7 @@ function ContributionsOverview({ stats, own }) {
   </div>
 }
 
-function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, postCount, reputation, points, sortBadge = null, directory, returnTo }) {
+function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, postCount, shelves = {}, reputation, points, sortBadge = null, directory, returnTo }) {
   const { t } = useI18n()
   const own = actor?.id === profile.id
   const canManageImages = !directory && own && canEdit
@@ -2588,6 +2590,10 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
         <Icon name="write" size={16} />
         <span className="profile-card-nav-label">{t('blog.title')}</span>
       </NavLink>
+      {blogShelves.filter(shelf => shelf !== 'blog' && shelves[shelf] > 0).map(shelf => <NavLink key={shelf} href={`${path}/${shelf}`}>
+        <Icon name={shelfIcon(shelf)} size={16} />
+        <span className="profile-card-nav-label">{t(shelfTitle(shelf))}</span>
+      </NavLink>)}
       <NavLink href={`${path}/notebooks`}>
         <Icon name="notebook" size={16} />
         <span className="profile-card-nav-label">{t('nav.notebooks')}</span>
@@ -2606,7 +2612,7 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
   />
 }
 
-export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, reputation, points = 0, portals = [], notebooks = [], repHistory = [], privileges = [], ladder = null, contribStats = null, playerTrivia, badgeSummary = null, achievementsData = null, achievementsNotice = null }) {
+export function Profile({ actor, profile, items, direction, canFollow, follows, canEdit, canPost, postCount, shelves, reputation, points = 0, portals = [], notebooks = [], repHistory = [], privileges = [], ladder = null, contribStats = null, playerTrivia, badgeSummary = null, achievementsData = null, achievementsNotice = null }) {
   const { t } = useI18n()
   const own = actor?.id === profile.id
   const canManageImages = own && canEdit
@@ -2614,7 +2620,7 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
   const path = profile.username ? profilePath(profile.username) : permanentPath
   const returnTo = direction ? `${path}/${direction}` : path
   const rail = <div className="profile-rail">
-    <ProfileCard {...{ actor, profile, direction, canEdit, canFollow, follows, postCount, reputation, points, badgeSummary }} />
+    <ProfileCard {...{ actor, profile, direction, canEdit, canFollow, follows, postCount, shelves, reputation, points, badgeSummary }} />
     {portals.length > 0 && <Panel as="section" className="ui-panel-inset home-portal-browser" aria-labelledby="profile-portals-title">
       <div className="ui-panel-heading-row">
         <h2 className="ui-panel-heading" id="profile-portals-title">{own ? t('profile.myPortals') : t('profile.portals')}</h2>
@@ -3081,7 +3087,7 @@ function portalFeatureMetrics(portal, {
   topicCount = portal.topic_count ?? 0,
   triviaCount = portal.trivia_count ?? 0,
   articleCount = portal.article_count ?? 0,
-  blogCount = 0,
+  shelves = {},
 } = {}, t = null) {
   const path = portalPath(portal.slug)
   const label = (key, fallback) => t ? t(key) : fallback
@@ -3090,7 +3096,7 @@ function portalFeatureMetrics(portal, {
     { id: 'forum', icon: 'replies', href: forumPath(portal.slug), count: topicCount, label: label('portals.forum', 'Forum') },
     ...(portal.trivia_enabled ? [{ id: 'trivia', icon: 'trophy', href: portalTriviaPath(portal.slug), count: triviaCount, label: label('portals.trivia', 'Trivia') }] : []),
     ...(portal.wiki_enabled ? [{ id: 'wiki', icon: 'citation', href: wikiPath(portal.slug), count: articleCount, label: label('portals.wiki', 'Wiki') }] : []),
-    ...(blogCount > 0 ? [{ id: 'blog', icon: 'write', href: `${path}/blog`, count: blogCount, label: label('blog.title', 'Blog') }] : []),
+    ...blogShelves.filter(shelf => shelves[shelf] > 0).map(shelf => ({ id: shelf, icon: shelfIcon(shelf), href: `${path}/${shelf}`, count: shelves[shelf], label: label(shelfTitle(shelf), shelf) })),
   ]
 }
 
@@ -3375,10 +3381,62 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
   />
 }
 
+// A video, podcast episode, song, story or blog post in a feed. Videos and audio play in place.
+function LongPostCard({ item, heading: Title = 'h2' }) {
+  const { t } = useI18n()
+  const { actor, replyActions, flagStates } = useContext(InlineActions)
+  const portal = item.portal_id && { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
+  const authorHref = profilePath(item.username ?? item.account_id)
+  const published = new Date(item.published_at ?? item.created_at)
+  const panelId = `replies-${item.id}`
+  const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
+  // The player already shows a video's picture.
+  const cover = item.shelf !== 'video' && item.shown_cover_id
+  const time = <time dateTime={published.toISOString()}>{date.format(published)}</time>
+  return <FeedCard
+    wrapperClass="post-with-replies"
+    id={discussionAnchor(item)}
+    cardClass="forum-topic-card"
+    cardProps={{ 'data-long-post': item.shelf }}
+    primaryMark={portal
+      ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
+      : <a href={authorHref} data-profile-preview={item.account_id} aria-label={item.display_name}><Avatar user={item} /></a>}
+    primaryTitle={portal ? <>
+      <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>
+      <InlinePortalJoin portal={portal} />
+    </> : <>
+      <a className="person" href={authorHref} data-profile-preview={item.account_id}>{item.display_name}</a>
+      <InlineFollow user={item} />
+    </>}
+    primaryMeta={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portalReference(portal.slug)}</a> : <>
+      {item.username && <><span>@{item.username}</span><span aria-hidden="true">·</span></>}
+      <a className="post-date" href={item.path}>{time}</a>
+    </>}
+    headerRight={<ContentActions item={item} kind="blog" href={item.path} />}
+    flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
+    body={<>
+      <FeedCardBody id={`long-post-${item.id}`} as={Title} title={item.title} href={item.path} excerpt={blogExcerpt(item)}
+        thumb={cover ? { src: forumImagePath(cover) } : null}
+        kicker={<>
+          <Icon name={shelfIcon(item.shelf)} size={13} /><span>{t('composer.mode.' + item.shelf)}</span>
+          {item.seriesPath && <> · <a href={item.seriesPath}>{item.series_title}</a></>}
+        </>} />
+      {item.postMedia?.recording_id && <PublishedMedia item={item} />}
+    </>}
+    actions={<DiscussionActions item={item} kind="blog" href={item.path} total={total} panelId={panelId} />}
+    footerLeft={portal && <><DiscussionAuthor user={item} />{time}</>}
+    footerRight={participants?.people?.length > 0 ? <DiscussionParticipants participants={participants} /> : null}
+    latestReply={<LatestReplyPreview reply={latestReply} href={item.path} panelId={panelId} />}
+    quickReply={replyActions?.canReply && <QuickReplyForm action={`${item.path}/replies`} panelId={panelId} />}
+    afterCard={<RepliesPanel postId={item.id} path={item.path} collapsed />}
+  />
+}
+
 function PortalActivityCard({ item, showPortal = false, heading = 'h2' }) {
   if (item.kind === 'article') {
     return <WikiPublicationCard item={item} showPortal={showPortal} heading={heading} />
   }
+  if (item.kind === 'blog') return <LongPostCard item={item} heading={heading} />
   if (item.kind === 'trivia') return <Post item={item} portalContext={!showPortal} />
   return <ForumTopicCard item={item} showPortal={showPortal} reply={item.kind === 'reply'} heading={heading} />
 }

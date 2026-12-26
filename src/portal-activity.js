@@ -65,6 +65,10 @@ async function listActivity(db, { portalId = null, accountId = null, before, fil
       WHERE quiz.portal_id = $1 AND ($5::text IS NULL OR $5 = 'trivia')
         AND quiz.seed_key IS NULL AND ${publicContent('c')}
       UNION ALL
+      SELECT c.id, c.author_id, c.owner_id, COALESCE(b.published_at, c.created_at), 'blog', NULL, NULL, b.portal_id
+      FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id AND ${publicContent('c')}
+      WHERE b.portal_id = $1 AND $5::text IS NULL
+      UNION ALL
       SELECT c.id, c.author_id, c.owner_id, c.created_at, 'article', NULL, NULL, a.origin_portal_id
       FROM iveki.wiki_articles a
       JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}

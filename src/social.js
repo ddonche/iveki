@@ -19,6 +19,7 @@ import { attachForumImages } from './media.js'
 import { listProfileContributions, portalWikiTopicRelations } from './portal-activity.js'
 import { getWikiArticleCardsById } from './wiki.js'
 import { rabbitItems } from './rabbit-holes.js'
+import { getBlogPostsById } from './blog.js'
 import { joinedPortal } from './portals.js'
 import { evaluateSourcedContributionRep } from './reputation.js'
 import { queueTringLinks } from './tring.js'
@@ -143,14 +144,31 @@ function feedRabbitFacts(mode, filter) {
     FROM iveki.content c WHERE c.kind = 'rabbit' AND ${publicContent('c')} ${scope}`
 }
 
+// Videos, podcast episodes, songs, stories and blog posts are content like any other, so every feed carries them. They enter
+// like a fact does and are recognized by their id.
+function feedLongPosts(mode, filter) {
+  if (mode === 'discover' && filter && filter !== 'latest') return ''
+  const scope = mode === 'following' || mode === 'profile' ? 'AND c.author_id IN (SELECT id FROM accounts)'
+    : mode === 'portals' ? `AND ${joinedPortal}` : ''
+  return `UNION ALL SELECT NULL::uuid, c.id, COALESCE(b.published_at, c.created_at), NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid
+    FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
+    ${mode === 'portals' ? 'JOIN iveki.portals portal ON portal.id = b.portal_id' : ''}
+    WHERE ${publicContent('c')} ${scope}`
+}
+
 const rabbitEventJoin = `LEFT JOIN iveki.rabbit_facts rabbit ON rabbit.content_id = event.feed_id AND event.post_id IS NULL
+    AND event.portal_id IS NULL AND event.topic_id IS NULL AND event.article_id IS NULL
+  LEFT JOIN iveki.blog_posts long_post ON long_post.content_id = event.feed_id AND event.post_id IS NULL
     AND event.portal_id IS NULL AND event.topic_id IS NULL AND event.article_id IS NULL`
 
-async function withRabbitFacts(db, rows) {
-  const facts = new Map((await rabbitItems(db, rows.flatMap(row => row.rabbit_id ? [row.rabbit_id] : []))).map(item => [item.id, item]))
+async function withFactsAndLongPosts(db, rows) {
+  const [facts, longPosts] = await Promise.all([
+    rabbitItems(db, rows.flatMap(row => row.rabbit_id ? [row.rabbit_id] : [])).then(items => new Map(items.map(item => [item.id, item]))),
+    getBlogPostsById(db, rows.flatMap(row => row.long_post_id ? [row.long_post_id] : [])),
+  ])
   return rows.flatMap(row => {
-    if (!row.rabbit_id) return [row]
-    const fact = facts.get(row.rabbit_id)
+    if (!row.rabbit_id && !row.long_post_id) return [row]
+    const fact = facts.get(row.rabbit_id) ?? longPosts.get(row.long_post_id)
     return fact ? [{ ...fact, feed_cursor: row.feed_cursor, activity_at: row.activity_at }] : []
   })
 }
@@ -257,7 +275,7 @@ function hotCandidates(mode, filter) {
     ${narrow ? '' : `UNION ALL ${portalActivity('discover')}`}
     ${portalDiscussions('discover', filter)}
     ${narrow ? '' : feedWikiArticles('discover')}
-    ${narrow ? '' : feedRabbitFacts('discover')}`
+    ${narrow ? '' : `${feedRabbitFacts('discover')} ${feedLongPosts('discover')}`}`
   }
   const sql = mode === 'following'
     ? `${posts('AND c.author_id IN (SELECT id FROM accounts)')}
@@ -267,9 +285,9 @@ function hotCandidates(mode, filter) {
       WHERE r.account_id IN (SELECT id FROM accounts) AND c.author_id NOT IN (SELECT id FROM accounts) ${discoveryFilter(filter, 'p')}
     ${narrow ? '' : `UNION ALL ${portalActivity('following')}`}
     ${portalDiscussions('following', filter)}
-    ${narrow ? '' : `${feedWikiArticles('following')} ${feedRabbitFacts('following')}`}`
+    ${narrow ? '' : `${feedWikiArticles('following')} ${feedRabbitFacts('following')} ${feedLongPosts('following')}`}`
     : narrow ? `${noEvents} ${portalDiscussions('portals', filter)}`
-      : `${portalActivity('portals')} ${portalDiscussions('portals')} ${feedWikiArticles('portals')} ${joinedPortalTriviaActivity()}`
+      : `${portalActivity('portals')} ${portalDiscussions('portals')} ${feedWikiArticles('portals')} ${joinedPortalTriviaActivity()} ${feedLongPosts('portals')}`
   return sql.replaceAll('$1', '$2')
 }
 
@@ -334,7 +352,7 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
       )) AS points
     FROM signals s JOIN iveki.content root ON root.id = s.content_id AND ${publicContent('root')}
     CROSS JOIN clock
-    WHERE root.kind IN ('post', 'topic', 'article', 'rabbit') AND root.author_id <> s.account_id
+    WHERE root.kind IN ('post', 'topic', 'article', 'rabbit', 'blog') AND root.author_id <> s.account_id
     GROUP BY s.content_id, s.account_id
   ), ranking AS MATERIALIZED (
     SELECT content_id, sum(points) AS engagement FROM contributions GROUP BY content_id
@@ -402,7 +420,7 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
       reposter_id uuid, portal_id uuid, topic_id uuid, article_id uuid
     )
   )
-  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, event.reposter_id,
+  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, long_post.content_id AS long_post_id, event.reposter_id,
     sharer.display_name AS reposter_name, handle.username AS reposter_username,
     portal.id AS portal_id, portal.slug AS portal_slug, portal.name AS portal_name,
     portal.image_id AS portal_image_id, portal.accent AS portal_accent,
@@ -418,7 +436,7 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
   LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
-  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL)
+  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL OR long_post.content_id IS NOT NULL)
   ORDER BY event.ord ASC`, [JSON.stringify(payload), `hot|${cutoffIso}|${seed}`, offset])
 
   const [topics, articles] = await Promise.all([
@@ -435,7 +453,7 @@ async function getHotTimeline(db, accountId, before, mode = 'discover', filter) 
     return topic ? [{ ...row, ...topic }] : []
   })
   const nextOffset = offset + pageSlice.length
-  return { items: await withRabbitFacts(db, items), before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}${includeSeen ? '|all' : ''}` : null }
+  return { items: await withFactsAndLongPosts(db, items), before: hasMore && nextOffset < hotPoolLimit ? `hot|${cutoffIso}|${seed}|${nextOffset}${includeSeen ? '|all' : ''}` : null }
 }
 
 async function getTimeline(db, accountId, before, mode, filter) {
@@ -462,11 +480,12 @@ async function getTimeline(db, accountId, before, mode, filter) {
     WHERE c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia} ${discoveryFilter(filter, 'p')}
     ${filter === 'latest' ? `UNION ALL ${portalActivity(mode)}` : ''}
     ${portalDiscussions(mode, filter)}
-    ${feedRabbitFacts(mode, filter)}`
+    ${feedRabbitFacts(mode, filter)}
+    ${feedLongPosts(mode, filter)}`
     timeline = `WITH feed AS (${candidates})`
   }
   else if (mode === 'portals') timeline = `WITH feed AS (
-    ${narrowed ? `${noEvents} ${portalDiscussions(mode, filter)}` : `${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)} ${joinedPortalTriviaActivity()}`}
+    ${narrowed ? `${noEvents} ${portalDiscussions(mode, filter)}` : `${portalActivity(mode)} ${portalDiscussions(mode)} ${feedWikiArticles(mode)} ${joinedPortalTriviaActivity()} ${feedLongPosts(mode)}`}
   )`
   else timeline = `${timelineActivity(mode === 'profile')}, latest AS (
     SELECT DISTINCT ON (post_id) * FROM activity ORDER BY post_id, feed_at DESC, feed_id DESC
@@ -475,10 +494,11 @@ async function getTimeline(db, accountId, before, mode, filter) {
     ${narrowed ? portalDiscussions(mode, filter) : `UNION ALL ${portalActivity(mode)}
     ${portalDiscussions(mode)}
     ${feedWikiArticles(mode)}
-    ${feedRabbitFacts(mode)}`}
+    ${feedRabbitFacts(mode)}
+    ${feedLongPosts(mode)}`}
   )`
   const { rows } = await db.query(`${timeline}
-  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, event.reposter_id,
+  SELECT ${postColumns}, ${wikiArticlePreview}, event.topic_id, event.article_id, rabbit.content_id AS rabbit_id, long_post.content_id AS long_post_id, event.reposter_id,
     sharer.display_name AS reposter_name, handle.username AS reposter_username,
     portal.id AS portal_id, portal.slug AS portal_slug, portal.name AS portal_name,
     portal.image_id AS portal_image_id, portal.accent AS portal_accent,
@@ -494,7 +514,7 @@ async function getTimeline(db, accountId, before, mode, filter) {
   LEFT JOIN iveki.portals portal ON portal.id = event.portal_id
   LEFT JOIN iveki.profiles creator ON creator.account_id = portal.owner_id
   LEFT JOIN iveki.usernames creator_handle ON creator_handle.account_id = creator.account_id AND creator_handle.is_current
-  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL) ${older}
+  WHERE (event.post_id IS NULL OR c.id IS NOT NULL) AND (portal.id IS NOT NULL OR c.id IS NOT NULL OR event.article_id IS NOT NULL OR rabbit.content_id IS NOT NULL OR long_post.content_id IS NOT NULL) ${older}
   ${narrowed ? `AND (event.topic_id IS NOT NULL OR (c.id IS NOT NULL AND ${discoveryCondition(filter, 'p')}))` : ''}
   ORDER BY event.feed_at DESC, event.feed_id DESC LIMIT 21`, values)
   const page = rows.slice(0, 20)
@@ -511,7 +531,7 @@ async function getTimeline(db, accountId, before, mode, filter) {
     const topic = topics.get(row.topic_id)
     return topic ? [{ ...row, ...topic }] : []
   })
-  return { items: await withRabbitFacts(db, items), before: rows.length > 20 ? rows[19].feed_cursor : null }
+  return { items: await withFactsAndLongPosts(db, items), before: rows.length > 20 ? rows[19].feed_cursor : null }
 }
 
 // Home feeds. `filter` is undefined or 'questions'. `sort` is 'hot' (ranked), 'latest', or 'unanswered' (questions without an answer, other content without a reply).
@@ -544,7 +564,8 @@ export async function getProfileActivity(db, accountId, before) {
 
 export async function countProfilePosts(db, accountId) {
   const { rows: [result] } = await db.query(`${timelineActivity(true)}
-    SELECT count(DISTINCT post_id) AS total FROM activity`, [accountId])
+    SELECT count(DISTINCT post_id) + (SELECT count(*) FROM iveki.content c JOIN accounts a ON a.id = c.author_id
+      WHERE c.kind = 'blog' AND ${publicContent('c')}) AS total FROM activity`, [accountId])
   return result.total
 }
 
@@ -725,7 +746,7 @@ export async function listMembers(db, { query = '', view = 'all', sort = null, a
     followers: '(SELECT count(*)::int FROM iveki.follows f2 WHERE f2.followed_id = a.id)',
     reputation: 'COALESCE((SELECT sum(amount)::int FROM iveki.reputation_events re WHERE re.account_id = a.id), 0)',
     points: profilePointsSql('a.id'),
-    posts: `(SELECT count(*)::int FROM iveki.content c WHERE c.author_id = a.id AND c.kind = 'post' AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia})`,
+    posts: `(SELECT count(*)::int FROM iveki.content c WHERE c.author_id = a.id AND c.kind IN ('post', 'blog') AND c.parent_article_id IS NULL AND ${publicContent('c')} AND ${withoutSeedTrivia})`,
     portals: '(SELECT count(*)::int FROM iveki.portals pt WHERE pt.owner_id = a.id AND NOT pt.is_official)',
     wiki: `(SELECT count(DISTINCT c.id)::int FROM iveki.wiki_article_revisions wr JOIN iveki.content c ON c.id = wr.content_id WHERE wr.author_id = a.id AND c.kind = 'article' AND ${publicContent('c')})`,
   }

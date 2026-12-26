@@ -1,12 +1,12 @@
 import { BlogDetailFields, SeriesFields, SeriesPicker, coverAspect } from './blog-fields.jsx'
 import { MediaMix } from './media-mix-views.jsx'
 import React, { useId } from 'react'
-import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves } from './blog.js'
+import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves, shelfPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
-import { discoverHref, shelfIcon } from './discover.js'
+import { discoverHref, shelfIcon, shelfTitle } from './discover.js'
 import { recordingPath } from './media.js'
 import {
   Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, Notice, PageHeading, Panel,
@@ -18,10 +18,6 @@ import {
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 const when = post => new Date(post.published_at ?? post.created_at)
-
-export function blogRssPath(owner) {
-  return owner.portal ? `${portalPath(owner.portal.slug)}/blog.rss` : `${profilePath(owner.address)}/blog.rss`
-}
 
 // The write and edit page. Saving a draft keeps the post private. Publish makes it public.
 export function BlogEditorPage({ post = null, draft = null, error = null, portals = [], series = [], saved = false }) {
@@ -77,11 +73,11 @@ export function BlogPostPage({ item, ...discussion }) {
   const created = when(item)
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
   const author = item.username ?? item.account_id
-  const listHref = `${portal ? portalPath(portal.slug) : profilePath(author)}/blog`
+  const listHref = shelfPath(item)
   return <div className="container narrow wiki-layout">
     <Breadcrumbs items={[
       portal ? { label: portal.name, href: portalPath(portal.slug) } : { label: item.display_name, href: profilePath(author) },
-      { label: t('blog.title'), href: listHref },
+      { label: t(shelfTitle(item.shelf)), href: listHref },
       ...(item.seriesPath ? [{ label: item.series_title, href: item.seriesPath }] : []),
       { label: item.title },
     ]} />
@@ -227,20 +223,22 @@ function SeriesEditor({ series, href }) {
 }
 
 // A person's or a portal's posts, in a grid or a list. People see their own drafts on a second tab.
-export function BlogListPage({ owner, series = null, shelves = [], manages = false, editing = false, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
+export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [], manages = false, editing = false, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
   const { t } = useI18n()
+  // The drafts page holds drafts of every kind.
+  const heading = t(shelfTitle(shelf))
   const home = owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address)
   const seriesHref = series && `${listHref}?series=${series.slug}`
   return <div className="container ui-page-frame">
-    <Breadcrumbs items={[{ label: owner.name, href: home }, { label: t('blog.title'), href: series ? listHref : undefined }, ...(series ? [{ label: series.title }] : [])]} />
-    <PageHeading title={series?.title ?? t('blog.title')}
+    <Breadcrumbs items={[{ label: owner.name, href: home }, { label: heading, href: series ? listHref : undefined }, ...(series ? [{ label: series.title }] : [])]} />
+    <PageHeading title={series?.title ?? heading}
       description={series && `${t('series.kind.' + series.shelf)} · ${t(`blog.${items.length === 1 ? 'one' : 'many'}.${series.shelf}`, { count: items.length })}`}
       actions={<div className="wiki-actions">
         {series && manages && !editing && <>
           <Action href={`/#new-${series.shelf}-${series.id}`} tone="primary" icon="plus">{t('series.add.' + series.shelf)}</Action>
           <Action href={`${seriesHref}&edit=1`} icon="edit">{t('series.edit')}</Action>
         </>}
-        <Action href={blogRssPath(owner) + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>
+        <Action href={`${listHref}.rss` + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>
       </div>} />
     {series && manages && editing ? <SeriesEditor series={series} href={seriesHref} />
       : series && (series.cover_image_id || series.description) && <Panel as="div" className="ui-panel-inset series-heading">
@@ -248,7 +246,7 @@ export function BlogListPage({ owner, series = null, shelves = [], manages = fal
         {series.description && <p>{series.description}</p>}
       </Panel>}
     {!series && <DirectoryToolbar>
-      {own ? <Tabs panel scrollable aria-label={t('blog.title')}>
+      {own ? <Tabs panel scrollable aria-label={heading}>
         <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
         <a href={blogDraftsPath} aria-current={view === 'drafts' ? 'page' : undefined}>{t('blog.myDrafts')}</a>
       </Tabs> : <span />}
@@ -267,7 +265,7 @@ export function BlogListPage({ owner, series = null, shelves = [], manages = fal
       </ul>
     </nav>}
     {editing && manages && series ? null : items.length === 0 ? <Panel className="notebook-empty-state">
-      <Icon name={shelfIcon(series?.shelf)} size={28} />
+      <Icon name={shelfIcon(shelf)} size={28} />
       <p className="muted">{series ? t('series.empty') : view === 'drafts' ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
     </Panel> : <ul className={series ? 'blog-directory series-parts' : 'blog-directory'} data-directory-switchable="">
       {items.map((item, index) => <BlogCard key={item.id} item={item} tagHref={listHref} inSeries={Boolean(series)}

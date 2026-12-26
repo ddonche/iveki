@@ -51,6 +51,22 @@ export async function getBlogPost(db, id, viewerId = null) {
   return post ? decorate(post) : null
 }
 
+// The same posts by id, for feeds that mix them with everything else.
+export async function getBlogPostsById(db, ids) {
+  if (!ids.length) return new Map()
+  const { rows } = await db.query(`SELECT ${columns} FROM ${relations}
+    WHERE b.content_id = ANY($1::uuid[]) AND ${publicContent('c')}`, [ids])
+  return new Map(rows.map(row => [row.id, decorate(row)]))
+}
+
+// How many of each kind a member or portal has published: { video: 2, blog: 5 }.
+export async function shelfCounts(db, { authorId = null, portalId = null }) {
+  const { rows } = await db.query(`SELECT b.shelf, count(*)::int AS total FROM iveki.blog_posts b
+    JOIN iveki.content c ON c.id = b.content_id
+    WHERE ${publicContent('c')} AND b.scope_id = $1 GROUP BY b.shelf`, [portalId ?? authorId])
+  return Object.fromEntries(rows.map(row => [row.shelf, row.total]))
+}
+
 const searchPattern = q => String(q ?? '').trim() ? `%${String(q).trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : ''
 
 export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20, tag = null, mix = null, q = '', shelf = null, category = null, seriesId = null } = {}) {
@@ -113,9 +129,10 @@ export async function findSeries(db, scopeId, slug, { manages = false } = {}) {
     FROM iveki.series s WHERE s.scope_id = $1 AND s.slug = $2 AND ($3 OR ${seriesPublic})`, [scopeId, slug, manages])
   return series ?? null
 }
-export async function listSeries(db, scopeId, { manages = false } = {}) {
+export async function listSeries(db, scopeId, { manages = false, shelf = null } = {}) {
   const { rows } = await db.query(`SELECT ${seriesColumns} FROM iveki.series s
-    WHERE s.scope_id = $1 AND ($2 OR ${seriesPublic}) ORDER BY lower(s.title) LIMIT 200`, [scopeId, manages])
+    WHERE s.scope_id = $1 AND ($2 OR ${seriesPublic}) AND ($3::text IS NULL OR s.shelf = $3)
+    ORDER BY lower(s.title) LIMIT 200`, [scopeId, manages, shelf])
   return rows
 }
 
@@ -131,11 +148,12 @@ export async function blogComposerOptions(db, actor, { scopeId = null } = {}) {
 }
 
 // The tags used on an owner's published posts, most used first.
-export async function listBlogTags(db, { authorId = null, portalId = null } = {}) {
+export async function listBlogTags(db, { authorId = null, portalId = null, shelf = 'blog' } = {}) {
   const { rows } = await db.query(`SELECT tag, count(*)::int AS total FROM ${relations}
     CROSS JOIN LATERAL unnest(b.tags) AS tag
     WHERE ${publicContent('c')} AND ($1::uuid IS NULL OR (c.author_id = $1 AND b.portal_id IS NULL)) AND ($2::uuid IS NULL OR b.portal_id = $2)
-    GROUP BY tag ORDER BY total DESC, tag LIMIT 24`, [authorId, portalId])
+      AND b.shelf = $3
+    GROUP BY tag ORDER BY total DESC, tag LIMIT 24`, [authorId, portalId, shelf])
   return rows
 }
 
@@ -145,18 +163,20 @@ export function blogReadMinutes(post) {
   return Math.max(1, Math.round(words / 200))
 }
 
+// Each kind has its own address: /u/<member>/video/<slug>, /p/<portal>/podcast/<slug>, and only a blog post is under /blog.
+const ownerPath = row => row.portal_slug ? portalPath(row.portal_slug) : profilePath(row.username ?? row.account_id)
+export const shelfPath = row => `${ownerPath(row)}/${row.shelf ?? 'blog'}`
 // Published posts live at a readable address under their member or portal. Drafts keep the private editing address.
 export function blogAddress(row) {
   if (row.publication !== 'published' || !row.slug) return blogPath(row.id)
-  return `${row.portal_slug ? portalPath(row.portal_slug) : profilePath(row.username ?? row.account_id)}/blog/${row.slug}`
+  return `${shelfPath(row)}/${row.slug}`
 }
 
 function decorate(row) {
-  const list = `${row.portal_slug ? portalPath(row.portal_slug) : profilePath(row.username ?? row.account_id)}/blog`
   return { ...row, kind: 'blog', path: blogAddress(row), draft: row.publication === 'draft',
     // A post without a cover of its own shows the one its podcast, album or book has.
     shown_cover_id: row.cover_image_id ?? row.series_cover_id ?? null,
-    seriesPath: row.series_slug ? `${list}?series=${row.series_slug}` : null }
+    seriesPath: row.series_slug ? `${shelfPath(row)}?series=${row.series_slug}` : null }
 }
 
 const reservedSlugs = new Set(['new', 'drafts'])
@@ -177,9 +197,9 @@ async function freeSlug(client, table, scopeId, base) {
 
 // Finds a published post from the address it is read at.
 export async function findBlogPostBySlug(db, { authorId = null, portalId = null, slug }) {
-  const { rows: [row] } = await db.query(`SELECT c.id FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
+  const { rows: [row] } = await db.query(`SELECT c.id, b.shelf FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
     WHERE b.scope_id = $1 AND b.slug = $2 AND ${publicContent('c')}`, [portalId ?? authorId, slug])
-  return row?.id ?? null
+  return row ?? null
 }
 
 export function blogExcerpt(post, length = 240) {
@@ -219,11 +239,11 @@ async function lockSeries(client, actor, id) {
   await authorizeSeries(client, actor, series.scope_id)
   return series
 }
-async function seriesPath(client, { scope_id, slug }) {
+async function seriesPath(client, { scope_id, shelf, slug }) {
   const { rows: [owner] } = await client.query(`SELECT portal.slug, u.username FROM (SELECT $1::uuid AS id) scope
     LEFT JOIN iveki.portals portal ON portal.id = scope.id
     LEFT JOIN iveki.usernames u ON u.account_id = scope.id AND u.is_current`, [scope_id])
-  return `${owner.slug ? portalPath(owner.slug) : profilePath(owner.username ?? scope_id)}/blog?series=${slug}`
+  return `${owner.slug ? portalPath(owner.slug) : profilePath(owner.username ?? scope_id)}/${shelf}?series=${slug}`
 }
 
 const seriesNames = { podcast: 'podcast', music: 'album', audiobook: 'audiobook' }

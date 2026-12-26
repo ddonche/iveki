@@ -13,6 +13,9 @@ export const discoverTypes = [
 export const discoverType = value => discoverTypes.find(type => type.key === value)?.key ?? null
 export const shelfIcon = shelf => discoverTypes.find(type => type.shelf === shelf)?.icon ?? 'write'
 
+// The name of a kind's page, as a translation key: Blog, Videos, Podcasts, Music, Audiobooks.
+export const shelfTitle = shelf => shelf === 'blog' ? 'blog.title' : `discover.${discoverTypes.find(type => type.shelf === shelf).key}`
+
 export function discoverHref({ type = null, q = '', category = '', made = null, tag = null, before = null } = {}) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries({ type, q, category, made, tag, before })) if (value) params.set(key, value)

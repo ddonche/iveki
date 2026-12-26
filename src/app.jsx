@@ -55,8 +55,10 @@ import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerBlogRoutes } from './blog-routes.jsx'
 import { BlogPostPage } from './blog-views.jsx'
-import { blogComposerOptions, getBlogPost } from './blog.js'
+import { blogComposerOptions, getBlogPost, getBlogPostsById, shelfCounts, shelfPath } from './blog.js'
 import { openGraphFor } from './blog-feed.js'
+import { shelfTitle } from './discover.js'
+import { createTranslator } from './i18n.js'
 import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
 import { siteCategoriesCached } from './site-categories.js'
 import { registerTriviaRoutes } from './trivia-routes.jsx'
@@ -464,13 +466,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.forumEditor = ids.length > 0
   }
 
-  async function preparePostList(res, posts, { topics = [], replyEvents = [], articles = [], rabbits = [] } = {}) {
-    const discussions = [...posts, ...topics, ...rabbits]
+  async function preparePostList(res, posts, { topics = [], replyEvents = [], articles = [], rabbits = [], blogs = [] } = {}) {
+    const discussions = [...posts, ...topics, ...rabbits, ...blogs]
     const replyTargets = [...discussions, ...articles]
     const [activity, canReply, sharing] = await Promise.all([
       replyActivity(db, replyTargets.map(item => item.id)), can(db, res.locals.actor, 'discussion.reply'),
       preparePostSharing(db, res.locals.actor, posts.filter(item => !item.parent_article_id), origin.origin),
-      prepareInlineActions(res, { posts, topics, rabbits, replies: replyEvents }),
+      prepareInlineActions(res, { posts, topics, rabbits, blogs, replies: replyEvents }),
+      loadPostMedia(db, blogs),
       prepareContentBodies(db, [...posts, ...topics, ...replyEvents], origin.origin),
       prepareInteractions(res, [...discussions, ...replyEvents, ...articles]),
       prepareTrivia(res, discussions),
@@ -538,11 +541,12 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.locals.blogComposer = await blogComposerOptions(db, actor)
     }
     const rabbits = feed.items.filter(item => item.kind === 'rabbit')
-    const posts = feed.items.filter(item => item.id && !item.topic_id && item.kind !== 'article' && item.kind !== 'rabbit')
+    const posts = feed.items.filter(item => item.id && !item.topic_id && !['article', 'rabbit', 'blog'].includes(item.kind))
+    const blogs = feed.items.filter(item => item.kind === 'blog')
     const topics = feed.items.filter(item => item.topic_id)
     const articles = feed.items.filter(item => item.kind === 'article')
     await Promise.all([
-      posts.length || topics.length || articles.length || rabbits.length ? preparePostList(res, posts, { topics, articles, rabbits }) : null,
+      posts.length || topics.length || articles.length || rabbits.length || blogs.length ? preparePostList(res, posts, { topics, articles, rabbits, blogs }) : null,
       preparePortalActions(res, [...feed.items, ...sidebarPortals.items]),
     ])
     if (rabbits.length && actor) res.locals.flagDialogOptions = rabbitFlagOptions(actor)
@@ -691,15 +695,17 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const topics = activity.items.filter(item => item.kind === 'topic')
     const triviaPosts = await getPostsById(db, activity.items.filter(item => item.kind === 'trivia').map(item => item.id))
     const triviaById = new Map(triviaPosts.map(post => [post.id, post]))
+    const blogsById = await getBlogPostsById(db, activity.items.filter(item => item.kind === 'blog').map(item => item.id))
     activity.items = activity.items.flatMap(item => {
-      if (item.kind !== 'trivia') return [item]
-      const post = triviaById.get(item.id)
+      if (item.kind !== 'trivia' && item.kind !== 'blog') return [item]
+      const post = triviaById.get(item.id) ?? blogsById.get(item.id)
       return post ? [{ ...item, ...post }] : []
     })
     await preparePostList(res, [...topics.filter(item => item.parent_article_id), ...triviaPosts], {
       topics: topics.filter(item => !item.parent_article_id),
       replyEvents: activity.items.filter(item => item.kind === 'reply'),
       articles: activity.items.filter(item => item.kind === 'article'),
+      blogs: activity.items.filter(item => item.kind === 'blog'),
     })
     if (fragment) return renderContentFragment(res, <PortalActivityResults {...{ portal, activity, filter }} />)
     const showComposer = Boolean(canCreateTopic && forumCategories.length > 0)
@@ -1207,8 +1213,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       res.locals.canonicalUrl = new URL(path, origin).href
       if (!item.draft) {
         res.locals.openGraph = openGraphFor(item, origin.origin)
-        const owner = item.portal_slug ? `${portalPath(item.portal_slug)}/blog.rss` : `${profilePath(item.username ?? item.account_id)}/blog.rss`
-        res.locals.feeds = [{ title: `${item.portal_name ?? item.display_name} · Blog`, href: owner }]
+        res.locals.feeds = [{ title: `${item.portal_name ?? item.display_name} · ${createTranslator(res.locals.locale)(shelfTitle(item.shelf))}`, href: `${shelfPath(item)}.rss` }]
       }
       return page(res, item.title, actor, <BlogPostPage item={item} {...discussion} />, draft ? 400 : 200)
     }
@@ -1697,7 +1702,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const isReputation = direction === 'reputation'
     const isContributions = direction === 'contributions'
     const isAchievements = direction === 'achievements'
-    const [items, follows, canEdit, postCount, settings, canPost, portals, notebooks, repHistory, contribStats, playerTrivia, badgeOrAch] = await Promise.all([
+    const [items, follows, canEdit, postCount, settings, canPost, portals, notebooks, repHistory, contribStats, playerTrivia, badgeOrAch, shelves] = await Promise.all([
       (isReputation || isContributions || isAchievements) ? [] : direction ? listPeople(db, profile, direction) : getProfileActivity(db, profile.id, req.query.before),
       isFollowing(db, actor, profile), can(db, actor, 'profile.update', { accountId: profile.id }),
       countProfilePosts(db, profile.id), accountSettings(db, profile),
@@ -1708,6 +1713,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       isContributions ? contributorStats(db, profile.id) : null,
       triviaStats(db, profile.id),
       isAchievements ? listAccountAchievements(db, profile.id) : accountBadgeSummary(db, profile.id),
+      shelfCounts(db, { authorId: profile.id }),
     ])
     const achievementsData = isAchievements ? badgeOrAch : null
     const badgeSummary = isAchievements
@@ -1735,9 +1741,10 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       const replyEvents = items.items.filter(item => item.kind === 'reply')
       const articles = items.items.filter(item => item.kind === 'article')
       const rabbits = items.items.filter(item => item.kind === 'rabbit')
+      const blogs = items.items.filter(item => item.kind === 'blog')
       res.locals.forumStyles = topics.length > 0 || replyEvents.length > 0 || posts.some(item => item.parent_article_id)
       await Promise.all([
-        preparePostList(res, posts, { topics, replyEvents, articles, rabbits }),
+        preparePostList(res, posts, { topics, replyEvents, articles, rabbits, blogs }),
         preparePortalActions(res, [...items.items, ...sidebarPortalRefs]),
       ])
     } else if (sidebarPortalRefs.length) {
@@ -1755,7 +1762,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     }
     return page(res, profile.display_name, actor, <Profile actor={actor} profile={profile}
       direction={direction} items={items} canFollow={canFollow} follows={follows} canEdit={canEdit}
-      canPost={canPost} postCount={postCount} reputation={settings.reputation} points={settings.points} portals={portals}
+      canPost={canPost} postCount={postCount} shelves={shelves} reputation={settings.reputation} points={settings.points} portals={portals}
       notebooks={notebooks}
       repHistory={repHistory} privileges={privileges} ladder={ladder} contribStats={contribStats} playerTrivia={playerTrivia}
       badgeSummary={badgeSummary} achievementsData={achievementsData} achievementsNotice={achievementsNotice} />)
