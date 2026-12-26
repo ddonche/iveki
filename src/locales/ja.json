@@ -1998,5 +1998,7 @@
   "media.audio": "音声",
   "media.video": "動画",
   "media.code": "コード",
-  "media.image": "画像"
+  "media.image": "画像",
+  "blog.searchPlaceholder": "ブログ記事を検索…",
+  "blog.allTypes": "すべての種類"
 }

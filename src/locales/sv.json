@@ -1998,5 +1998,7 @@
   "media.audio": "Ljud",
   "media.video": "Video",
   "media.code": "Kod",
-  "media.image": "Bilder"
+  "media.image": "Bilder",
+  "blog.searchPlaceholder": "Sök blogginlägg…",
+  "blog.allTypes": "Alla typer"
 }

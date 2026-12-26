@@ -120,3 +120,21 @@ test('Long posts: a post records what it is made of and a rewrite updates it', a
   assert.deepEqual(
     (await db.query("SELECT mix FROM iveki.content_media_mix WHERE content_id = $1", [plain.id])).rows[0].mix, ['text'])
 })
+
+test('Long posts: the site-wide list filters by what a post is made of, a tag and a search', async t => {
+  const { db, member } = await setup(t)
+  const ann = await member('ann'), bob = await member('bob')
+  const withCode = JSON.stringify({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'A loop in practice.' }] },
+    { type: 'codeBlock', attrs: { language: 'js' }, content: [{ type: 'text', text: 'while (true) {}' }] }] })
+  await saveBlogPost(db, ann, { input: { title: 'Loops', richBody: withCode, tags: 'code', intent: 'publish' }, siteOrigin: origin })
+  await saveBlogPost(db, bob, { input: { title: 'Tides', richBody: doc('The moon pulls the sea.'), tags: 'sea', intent: 'publish' }, siteOrigin: origin })
+  await saveBlogPost(db, bob, { input: { title: 'Private notes', richBody: doc('Not yet.'), intent: 'draft' }, siteOrigin: origin })
+  const titles = async options => (await listBlogPosts(db, options)).items.map(item => item.title).sort()
+  assert.deepEqual(await titles({}), ['Loops', 'Tides'], 'every author, no drafts')
+  assert.deepEqual(await titles({ mix: 'code' }), ['Loops'])
+  assert.deepEqual(await titles({ mix: 'video' }), [])
+  assert.deepEqual(await titles({ q: 'tide' }), ['Tides'])
+  assert.deepEqual(await titles({ q: '100%' }), [])
+  assert.deepEqual(await titles({ tag: 'sea', mix: 'text' }), ['Tides'])
+})

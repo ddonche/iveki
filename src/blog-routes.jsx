@@ -1,3 +1,4 @@
+import { mediaKind } from './media-mix.js'
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
 import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
@@ -128,6 +129,21 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   })
 
   // Each person's and each portal's posts, with a feed.
+  // Every published blog post on the site, filtered by what it is made of, a tag or a search.
+  app.get('/blogs', async (req, res) => {
+    const { before, tag } = listQuery(req)
+    const mix = mediaKind(inputText(req.query.made)) || null
+    const q = inputText(req.query.q).slice(0, 100)
+    const { items, more } = await listBlogPosts(db, { before, tag, mix, q, limit: pageSize })
+    const tags = await listBlogTags(db)
+    await prepareList(res, items)
+    res.locals.wikiStyles = true
+    const next = more ? new URLSearchParams({ before: new Date(items.at(-1).published_at).toISOString() }) : null
+    for (const [key, value] of Object.entries({ tag, made: mix, q })) if (next && value) next.set(key, value)
+    return page(res, 'Blogs', res.locals.actor, <BlogListPage items={items} more={more} listHref="/blogs" tag={tag} tags={tags} mix={mix} q={q}
+      nextHref={next && `/blogs?${next}`} />)
+  })
+
   app.get('/u/:address/blog', async (req, res) => {
     const profile = await findProfile(db, req.params.address)
     if (!profile) throw fail(404, 'Profile not found.')

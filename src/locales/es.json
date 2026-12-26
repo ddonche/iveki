@@ -1998,5 +1998,7 @@
   "media.audio": "Audio",
   "media.video": "Vídeo",
   "media.code": "Código",
-  "media.image": "Imágenes"
+  "media.image": "Imágenes",
+  "blog.searchPlaceholder": "Buscar entradas…",
+  "blog.allTypes": "Todos los tipos"
 }

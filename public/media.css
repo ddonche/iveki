@@ -1,3 +1,7 @@
 /* Badges for what content is made of. */
 .media-mix { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
 .media-mix .ui-badge { display: inline-flex; align-items: center; gap: .2rem; }
+/* A blog card's byline gets crowded once it carries the made-of badges, so it may wrap instead of squeezing the author away. */
+.blog-card-foot { flex-wrap: wrap; row-gap: .4rem; }
+.blog-card-byline { flex-wrap: wrap; white-space: normal; }
+.blog-card-author { overflow: visible; }

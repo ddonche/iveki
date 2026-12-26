@@ -40,7 +40,8 @@ export async function getBlogPost(db, id, viewerId = null) {
   return post ? decorate(post) : null
 }
 
-export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20, tag = null } = {}) {
+export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20, tag = null, mix = null, q = '' } = {}) {
+  const like = q ? `%${String(q).trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : ''
   // Drafts belong to the viewer alone. Everything else is published content.
   const { rows } = await db.query(`SELECT ${columns} FROM ${relations}
     WHERE ${drafts ? "c.publication = 'draft' AND c.author_id = $1 AND c.deleted_at IS NULL" : `${publicContent('c')} AND $1::uuid IS NULL`}
@@ -48,8 +49,10 @@ export async function listBlogPosts(db, { authorId = null, portalId = null, draf
       AND ($3::uuid IS NULL OR b.portal_id = $3)
       AND ($4::timestamptz IS NULL OR COALESCE(b.published_at, b.updated_at) < $4)
       AND ($5::text IS NULL OR $5 = ANY(b.tags))
+      AND ($6::text IS NULL OR $6 = ANY(COALESCE(mix.mix, '{}')))
+      AND ($7 = '' OR b.title ILIKE $7 OR b.summary ILIKE $7)
     ORDER BY COALESCE(b.published_at, b.updated_at) DESC, c.id DESC LIMIT ${Number(limit) + 1}`,
-  [drafts ? viewerId : null, authorId, portalId, before, tag])
+  [drafts ? viewerId : null, authorId, portalId, before, tag, mix, like])
   return { items: rows.slice(0, limit).map(decorate), more: rows.length > limit }
 }
 
