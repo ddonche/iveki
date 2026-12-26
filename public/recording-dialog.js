@@ -166,7 +166,8 @@ export function createRecordingDialog(dialog) {
           ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'user' } }),
         },
       })
-      if (active !== job) { stopTracks(stream); return }
+      // Choosing a file while the browser was still asking about the camera means the camera is no longer wanted.
+      if (active !== job || job.phase !== 'camera') { stopTracks(stream); return }
       job.camera = stream
       const track = stream.getVideoTracks()[0]
       preferredCamera = track.getSettings().deviceId || deviceId
@@ -186,7 +187,7 @@ export function createRecordingDialog(dialog) {
       job.devices = devices.filter(device => device.kind === 'videoinput' && device.deviceId)
       render(job)
     } catch (error) {
-      if (active !== job) return
+      if (active !== job || job.phase !== 'camera') return
       if (fallback !== undefined && fallback !== deviceId) {
         void prepareCamera(job, fallback, undefined, deviceId && fallback ? 'Could not switch cameras.' : '')
         return
@@ -348,9 +349,9 @@ export function createRecordingDialog(dialog) {
   })
   function handleFileUpload(job, rawFile) {
     if (!rawFile || active !== job) return
-    const maxBytes = maxUploadBytes[job.kind]
+    const maxBytes = job.maxBytes ?? maxUploadBytes[job.kind]
     if (!rawFile.size || rawFile.size > maxBytes) {
-      job.message = `Choose a ${job.kind} file up to ${Math.round(maxBytes / (1024 * 1024))} MB.`
+      job.message = `Choose a ${job.kind} file up to ${maxBytes < 1024 ** 3 ? Math.round(maxBytes / 1024 ** 2) + ' MB' : maxBytes / 1024 ** 3 + ' GB'}.`
       render(job)
       return
     }
@@ -369,7 +370,7 @@ export function createRecordingDialog(dialog) {
     const player = players[job.kind]
     let resolvePoster
     const poster = job.kind === 'video' ? new Promise(r => { resolvePoster = r }) : null
-    const take = { file, kind: job.kind, poster, url, durationMs: null, uploaded: true }
+    const take = { file, name: [rawFile.name, rawFile.size, rawFile.lastModified].join(':'), kind: job.kind, poster, url, durationMs: null, uploaded: true }
     const onMeta = () => {
       if (Number.isFinite(player.duration) && player.duration > 0) {
         take.durationMs = Math.round(player.duration * 1000)
@@ -416,7 +417,7 @@ export function createRecordingDialog(dialog) {
   })
 
   return {
-    open({ kind, type, opener, onClose, onUse }) {
+    open({ kind, type, opener, maxBytes = null, onClose, onUse }) {
       if (active) return null
       const canCapture = Boolean(type)
       const job = { kind, type, opener, onClose, onUse, devices: [], message: canCapture ? '' : `Select a ${kind} file to upload.`, phase: kind === 'video' && canCapture ? 'camera' : 'ready' }

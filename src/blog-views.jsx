@@ -26,6 +26,7 @@ export function blogRssPath(owner) {
 // The write and edit page. Saving a draft keeps the post private. Publish makes it public.
 export function BlogEditorPage({ post = null, draft = null, error = null, portals = [], series = [], saved = false }) {
   const { t } = useI18n()
+  const { videoUploads } = React.useContext(InlineActions)
   const id = useId()
   const values = draft ?? {
     title: post?.draft && post.title === 'Untitled draft' ? '' : post?.title ?? '', summary: post?.summary ?? '', coverImageId: post?.cover_image_id ?? '', portalId: post?.portal_id ?? '',
@@ -42,7 +43,7 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
       {error && <p className="form-error" role="alert">{error.message}</p>}
       <form className="ui-form-stack wiki-editor-form" method="post" data-blog-edit action={post ? `${blogPath(post.id)}/edit` : '/blog'}>
         <SelectField label={t('composer.what')} name="publishAs" defaultValue={shelf}>
-          {['blog', 'podcast', 'audiobook', 'music'].map(kind => <option key={kind} value={kind}>{t('composer.mode.' + kind)}</option>)}
+          {['blog', 'podcast', 'audiobook', 'music', ...(videoUploads || shelf === 'video' ? ['video'] : [])].map(kind => <option key={kind} value={kind}>{t('composer.mode.' + kind)}</option>)}
         </SelectField>
         <SeriesPicker shelf={shelf} series={series} value={values.seriesId ?? ''} portals={portals} scopePortalId={post?.portal_id ?? ''} />
         <CoverImagePicker imageId={values.coverImageId} icon={shelfIcon(shelf)} help={t('blog.coverHelp')} aspect={coverAspect(shelf)} mode="blog" />
@@ -92,10 +93,10 @@ export function BlogPostPage({ item, ...discussion }) {
         {portal && <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>}
         <time dateTime={created.toISOString()}>{date.format(created)}</time>
         {item.edited_at && !item.draft && <span>{t('blog.edited')}</span>}
-        {item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
+        {item.body && item.shelf !== 'video' && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
         {item.category_name && <Badge tone="neutral" href={discoverHref({ category: item.category_slug })}>{item.category_name}</Badge>}
       </div>
-      {item.shown_cover_id && <div className="forum-rich-body"><EnlargeableImage href={forumImagePath(item.shown_cover_id)} alt="" /></div>}
+      {item.shown_cover_id && item.shelf !== 'video' && <div className="forum-rich-body"><EnlargeableImage href={forumImagePath(item.shown_cover_id)} alt="" /></div>}
       <DiscussionBody item={item} previewLinks={false} />
       <TopicTags tags={item.tags} label={t('blog.tags')} linkFor={tag => ({ href: `${listHref}?tag=${encodeURIComponent(tag)}` })} />
       {!item.draft && <section className="wiki-inline-discussion post-with-replies">
@@ -107,6 +108,13 @@ export function BlogPostPage({ item, ...discussion }) {
     {item.draft ? <p><Action href={`${blogPath(item.id)}/edit`} tone="primary" icon="edit">{t('blog.editTitle')}</Action></p>
       : <RepliesPanel postId={item.id} path={discussion.path}><ReplyThread {...discussion} /></RepliesPanel>}
   </div>
+}
+
+// 4:05, or 1:02:09 from an hour up.
+function playTime(ms) {
+  const total = Math.round(ms / 1000)
+  const [hours, minutes, seconds] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+  return `${hours ? `${hours}:${String(minutes).padStart(2, '0')}` : minutes}:${String(seconds).padStart(2, '0')}`
 }
 
 // One post in the blog directory. A blog card is its own thing: a thumbnail with the author and status laid over it,
@@ -148,10 +156,13 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   const href = item.draft ? `${blogPath(item.id)}/edit` : item.path
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
   const author = item.username ?? item.account_id
+  const video = item.shelf === 'video' && item.postMedia?.recording_kind === 'video' ? item.postMedia : null
+  // A video without a thumbnail of its own shows a frame from it.
+  const cover = item.shown_cover_id ? forumImagePath(item.shown_cover_id) : video?.has_poster ? recordingPath(video.recording_id, 'video') + '/poster' : null
   const accent = portal?.accent && /^[a-z]+$/.test(portal.accent) ? portal.accent : 'indigo'
   return <Panel as="li" className="blog-card" aria-labelledby={`blog-${item.id}`}>
     <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
-      {item.shown_cover_id ? <img src={forumImagePath(item.shown_cover_id)} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
+      {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
     </a>
     {item.draft && <span className="blog-card-status"><Badge tone="neutral">{t('blog.draftBadge')}</Badge></span>}
     <div className="blog-card-body">
@@ -167,7 +178,7 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
           {portal ? <a className="blog-card-author" href={portalPath(portal.slug)}><PortalMark portal={portal} showInitial />{portal.name}</a>
             : <a className="blog-card-author" href={profilePath(author)}><Avatar user={item} />{item.display_name}</a>}
           <time dateTime={created.toISOString()}>{date.format(created)}</time>
-          {item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
+          {video ? video.audio_duration_ms && <span>{playTime(video.audio_duration_ms)}</span> : item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
         </span>
         <MediaMix mix={item.media_mix} />
         <span className="blog-card-counts">

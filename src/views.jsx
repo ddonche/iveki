@@ -663,7 +663,8 @@ function PublishedMedia({ item, card, preview }) {
     </div>}
     {media?.recording_kind === 'audio' && <AudioPlayer src={recordingPath(media.recording_id, 'audio')}
       peaks={media.audio_peaks} duration={media.audio_duration_ms} />}
-    {media?.recording_kind === 'video' && <RecordedVideo id={media.recording_id} hasPoster={media.has_poster} />}
+    {media?.recording_kind === 'video' && <RecordedVideo id={media.recording_id} hasPoster={media.has_poster} state={media.video_state}
+      thumbnail={item.shelf === 'video' && item.shown_cover_id ? forumImagePath(item.shown_cover_id) : undefined} />}
     {preview && <PostLinkPreview preview={preview} postId={item.id} />}
   </div>
 }
@@ -699,13 +700,19 @@ function VideoCoverContent({ thumbnail, draftImage, playsVideo = true, label = '
   </>
 }
 
-function RecordedVideo({ id, hasPoster }) {
+// `state` is set for a video we convert ourselves, which can be watched once it is ready.
+function RecordedVideo({ id, hasPoster, state, thumbnail }) {
+  const { t } = useI18n()
   const src = recordingPath(id, 'video')
-  return <div className="video-preview recorded-video" data-recorded-video>
+  const pending = Boolean(state) && state !== 'ready'
+  const picture = thumbnail ?? (hasPoster ? src + '/poster' : undefined)
+  return <div className="video-preview recorded-video" data-recorded-video data-video-pending={pending && state !== 'failed' ? '' : undefined}>
     <div className="video-stage">
-      <a className="video-cover" href={src} data-play-recording aria-label="Play video recording">
-        <VideoCoverContent thumbnail={hasPoster ? src + '/poster' : undefined} />
+      <a className="video-cover" href={state ? src + '.m3u8' : src} data-play-recording data-hosted-video={state ? '' : undefined} aria-label="Play video recording" hidden={pending || undefined}>
+        <VideoCoverContent thumbnail={picture} />
       </a>
+      {pending && <span className="video-play" role="status" data-video-message data-preparing={t('video.preparing')} data-failed={t('video.failed')}>
+        {t(state === 'failed' ? 'video.failed' : 'video.preparing')}</span>}
     </div>
   </div>
 }
@@ -767,10 +774,13 @@ function RecordingDialog() {
 
 function RecordingEditor({ mode, id, kind = 'audio' }) {
   const { t } = useI18n()
+  const { videoUploads, hostedRecording } = useContext(InlineActions)
   const existing = typeof id === 'string' && uuidPattern.test(id) ? id : ''
   const type = kind === 'video' ? 'video' : 'audio'
   const src = existing ? recordingPath(existing, type) : undefined
-  return <div data-media-recorder={mode}>
+  // A converted video has no single file to show here, so its picture stands in for it.
+  const hosted = Boolean(existing) && hostedRecording === existing
+  return <div data-media-recorder={mode} data-video-limit={videoUploads?.maxBytes} data-video-hosted={hosted ? existing : undefined}>
     <input type="hidden" name="recordingId" defaultValue={existing} />
     <input type="hidden" name="recordingKind" defaultValue={type} />
     <div className="media-recorder" data-record-inline tabIndex={-1} hidden={!existing}>
@@ -778,7 +788,7 @@ function RecordingEditor({ mode, id, kind = 'audio' }) {
         <audio className="post-audio-player" controls preload="metadata" aria-label="Preview audio recording"
           data-record-preview="audio" src={type === 'audio' ? src : undefined} hidden={type !== 'audio'} />
         <video className="recording-camera" controls playsInline preload="metadata" aria-label="Preview video recording"
-          data-record-preview="video" src={type === 'video' ? src : undefined} hidden={type !== 'video'} />
+          data-record-preview="video" src={type === 'video' && !hosted ? src : undefined} poster={hosted ? src + '/poster' : undefined} hidden={type !== 'video'} />
       </div>
       <div className="recording-actions" data-record-actions hidden={!existing}>
         <button className="reply-action" type="button" data-record-retry hidden>{t('editor.retryUpload')}</button>
@@ -1926,13 +1936,13 @@ const composerModes = [
 
 export function Composer({ actor, mode, filter, action = '/posts', extraFields = null }) {
   const { t } = useI18n()
-  const { headerCreation, blogComposer } = useContext(InlineActions)
+  const { headerCreation, blogComposer, videoUploads } = useContext(InlineActions)
   const question = ['questions', 'unanswered'].includes(filter)
   const quote = filter === 'quote'
   const initialMode = question ? 'question' : quote ? 'quote' : filter === 'rabbit' && headerCreation?.rabbit ? 'rabbit' : 'post'
   const localizedModes = [
     { value: 'post', label: t('composer.mode.post'), icon: 'edit', placeholder: t('composer.placeholder') },
-    ...['blog', 'podcast', 'audiobook', 'music'].map(shelf => ({ value: shelf, shelf, label: t('composer.mode.' + shelf), icon: shelfIcon(shelf), placeholder: '' })),
+    ...['blog', 'podcast', 'audiobook', 'music', ...(videoUploads ? ['video'] : [])].map(shelf => ({ value: shelf, shelf, label: t('composer.mode.' + shelf), icon: shelfIcon(shelf), placeholder: '' })),
     { value: 'question', label: t('composer.mode.question'), icon: 'question', placeholder: t('composer.placeholder.question') },
     { value: 'quote', label: t('composer.mode.quote'), icon: 'blockquote', placeholder: t('composer.placeholder.quote') },
     { value: 'trivia', label: t('composer.mode.trivia'), icon: 'question', placeholder: t('composer.placeholder.trivia') },
@@ -1971,7 +1981,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
         {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog"
-          data-draft-saved={t('blog.draftSaved')} data-audio-needed={t('blog.audioNeeded')} hidden disabled aria-label={t('blog.longPost')}>
+          data-draft-saved={t('blog.draftSaved')} data-audio-needed={t('blog.audioNeeded')} data-video-needed={t('blog.videoNeeded')} hidden disabled aria-label={t('blog.longPost')}>
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
             <input type="hidden" name="publishAs" />
             <SeriesPicker portals={blogComposer?.portals} series={blogComposer?.series} />
@@ -1980,6 +1990,9 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
               <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} />
               <div className="composer-blog-media" data-for="podcast music audiobook" hidden>
                 <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
+              </div>
+              <div className="composer-blog-media" data-for="video" hidden>
+                <Action type="button" icon="camera" data-long-record="video">{t('editor.addVideo')}</Action>
               </div>
             </div>
             <details className="composer-more">

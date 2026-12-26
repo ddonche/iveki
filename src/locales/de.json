@@ -2057,5 +2057,10 @@
   "series.edit": "Bearbeiten",
   "series.empty": "Hier ist noch nichts.",
   "series.all": "Podcasts, Alben und Hörbücher",
-  "series.unfinished": "Erstelle dies zuerst oder brich ab."
+  "series.unfinished": "Erstelle dies zuerst oder brich ab.",
+  "composer.mode.video": "Video",
+  "composer.body.video": "Beschreibung (optional)",
+  "blog.videoNeeded": "Füge zuerst die Videodatei hinzu.",
+  "video.preparing": "Video wird vorbereitet…",
+  "video.failed": "Dieses Video konnte nicht vorbereitet werden"
 }

@@ -9,7 +9,7 @@
   "scripts": {
     "lint:ui": "node scripts/check-ui.mjs",
     "prebuild": "npm run lint:ui && npm run lint:pages",
-    "build": "esbuild src/start.jsx src/app.jsx --bundle --splitting --platform=node --format=esm --packages=external --outdir=build --out-extension:.js=.mjs && esbuild src/forum-editor.js src/sheriff-import.js src/links.js --bundle --format=esm --minify --outdir=build/assets",
+    "build": "esbuild src/start.jsx src/app.jsx src/start-video-worker.js --bundle --splitting --platform=node --format=esm --packages=external --outdir=build --out-extension:.js=.mjs && esbuild src/forum-editor.js src/sheriff-import.js src/links.js src/video-player.js --bundle --format=esm --minify --outdir=build/assets",
     "start": "node --env-file-if-exists=.env build/start.mjs",
     "dev": "npm run build && npm start",
     "db:migrate": "node --env-file-if-exists=.env src/migrate.js",
@@ -44,6 +44,7 @@
     "@tiptap/pm": "3.22.1",
     "@tiptap/starter-kit": "3.22.1",
     "esbuild": "^0.25.0",
+    "hls.js": "1.7.5",
     "lowlight": "3.3.0",
     "markdown-it": "14.1.1",
     "postcss": "^8.5.35"

@@ -353,10 +353,11 @@ export async function saveRecordingPoster(db, store, actor, id, body) {
 export async function getRecording(db, store, id, actorId, kind, { poster = false } = {}) {
   if (!uuid.test(id)) return null
   const { rows: [record] } = await db.query(`WITH RECURSIVE selected AS (
-    SELECT r.mime, r.poster_id, r.uploader_id, r.byte_size, m.content_id FROM iveki.media_recordings r
+    SELECT r.mime, r.poster_id, r.uploader_id, r.byte_size, m.content_id, v.state AS video_state FROM iveki.media_recordings r
+    LEFT JOIN iveki.videos v ON v.recording_id = r.id
     LEFT JOIN iveki.post_media m ON m.recording_id = r.id WHERE r.id = $1 AND r.mime LIKE $3
   ), ${reachableReplies('SELECT content_id FROM selected')}
-    SELECT s.mime, s.poster_id, s.byte_size FROM selected s
+    SELECT s.mime, s.poster_id, s.byte_size, s.video_state FROM selected s
     LEFT JOIN iveki.content c ON c.id = s.content_id
     LEFT JOIN iveki.replies r ON r.content_id = c.id
     LEFT JOIN iveki.content root ON root.id = r.discussion_id
@@ -368,6 +369,8 @@ export async function getRecording(db, store, id, actorId, kind, { poster = fals
           SELECT 1 FROM iveki.wiki_articles a JOIN iveki.portals portal ON portal.id = a.origin_portal_id
           WHERE a.content_id = COALESCE(c.parent_article_id, root.parent_article_id) AND NOT portal.wiki_enabled
         ))`, [id, actorId ?? null, kind + '/%'])
+  // A video we converted is played from its own storage.
+  if (record?.video_state) return { id, hosted: true }
   const object = poster ? record?.poster_id : record && id
   if (!object) return null
   if (!poster && record.byte_size) return { id, mime: record.mime, size: Number(record.byte_size) }

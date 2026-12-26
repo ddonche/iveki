@@ -19,7 +19,7 @@ export const blogDraftsPath = '/blog/drafts'
 export { blogPath }
 // Where a long post is browsed. Everything but a blog post carries an audio file; the post is otherwise the same thing.
 export const audioShelves = ['podcast', 'music', 'audiobook']
-export const blogShelves = ['blog', ...audioShelves]
+export const blogShelves = ['blog', ...audioShelves, 'video']
 export const seriesDescriptionLimit = 2000
 
 const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
@@ -295,7 +295,7 @@ export async function moveSeriesPost(db, actor, { seriesId, postId, direction })
 // Puts a post in the podcast, album or audiobook its author picked. An empty choice takes the post out.
 async function fileInSeries(client, postId, scopeId, shelf, seriesId) {
   const { rows: [current] } = await client.query('SELECT series_id FROM iveki.series_posts WHERE content_id = $1', [postId])
-  const wanted = shelf === 'blog' ? null : seriesId || null
+  const wanted = audioShelves.includes(shelf) ? seriesId || null : null
   if ((current?.series_id ?? null) === wanted) return
   if (current) await client.query('DELETE FROM iveki.series_posts WHERE content_id = $1', [postId])
   if (!wanted) return
@@ -328,11 +328,11 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     }
     const publishing = published || wanted === 'publish'
     if (publishing && !title) throw fail(400, 'Add a title before publishing.', 'title')
-    // An audio file can stand on its own; a blog post needs words.
+    // An audio or video file can stand on its own; a blog post needs words.
     if (publishing && !writing.body && shelf === 'blog') throw fail(400, 'Write something before publishing.', 'body')
 
     // An episode is posted by whoever its podcast belongs to, so picking a portal's podcast posts as that portal.
-    if (!id && filing.series && shelf !== 'blog' && !portalId) {
+    if (!id && filing.series && audioShelves.includes(shelf) && !portalId) {
       const { rows: [owner] } = await client.query('SELECT scope_id FROM iveki.series WHERE id = $1', [filing.series])
       if (owner && owner.scope_id !== actor.id) portalId = owner.scope_id
     }
@@ -374,15 +374,16 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     const media = readPostMedia({ recordingId: input.recordingId, body: writing.body }, attached, { recordingOnly: true })
     await savePostMedia(client, actor.id, postId, media, attached)
     if (shelf !== 'blog' && (publishing || media.recording_id)) {
-      const { rowCount } = await client.query("SELECT 1 FROM iveki.media_recordings WHERE id = $1 AND mime LIKE 'audio/%'", [media.recording_id])
-      if (!rowCount) throw fail(400, 'Add the audio file before publishing.', 'recordingId')
+      const file = shelf === 'video' ? 'video' : 'audio'
+      const { rowCount } = await client.query('SELECT 1 FROM iveki.media_recordings WHERE id = $1 AND mime LIKE $2', [media.recording_id, file + '/%'])
+      if (!rowCount) throw fail(400, `Add the ${file} file before publishing.`, 'recordingId')
     }
     const category = filing.category === null ? null : await checkSiteCategory(client, filing.category)
     const { rows: [{ scope_id: scopeId }] } = await client.query(`UPDATE iveki.blog_posts
       SET shelf = $2, category_id = CASE WHEN $3 THEN $4::uuid ELSE category_id END WHERE content_id = $1 RETURNING scope_id`,
     [postId, shelf, filing.category !== null, category])
-    if (filing.series !== null || shelf === 'blog') await fileInSeries(client, postId, scopeId, shelf, filing.series)
-    if (publishing && shelf !== 'blog') {
+    if (filing.series !== null || !audioShelves.includes(shelf)) await fileInSeries(client, postId, scopeId, shelf, filing.series)
+    if (publishing && audioShelves.includes(shelf)) {
       const { rows: [held] } = await client.query('SELECT s.shelf FROM iveki.series_posts sp JOIN iveki.series s ON s.id = sp.series_id WHERE sp.content_id = $1', [postId])
       if (held ? held.shelf !== shelf : shelf === 'podcast') throw fail(400, `Choose the ${seriesNames[shelf]} this belongs to.`, 'seriesId')
     }

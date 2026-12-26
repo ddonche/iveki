@@ -1,5 +1,6 @@
 import { audioEnvelope } from './audio-waveform.js'
 import { createRecordingDialog } from './recording-dialog.js'
+import { uploadVideo } from './video-upload.js'
 
 const recordingDialog = createRecordingDialog(document.querySelector('[data-record-dialog]'))
 
@@ -82,16 +83,39 @@ function mountRecorder(panel) {
     upload = undefined
     clip = undefined
     resetPreview()
-    if (id) previews[kind].src = recordingUrl(kind, id)
+    if (id && !(kind === 'video' && panel.dataset.videoHosted === id)) previews[kind].src = recordingUrl(kind, id)
     setRecording(id, kind)
     status.textContent = ''
     render()
+  }
+
+  // Videos in long posts go to video storage, which takes far larger files and prepares them for every screen.
+  const hostsVideo = () => Boolean(Number(panel.dataset.videoLimit)) && (panel.dataset.mediaRecorder === 'blog' || Boolean(form.querySelector('[name="publishAs"]:enabled')?.value))
+
+  async function uploadHosted(pending) {
+    const say = text => { if (upload === pending) status.textContent = text }
+    say('Uploading video…')
+    render()
+    try {
+      const id = await uploadVideo({ file: clip.file, name: clip.name, durationMs: clip.durationMs, signal: pending.signal, onProgress: percent => say(`Uploading video… ${percent}%`) })
+      if (upload !== pending) return
+      setRecording(id, 'video')
+      say('')
+    } catch (error) {
+      say(error.status === 400 && error.message || 'Could not upload the media file. Retry or discard it.')
+    } finally {
+      if (upload === pending) {
+        upload = undefined
+        render()
+      }
+    }
   }
 
   async function uploadClip() {
     const pending = new AbortController()
     const { file, kind, poster, waveform, durationMs } = clip
     upload = pending
+    if (kind === 'video' && hostsVideo()) return uploadHosted(pending)
     status.textContent = clip.uploaded ? `Uploading ${kind}…` : 'Uploading recording…'
     render()
     try {
@@ -134,7 +158,7 @@ function mountRecorder(panel) {
     if (unavailable || cancelCapture || upload) return
     for (const player of Object.values(previews)) player.pause()
     cancelCapture = recordingDialog.open({
-      kind, type: types[kind] || null, opener,
+      kind, type: types[kind] || null, opener, maxBytes: kind === 'video' && hostsVideo() ? Number(panel.dataset.videoLimit) : null,
       onClose() {
         cancelCapture = undefined
         dialogOpener = undefined

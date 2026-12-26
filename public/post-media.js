@@ -421,6 +421,7 @@ function initComposerLong(form, body, syncBodyRequired) {
   const submit = form.querySelector('[data-composer-submit]')
   const status = panel.querySelector('[data-long-status]')
   const filing = initBlogFiling(form)
+  const isNeeded = () => [panel.dataset.audioNeeded, panel.dataset.videoNeeded].includes(status.textContent)
   let rich = false
   function sync() {
     const option = designation.selectedOptions[0]
@@ -439,7 +440,7 @@ function initComposerLong(form, body, syncBodyRequired) {
     toggle.hidden = !plain
     toggle.setAttribute('aria-expanded', String(rich))
     toggle.textContent = rich ? toggle.dataset.labelOpen : toggle.dataset.labelClosed
-    if (status.textContent === panel.dataset.audioNeeded) status.textContent = ''
+    if (isNeeded()) status.textContent = ''
     draftButton.hidden = !shelf
     if (shelf) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
     form.toggleAttribute('data-long-mode', open)
@@ -450,18 +451,20 @@ function initComposerLong(form, body, syncBodyRequired) {
   toggle.addEventListener('click', () => { rich = !rich; sync() })
   for (const button of blogFields.querySelectorAll('[data-long-record]')) {
     button.addEventListener('click', () => {
-      if (status.textContent === panel.dataset.audioNeeded) status.textContent = ''
+      if (isNeeded()) status.textContent = ''
       form.querySelector(`[data-record-open="${button.dataset.longRecord}"]`)?.click()
     })
   }
-  // A podcast, song or audiobook needs its audio file, so say so here instead of after the page has gone.
+  // A podcast, song or audiobook needs its audio file and a video its video, so say so here instead of after the page has gone.
   form.addEventListener('submit', event => {
     if (event.submitter === draftButton || blogFields.disabled || publishAs.value === 'blog') return
-    if (form.elements.namedItem('recordingId')?.value && form.elements.namedItem('recordingKind')?.value === 'audio') return
+    const file = publishAs.value === 'video' ? 'video' : 'audio'
+    // An upload that is still going has its own message.
+    if (form.elements.namedItem('recordingKind')?.value === file && (form.elements.namedItem('recordingId')?.value || form.querySelector('[data-record-draft]:not([hidden])'))) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    status.textContent = panel.dataset.audioNeeded
-    blogFields.querySelector('[data-for~="podcast"] [data-long-record="audio"]').focus()
+    status.textContent = panel.dataset[file + 'Needed']
+    blogFields.querySelector(`[data-for~="${publishAs.value}"] [data-long-record="${file}"]`).focus()
   }, { capture: true })
   // Saving a draft stays on the page. The first save creates the draft; later saves and Post update that same draft.
   form.addEventListener('submit', event => {
@@ -647,7 +650,30 @@ const previewObserver = new IntersectionObserver(entries => {
   }
 }, { rootMargin: '200px' })
 
+// A video that is still being prepared turns into a player by itself once it is ready.
+const pendingVideos = new Set()
+let pendingTimer
+async function checkPendingVideos() {
+  for (const frame of [...pendingVideos]) {
+    if (!frame.isConnected) { pendingVideos.delete(frame); continue }
+    const cover = frame.querySelector('[data-hosted-video]')
+    const message = frame.querySelector('[data-video-message]')
+    const { state, progress } = await fetch(cover.href.replace(/m3u8$/, 'json')).then(response => response.ok ? response.json() : {}).catch(() => ({}))
+    if (state === 'processing' && progress) message.textContent = `${message.dataset.preparing} ${progress}%`
+    if (state === 'failed') message.textContent = message.dataset.failed
+    if (state === 'ready') { message.remove(); cover.hidden = false }
+    if (state === 'ready' || state === 'failed') pendingVideos.delete(frame)
+  }
+  pendingTimer = pendingVideos.size ? setTimeout(checkPendingVideos, 10000) : undefined
+}
+function watchPendingVideo(frame) {
+  pendingVideos.add(frame)
+  pendingTimer ??= setTimeout(checkPendingVideos, 500)
+}
+
 function observe(root) {
+  if (root instanceof Element && root.matches('[data-video-pending]')) watchPendingVideo(root)
+  for (const frame of root.querySelectorAll('[data-video-pending]')) watchPendingVideo(frame)
   // One broken composer must not stop the others from starting.
   const start = shell => { try { initComposer(shell) } catch (error) { console.error(error) } }
   if (root instanceof Element && root.matches('[data-media-composer]')) start(root)
@@ -696,12 +722,19 @@ document.addEventListener('click', event => {
     player.setAttribute('aria-label', 'Video recording')
     const poster = recording.querySelector('img')?.src
     if (poster) player.poster = poster
-    player.src = recording.href
+    if (recording.hasAttribute('data-hosted-video')) {
+      import('/assets/video-player.js').then(({ playHosted }) => {
+        if (!player.isConnected) return
+        const stop = playHosted(player, recording.href)
+        window.addEventListener('pagehide', event => { if (!event.persisted) stop() }, { once: true })
+        player.play().catch(() => {})
+      }).catch(() => { location.href = recording.href })
+    } else player.src = recording.href
     frame.toggleAttribute('data-recording-playing', true)
     stopOtherPlayback(player)
     recording.replaceWith(player)
     player.focus()
-    player.play().catch(() => {})
+    if (player.hasAttribute('src')) player.play().catch(() => {})
     return
   }
   const video = event.target.closest('[data-youtube-video], [data-social-video]')

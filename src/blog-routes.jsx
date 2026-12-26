@@ -86,6 +86,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     if (!(await can(db, actor, 'blog.create'))) throw fail(403, 'You do not have permission to write posts.')
     const { portals, series } = await blogComposerOptions(db, actor, { scopeId: post?.scope_id })
     if (post) await loadPostMedia(db, [post])
+    if (post?.postMedia?.video_state) res.locals.hostedRecording = post.postMedia.recording_id
     const element = <BlogEditorPage {...{ post, draft, error, portals: post ? [] : portals, series, saved }} />
     return editor(res, { title: post ? 'Edit post' : 'Write a post', element }, error?.status ?? 200)
   }

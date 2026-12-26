@@ -2057,5 +2057,10 @@
   "series.edit": "Editar",
   "series.empty": "Aún no hay nada aquí.",
   "series.all": "Podcasts, álbumes y audiolibros",
-  "series.unfinished": "Créalo primero o cancélalo."
+  "series.unfinished": "Créalo primero o cancélalo.",
+  "composer.mode.video": "Vídeo",
+  "composer.body.video": "Descripción (opcional)",
+  "blog.videoNeeded": "Añade primero el archivo de vídeo.",
+  "video.preparing": "Preparando este vídeo…",
+  "video.failed": "No se pudo preparar este vídeo"
 }

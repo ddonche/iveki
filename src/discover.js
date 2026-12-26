@@ -1,14 +1,14 @@
 import { countShelf, listAudio, listBlogPosts } from './blog.js'
 
 // The kinds of content Discover browses, in the order the type bar shows them. Podcasts, music and audiobooks are the same
-// audio posts on different shelves. A type without `list` counts zero and has no section on All.
+// audio posts on different shelves.
 const audio = (key, shelf, icon) => ({ key, shelf, icon, list: (db, options) => listAudio(db, { ...options, shelf }) })
 export const discoverTypes = [
   audio('podcasts', 'podcast', 'microphone'),
   audio('music', 'music', 'music'),
   { key: 'blogs', shelf: 'blog', icon: 'write', list: (db, options) => listBlogPosts(db, { ...options, shelf: 'blog' }) },
   audio('audiobooks', 'audiobook', 'headphones'),
-  { key: 'videos', icon: 'camera' },
+  { key: 'videos', shelf: 'video', icon: 'camera', list: (db, options) => listBlogPosts(db, { ...options, shelf: 'video' }) },
 ]
 export const discoverType = value => discoverTypes.find(type => type.key === value)?.key ?? null
 export const shelfIcon = shelf => discoverTypes.find(type => type.shelf === shelf)?.icon ?? 'write'

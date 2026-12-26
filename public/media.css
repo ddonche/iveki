@@ -52,6 +52,8 @@ html[data-directory-layout="list"] .audio-card .blog-card-media { width: 150px; 
   .composer-blog-fields > .composer-more, .series-form > .series-form-end, .series-form > .form-error { order: 2; }
   .composer-blog-fields .notebook-cover-picker .notebook-cover-preview { width: 9rem; }
 }
+/* A video still being prepared shows its message where the play control will be. */
+.video-cover[hidden] { display: none; }
 /* The added recording sits above the Post button, next to what it belongs to. */
 [data-long-mode] .media-composer > [data-media-recorder] { order: -1; }
 /* A podcast, album or audiobook's own page: its cover beside its description, then its parts in order. */

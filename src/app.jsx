@@ -4,6 +4,7 @@ import { postAddress, rabbitAddress, registerAddressRoutes, topicAddress } from 
 import express from 'express'
 import helmet from 'helmet'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import { accountSettings, authenticate, changePassword, changeProfile, closeSession, completePasswordReset,
   createEmailVerificationToken, createPasswordResetToken, directoryProfiles, fail, findAccountProfile, findProfile,
   hasPasswordAccounts, inputText, inspectPasswordResetToken, openSession, register, sessionAccount, suggestStarterUsername,
@@ -25,6 +26,7 @@ import { discardImage, getRecording, getForumImage, getImage, maxImage, maxRecor
 import { forumDocumentText, forumImagePath, forumTag } from './forum-document.js'
 import { loadLinkPreview, loadLinkThumbnail, loadSocialVideoPreview } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
+import { maxVideoBytes } from './videos.js'
 import { choosePreview, externalUrl, discoverPath, discussionAnchor, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess, publicContent } from './policy.js'
 import { changePortalFollow, changePortalTrivia, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, portalSectionCounts, portalSidebarTabs, updatePortal } from './portals.js'
@@ -106,7 +108,7 @@ function rateLimit(limit, interval, keyFor = req => req.ip) {
   }
 }
 
-export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch }) {
+export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch, videos = null }) {
   configureMailer({ db, env, origin })
   configureTringFromEnv(env)
   const app = express()
@@ -139,6 +141,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   const imageBody = express.raw({ type: 'image/*', limit: maxImage, inflate: false })
   app.disable('x-powered-by')
   if (env.TRUST_PROXY === '1') app.set('trust proxy', 1)
+  // Browsers send video files to our storage and play them from there directly.
+  const videoOrigin = videos?.origin ? [videos.origin] : []
   app.use(helmet({
     // HTML form navigations send a null Origin under no-referrer.
     referrerPolicy: { policy: 'same-origin' },
@@ -146,13 +150,18 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     contentSecurityPolicy: { directives: {
       imgSrc: ["'self'", 'blob:', 'https://i.ytimg.com'], frameSrc: ['https://www.youtube.com', 'https://www.facebook.com',
         'https://www.instagram.com', 'https://www.tiktok.com', 'https://platform.twitter.com'],
-      scriptSrc: ["'self'"], styleSrc: ["'self'"], mediaSrc: ["'self'", 'blob:'],
+      scriptSrc: ["'self'"], styleSrc: ["'self'"], mediaSrc: ["'self'", 'blob:', ...videoOrigin],
+      connectSrc: ["'self'", ...videoOrigin],
       formAction: ["'self'"], upgradeInsecureRequests: secure ? [] : null,
     } },
   }))
   app.get('/assets/links.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./assets/links.js', import.meta.url))))
   app.get('/assets/forum-editor.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./assets/forum-editor.js', import.meta.url))))
   app.get('/assets/sheriff-import.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./assets/sheriff-import.js', import.meta.url))))
+  const videoUploads = videos && { maxBytes: maxVideoBytes }
+  app.use((_req, res, next) => { res.locals.videoUploads = videoUploads; next() })
+  // The video player is only fetched when someone presses play.
+  app.use('/assets', express.static(fileURLToPath(new URL('./assets/', import.meta.url)), { index: false }))
   app.use('/assets', express.static(frontendDirectory ?? fileURLToPath(new URL('../public/', import.meta.url)), { fallthrough: false, index: false }))
   app.get('/healthz', async (_req, res) => {
     try {
@@ -265,14 +274,36 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     const id = await saveForumImage(db, store, res.locals.actor, req.params.mode, req.body, mime)
     return res.status(201).json({ url: forumImagePath(id) })
   })
+  // A video we converted: how far along it is, its picture, or the lists its player reads. Whoever asks has already been allowed to see it.
+  async function sendVideo(req, res, id, want) {
+    res.set('Cache-Control', 'private, no-cache')
+    if (want === 'json') return res.json(await videos.progress(id))
+    if (want === 'poster') {
+      const image = await videos.poster(id)
+      return image ? res.set('Cache-Control', 'private, max-age=3600').type('image/jpeg').send(image) : res.sendStatus(404)
+    }
+    const size = /^\d{2,4}$/.test(req.query.size ?? '') ? req.query.size : null
+    if (want === 'ts') {
+      const part = videos.acceptsParts && size && /^\d{1,5}$/.test(req.query.part ?? '') ? await videos.part(id, size, req.query.part) : null
+      return part ? res.type('video/mp2t').send(part) : res.sendStatus(404)
+    }
+    if (want !== 'm3u8') return res.redirect(302, recordingPath(id, 'video') + '.m3u8')
+    const list = size ? await videos.playlist(id, size) : await videos.master(id)
+    if (!list) return res.sendStatus(404)
+    // A long video lists thousands of addresses that are nearly the same, which shrink to almost nothing.
+    res.vary('Accept-Encoding').type('application/vnd.apple.mpegurl')
+    return req.acceptsEncodings('gzip') ? res.set('Content-Encoding', 'gzip').send(gzipSync(list)) : res.send(list)
+  }
   for (const kind of ['audio', 'video']) {
     const path = '/' + kind + '-recordings'
     const raw = express.raw({ type: kind + '/*', limit: maxRecordingBytes[kind], inflate: false })
     const read = async (req, res) => {
       const poster = req.path.endsWith('/poster')
       // Podcast apps expect the address to end in the file type, which is otherwise ignored.
-      const media = await getRecording(db, store, req.params.id.replace(/\.[a-z0-9]{2,4}$/, ''), res.locals.actor?.id, kind, { poster })
+      const [, id, ending] = req.params.id.match(/^(.*?)(?:\.([a-z0-9]{2,4}))?$/)
+      const media = await getRecording(db, store, id, res.locals.actor?.id, kind, { poster })
       if (!media) return res.sendStatus(404)
+      if (media.hosted) return videos ? sendVideo(req, res, id, poster ? 'poster' : ending) : res.sendStatus(404)
       res.type(media.mime)
       if (poster) return res.send(media.body)
 
@@ -300,6 +331,18 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       })
     }
     app.get(path + '/:id', read)
+    // The steps of sending a video to storage in parts. The parts themselves only come here in development.
+    if (kind === 'video' && videos) {
+      const limitSteps = rateLimit(600, 10 * 60 * 1000, (_req, res) => res.locals.actor.id)
+      app.post(path + '/blog', member, limitSteps, express.json({ limit: '8kb' }), raw, async (req, res, next) => {
+        if (videos.acceptsParts && req.query.upload) {
+          await videos.putPart(res.locals.actor, req.query, req.body)
+          return res.sendStatus(204)
+        }
+        if (!req.is('json')) return next()
+        return res.json(await videos.act(res.locals.actor, req.body))
+      })
+    }
     app.post(path + '/:mode', member, limitMedia, raw, async (req, res) => {
       const mime = req.get('content-type')?.split(';')[0]
       const id = await saveRecording(db, store, res.locals.actor, kind, req.params.mode, req.body, mime, req.get('X-Iveki-Audio-Envelope'), req.get('X-Iveki-Media-Duration'))

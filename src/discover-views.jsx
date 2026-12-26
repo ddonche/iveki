@@ -11,11 +11,12 @@ import { Action, Count, DirectoryToolbar, PageHeading, Panel, Pill, SearchForm, 
 const audioCards = items => <ul className="blog-directory audio-directory" data-directory-switchable="">
   {items.map(item => <AudioCard key={item.id} item={item} />)}
 </ul>
+const postCards = items => <ul className="blog-directory" data-directory-switchable="">
+  {items.map(item => <BlogCard key={item.id} item={item} tagHref={discoverHref({ type: 'blogs' })} />)}
+</ul>
 const cards = {
   podcasts: audioCards, music: audioCards, audiobooks: audioCards,
-  blogs: items => <ul className="blog-directory" data-directory-switchable="">
-    {items.map(item => <BlogCard key={item.id} item={item} tagHref={discoverHref({ type: 'blogs' })} />)}
-  </ul>,
+  blogs: postCards, videos: postCards,
 }
 
 const hidden = fields => Object.entries(fields).map(([name, value]) => value ? <input key={name} type="hidden" name={name} value={value} /> : null)

@@ -2057,5 +2057,10 @@
   "series.edit": "Redigera",
   "series.empty": "Inget här ännu.",
   "series.all": "Poddar, album och ljudböcker",
-  "series.unfinished": "Skapa detta först eller avbryt."
+  "series.unfinished": "Skapa detta först eller avbryt.",
+  "composer.mode.video": "Video",
+  "composer.body.video": "Beskrivning (valfritt)",
+  "blog.videoNeeded": "Lägg till videofilen först.",
+  "video.preparing": "Videon förbereds…",
+  "video.failed": "Videon kunde inte förberedas"
 }

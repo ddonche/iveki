@@ -9,8 +9,9 @@ const noMedia = { images: [], recording_id: null, captionless: false, hide_previ
 export async function loadPostMedia(db, items) {
   if (!items.length) return
   const { rows } = await db.query(`SELECT m.*, split_part(r.mime, '/', 1) AS recording_kind,
-      r.mime AS recording_mime, r.byte_size, r.poster_id IS NOT NULL AS has_poster, r.audio_peaks, r.audio_duration_ms
+      r.mime AS recording_mime, r.byte_size, (r.poster_id IS NOT NULL OR v.state = 'ready') AS has_poster, v.state AS video_state, r.audio_peaks, r.audio_duration_ms
     FROM iveki.post_media m LEFT JOIN iveki.media_recordings r ON r.id = m.recording_id
+    LEFT JOIN iveki.videos v ON v.recording_id = r.id
     WHERE m.content_id = ANY($1::uuid[])`, [items.map(item => item.id)])
   const byId = new Map(rows.map(row => [row.content_id, row]))
   for (const item of items) item.postMedia = byId.get(item.id)
@@ -48,6 +49,9 @@ export async function savePostMedia(client, accountId, contentId, media, existin
     const { rowCount } = await client.query('SELECT id FROM iveki.media_recordings WHERE id = $1 AND uploader_id = $2 FOR UPDATE',
       [media.recording_id, accountId])
     const attached = rowCount && await client.query('SELECT 1 FROM iveki.post_media WHERE recording_id = $1', [media.recording_id])
+    const { rows: [video] } = await client.query('SELECT state FROM iveki.videos WHERE recording_id = $1', [media.recording_id])
+    if (video?.state === 'uploading') throw fail(400, 'Wait for the video to finish uploading.', 'body')
+    if (video?.state === 'failed') throw fail(400, 'That video could not be prepared. Choose another file.', 'body')
     if (!rowCount || attached.rowCount) throw fail(400, 'That recording is unavailable. Record it again or remove it.', 'body')
   }
   if (!media.images.length && !media.recording_id && !media.hide_preview) {

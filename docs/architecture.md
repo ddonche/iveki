@@ -229,9 +229,10 @@ A long post is `iveki.content` kind `blog` with a row in `iveki.blog_posts`: tit
 - The composer's type dropdown is the one place to choose what to create: post, blog post, podcast episode, story or chapter, song, and the short types. Each shows only its own fields, with summary, category, tags and "Post as" under More options.
 - Podcasts, music and audiobooks are long posts with an audio file, not separate structures. `blog_posts.shelf` (`blog`, `podcast`, `music`, `audiobook`) is the type and decides the Discover tab. An audio post needs its file to publish and can go without text; the file is attached through `iveki.post_media` like any other recording. A blog post may carry audio or video too.
 - A podcast, album or audiobook is a row in `iveki.series` with a name, cover and description, owned by a member or portal. `iveki.series_posts` joins its posts to it in order. An episode must be in a podcast; a song or story can stand alone. Only the member, or people with `portal.update` on the portal, can make, change, reorder or delete one, and only an empty one can be deleted. All of that goes through `POST /blog` with an `intent`. Its page is the owner's blog list narrowed by `?series=<slug>`, and `…/blog.rss?series=<slug>` is its podcast feed. Readers see it once something in it is published. Posts without a cover show its cover.
+- A video post works the same way with a video file, which we store in R2 and convert ourselves. See [Hosted video](video.md).
 - Recordings stream from storage a part at a time, up to 100 MB each.
 - Lists: `/u/:address/blog`, `/p/:slug/blog`, own drafts at `/blog/drafts`. RSS 2.0 at `…/blog.rss`; posts emit OpenGraph and Twitter card tags.
-- Not built yet: video hosting (Discover's Videos tab), remembering where a listener stopped.
+- Not built yet: remembering where a listener stopped.
 
 ## Portal themes (planned)
 
