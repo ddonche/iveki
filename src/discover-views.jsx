@@ -1,0 +1,76 @@
+import React from 'react'
+import { BlogCard } from './blog-views.jsx'
+import { discoverHref, discoverTypes } from './discover.js'
+import { useI18n } from './i18n-context.jsx'
+import { Icon } from './icons.jsx'
+import { mediaKinds } from './media-mix.js'
+import { Action, Count, DirectoryToolbar, PageHeading, Panel, Pill, SearchForm, Tabs } from './ui.jsx'
+
+// How each type draws its items. Every type with a `list` in discover.js needs one here.
+const cards = {
+  blogs: items => <ul className="blog-directory" data-directory-switchable="">
+    {items.map(item => <BlogCard key={item.id} item={item} tagHref={discoverHref({ type: 'blogs' })} />)}
+  </ul>,
+}
+
+function Empty({ icon, children }) {
+  return <Panel className="notebook-empty-state"><Icon name={icon} size={28} /><p className="muted">{children}</p></Panel>
+}
+
+function BlogFilters({ q, made, tag, tags }) {
+  const { t } = useI18n()
+  const href = changes => discoverHref({ type: 'blogs', q, made, tag, ...changes })
+  return <>
+    <nav className="blog-tag-filter" aria-label={t('media.madeOf')}>
+      <ul className="forum-topic-tags">
+        <li><Pill href={href({ made: null })} aria-current={made ? undefined : 'true'}>{t('discover.anyMedia')}</Pill></li>
+        {mediaKinds.filter(kind => kind !== 'text').map(kind => <li key={kind}>
+          <Pill href={href({ made: kind })} aria-current={made === kind ? 'true' : undefined}>{t('media.' + kind)}</Pill>
+        </li>)}
+      </ul>
+    </nav>
+    {(tags.length > 0 || tag) && <nav className="blog-tag-filter" aria-label={t('blog.filterByTag')}>
+      <ul className="forum-topic-tags">
+        <li><Pill href={href({ tag: null })} aria-current={tag ? undefined : 'true'}>{t('discover.anyTag')}</Pill></li>
+        {tags.map(entry => <li key={entry.tag}>
+          <Pill href={href({ tag: entry.tag })} aria-current={entry.tag === tag ? 'true' : undefined}>#{entry.tag}</Pill>
+        </li>)}
+      </ul>
+    </nav>}
+  </>
+}
+
+// One page for everything there is to read, listen to and watch. All shows a section per type; a type shows its full list.
+export function DiscoverPage({ type = null, q = '', made = null, tag = null, tags = [], counts, sections, nextHref = null }) {
+  const { t } = useI18n()
+  const current = discoverTypes.find(entry => entry.key === type)
+  const filtered = Boolean(q || made || tag)
+  return <div className="container ui-page-frame">
+    <PageHeading title={t('discover.title')} />
+    <SearchForm action="/discover" id="discover-search" defaultValue={q} placeholder={t('discover.searchPlaceholder')}
+      hiddenFields={<>
+        {type && <input type="hidden" name="type" value={type} />}
+        {made && <input type="hidden" name="made" value={made} />}
+        {tag && <input type="hidden" name="tag" value={tag} />}
+      </>} />
+    <DirectoryToolbar showLayoutToggle={sections.length > 0}>
+      <Tabs panel data-discover-types="" aria-label={t('discover.types')}>
+        <a href={discoverHref({ q })} aria-current={type ? undefined : 'page'}><Icon name="grid" size={15} /> {t('discover.all')}</a>
+        {discoverTypes.map(entry => <a key={entry.key} href={discoverHref({ type: entry.key, q })} aria-current={type === entry.key ? 'page' : undefined}>
+          <Icon name={entry.icon} size={15} /> {t('discover.' + entry.key)}<Count value={counts[entry.key]} /></a>)}
+      </Tabs>
+    </DirectoryToolbar>
+    {type === 'blogs' && <BlogFilters q={q} made={made} tag={tag} tags={tags} />}
+    {sections.map(section => <section key={section.type} className="discover-section" aria-labelledby={`discover-${section.type}`}>
+      <div className={type ? 'visually-hidden' : 'discover-section-heading'}>
+        <h2 id={`discover-${section.type}`}>{t('discover.' + section.type)}</h2>
+        {!type && <a href={discoverHref({ type: section.type, q })}>{t('discover.seeAll')} <span aria-hidden="true">→</span></a>}
+      </div>
+      {cards[section.type](section.items)}
+    </section>)}
+    {sections.length === 0 && <Empty icon={current?.icon ?? 'telescope'}>
+      {filtered ? t('discover.noMatches') : t(type ? 'discover.empty.' + type : 'discover.empty.all')}
+    </Empty>}
+    {nextHref && <p><Action href={nextHref}>{t('home.olderPosts')}</Action></p>}
+  </div>
+}

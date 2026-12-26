@@ -27,6 +27,8 @@ import Folder from 'lucide-react/icons/folder'
 import GitFork from 'lucide-react/icons/git-fork'
 import Rabbit from 'lucide-react/icons/rabbit'
 import Globe from 'lucide-react/icons/globe'
+import Headphones from 'lucide-react/icons/headphones'
+import Telescope from 'lucide-react/icons/telescope'
 import GraduationCap from 'lucide-react/icons/graduation-cap'
 import Heading from 'lucide-react/icons/heading'
 import Heart from 'lucide-react/icons/heart'
@@ -140,6 +142,7 @@ const icons = {
   fork: GitFork, rabbit: Rabbit, globe: Globe, grid: LayoutGrid, share: Share2, embed: Code, pin: Pin, trophy: Trophy, compass: Compass, crop: Crop,
   notebook: BookMarked, folder: Folder, lock: Lock, trash: Trash2, flag: Flag, scale: Scale, courses: GraduationCap,
   lightbulb: Lightbulb, rocket: Rocket, shield: ShieldCheck, chat: MessageCircle, handshake: Handshake, megaphone: Megaphone, map: Map, place: MapPin, calendar: Calendar, clock: Clock, gift: Gift, coins: Coins, wallet: Wallet, bolt: Zap, target: Target, award: Award, medal: Medal, crown: Crown, sparkles: Sparkles, puzzle: Puzzle, tag: Tag, mail: Mail, music: Music, gamepad: Gamepad2, brain: Brain, science: FlaskConical, leaf: Leaf, sun: Sun, eye: Eye, eyeOff: EyeOff, key: KeyRound, kindness: HandHeart, celebrate: PartyPopper, library: Library, news: Newspaper, tools: Wrench, verified: BadgeCheck, layers: Layers, checklist: ListChecks, write: PenLine,
+  headphones: Headphones, telescope: Telescope,
 }
 
 export function GoogleBrandIcon({ size = 18 }) {

@@ -4,6 +4,8 @@ import { fail, findProfile, inputText } from './accounts.js'
 import { blogDraftsPath, blogNewPath, blogPath, blogPortalsFor, deleteBlogPost, findBlogPostBySlug, getBlogPost, listBlogPosts, listBlogTags, saveBlogPost } from './blog.js'
 import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
+import { discoverCounts, discoverHref, discoverType, discoverTypes } from './discover.js'
+import { DiscoverPage } from './discover-views.jsx'
 import { plainParagraphsDocument } from './forum-document.js'
 import { portalPath, profilePath, uuidPattern } from './links.js'
 import { can } from './policy.js'
@@ -128,22 +130,28 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     return res.redirect(303, post.draft ? blogDraftsPath : `${profilePath(res.locals.actor.username ?? res.locals.actor.id)}/blog`)
   })
 
-  // Each person's and each portal's posts, with a feed.
-  // Every published blog post on the site, filtered by what it is made of, a tag or a search.
-  app.get('/blogs', async (req, res) => {
-    const { before, tag } = listQuery(req)
-    const mix = mediaKind(inputText(req.query.made)) || null
-    const q = inputText(req.query.q).slice(0, 100)
-    const { items, more } = await listBlogPosts(db, { before, tag, mix, q, limit: pageSize })
-    const tags = await listBlogTags(db)
-    await prepareList(res, items)
+  // Discover browses every type of content on one page. Each type is a view of it.
+  app.get('/discover', async (req, res) => {
+    const type = discoverType(inputText(req.query.type))
+    const q = inputText(req.query.q).trim().slice(0, 100)
+    const blogs = type === 'blogs'
+    const { before, tag } = blogs ? listQuery(req) : { before: null, tag: null }
+    const made = blogs ? mediaKind(inputText(req.query.made)) : null
+    const shown = discoverTypes.filter(entry => entry.list && (!type || entry.key === type))
+    const [counts, tags, ...lists] = await Promise.all([
+      discoverCounts(db, { q }),
+      blogs ? listBlogTags(db) : [],
+      ...shown.map(entry => entry.list(db, { q, before, tag, mix: made, limit: type ? pageSize : 6 })),
+    ])
+    const sections = shown.map((entry, index) => ({ type: entry.key, ...lists[index] })).filter(section => section.items.length)
+    await prepareList(res, sections.find(section => section.type === 'blogs')?.items ?? [])
     res.locals.wikiStyles = true
-    const next = more ? new URLSearchParams({ before: new Date(items.at(-1).published_at).toISOString() }) : null
-    for (const [key, value] of Object.entries({ tag, made: mix, q })) if (next && value) next.set(key, value)
-    return page(res, 'Blogs', res.locals.actor, <BlogListPage items={items} more={more} listHref="/blogs" tag={tag} tags={tags} mix={mix} q={q}
-      nextHref={next && `/blogs?${next}`} />)
+    const last = type && sections[0]?.more ? sections[0].items.at(-1) : null
+    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, made, tag, tags, counts, sections }}
+      nextHref={last && discoverHref({ type, q, made, tag, before: new Date(last.published_at).toISOString() })} />)
   })
 
+  // Each person's and each portal's posts, with a feed.
   app.get('/u/:address/blog', async (req, res) => {
     const profile = await findProfile(db, req.params.address)
     if (!profile) throw fail(404, 'Profile not found.')

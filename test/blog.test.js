@@ -138,3 +138,47 @@ test('Long posts: the site-wide list filters by what a post is made of, a tag an
   assert.deepEqual(await titles({ q: '100%' }), [])
   assert.deepEqual(await titles({ tag: 'sea', mix: 'text' }), ['Tides'])
 })
+
+test('Discover: one page, a view per type, with drafts and removed posts left out of lists and counts', async t => {
+  const { db, member } = await setup(t)
+  const { createApp } = await import('../build/app.mjs')
+  const { openSession } = await import('../src/accounts.js')
+  const ann = await member('ann')
+  const save = (title, intent = 'publish', tags = '') => saveBlogPost(db, ann, { input: { title, richBody: doc('Some words.'), tags, intent }, siteOrigin: origin })
+  await save('Tides explained', 'publish', 'sea')
+  await save('Loops explained')
+  await save('Secret draft', 'draft')
+  const removed = await save('Removed post')
+  await deleteBlogPost(db, ann, removed.id)
+
+  const url = new URL(origin)
+  const server = createApp({ db, store: {}, env: {}, origin: url }).listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await new Promise(resolve => server.once('listening', resolve))
+  url.port = String(server.address().port)
+  const cookie = `iveki_session=${await openSession(db, ann.id, 'test')}`
+  const read = async (path, headers = {}) => {
+    const response = await fetch(new URL(path, url), { headers, redirect: 'manual' })
+    return { status: response.status, html: await response.text() }
+  }
+  const blogCount = html => html.match(/Blog posts<span class="ui-count">(\d+)/)?.[1]
+
+  for (const headers of [{}, { cookie }]) {
+    const all = await read('/discover', headers)
+    assert.equal(all.status, 200)
+    for (const label of ['Podcasts', 'Music', 'Blog posts', 'Audiobooks', 'Videos']) assert.ok(all.html.includes(label), label)
+    assert.match(all.html, /Tides explained/)
+    assert.doesNotMatch(all.html, /Secret draft|Removed post/, 'even the author sees no drafts here')
+    assert.equal(blogCount(all.html), '2')
+    assert.match(all.html, /href="\/discover\?type=blogs">See all/)
+  }
+  const searched = await read('/discover?q=tides')
+  assert.equal(blogCount(searched.html), '1', 'the counts follow the search')
+  assert.doesNotMatch(searched.html, /Loops explained/)
+  const tagged = await read('/discover?type=blogs&tag=sea')
+  assert.match(tagged.html, /Tides explained/)
+  assert.doesNotMatch(tagged.html, /Loops explained/)
+  assert.match((await read('/discover?type=podcasts')).html, /No podcasts yet\./)
+  assert.equal((await read('/discover?type=bogus')).status, 200)
+  assert.equal((await read('/blogs')).status, 404, 'Discover is the only address')
+})

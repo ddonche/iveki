@@ -40,8 +40,17 @@ export async function getBlogPost(db, id, viewerId = null) {
   return post ? decorate(post) : null
 }
 
+const searchPattern = q => String(q ?? '').trim() ? `%${String(q).trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : ''
+
+// How many published posts there are on the whole site, or how many match a search.
+export async function countBlogPosts(db, { q = '' } = {}) {
+  const { rows: [{ total }] } = await db.query(`SELECT count(*)::int AS total FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
+    WHERE ${publicContent('c')} AND ($1 = '' OR b.title ILIKE $1 OR b.summary ILIKE $1)`, [searchPattern(q)])
+  return total
+}
+
 export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20, tag = null, mix = null, q = '' } = {}) {
-  const like = q ? `%${String(q).trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : ''
+  const like = searchPattern(q)
   // Drafts belong to the viewer alone. Everything else is published content.
   const { rows } = await db.query(`SELECT ${columns} FROM ${relations}
     WHERE ${drafts ? "c.publication = 'draft' AND c.author_id = $1 AND c.deleted_at IS NULL" : `${publicContent('c')} AND $1::uuid IS NULL`}

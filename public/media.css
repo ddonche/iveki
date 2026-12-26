@@ -1,7 +1,14 @@
 /* Badges for what content is made of. */
 .media-mix { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
 .media-mix .ui-badge { display: inline-flex; align-items: center; gap: .2rem; }
-/* A blog card's byline gets crowded once it carries the made-of badges, so it may wrap instead of squeezing the author away. */
+/* A blog card's footer: the byline on its own line, then what the post is made of and its counts. */
 .blog-card-foot { flex-wrap: wrap; row-gap: .4rem; }
-.blog-card-byline { flex-wrap: wrap; white-space: normal; }
+.blog-card-byline { flex: 1 0 100%; flex-wrap: wrap; white-space: normal; }
 .blog-card-author { overflow: visible; }
+.blog-card-counts { margin-inline-start: auto; }
+/* Discover: a section per type on All, each with its title and a link to that type's full list. */
+.discover-section + .discover-section { margin-block-start: 2rem; }
+.discover-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-block-end: .75rem; }
+.discover-section-heading > h2 { margin: 0; font-size: 1.2rem; }
+.discover-section-heading > a { font-size: .85rem; font-weight: 600; }
+[data-discover-types] > a { display: inline-flex; align-items: center; gap: .4rem; }

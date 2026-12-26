@@ -165,7 +165,7 @@
   margin: auto;
   padding-inline: clamp(.5rem, 4.5vw, 4.5rem);
   align-items: stretch;
-  gap: clamp(.25rem, 2vw, 1.5rem);
+  gap: clamp(.125rem, calc(2vw - 1.5rem), .4rem);
   overflow-x: auto;
   scrollbar-width: none;
   scroll-behavior: smooth;
@@ -219,7 +219,8 @@
   position: relative;
   isolation: isolate;
   min-height: 44px;
-  padding: .625rem clamp(.75rem, 2.5vw, 1.625rem);
+  flex: none;
+  padding: .625rem clamp(.65rem, calc(4vw - 2.5rem), 1.5rem);
   border-radius: 6px 6px 0 0;
   font-size: .975rem;
   white-space: nowrap;

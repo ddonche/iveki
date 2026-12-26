@@ -1,5 +1,4 @@
 import { MediaMix } from './media-mix-views.jsx'
-import { mediaKinds as kinds } from './media-mix.js'
 import React, { useId } from 'react'
 import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
@@ -8,7 +7,7 @@ import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
 import {
   Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, Notice, PageHeading, Panel,
-  Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField,
+  Pill, SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
   Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, TopicTags,
@@ -121,7 +120,7 @@ export function BlogCard({ item, tagHref }) {
     {item.draft && <span className="blog-card-status"><Badge tone="neutral">{t('blog.draftBadge')}</Badge></span>}
     <div className="blog-card-body">
       {item.tags?.length > 0 && <nav className="blog-card-tags feed-card-kicker" aria-label={t('blog.tags')}>
-        {item.tags.map(tag => <a key={tag} href={`${tagHref}?tag=${encodeURIComponent(tag)}`}>{tag}</a>)}
+        {item.tags.map(tag => <a key={tag} href={`${tagHref}${tagHref.includes('?') ? '&' : '?'}tag=${encodeURIComponent(tag)}`}>{tag}</a>)}
       </nav>}
       <h2 className="blog-card-title" id={`blog-${item.id}`}><CardTitleLink href={href}>{item.title}</CardTitleLink></h2>
       <p className="blog-card-excerpt">{blogExcerpt(item, 180)}</p>
@@ -143,32 +142,15 @@ export function BlogCard({ item, tagHref }) {
 }
 
 // A person's or a portal's posts, in a grid or a list. People see their own drafts on a second tab.
-export function BlogListPage({ owner = null, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [], mix = null, q = '' }) {
+export function BlogListPage({ owner, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
   const { t } = useI18n()
-  const home = owner?.portal ? portalPath(owner.portal.slug) : owner ? profilePath(owner.address) : null
-  const filterHref = (changes = {}) => {
-    const params = new URLSearchParams()
-    const next = { made: mix, q, tag, ...changes }
-    for (const [key, value] of Object.entries(next)) if (value) params.set(key, value)
-    return params.size ? `${listHref}?${params}` : listHref
-  }
+  const home = owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address)
   return <div className="container ui-page-frame">
-    {owner && <Breadcrumbs items={[{ label: owner.name, href: home }, { label: t('blog.title') }]} />}
+    <Breadcrumbs items={[{ label: owner.name, href: home }, { label: t('blog.title') }]} />
     <PageHeading title={t('blog.title')}
-      actions={owner ? <div className="wiki-actions">
+      actions={<div className="wiki-actions">
         <Action href={blogRssPath(owner)} icon="rss">{t('blog.rss')}</Action>
-      </div> : undefined} />
-    {!owner && <>
-      <SearchForm action={listHref} id="blog-search" defaultValue={q} placeholder={t('blog.searchPlaceholder')}
-        hiddenFields={<>{mix && <input type="hidden" name="made" value={mix} />}{tag && <input type="hidden" name="tag" value={tag} />}</>} />
-      <nav className="blog-tag-filter" aria-label={t('media.madeOf')}>
-        <ul className="forum-topic-tags">
-          <li><Pill href={filterHref({ made: '' })} aria-current={mix ? undefined : 'true'}>{t('blog.allTypes')}</Pill></li>
-          {kinds.filter(kind => kind !== 'text').map(kind => <li key={kind}>
-            <Pill href={filterHref({ made: kind })} aria-current={mix === kind ? 'true' : undefined}>{t('media.' + kind)}</Pill></li>)}
-        </ul>
-      </nav>
-    </>}
+      </div>} />
     <DirectoryToolbar>
       {own ? <Tabs panel scrollable aria-label={t('blog.title')}>
         <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
@@ -177,9 +159,9 @@ export function BlogListPage({ owner = null, items, more, view = 'published', ow
     </DirectoryToolbar>
     {view === 'published' && (tags.length > 0 || tag) && <nav className="blog-tag-filter" aria-label={t('blog.filterByTag')}>
       <ul className="forum-topic-tags">
-        <li><Pill href={filterHref({ tag: '' })} aria-current={tag ? undefined : 'true'}>{t('blog.allTags')}</Pill></li>
+        <li><Pill href={listHref} aria-current={tag ? undefined : 'true'}>{t('blog.allTags')}</Pill></li>
         {tags.map(entry => <li key={entry.tag}>
-          <Pill href={filterHref({ tag: entry.tag })} aria-current={entry.tag === tag ? 'true' : undefined}>#{entry.tag}</Pill>
+          <Pill href={`${listHref}?tag=${encodeURIComponent(entry.tag)}`} aria-current={entry.tag === tag ? 'true' : undefined}>#{entry.tag}</Pill>
         </li>)}
       </ul>
     </nav>}
