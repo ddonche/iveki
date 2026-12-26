@@ -142,7 +142,11 @@ export function diskVideoStore(directory) {
 export function videoStoreFrom(env) {
   const { R2_ENDPOINT: endpoint, R2_BUCKET: bucket, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey } = env
   if (endpoint && bucket && accessKeyId && secretAccessKey) {
-    if (new URL(endpoint).protocol !== 'https:') throw new Error('R2_ENDPOINT must start with https://')
+    // A wrong address turns video off. It must never stop the rest of the site from starting.
+    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]+(\/|$)/i.test(endpoint) || !URL.canParse(endpoint)) {
+      console.warn('Video is off: R2_ENDPOINT must look like https://<account id>.r2.cloudflarestorage.com')
+      return null
+    }
     return r2Store({ endpoint, bucket, accessKeyId, secretAccessKey })
   }
   if (endpoint || bucket || accessKeyId || secretAccessKey) {

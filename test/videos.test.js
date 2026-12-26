@@ -66,6 +66,10 @@ test('Addresses are signed the way S3 storage expects', () => {
 test('Video stays off in production until storage is fully set up', () => {
   assert.equal(videoStoreFrom({ NODE_ENV: 'production' }), null)
   assert.equal(videoStoreFrom({ NODE_ENV: 'production', R2_BUCKET: 'videos' }), null)
+  // A mistyped address must not stop the site from starting.
+  for (const R2_ENDPOINT of ['abc.r2.cloudflarestorage.com', 'http://abc.r2.cloudflarestorage.com', '$keyId = (Read-Host)', 'https://']) {
+    assert.equal(videoStoreFrom({ NODE_ENV: 'production', R2_ENDPOINT, R2_BUCKET: 'b', R2_ACCESS_KEY_ID: 'i', R2_SECRET_ACCESS_KEY: 's' }), null)
+  }
   const store = videoStoreFrom({ NODE_ENV: 'production', R2_ENDPOINT: 'https://abc.r2.cloudflarestorage.com', R2_BUCKET: 'b', R2_ACCESS_KEY_ID: 'i', R2_SECRET_ACCESS_KEY: 's' })
   assert.equal(store.origin, 'https://abc.r2.cloudflarestorage.com')
 })
