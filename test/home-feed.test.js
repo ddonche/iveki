@@ -46,7 +46,7 @@ test('Home feed: every tab works with Hot, Latest and Unanswered', async t => {
     ['bob plain', 'bob question', 'bob replied', 'carol plain', 'carol question'])
   assert.deepEqual(bodies(await getFeed(db, 'discover', alice.id, null, undefined, 'unanswered')), ['bob plain', 'bob question', 'carol plain', 'carol question'])
   assert.deepEqual(bodies(await getFeed(db, 'discover', null, null, undefined, 'unanswered')), ['bob plain', 'bob question', 'carol plain', 'carol question'])
-  assert.deepEqual(bodies(await getFeed(db, 'discover', carol.id, null, undefined, 'hot')), ['bob plain', 'bob question', 'bob replied'], 'hot leaves out your own posts')
+  assert.deepEqual(bodies(await getFeed(db, 'discover', carol.id, null, undefined, 'hot')), ['bob plain', 'bob question', 'bob replied', 'carol plain', 'carol question'], 'hot shows your own posts too')
 
   // Questions keeps only questions, hot or not.
   for (const sort of ['hot', 'latest', 'unanswered']) {
