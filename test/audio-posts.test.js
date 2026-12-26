@@ -139,13 +139,17 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
   const secondFile = await upload(ann, 2)
   const second = await post(ann, { publishAs: 'music', title: 'Track two', seriesId: album.id, recordingId: secondFile })
   const music = await text('/discover?type=music')
-  assert.match(music, /2 tracks/)
+  assert.match(music, /media-tile-label">Album</)
+  const albumPage = await text('/u/ann/music?series=longhand')
+  for (const title of ['Track one', 'Track two']) assert.match(albumPage, new RegExp(title))
   assert.match(music, new RegExp(`/audio-recordings/${file}"`), 'an album starts at its first track')
   assert.match(await text(`/blog/${draft.id}/edit`, ann), new RegExp(`name="recordingId" value="${file}"`))
 
   assert.equal((await send(`/blog/${second.id}/delete`, ann, { body: '' })).status, 303)
   assert.equal((await read(`/audio-recordings/${secondFile}`, ann)).status, 404)
-  assert.match(await text('/discover?type=music'), /1 track</)
+  const shorter = await text('/u/ann/music?series=longhand')
+  assert.match(shorter, /Track one/)
+  assert.doesNotMatch(shorter, /Track two/, 'a removed track leaves the album')
 
   assert.equal((await save({ publishAs: 'blog', body: 'Now it is writing.' })).status, 200)
   assert.equal((await db.query("SELECT 1 FROM iveki.series_posts WHERE content_id = $1", [draft.id])).rows.length, 0)
@@ -271,4 +275,73 @@ test('Every kind of post is in the feeds and on the profile, under its own addre
   const gone = await send(`/blog/${made.video.id}/delete`, ann, { body: '' })
   assert.equal(gone.headers.get('location'), '/u/ann/video')
   assert.ok(!(await getFeed(db, 'discover', eve.id)).items.some(item => item.id === made.video.id), 'a deleted video leaves the feed')
+})
+
+test('Discover follows the owner\'s mockup: its sections, tiles, release labels, narrators and listening progress', async t => {
+  const { db, member, send, text, upload, post, series } = await setup(t)
+  const ann = await member('ann'), bob = await member('bob')
+  const length = (id, ms) => db.query('UPDATE iveki.media_recordings SET audio_duration_ms = $2 WHERE id = $1', [id, ms])
+  const ep = await series(ann, { shelf: 'music', title: 'Static Gardens', releaseType: 'ep', narrator: 'Ignored' })
+  const album = await series(ann, { shelf: 'music', title: 'Longhand', releaseType: 'nonsense' })
+  const book = await series(ann, { shelf: 'audiobook', title: 'Salt Roads', narrator: '  June   Ashbury ' })
+  assert.equal((await series(ann, { shelf: 'audiobook', title: 'Too long', narrator: 'x'.repeat(151) })).status, 400)
+  assert.deepEqual((await db.query('SELECT title, narrator, release_type FROM iveki.series ORDER BY title')).rows, [
+    { title: 'Longhand', narrator: '', release_type: 'album' }, { title: 'Salt Roads', narrator: 'June Ashbury', release_type: 'album' },
+    { title: 'Static Gardens', narrator: '', release_type: 'ep' }])
+  let fill = 1
+  for (const seriesId of [ep.id, album.id, '']) await post(ann, { publishAs: 'music', title: `Song ${fill}`, seriesId, recordingId: await upload(ann, fill++) })
+  const chapters = [await upload(ann, 20), await upload(ann, 21)]
+  for (const [index, id] of chapters.entries()) {
+    await length(id, 3600000)
+    assert.equal((await post(ann, { publishAs: 'audiobook', title: `Chapter ${index + 1}`, seriesId: book.id, recordingId: id })).status, 201)
+  }
+  const show = await series(ann, { shelf: 'podcast', title: 'Solo' })
+  await post(ann, { publishAs: 'podcast', title: 'Pilot', seriesId: show.id, recordingId: await upload(ann, 30) })
+  await post(ann, { publishAs: 'blog', title: 'Words', body: 'Just words.' })
+  const film = await upload(ann, 40, 'video')
+  await post(ann, { publishAs: 'video', title: 'My film', recordingId: film })
+
+  const all = await text('/discover')
+  const order = ['videos', 'music', 'podcasts', 'blogs', 'audiobooks'].map(key => all.indexOf(`id="discover-${key}"`))
+  assert.ok(order.every((at, index) => at > (order[index - 1] ?? 0)), 'sections run in the order of the mockup')
+  assert.doesNotMatch(all, /class="[^"]*blog-card/, 'no blog cards here')
+  assert.doesNotMatch(all, /data-directory-layout-toggle/)
+  for (const label of ['Album', 'EP', 'Single']) assert.match(all, new RegExp(`media-tile-label">${label}<`))
+  assert.match(all, /Narrated by June Ashbury/)
+  assert.match(all, /<\/svg> 2h<\/span>/, 'the whole book, not one chapter')
+  assert.match(await text('/discover?type=music'), /id="discover-artists"/)
+  assert.doesNotMatch(all, /id="discover-artists"/)
+
+  const played = (kind, id, who, fields = {}) => send(`/${kind}-recordings/${id}/played`, who, { body: new URLSearchParams(fields) })
+  const views = async () => (await text('/discover?type=videos')).match(/(\d+) views?/)[1]
+  assert.equal(await views(), '0')
+  for (const [who, headers] of [[bob], [bob], [null, { 'user-agent': 'one' }], [null, { 'user-agent': 'one' }], [null, { 'user-agent': 'two' }]]) {
+    assert.equal((await send(`/video-recordings/${film}/played`, who, { body: '', headers })).status, 204)
+  }
+  assert.equal(await views(), '3', 'each person counts once a day')
+  assert.doesNotMatch(JSON.stringify((await db.query('SELECT viewer FROM iveki.content_views')).rows), /127\.0\.0\.1/, 'no address is kept')
+
+  const books = who => text('/discover?type=audiobooks', who)
+  const plays = html => html.match(/src="\/audio-recordings\/([a-f0-9-]+)"/)[1]
+  assert.equal(plays(await books(bob)), chapters[0])
+  assert.match(await books(bob), /data-audio-resume="0"/)
+  assert.doesNotMatch(await books(null), /data-audio-resume/, 'only a signed-in listener has a place to keep')
+  assert.equal((await played('audio', chapters[0], bob, { position: '1800000' })).status, 204)
+  assert.match(await books(bob), /data-audio-resume="1800000"/)
+  assert.match(await books(bob), /1h 30m left/)
+  assert.match(await text('/u/ann/audiobook/chapter-1', bob), /data-audio-resume="1800000"/)
+  for (const who of [null, ann]) assert.doesNotMatch(await books(who), / left</, 'progress is the listener\'s own')
+  await played('audio', chapters[0], bob, { position: '3600000', ended: '1' })
+  assert.equal(plays(await books(bob)), chapters[1], 'a finished chapter leads to the next')
+  assert.match(await books(bob), /1h left/)
+  await played('audio', chapters[1], bob, { position: '3600000', ended: '1' })
+  assert.equal(plays(await books(bob)), chapters[0], 'a finished book starts over')
+  assert.doesNotMatch(await books(bob), / left</)
+
+  for (const position of ['-5', 'abc', '999999999999']) assert.equal((await played('audio', chapters[0], ann, { position })).status, 204)
+  await played('audio', chapters[0], null, { position: '5' })
+  const secret = await upload(ann, 50)
+  await post(ann, { intent: 'draft', publishAs: 'audiobook', title: 'Draft', recordingId: secret })
+  await played('audio', secret, bob, { position: '5' })
+  assert.equal((await db.query('SELECT 1 FROM iveki.listening_progress')).rows.length, 2, 'only real places in published chapters are kept')
 })

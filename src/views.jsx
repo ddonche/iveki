@@ -663,17 +663,18 @@ function PublishedMedia({ item, card, preview }) {
       {images.map(({ href, alt }) => <EnlargeableImage key={href} href={href} alt={alt} />)}
     </div>}
     {media?.recording_kind === 'audio' && <AudioPlayer src={recordingPath(media.recording_id, 'audio')}
-      peaks={media.audio_peaks} duration={media.audio_duration_ms} />}
+      peaks={media.audio_peaks} duration={media.audio_duration_ms} resume={media.listen_ms ?? undefined} />}
     {media?.recording_kind === 'video' && <RecordedVideo id={media.recording_id} hasPoster={media.has_poster} state={media.video_state}
       thumbnail={item.shelf === 'video' && item.shown_cover_id ? forumImagePath(item.shown_cover_id) : undefined} />}
     {preview && <PostLinkPreview preview={preview} postId={item.id} />}
   </div>
 }
 
-export function AudioPlayer({ src, peaks, duration }) {
+// `resume` is where to pick up, in milliseconds. A player that has it also saves its place as it plays (audiobooks, when signed in).
+export function AudioPlayer({ src, peaks, duration, resume }) {
   // Anything over a minute shows its length and how far along it is.
   const long = duration > 65000
-  return <div className="audio-player" data-audio-long={long || undefined} data-audio-player data-audio-peaks={peaks} data-audio-duration={duration}>
+  return <div className="audio-player" data-audio-long={long || undefined} data-audio-player data-audio-peaks={peaks} data-audio-duration={duration} data-audio-resume={resume}>
     <audio className="post-audio-player" controls preload="none" aria-label="Audio recording" src={src} />
     <div className="audio-player-controls" data-audio-controls hidden>
       <button type="button" className="audio-player-toggle" aria-label="Play audio" title="Play audio" data-audio-toggle>

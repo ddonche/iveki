@@ -1,5 +1,5 @@
 import React from 'react'
-import { audioShelves, blogLimits, seriesDescriptionLimit } from './blog.js'
+import { audioShelves, blogLimits, narratorLimit, releaseTypes, seriesDescriptionLimit } from './blog.js'
 import { shelfIcon } from './discover.js'
 import { useI18n } from './i18n-context.jsx'
 import { useSiteCategories } from './site-categories-context.jsx'
@@ -26,6 +26,10 @@ export function SeriesFields({ series = null, shelf, portals = [] }) {
     <CoverImagePicker imageId={series?.cover_image_id ?? ''} icon={shelfIcon(shelf)} help={t('blog.coverHelp')} aspect={coverAspect(shelf)} mode="blog" />
     <div className="composer-blog-text">
       <TextInputField label={t('series.name')} name="title" required maxLength={blogLimits.title} defaultValue={series?.title} autoComplete="off" />
+      <div {...forShelves(['music'], shelf)}><SelectField label={t('series.releaseType')} name="releaseType" defaultValue={series?.release_type ?? 'album'}>
+        {releaseTypes.map(type => <option key={type} value={type}>{t('discover.release.' + type)}</option>)}
+      </SelectField></div>
+      <div {...forShelves(['audiobook'], shelf)}><TextInputField label={t('series.narrator')} name="narrator" maxLength={narratorLimit} defaultValue={series?.narrator} autoComplete="off" /></div>
       <TextAreaField label={t('series.description')} name="description" rows={3} maxLength={seriesDescriptionLimit} defaultValue={series?.description} />
       <OwnerField portals={portals} label={t('series.owner')} />
     </div>

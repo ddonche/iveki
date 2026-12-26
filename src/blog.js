@@ -21,6 +21,8 @@ export { blogPath }
 export const audioShelves = ['podcast', 'music', 'audiobook']
 export const blogShelves = ['blog', ...audioShelves, 'video']
 export const seriesDescriptionLimit = 2000
+export const narratorLimit = 150
+export const releaseTypes = ['album', 'ep']
 
 const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
   COALESCE(mix.mix, '{}') AS media_mix, b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
@@ -28,6 +30,7 @@ const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.ed
   portal.owner_id AS portal_owner_id,
   b.shelf, b.category_id, category.name AS category_name, category.slug AS category_slug,
   series.id AS series_id, series.title AS series_title, series.slug AS series_slug, series.cover_image_id AS series_cover_id,
+  series.narrator, series.release_type, COALESCE(watched.views, 0)::int AS views,
   u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
 
 const relations = `iveki.blog_posts b
@@ -39,7 +42,8 @@ const relations = `iveki.blog_posts b
   LEFT JOIN iveki.content_media_mix mix ON mix.content_id = b.content_id
   LEFT JOIN iveki.wiki_categories category ON category.id = b.category_id
   LEFT JOIN iveki.series_posts sp ON sp.content_id = b.content_id
-  LEFT JOIN iveki.series series ON series.id = sp.series_id`
+  LEFT JOIN iveki.series series ON series.id = sp.series_id
+  LEFT JOIN iveki.content_view_counts watched ON watched.content_id = b.content_id`
 
 // Readers see published posts. Authors also see their own drafts.
 const visible = `(${publicContent('c')} OR (c.publication = 'draft' AND c.author_id = $2 AND c.deleted_at IS NULL))`
@@ -110,6 +114,13 @@ export async function listAudio(db, { shelf, q = '', category = null, before = n
   return { items: rows.slice(0, limit).map(decorate), more: rows.length > limit }
 }
 
+// The people and portals behind the music, newest release first, each with the category of that release.
+export async function listArtists(db, { q = '', category = null, limit = 12 } = {}) {
+  const { rows } = await db.query(`SELECT * FROM (SELECT DISTINCT ON (b.scope_id) ${columns} FROM ${relations} WHERE ${audioMatches}
+      ORDER BY b.scope_id, b.published_at DESC) artist ORDER BY published_at DESC, id LIMIT ${Number(limit)}`, ['music', searchPattern(q), category])
+  return rows.map(decorate)
+}
+
 // How much a browse tab holds: blog posts one by one, audio by show, album or book.
 export async function countShelf(db, { shelf, q = '', category = null }) {
   const { rows: [{ total }] } = await db.query(`SELECT count(DISTINCT ${shelf === 'blog' ? 'b.content_id' : audioEntry})::int AS total
@@ -119,7 +130,7 @@ export async function countShelf(db, { shelf, q = '', category = null }) {
   return total
 }
 
-const seriesColumns = 's.id, s.title, s.slug, s.shelf, s.scope_id, s.description, s.cover_image_id'
+const seriesColumns = 's.id, s.title, s.slug, s.shelf, s.scope_id, s.description, s.cover_image_id, s.narrator, s.release_type'
 const seriesPublic = `EXISTS (SELECT 1 FROM iveki.series_posts sp JOIN iveki.content c ON c.id = sp.content_id
   WHERE sp.series_id = s.id AND ${publicContent('c')})`
 // A podcast, album or audiobook by its address. Readers see it once something is published in it; its owner always does.
@@ -255,10 +266,14 @@ export async function saveSeries(db, actor, input) {
   if (description.length > seriesDescriptionLimit) throw fail(400, `Use up to ${seriesDescriptionLimit} characters for the description.`, 'description')
   const cover = inputText(input.coverImageId).toLowerCase() || null
   if (cover && !uuidPattern.test(cover)) throw fail(400, 'Choose the picture again.', 'coverImageId')
+  const givenNarrator = inputText(input.narrator).replace(/\s+/g, ' ').trim()
+  if (givenNarrator.length > narratorLimit) throw fail(400, `Use up to ${narratorLimit} characters for the narrator.`, 'narrator')
   return transaction(db, async client => {
     let series = input.seriesId ? await lockSeries(client, actor, input.seriesId) : null
     const shelf = series?.shelf ?? input.shelf
     if (!audioShelves.includes(shelf)) throw fail(400, 'Choose a podcast, album or audiobook.')
+    const narrator = shelf === 'audiobook' ? givenNarrator : ''
+    const releaseType = shelf === 'music' && releaseTypes.includes(input.releaseType) ? input.releaseType : series?.release_type ?? 'album'
     const scopeId = series?.scope_id ?? (inputText(input.portalId).toLowerCase() || actor.id)
     if (!series) {
       if (!uuidPattern.test(scopeId)) throw fail(400, 'Choose a portal you manage.', 'portalId')
@@ -273,11 +288,12 @@ export async function saveSeries(db, actor, input) {
       WHERE scope_id = $1 AND shelf = $2 AND lower(title) = lower($3) AND id IS DISTINCT FROM $4::uuid`, [scopeId, shelf, title, series?.id ?? null])
     if (taken) throw fail(400, `There is already ${shelf === 'podcast' ? 'a' : 'an'} ${seriesNames[shelf]} with that name.`, 'title')
     if (series) {
-      await client.query('UPDATE iveki.series SET title = $2, description = $3, cover_image_id = $4 WHERE id = $1', [series.id, title, description, cover])
+      await client.query('UPDATE iveki.series SET title = $2, description = $3, cover_image_id = $4, narrator = $5, release_type = $6 WHERE id = $1',
+        [series.id, title, description, cover, narrator, releaseType])
     } else {
       const slug = await freeSlug(client, 'iveki.series', scopeId, slugifyWikiTitle(title) || shelf)
-      ;({ rows: [series] } = await client.query(`INSERT INTO iveki.series AS s (scope_id, shelf, title, slug, description, cover_image_id)
-        VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${seriesColumns}`, [scopeId, shelf, title, slug, description, cover]))
+      ;({ rows: [series] } = await client.query(`INSERT INTO iveki.series AS s (scope_id, shelf, title, slug, description, cover_image_id, narrator, release_type)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${seriesColumns}`, [scopeId, shelf, title, slug, description, cover, narrator, releaseType]))
     }
     return { id: series.id, title, shelf, portalId: scopeId === actor.id ? '' : scopeId, path: await seriesPath(client, series) }
   })

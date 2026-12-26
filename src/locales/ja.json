@@ -2062,5 +2062,16 @@
   "composer.body.video": "説明（任意）",
   "blog.videoNeeded": "先に動画ファイルを追加してください。",
   "video.preparing": "動画を準備しています…",
-  "video.failed": "この動画を準備できませんでした"
+  "video.failed": "この動画を準備できませんでした",
+  "discover.views.one": "1 回視聴",
+  "discover.views.many": "{count} 回視聴",
+  "discover.narratedBy": "ナレーション：{name}",
+  "discover.timeLeft": "残り {time}",
+  "discover.progress": "再生の進み具合",
+  "discover.artists": "アーティスト",
+  "discover.release.album": "アルバム",
+  "discover.release.ep": "EP",
+  "discover.release.single": "シングル",
+  "series.releaseType": "アルバムまたは EP",
+  "series.narrator": "ナレーター（任意）"
 }

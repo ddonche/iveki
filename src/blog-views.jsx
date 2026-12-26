@@ -107,7 +107,7 @@ export function BlogPostPage({ item, ...discussion }) {
 }
 
 // 4:05, or 1:02:09 from an hour up.
-function playTime(ms) {
+export function playTime(ms) {
   const total = Math.round(ms / 1000)
   const [hours, minutes, seconds] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
   return `${hours ? `${hours}:${String(minutes).padStart(2, '0')}` : minutes}:${String(seconds).padStart(2, '0')}`
@@ -117,29 +117,7 @@ function playTime(ms) {
 // then tags, title, excerpt and a footer. The grid and list views are CSS only (see .blog-directory in public/ui.css).
 function CardAudio({ item }) {
   const media = item.postMedia
-  return media?.recording_kind === 'audio' ? <AudioPlayer src={recordingPath(media.recording_id, 'audio')} peaks={media.audio_peaks} duration={media.audio_duration_ms} /> : null
-}
-
-// A show, album or book on Discover, or an audio post that stands alone. The player starts its newest episode or first part.
-export function AudioCard({ item }) {
-  const { t } = useI18n()
-  const cover = item.series_cover_id ?? item.part_cover_id ?? item.cover_image_id
-  const href = item.seriesPath ?? item.path
-  const total = item.series_total
-  return <Panel as="li" className="blog-card audio-card" data-shelf={item.shelf} aria-labelledby={`audio-${item.id}`}>
-    <a className="blog-card-media accent-indigo" href={href} tabIndex={-1} aria-hidden="true">
-      {cover ? <img src={forumImagePath(cover)} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
-    </a>
-    <div className="blog-card-body">
-      <h2 className="blog-card-title" id={`audio-${item.id}`}><CardTitleLink href={href}>{item.series_title ?? item.title}</CardTitleLink></h2>
-      <p className="audio-card-meta muted">
-        <a href={item.portal_slug ? portalPath(item.portal_slug) : profilePath(item.username ?? item.account_id)}>{item.portal_name ?? item.display_name}</a>
-        {item.series_id && <span>{t(`blog.${total === 1 ? 'one' : 'many'}.${item.shelf}`, { count: total })}</span>}
-      </p>
-      {item.series_id && <p className="audio-card-part muted">{item.title}</p>}
-      <CardAudio item={item} />
-    </div>
-  </Panel>
+  return media?.recording_kind === 'audio' ? <AudioPlayer src={recordingPath(media.recording_id, 'audio')} peaks={media.audio_peaks} duration={media.audio_duration_ms} resume={media.listen_ms ?? undefined} /> : null
 }
 
 export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
@@ -232,7 +210,7 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
   return <div className="container ui-page-frame">
     <Breadcrumbs items={[{ label: owner.name, href: home }, { label: heading, href: series ? listHref : undefined }, ...(series ? [{ label: series.title }] : [])]} />
     <PageHeading title={series?.title ?? heading}
-      description={series && `${t('series.kind.' + series.shelf)} · ${t(`blog.${items.length === 1 ? 'one' : 'many'}.${series.shelf}`, { count: items.length })}`}
+      description={series && `${series.release_type === 'ep' ? t('discover.release.ep') : t('series.kind.' + series.shelf)} · ${t(`blog.${items.length === 1 ? 'one' : 'many'}.${series.shelf}`, { count: items.length })}`}
       actions={<div className="wiki-actions">
         {series && manages && !editing && <>
           <Action href={`/#new-${series.shelf}-${series.id}`} tone="primary" icon="plus">{t('series.add.' + series.shelf)}</Action>
@@ -241,9 +219,12 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
         <Action href={`${listHref}.rss` + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>
       </div>} />
     {series && manages && editing ? <SeriesEditor series={series} href={seriesHref} />
-      : series && (series.cover_image_id || series.description) && <Panel as="div" className="ui-panel-inset series-heading">
+      : series && (series.cover_image_id || series.description || series.narrator) && <Panel as="div" className="ui-panel-inset series-heading">
         {series.cover_image_id && <img src={forumImagePath(series.cover_image_id)} alt="" />}
-        {series.description && <p>{series.description}</p>}
+        <div>
+          {series.narrator && <p className="muted">{t('discover.narratedBy', { name: series.narrator })}</p>}
+          {series.description && <p>{series.description}</p>}
+        </div>
       </Panel>}
     {!series && <DirectoryToolbar>
       {own ? <Tabs panel scrollable aria-label={heading}>

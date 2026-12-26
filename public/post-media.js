@@ -628,6 +628,10 @@ document.addEventListener('play', event => {
   if (!(media instanceof HTMLMediaElement) || media.hasAttribute('data-record-camera')) return
   stopOtherPlayback(media)
   if (media instanceof HTMLVideoElement) {
+    // Playing it is what counts as a view. Pausing and carrying on does not count again.
+    const { recording } = media.dataset
+    delete media.dataset.recording
+    if (recording) fetch(recording + '/played', { method: 'POST', keepalive: true }).catch(() => {})
     activeVideos.add(media)
     playbackObserver.observe(media)
   }
@@ -731,6 +735,7 @@ document.addEventListener('click', event => {
     player.controls = true
     player.playsInline = true
     player.setAttribute('aria-label', 'Video recording')
+    player.dataset.recording = new URL(recording.href).pathname.replace(/\.m3u8$/, '')
     const poster = recording.querySelector('img')?.src
     if (poster) player.poster = poster
     if (recording.hasAttribute('data-hosted-video')) {

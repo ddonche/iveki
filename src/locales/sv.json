@@ -2062,5 +2062,16 @@
   "composer.body.video": "Beskrivning (valfritt)",
   "blog.videoNeeded": "Lägg till videofilen först.",
   "video.preparing": "Videon förbereds…",
-  "video.failed": "Videon kunde inte förberedas"
+  "video.failed": "Videon kunde inte förberedas",
+  "discover.views.one": "1 visning",
+  "discover.views.many": "{count} visningar",
+  "discover.narratedBy": "Uppläst av {name}",
+  "discover.timeLeft": "{time} kvar",
+  "discover.progress": "Lyssningsförlopp",
+  "discover.artists": "Artister",
+  "discover.release.album": "Album",
+  "discover.release.ep": "EP",
+  "discover.release.single": "Singel",
+  "series.releaseType": "Album eller EP",
+  "series.narrator": "Uppläsare (valfritt)"
 }

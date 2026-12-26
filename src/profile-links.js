@@ -106,12 +106,12 @@ export async function captureProfileLinks(client, contentId, body, siteOrigin, {
   if (actorId && mentioned.size) await notifyMentions(client, contentId, actorId)
 }
 
-export async function prepareContentBodies(db, items, siteOrigin) {
+export async function prepareContentBodies(db, items, siteOrigin, viewerId = null) {
   const references = []
   const withTypedLinks = new Set()
   const wikiLinks = new Map()
   const articleIdLinks = new Map()
-  await loadPostMedia(db, items.filter(item => !item.deleted_at))
+  await loadPostMedia(db, items.filter(item => !item.deleted_at), viewerId)
   for (const item of items) {
     const split = text => splitReferences(text, siteOrigin, { external: true, wikiScope: item.address_scope ?? undefined })
     item.bodyParts = split(facebookEmbedText(item.body ?? ''))

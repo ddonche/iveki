@@ -58,6 +58,7 @@ import { BlogPostPage } from './blog-views.jsx'
 import { blogComposerOptions, getBlogPost, getBlogPostsById, shelfCounts, shelfPath } from './blog.js'
 import { openGraphFor } from './blog-feed.js'
 import { shelfTitle } from './discover.js'
+import { recordPlay, visitorCode } from './plays.js'
 import { createTranslator } from './i18n.js'
 import { guideCookie, guideFeatureForPath, guideFeatures, guideStates, loadGuide, saveGuide } from './feature-guides.js'
 import { siteCategoriesCached } from './site-categories.js'
@@ -137,6 +138,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   }
   const limitAuth = rateLimit(20, 10 * 60 * 1000)
   const limitMedia = rateLimit(40, 10 * 60 * 1000, (req, res) => res.locals.actor?.id ?? req.ip)
+  const limitPlays = rateLimit(300, 10 * 60 * 1000, (req, res) => res.locals.actor?.id ?? req.ip)
   const limitForumImages = rateLimit(20, 10 * 60 * 1000)
   const limitLinkPreviews = rateLimit(90, 60 * 1000)
   const limitDraftPreviews = rateLimit(40, 60 * 1000, (_req, res) => res.locals.actor.id)
@@ -345,6 +347,12 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
         return res.json(await videos.act(res.locals.actor, req.body))
       })
     }
+    // Played: a video counts a view, and an audiobook keeps its listener's place.
+    app.post(path + '/:id/played', limitPlays, async (req, res) => {
+      await recordPlay(db, { recordingId: req.params.id, accountId: res.locals.actor?.id, visitor: visitorCode(req.ip, req.get('user-agent')),
+        position: req.body?.position, ended: req.body?.ended === '1' })
+      return res.sendStatus(204)
+    })
     app.post(path + '/:mode', member, limitMedia, raw, async (req, res) => {
       const mime = req.get('content-type')?.split(';')[0]
       const id = await saveRecording(db, store, res.locals.actor, kind, req.params.mode, req.body, mime, req.get('X-Iveki-Audio-Envelope'), req.get('X-Iveki-Media-Duration'))
@@ -473,7 +481,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       replyActivity(db, replyTargets.map(item => item.id)), can(db, res.locals.actor, 'discussion.reply'),
       preparePostSharing(db, res.locals.actor, posts.filter(item => !item.parent_article_id), origin.origin),
       prepareInlineActions(res, { posts, topics, rabbits, blogs, replies: replyEvents }),
-      loadPostMedia(db, blogs),
+      loadPostMedia(db, blogs, res.locals.actor?.id),
       prepareContentBodies(db, [...posts, ...topics, ...replyEvents], origin.origin),
       prepareInteractions(res, [...discussions, ...replyEvents, ...articles]),
       prepareTrivia(res, discussions),
@@ -1084,7 +1092,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     if (req.path.startsWith('/blog/')) {
       const post = await getBlogPost(db, id, req.res.locals.actor?.id ?? null)
       if (!post) throw fail(404, 'That post could not be found.')
-      await loadPostMedia(db, [post])
+      await loadPostMedia(db, [post], req.res.locals.actor?.id)
       if (post.postMedia) post.postMedia.captionless = !post.body
       return { item: post, kind: 'blog', path: post.path }
     }
@@ -1170,7 +1178,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       !fragment && item.designation === 'issue' && hasOwnershipAccess(actor, item.account_id) && can(db, actor, 'issue.resolve'),
       !fragment && question && can(db, actor, 'question.duplicate'),
       prepareInlineActions(res, kind === 'topic' ? { topics: [item], replies } : kind === 'blog' ? { blogs: [item], replies } : kind === 'article' ? { replies } : kind === 'rabbit' ? { rabbits: [item, ...ancestors, ...nextFacts], replies } : { posts: [item], replies }),
-      prepareContentBodies(db, kind === 'article' ? replies : kind === 'rabbit' ? replies : [item, ...replies], origin.origin),
+      prepareContentBodies(db, kind === 'article' ? replies : kind === 'rabbit' ? replies : [item, ...replies], origin.origin, res.locals.actor?.id),
       prepareInteractions(res, [item, ...ancestors, ...nextFacts, ...replies]), !fragment && kind !== 'article' && kind !== 'blog' && prepareTrivia(res, [item])])
     res.locals.sharing = sharing
     if (question) res.locals.answers = { marks, canMark }

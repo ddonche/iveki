@@ -25,7 +25,8 @@ export function initBlogFiling(form) {
   }
   function close() {
     if (panel.hidden) return
-    for (const name of ['title', 'description']) field(name).value = ''
+    for (const name of ['title', 'description', 'narrator']) field(name).value = ''
+    field('releaseType').value = 'album'
     seriesCover.querySelector('[data-notebook-cover-remove]').click()
     panel.hidden = panel.disabled = true
     form.toggleAttribute('data-making-series', false)
@@ -51,6 +52,7 @@ export function initBlogFiling(form) {
     try {
       const response = await fetch('/blog', { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams({
         intent: 'series', shelf: kind, title: field('title').value, description: field('description').value,
+        narrator: field('narrator').value, releaseType: field('releaseType').value,
         coverImageId: field('coverImageId').value, portalId: field('portalId')?.value ?? panel.dataset.seriesOwner,
       }) })
       const made = await response.json().catch(() => ({}))
@@ -76,7 +78,7 @@ export function initBlogFiling(form) {
   panel.querySelector('[data-series-cancel]').addEventListener('click', () => { close(); select().focus() })
   create.addEventListener('click', () => void save())
   panel.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.isComposing || event.target !== field('title')) return
+    if (event.key !== 'Enter' || event.isComposing || ![field('title'), field('narrator')].includes(event.target)) return
     event.preventDefault()
     if (!create.disabled) void save()
   })

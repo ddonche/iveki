@@ -10,6 +10,10 @@ export const discoverTypes = [
   audio('audiobooks', 'audiobook', 'headphones'),
   { key: 'videos', shelf: 'video', icon: 'camera', list: (db, options) => listBlogPosts(db, { ...options, shelf: 'video' }) },
 ]
+// The order of the sections on All, and how many of each it shows.
+export const sectionOrder = ['videos', 'music', 'podcasts', 'blogs', 'audiobooks']
+export const sectionSize = type => ({ videos: 4, blogs: 3 })[type] ?? 12
+
 export const discoverType = value => discoverTypes.find(type => type.key === value)?.key ?? null
 export const shelfIcon = shelf => discoverTypes.find(type => type.shelf === shelf)?.icon ?? 'write'
 

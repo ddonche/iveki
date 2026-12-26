@@ -2062,5 +2062,16 @@
   "composer.body.video": "Description (optional)",
   "blog.videoNeeded": "Add the video file first.",
   "video.preparing": "Preparing this video…",
-  "video.failed": "This video could not be prepared"
+  "video.failed": "This video could not be prepared",
+  "discover.views.one": "1 view",
+  "discover.views.many": "{count} views",
+  "discover.narratedBy": "Narrated by {name}",
+  "discover.timeLeft": "{time} left",
+  "discover.progress": "Listening progress",
+  "discover.artists": "Artists",
+  "discover.release.album": "Album",
+  "discover.release.ep": "EP",
+  "discover.release.single": "Single",
+  "series.releaseType": "Album or EP",
+  "series.narrator": "Narrator (optional)"
 }

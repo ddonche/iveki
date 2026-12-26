@@ -6,13 +6,17 @@ import { publicContent, reachableReplies } from './policy.js'
 
 const noMedia = { images: [], recording_id: null, captionless: false, hide_preview: false }
 
-export async function loadPostMedia(db, items) {
+// `listen_ms` is where the viewer stopped in an audiobook chapter, and is missing for everything that starts from the beginning.
+export async function loadPostMedia(db, items, viewerId = null) {
   if (!items.length) return
   const { rows } = await db.query(`SELECT m.*, split_part(r.mime, '/', 1) AS recording_kind,
-      r.mime AS recording_mime, r.byte_size, (r.poster_id IS NOT NULL OR v.state = 'ready') AS has_poster, v.state AS video_state, r.audio_peaks, r.audio_duration_ms
+      r.mime AS recording_mime, r.byte_size, (r.poster_id IS NOT NULL OR v.state = 'ready') AS has_poster, v.state AS video_state, r.audio_peaks, r.audio_duration_ms,
+      CASE WHEN $2::uuid IS NOT NULL AND b.shelf = 'audiobook' THEN CASE WHEN listened.finished THEN 0 ELSE COALESCE(listened.position_ms, 0) END END AS listen_ms
     FROM iveki.post_media m LEFT JOIN iveki.media_recordings r ON r.id = m.recording_id
     LEFT JOIN iveki.videos v ON v.recording_id = r.id
-    WHERE m.content_id = ANY($1::uuid[])`, [items.map(item => item.id)])
+    LEFT JOIN iveki.blog_posts b ON b.content_id = m.content_id
+    LEFT JOIN iveki.listening_progress listened ON listened.content_id = m.content_id AND listened.account_id = $2
+    WHERE m.content_id = ANY($1::uuid[])`, [items.map(item => item.id), viewerId])
   const byId = new Map(rows.map(row => [row.content_id, row]))
   for (const item of items) item.postMedia = byId.get(item.id)
 }

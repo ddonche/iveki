@@ -1,15 +1,16 @@
 import { mediaKind } from './media-mix.js'
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
-import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, blogShelves, deleteBlogPost, deleteSeries, findBlogPostBySlug, findSeries, getBlogPost, listBlogPosts, listBlogTags, listSeries, moveSeriesPost, saveBlogPost, saveSeries, shelfPath } from './blog.js'
+import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, blogShelves, deleteBlogPost, deleteSeries, findBlogPostBySlug, findSeries, getBlogPost, listArtists, listBlogPosts, listBlogTags, listSeries, moveSeriesPost, saveBlogPost, saveSeries, shelfPath } from './blog.js'
 import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
-import { discoverCounts, discoverHref, discoverType, discoverTypes, shelfTitle } from './discover.js'
+import { discoverCounts, discoverHref, discoverType, discoverTypes, sectionSize, shelfTitle } from './discover.js'
 import { createTranslator } from './i18n.js'
 import { DiscoverPage } from './discover-views.jsx'
 import { plainParagraphsDocument } from './forum-document.js'
 import { portalPath, profilePath, uuidPattern } from './links.js'
 import { can } from './policy.js'
+import { loadBooks } from './plays.js'
 import { loadPostMedia } from './post-media.js'
 import { categorySlugPattern } from './site-categories.js'
 import { findPortal } from './portals.js'
@@ -62,7 +63,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   async function prepareList(res, items) {
     const activity = await replyActivity(db, items.filter(item => !item.draft).map(item => item.id))
     res.locals.replyActions = { activity, canReply: false }
-    await Promise.all([loadPostMedia(db, items), prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
+    await Promise.all([loadPostMedia(db, items, res.locals.actor?.id), prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
   }
 
   // The list query: paging by date, plus an optional tag. The link to the next page keeps the tag.
@@ -192,16 +193,18 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     const tag = blogs ? listQuery(req).tag : null
     const made = blogs ? mediaKind(inputText(req.query.made)) : null
     const shown = discoverTypes.filter(entry => entry.list && (!type || entry.key === type))
-    const [counts, tags, ...lists] = await Promise.all([
+    const [counts, tags, artists, ...lists] = await Promise.all([
       discoverCounts(db, { q, category: category || null }),
       blogs ? listBlogTags(db) : [],
-      ...shown.map(entry => entry.list(db, { q, category: category || null, before, tag, mix: made, limit: type ? pageSize : 6 })),
+      type === 'music' && !before ? listArtists(db, { q, category: category || null }) : [],
+      ...shown.map(entry => entry.list(db, { q, category: category || null, before, tag, mix: made, limit: type ? pageSize : sectionSize(entry.key) })),
     ])
     const sections = shown.map((entry, index) => ({ type: entry.key, ...lists[index] })).filter(section => section.items.length)
-    await prepareList(res, sections.flatMap(section => section.items))
+    await Promise.all([prepareList(res, sections.flatMap(section => section.items)),
+      loadBooks(db, res.locals.actor?.id ?? null, sections.find(section => section.type === 'audiobooks')?.items ?? [])])
     res.locals.wikiStyles = true
     const last = type && sections[0]?.more ? sections[0].items.at(-1) : null
-    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, category, made, tag, tags, counts, sections }}
+    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, category, made, tag, tags, counts, sections, artists }}
       nextHref={last && discoverHref({ type, q, category, made, tag, before: new Date(last.latest_at ?? last.published_at).toISOString() })} />)
   })
 

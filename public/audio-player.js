@@ -18,6 +18,10 @@ function mountPlayer(panel) {
   let lines = waveformLines(panel.dataset.audioPeaks ?? '')
   let recordedDuration = Number(panel.dataset.audioDuration ?? 0) / 1000
   let loadingWaveform = false
+  // An audiobook opens where its listener stopped, and keeps their place as it plays.
+  const keepsPlace = panel.dataset.audioResume !== undefined
+  let resumeAt = Number(panel.dataset.audioResume ?? 0) / 1000
+  let savedAt = null
 
   function duration() {
     return Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : recordedDuration
@@ -31,7 +35,7 @@ function mountPlayer(panel) {
 
   function updatePosition() {
     const total = duration()
-    const position = audio.currentTime || 0
+    const position = resumeAt || audio.currentTime || 0
     const ratio = total ? Math.min(1, position / total) : 0
     seek.disabled = !total
     seek.value = Math.round(ratio * 1000)
@@ -69,6 +73,13 @@ function mountPlayer(panel) {
     } catch { /* Playback and seeking still work with the neutral track. */ }
   }
 
+  function savePlace(ended = false) {
+    const position = audio.currentTime
+    if (!keepsPlace || resumeAt || (!ended && position === savedAt)) return
+    savedAt = position
+    fetch(audio.src + '/played', { method: 'POST', keepalive: true, body: new URLSearchParams({ position: Math.round(position * 1000), ended: ended ? '1' : '' }) }).catch(() => {})
+  }
+
   toggle.addEventListener('click', () => {
     if (!audio.paused) { audio.pause(); return }
     status.textContent = ''
@@ -76,6 +87,17 @@ function mountPlayer(panel) {
       if (!listeners.signal.aborted) status.textContent = 'Could not play the audio. Try again.'
     })
   }, options)
+  audio.addEventListener('loadedmetadata', () => {
+    if (!resumeAt) return
+    if (resumeAt < audio.duration - 1) audio.currentTime = resumeAt
+    resumeAt = 0
+  }, options)
+  if (keepsPlace) {
+    audio.addEventListener('timeupdate', () => { if (Math.abs(audio.currentTime - (savedAt ?? 0)) >= 15) savePlace() }, options)
+    audio.addEventListener('pause', () => { if (!audio.ended) savePlace() }, options)
+    audio.addEventListener('ended', () => savePlace(true), options)
+    addEventListener('pagehide', () => { if (!audio.paused) savePlace() }, options)
+  }
   audio.addEventListener('play', () => {
     for (const [other, controller] of players) if (other !== panel) controller.pause()
     updateButton()
@@ -83,7 +105,7 @@ function mountPlayer(panel) {
   }, options)
   for (const event of ['pause', 'ended']) audio.addEventListener(event, updateButton, options)
   for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'seeked']) audio.addEventListener(event, updatePosition, options)
-  seek.addEventListener('input', () => { audio.currentTime = duration() * Number(seek.value) / 1000 }, options)
+  seek.addEventListener('input', () => { resumeAt = 0; audio.currentTime = duration() * Number(seek.value) / 1000 }, options)
   players.set(panel, {
     pause() { if (!audio.paused) audio.pause() },
     destroy() {
