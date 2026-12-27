@@ -1,15 +1,14 @@
 import React from 'react'
 import { randomUUID } from 'node:crypto'
 import { fail, inputText } from './accounts.js'
-import { articlePath, articlePatterns, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, postPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiSourcePath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePath, articlePatterns, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPatternSettingsPath, portalReference, portalSeedSettingsPath, reservedWikiArticleSlugs, uuidPattern, wikiArticleAddress, wikiArticlePath, wikiArticleSlugPattern, wikiContributePath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternPath, wikiPatternsPath, wikiSharesPath, wikiSourcePath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumTag } from './forum-document.js'
 import { can, canAddArticle, canEditArticle } from './policy.js'
 import { articleAddressTaken, changeArticleAccess, hasWikiLevels, portalWikiAccess } from './wiki-access.js'
 import { findPortal, savePortalWikiGuidelines } from './portals.js'
 import { prepareContentBodies } from './profile-links.js'
 import { articleRevisionAwardStates } from './reputation.js'
-import { countWikiDiscussions, listWikiDiscussions, publishPost } from './social.js'
-import { ForumTopicForm, page, PortalForum } from './views.jsx'
+import { page } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
 import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, ArticleSourcePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, WikiImportPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
@@ -507,7 +506,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         ? (compareFrom && compareFrom < item.revision ? compareFrom : item.revision > 1 ? item.revision - 1 : null)
         : null
       const originPortal = await prepareWikiPortal(res)
-      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, discussionCount, previousRevision, revisionAwards, sidebarMenu, , , tags, canManageAccess] = await Promise.all([
+      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, previousRevision, revisionAwards, sidebarMenu, , , tags, canManageAccess] = await Promise.all([
         actionable && canEditArticle(db, actor, item.id),
         actionable && can(db, actor, taxonomyPrivilege),
         actionable && can(db, actor, subjectCuratePrivilege),
@@ -519,7 +518,6 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         !historyPage && articleCategoryPaths(db, item),
         !historyPage ? articleAliases(db, item.id) : [],
         actionable && articleBacklinks(db, item, req.query.linkedBefore),
-        actionable && countWikiDiscussions(db, item.id),
         baseRevisionNumber ? getArticleRevision(db, item.id, baseRevisionNumber, actor) : null,
         articleRevisionAwardStates(db, actor, item.id, history ? history.items.map(entry => entry.revision) : [item.revision]),
         !historyPage && originPortal ? resolveMenuForPortalContext(db, originPortal, {
@@ -543,48 +541,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       const articleReplyTotal = res.locals.replyActions?.activity?.get(item.id)?.total ?? 0
       const canReplyArticle = Boolean(res.locals.replyActions?.canReply)
       return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
-        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, discussionCount, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags, canManageAccess }} />)
+        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags, canManageAccess }} />)
     }
-  }
-
-  const articleDiscussion = (compose = false) => async (req, res) => {
-    const address = { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }
-    const item = await findArticle(db, address)
-    if (!item) throw fail(404, 'That article is unavailable.')
-    const path = wikiDiscussionPath(item)
-    const formPath = `${path}/new`
-    const actor = res.locals.actor
-    const canCreate = (!item.address_scope || item.portal_wiki_enabled) && await can(db, actor, 'discussion.reply')
-    const draft = req.method === 'POST' ? req.body ?? {} : undefined
-    let error
-    if (compose && !canCreate) throw fail(403, 'You do not have permission to start a discussion here.')
-    if (draft) {
-      try {
-        const id = await publishPost(db, actor, draft, origin.origin, { articleId: item.id })
-        return res.redirect(303, postPath(id))
-      } catch (failure) {
-        if (failure.status !== 400) throw failure
-        error = failure
-      }
-    } else if (req.path !== (compose ? formPath : path)) {
-      const query = new URL(req.originalUrl, origin).search
-      return res.redirect(308, (compose ? formPath : path) + query)
-    }
-    useWikiOrigin(res, item)
-    const portal = await prepareWikiPortal(res)
-    res.locals.forumStyles = true
-    if (compose) {
-      res.locals.forumEditor = true
-      return wikiPage(res, 'New topic',
-        <ForumTopicForm article={item} {...{ portal, draft, error }} question={req.query.type === 'question'} />, error?.status)
-    }
-    const tag = forumTag(inputText(req.query.tag)) || null
-    const filter = ['needs-reply', 'questions', 'unanswered'].includes(req.query.filter) ? req.query.filter : undefined
-    const topics = await listWikiDiscussions(db, item.id, { before: req.query.before, filter, tag })
-    await preparePostList(res, topics.items)
-    if (!req.query.before) res.locals.canonicalUrl = new URL(path, origin).href
-    return wikiPage(res, `Discussion for ${item.title}`,
-      <PortalForum article={item} {...{ portal, actor, canCreate, topics, tag, filter }} />)
   }
 
   const siteWiki = wikiPath()
@@ -1370,11 +1328,6 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
   app.post(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
   app.get(articleReads.map(path => `${path}/shares`), articleNetwork('shares'))
   app.get(articleReads.map(path => `${path}/forks`), articleNetwork('forks'))
-  const discussions = articleReads.map(path => `${path}/discussion`)
-  const discussionForms = discussions.map(path => `${path}/new`)
-  app.get(discussions, articleDiscussion())
-  app.get(discussionForms, member, articleDiscussion(true))
-  app.post([...discussions, ...discussionForms], member, articleDiscussion(true))
   app.get([...articleReads, ...articleReads.map(path => `${path}/history/:revision`),
     '/article/:id', '/article/:id/:legacySlug', '/article/:id/:legacySlug/history/:revision'], readArticle())
   app.get([...articleReads.map(path => `${path}/history`), '/article/:id/:legacySlug/history'], readArticle(true))

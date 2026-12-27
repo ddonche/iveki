@@ -122,16 +122,16 @@ test('Wiki access: a hidden article is gone for everyone but the owner', async t
   const picture = { type: 'image', attrs: { src: url, alt: 'Coast' } }
   const { id, slug } = await write(owner, 'Hollow Bay', { richBody: rich(paragraph('A secretword place.'), picture), aliases: 'The Hollow' })
   const linking = await write(owner, 'Map', { richBody: rich(paragraph('See /p/everwind/wiki/hollow-bay for more.')) })
-  const talk = await send(`/p/everwind/wiki/${slug}/discussion/new`, other, { title: 'About the bay', body: 'Is it deep?' })
-  assert.equal(talk.status, 303)
+  assert.equal((await send(`/article/${id}/replies`, other, { body: 'Is it deep?' })).status, 303)
   const path = `/p/everwind/wiki/${slug}`
-  const places = [path, `${path}/history`, `${path}/history/1`, `${path}/source`, `${path}/discussion`, `${path}/shares`, `${path}/forks`,
+  const places = [path, `${path}/history`, `${path}/history/1`, `${path}/source`, `${path}/shares`, `${path}/forks`,
     '/p/everwind/wiki/the-hollow', `/wiki/preview/${id}`, url]
-  for (const place of places.filter(place => !/the-hollow|discussion/.test(place))) assert.equal((await read(place)).status, 200, `${place} before`)
+  for (const place of places.filter(place => !/the-hollow/.test(place))) assert.equal((await read(place)).status, 200, `${place} before`)
 
   await changeArticleAccess(db, owner, id, 'hidden')
   for (const who of [null, other, author, friend]) for (const place of places) assert.equal((await read(place, who)).status, 404, `${place} after`)
-  assert.equal((await read(talk.headers.get('location'))).status, 404, 'its discussions go with it')
+  assert.notEqual((await read(`/article/${id}/replies`, other)).status, 200, 'its replies go with it')
+  assert.equal((await send(`/article/${id}/replies`, other, { body: 'Hello?' })).status, 404)
   assert.doesNotMatch(await (await read(path, other)).text(), /secretword|missing=hollow-bay/)
   for (const place of ['/', '/p/everwind', '/p/everwind/wiki', '/p/everwind/wiki?view=az', '/p/everwind/wiki?q=secretword', '/wiki', '/wiki?q=secretword', '/search?q=secretword', '/u/owner']) {
     assert.doesNotMatch(await (await read(place, other)).text(), /Hollow Bay/, place)
@@ -205,4 +205,33 @@ test('Wiki access: Community wikis and the site-wide Wiki work as before', async
   const loose = await publishArticle(db, author, null, fields('Loose Page'), origin.origin)
   await assert.rejects(changeArticleAccess(db, author, loose.id, 'hidden'), error => error.status === 409)
   assert.ok(portal.id)
+})
+
+test('Wiki articles take replies and have no Discussion page, while an older article topic can still be opened and deleted', async t => {
+  const { db, owner, other, write, read, send } = await setup(t)
+  const { id, slug } = await write(owner, 'Ann Lee')
+  const path = `/p/everwind/wiki/${slug}`
+  for (const place of [`${path}/discussion`, `${path}/discussion/new`]) {
+    assert.equal((await read(place, other)).status, 404, place)
+    assert.equal((await send(place, other, { title: 'New topic', body: 'Hello' })).status, 404, place)
+  }
+  assert.equal((await send(`/article/${id}/replies`, other, { body: 'A reply on the article.' })).status, 303)
+  assert.match(await (await read(path)).text(), new RegExp(`/article/${id}`))
+
+  const { rows: [topic] } = await db.query("INSERT INTO iveki.content (kind, author_id, owner_id, parent_article_id) VALUES ('post', $1, $1, $2) RETURNING id", [other.id, id])
+  await db.query("INSERT INTO iveki.posts (content_id, body, title, tags, designation) VALUES ($1, 'Is it deep?', 'About the bay', ARRAY['coast'], 'post')", [topic.id])
+  const opened = await fetch(new URL(`/post/${topic.id}`, (await read(path)).url), { headers: { cookie: other.cookie } })
+  assert.equal(opened.status, 200)
+  const page = await opened.text()
+  assert.match(page, /About the bay/)
+  assert.doesNotMatch(page, /\/discussion["/?]/)
+  for (const place of ['/', '/p/everwind', '/u/other', path]) {
+    const response = await read(place, other)
+    assert.equal(response.status, 200, place)
+    assert.doesNotMatch(await response.text(), /\/discussion["/?]/, place)
+  }
+  const removed = await send(`/post/${topic.id}/delete`, other, {})
+  assert.equal(removed.status, 303)
+  assert.equal(removed.headers.get('location'), path)
+  assert.equal((await fetch(new URL(`/post/${topic.id}`, opened.url))).status, 404)
 })

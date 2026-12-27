@@ -27,7 +27,7 @@ import { forumDocumentText, forumImagePath, forumTag } from './forum-document.js
 import { loadLinkPreview, loadLinkThumbnail, loadSocialVideoPreview } from './link-preview.js'
 import { loadPostMedia, publicLinkPreview } from './post-media.js'
 import { maxVideoBytes } from './videos.js'
-import { choosePreview, externalUrl, discoverPath, discussionAnchor, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiDiscussionPath, wikiReadPath } from './links.js'
+import { choosePreview, externalUrl, discoverPath, discussionAnchor, discussionPath, discussionReplyPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, portalActivityPath, portalPath, portalReference, portalTriviaPath, postPath, profilePath, readActivityCursor, splitReferences, uuidPattern, wikiArticlePath, wikiReadPath } from './links.js'
 import { can, hasOwnershipAccess, publicContent } from './policy.js'
 import { changePortalFollow, changePortalTrivia, changePortalWiki, countPortalMembers, createPortal, deletePortal, findPortal, followsPortal, listPortalMembers, listPortals, memberPortals, portalHasTopics, portalNavigationCounts, portalSectionCounts, portalSidebarTabs, updatePortal } from './portals.js'
 import { listPortalActivity, portalActivityFilters } from './portal-activity.js'
@@ -1460,7 +1460,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       if (json) return res.sendStatus(204)
       const destination = replyId ? `${path}${operation === 'edit' ? `#reply-${await replyNumber(replyId)}` : '#replies'}`
         : operation === 'edit' ? path : root?.kind === 'rabbit' ? (root.fact.parent_id ? await rabbitAddress(db, root.fact.parent_id) : rabbitDirectoryPath) : root ? forumCategoryPath(root.item.portal_slug, root.item.category_slug)
-          : article ? wikiDiscussionPath(article) : '/'
+          : article ? wikiArticlePath(article) : '/'
       return res.redirect(303, destination)
     })
   }

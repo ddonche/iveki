@@ -50,7 +50,6 @@ export const wikiDraftsPath = '/wiki/articles/drafts'
 export const wikiDraftPath = id => wikiDraftsPath + '/' + id
 export const wikiSubjectPath = slug => '/wiki/subject/' + slug
 export const wikiArticlePath = ({ address_scope, slug }) => `${wikiPath(address_scope)}/${slug}`
-export const wikiDiscussionPath = article => `${wikiArticlePath(article)}/discussion`
 export const wikiSharesPath = article => `${wikiArticlePath(article)}/shares`
 export const wikiSourcePath = (article, edit = false) => `${wikiArticlePath(article)}/source${edit ? '/edit' : ''}`
 export const wikiForksPath = article => `${wikiArticlePath(article)}/forks`
@@ -226,7 +225,7 @@ export function socialPlayerUrl(value, width, height) {
   }
 }
 
-const candidates = /(^|[\s(\[{"'“‘<])(https?:\/\/[^\s<>"'“”‘’]+|\/?(?:p\/[a-z0-9-]+\/)?wiki\/patterns\/[a-z0-9-]+(?:\/\d+)?\/?|\/?(?:p\/[a-z0-9-]+\/)?wiki\/[a-z0-9-]+(?:\/(?:history(?:\/\d+)?|discussion))?\/?|\/?article\/[a-z0-9-]+(?:\/[a-z0-9-]+)?\/?|\/?p\/[a-z0-9-]+\/forum(?:\/[a-z0-9-]+(?:\/topic\/[a-z0-9-]+(?:\/reply\/[a-z0-9-]+)?)?)?\/?|\/?u\/[a-z0-9_-]+\/post\/[a-z0-9][a-z0-9-]*(?:\/reply\/[a-z0-9-]+)?\/?|\/?(?:u|post|p)\/[a-z0-9_-]+(?:\/reply\/[a-z0-9_-]+)?\/?|@[a-z0-9][a-z0-9_-]{2,29}(?!\.[a-z0-9]))(?=$|[\s).,!?;:\]}>”’"'])/giu
+const candidates = /(^|[\s(\[{"'“‘<])(https?:\/\/[^\s<>"'“”‘’]+|\/?(?:p\/[a-z0-9-]+\/)?wiki\/patterns\/[a-z0-9-]+(?:\/\d+)?\/?|\/?(?:p\/[a-z0-9-]+\/)?wiki\/[a-z0-9-]+(?:\/history(?:\/\d+)?)?\/?|\/?article\/[a-z0-9-]+(?:\/[a-z0-9-]+)?\/?|\/?p\/[a-z0-9-]+\/forum(?:\/[a-z0-9-]+(?:\/topic\/[a-z0-9-]+(?:\/reply\/[a-z0-9-]+)?)?)?\/?|\/?u\/[a-z0-9_-]+\/post\/[a-z0-9][a-z0-9-]*(?:\/reply\/[a-z0-9-]+)?\/?|\/?(?:u|post|p)\/[a-z0-9_-]+(?:\/reply\/[a-z0-9_-]+)?\/?|@[a-z0-9][a-z0-9_-]{2,29}(?!\.[a-z0-9]))(?=$|[\s).,!?;:\]}>”’"'])/giu
 const address = /^\/?(u|post|p)\/([a-z0-9_-]+)(?:\/reply\/([a-z0-9_-]+))?\/?$/i
 const readablePostAddress = /^\/?u\/([a-z0-9_-]+)\/post\/([a-z0-9][a-z0-9-]*)(?:\/reply\/([a-z0-9-]+))?\/?$/i
 const forumAddress = /^\/?p\/([a-z0-9-]+)\/forum(?:\/([a-z0-9-]+)(?:\/topic\/([a-z0-9-]+)(?:\/reply\/([a-z0-9-]+))?)?)?\/?$/i
@@ -241,10 +240,6 @@ export function wikiArticleAddress(pathname) {
 }
 
 export function wikiReadPath(pathname) {
-  if (/\/discussion\/?$/i.test(pathname)) {
-    const parent = wikiArticleAddress(pathname.replace(/\/discussion\/?$/i, ''))
-    if (parent && !parent.history) return wikiDiscussionPath(parent)
-  }
   const article = wikiArticleAddress(pathname)
   return article && wikiArticlePath(article) + article.history
 }

@@ -100,7 +100,7 @@ Recommended replaces Hot Content. It draws from public content of the last 14 da
 
 **Question** is available alongside **Opinion** and **Claim** in social posts and portal forums. Discover, forum, and category lists have **Questions** and **Unanswered** views. A question remains unanswered until at least one visible, reachable reply is marked correct. Clarification and discussion use the regular reply flow. Members with the platform's `answer.mark` privilege can mark several replies and remove their own marks. A mark stores the current selection only, with one mark per member per reply. All readers see the checkmark and count. Readers who lack the privilege see a disabled checkmark with an explanation. Marks remain attached to their replies when a question changes type and count only while the root is a question. Explicit grants provide initial access while the reputation and privilege criteria are developed.
 
-**Issue** is available in social posts, forum topics, and article discussions. An issue starts open. Its opener can resolve it with an optional note or link and reopen it later. Resolving an issue records the outcome for that thread, keeps replies open, and awards no reputation. Wiki discussion threads live on the article's Discussion page and use the existing post and reply permalinks.
+**Issue** is available in social posts and forum topics. An issue starts open. Its opener can resolve it with an optional note or link and reopen it later. Resolving an issue records the outcome for that thread, keeps replies open, and awards no reputation. Wiki articles take replies at the bottom of the article, like any other post, and have no separate Discussion page.
 
 Members with posting permission can create posts from their own profile using the same composer as Discover. Publishing from a profile returns to that member’s timeline.
 
@@ -134,7 +134,7 @@ Each enabled portal wiki can have its own category tree. Its owner manages the t
    - [x] Show missing article addresses in red. Readers with article creation privileges can publish at the linked address.
    - [x] Reuse the six-avatar stack for distinct contributors from revision history and show the last updated date. Display linked site-wide and portal category paths in the article's Categories section.
    - [ ] Add a contributor summary to the article's History page alongside the credits on individual revisions.
-   - [x] Open titled discussion threads from the article's Discussion icon alongside History and Edit article. Use the shared reply system for each thread.
+   - [x] Reply at the bottom of the article through the shared reply system.
    - [x] Reuse inline image upload, paste, crop, and click-to-enlarge. Click an image in the editor to set its Trailboss-style size and alignment, edit its caption and alt text, or replace it in place. On wider screens, left- and right-aligned smaller images let text wrap beside them. Each revision keeps its own image and layout.
    - [ ] Add a YouTube insert control. Show the player preview in the editor and render a click-to-play block at that spot in the article. Use the same YouTube handling as the rest of Iveki. Track the interactive Goblin REPL as a separate embed capability.
    - [ ] Add an admonition block with a visual type picker for Note, Tip, and Warning. Support formatted text and links inside it. Verify the type and contents survive publishing and reopening the article.

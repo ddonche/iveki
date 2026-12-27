@@ -598,26 +598,6 @@ export async function searchPosts(db, query) {
   return rows
 }
 
-export async function countWikiDiscussions(db, articleId) {
-  const { rows: [{ total }] } = await db.query(`SELECT count(*)::int AS total FROM iveki.content c
-    WHERE c.parent_article_id = $1 AND ${publicContent('c')}`, [articleId])
-  return total
-}
-
-export async function listWikiDiscussions(db, articleId, { before, tag, filter }) {
-  const [{ rows }, total] = await Promise.all([
-    db.query(`${postSelect} AND c.parent_article_id = $1
-    AND ($2::uuid IS NULL OR (c.created_at, c.id) < (
-      SELECT older.created_at, older.id FROM iveki.content older
-      WHERE older.id = $2 AND older.parent_article_id = $1))
-    AND ($3::text IS NULL OR $3 = ANY(p.tags)) ${discoveryFilter(filter, 'p')}
-    ORDER BY c.created_at DESC, c.id DESC LIMIT 21`,
-    [articleId, typeof before === 'string' && uuidPattern.test(before) ? before : null, tag]),
-    countWikiDiscussions(db, articleId),
-  ])
-  return { total, items: rows.slice(0, 20), before: rows.length > 20 ? rows[19].id : null }
-}
-
 export function postInput(input, media, previousCitations) {
   if (inputText(input.richBody)) {
     // A long post written in the rich editor. It stays an ordinary feed post.
@@ -637,26 +617,17 @@ export function wikiTopicInput(input, media, options = {}) {
   return topicInput({ ...input, body }, { newTopic: true, ...options })
 }
 
-export async function publishPost(db, actor, input, siteOrigin, { quoteId, articleId } = {}) {
+export async function publishPost(db, actor, input, siteOrigin, { quoteId } = {}) {
   const media = readPostMedia(input)
-  const writing = articleId ? wikiTopicInput(input, media) : postInput(input, media)
-  const { body, designation, quoteAttribution = '', title, document, citations, imageIds, tags, linkText = body } = writing
+  const { body, designation, quoteAttribution = '', document, citations, imageIds, linkText = body } = postInput(input, media)
   return transaction(db, async client => {
-    await authorizeWrite(client, actor, articleId ? 'discussion.reply' : 'post.create')
+    await authorizeWrite(client, actor, 'post.create')
     if (quoteId) await lockPublicPost(client, quoteId)
-    if (articleId) {
-      const { rowCount } = await client.query(`SELECT c.id FROM iveki.content c
-        JOIN iveki.wiki_articles article ON article.content_id = c.id
-        LEFT JOIN iveki.portals portal ON portal.id = article.origin_portal_id
-        WHERE c.id = $1 AND ${publicContent('c')} AND (article.address_scope = '' OR portal.wiki_enabled)
-        FOR SHARE OF c`, [articleId])
-      if (!rowCount) throw fail(404, 'This article is not open for new discussions.')
-    }
     const { rows: [content] } = await client.query(`
-      INSERT INTO iveki.content (kind, author_id, owner_id, parent_article_id, participation_points)
-      VALUES ('post', $1, $1, $2, 1) RETURNING id`, [actor.id, articleId ?? null])
-    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, title, rich_body, citations, tags) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-      [content.id, designation, quoteAttribution, body, title ?? null, document ? JSON.stringify(document) : null, JSON.stringify(citations), tags ?? []])
+      INSERT INTO iveki.content (kind, author_id, owner_id, participation_points)
+      VALUES ('post', $1, $1, 1) RETURNING id`, [actor.id])
+    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, rich_body, citations) VALUES ($1, $2, $3, $4, $5, $6)',
+      [content.id, designation, quoteAttribution, body, document ? JSON.stringify(document) : null, JSON.stringify(citations)])
     await savePostMedia(client, actor.id, content.id, media)
     if (imageIds?.length) await attachForumImages(client, actor.id, content.id,
       [...new Set([...imageIds, ...media.images.map(image => image.id)])])
@@ -667,7 +638,7 @@ export async function publishPost(db, actor, input, siteOrigin, { quoteId, artic
       document,
       citations,
       siteOrigin,
-      contentKind: articleId ? 'wiki_discussion' : 'social_post',
+      contentKind: 'social_post',
       externalRef: `iveki:content:${content.id}`,
     })
     await evaluateSourcedContributionRep(client, actor.id, { body, citations })

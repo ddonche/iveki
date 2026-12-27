@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
-import { articlePatterns, discussionAnchor, discussionPath, discussionReplyPath, externalUrl, feedPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
+import { articlePatterns, discussionAnchor, discussionPath, discussionReplyPath, externalUrl, feedPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
 import { designations, forumDesignations, postDesignations } from './designations.js'
 import { formatMarks } from './economy.js'
 import { ProfileNotebooksWidget, SaveToNotebookDialog } from './notebook-views.jsx'
@@ -1449,7 +1449,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
       'data-post-url': href,
       'data-post-author': item.account_id,
       'data-post-listing': standalone ? undefined : '',
-      'data-delete-return': item.wiki_article ? wikiDiscussionPath(item.wiki_article)
+      'data-delete-return': item.wiki_article ? wikiArticlePath(item.wiki_article)
         : topic ? forumCategoryPath(item.portal_slug, item.category_slug) : undefined,
     }}
     repostByline={item.reposter_id && <p className="repost-byline"><Icon name="repost" />
@@ -1502,8 +1502,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
         <DiscussionBody item={item} listOnly={!topic} annotationMarker={citations.marker} />
       )}
       {!trivia && !rabbit && <DiscussionSources item={item} citations={citations} />}
-      {topic && <TopicTags tags={item.tags} path={item.wiki_article ? wikiDiscussionPath(item.wiki_article)
-        : forumCategoryPath(item.portal_slug, item.category_slug)} />}
+      {topic && !item.wiki_article && <TopicTags tags={item.tags} path={forumCategoryPath(item.portal_slug, item.category_slug)} />}
       {item.is_quote && <QuotePreview original={sharing?.quotes.get(item.quoted_post_id)} />}
       {standalone && <IssueResolution item={item} href={href} />}
       {standalone && <QuestionDuplicateNotice item={item} href={href} />}
@@ -2889,7 +2888,7 @@ export function PostPage({ item, forumNav, ...discussion }) {
     return <ForumShell {...{ portal, category, categories, sections, canManage, article }} thread>
       <section aria-labelledby="forum-topic-heading">
         <PageHeading id="forum-topic-heading" titleClass="forum-topic-title" title={item.title}
-          actions={<NewTopicLink {...{ portal, category, article, canCreate }} actor={discussion.actor} />} />
+          actions={!article && <NewTopicLink {...{ portal, category, canCreate }} actor={discussion.actor} />} />
         {thread}
       </section>
     </ForumShell>
@@ -3244,7 +3243,7 @@ export function ForumTopicCard({ item, showPortal = false, categoryScope, reply 
       <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portalReference(portal.slug)}</a>
       <span aria-hidden="true">›</span>
       {article ? (
-        <a href={wikiDiscussionPath(article)}>{article.title}</a>
+        <a href={wikiArticlePath(article)}>{article.title}</a>
       ) : (
         <a href={category}><CategoryDot accent={item.category_accent} /> {item.category_name}</a>
       )}
@@ -3265,7 +3264,7 @@ export function ForumTopicCard({ item, showPortal = false, categoryScope, reply 
       )}
       <DiscussionBody item={item} card textClass="forum-topic-excerpt" annotationMarker={citations?.marker} />
       {citations && <DiscussionSources item={item} citations={citations} />}
-      {!reply && <TopicTags tags={item.tags} path={article ? wikiDiscussionPath(article) : categoryScope ? category : forum} filter={filter} />}
+      {!reply && !article && <TopicTags tags={item.tags} path={categoryScope ? category : forum} filter={filter} />}
     </>}
     actions={<DiscussionActions
       item={item}
@@ -3653,8 +3652,6 @@ function ForumBreadcrumb({ portal, category, article, thread, current }) {
     ...(article.address_scope ? [{ label: portalReference(article.address_scope), href: portalPath(article.address_scope), portal: article.address_scope }] : []),
     { label: t('nav.wiki'), href: wikiPath(article.address_scope) },
     { label: article.title, href: wikiArticlePath(article) },
-    { label: t('wiki.discussion'), href: thread || current ? wikiDiscussionPath(article) : undefined },
-    ...(current ? [{ label: current }] : []),
   ]} />
   const items = [
     { label: portalReference(portal.slug), href: portalPath(portal.slug), portal: portal.slug },
@@ -3699,7 +3696,6 @@ function ForumShell({ portal, category, categories, sections, canManage, article
     <Panel as="nav" className="forum-category-panel" aria-label={t('forum.article')}>
       <h2 className="ui-panel-heading">{t('forum.article')}</h2>
       <NavLink href={wikiArticlePath(article)}>{article.title}</NavLink>
-      <NavLink href={wikiDiscussionPath(article)} current={!thread}>{t('forum.allTopics')}</NavLink>
     </Panel>
   </MobileDisclosure> : <MobileDisclosure label={t('wiki.categories')}>
     <ForumCategories portal={portal} category={category} categories={categories} sections={sections} canManage={canManage} />
@@ -3716,10 +3712,10 @@ function ForumShell({ portal, category, categories, sections, canManage, article
   </div>
 }
 
-function NewTopicLink({ portal, category, article, actor, canCreate, question }) {
+function NewTopicLink({ portal, category, actor, canCreate, question }) {
   const { t } = useI18n()
   if (actor && !canCreate) return null
-  const path = `${article ? wikiDiscussionPath(article) : forumPath(portal.slug)}/new`
+  const path = `${forumPath(portal.slug)}/new`
   const query = new URLSearchParams()
   if (category) query.set('category', category.slug)
   if (question) query.set('type', 'question')
@@ -3729,26 +3725,26 @@ function NewTopicLink({ portal, category, article, actor, canCreate, question })
   </Action>
 }
 
-export function PortalForum({ portal, category, categories = [], sections, article, topics, tag, actor, canCreate, canManage, filter }) {
+export function PortalForum({ portal, category, categories = [], sections, topics, tag, actor, canCreate, canManage, filter }) {
   const { t } = useI18n()
-  const path = article ? wikiDiscussionPath(article) : category ? forumCategoryPath(portal.slug, category.slug) : forumPath(portal.slug)
+  const path = category ? forumCategoryPath(portal.slug, category.slug) : forumPath(portal.slug)
   const pathFor = selected => forumTopicListPath(path, { tag, filter: selected })
   const questions = filter === 'questions' || filter === 'unanswered'
-  const hasTopics = Boolean(article || categories.length)
-  const topicCount = article ? topics.total : category ? categories.find(cat => cat.id === category.id)?.topic_count ?? 0
+  const hasTopics = categories.length > 0
+  const topicCount = category ? categories.find(cat => cat.id === category.id)?.topic_count ?? 0
     : categories.reduce((total, cat) => total + cat.topic_count, 0)
   const empty = ({
     'needs-reply': t('forum.noNeedsReply'),
     questions: t('forum.noQuestionsYet'),
     unanswered: t('forum.noUnanswered'),
   })[filter] ?? (tag ? t('forum.noTopicsTag') : hasTopics ? t('forum.noTopicsYet') : t('forum.noCategoriesYet'))
-  return <ForumShell {...{ portal, category, categories, sections, canManage, article }}>
+  return <ForumShell {...{ portal, category, categories, sections, canManage }}>
     <section aria-labelledby="forum-heading">
       <PageHeading id="forum-heading"
-        title={article ? t('forum.discussionFor', { title: article.title }) : category ? <><CategoryDot accent={category.accent} />{category.name}</> : t('portals.forum')}
+        title={category ? <><CategoryDot accent={category.accent} />{category.name}</> : t('portals.forum')}
         description={category?.description}
         meta={t('forum.topicCount', { count: topicCount })}
-        actions={hasTopics && <NewTopicLink {...{ portal, category, article, actor, canCreate }} question={questions} />} />
+        actions={hasTopics && <NewTopicLink {...{ portal, category, actor, canCreate }} question={questions} />} />
       {hasTopics && <Tabs panel aria-label={t('portals.forum')}>
         <a href={pathFor()} aria-current={!filter ? 'page' : undefined}>{t('forum.allTopics')}</a>
         <a href={pathFor('questions')} aria-current={questions ? 'page' : undefined}>{t('home.questions')}</a>
@@ -3757,7 +3753,7 @@ export function PortalForum({ portal, category, categories = [], sections, artic
       {questions && <QuestionFilters pathFor={pathFor} filter={filter} />}
       {tag && <p className="forum-tag-filter">{t('forum.showingTag', { tag })} <a href={forumTopicListPath(path, { filter })}>{t('forum.clearFilter')}</a></p>}
       {topics.items.length ? <ul className="forum-topic-list">{topics.items.map(item =>
-        <li key={item.id}><ForumTopicCard item={item} article={article} categoryScope={Boolean(category)} filter={filter} /></li>
+        <li key={item.id}><ForumTopicCard item={item} categoryScope={Boolean(category)} filter={filter} /></li>
       )}</ul> : <Panel as="p" className="empty">{empty}</Panel>}
       {topics.before && <Action tone="more" href={forumTopicListPath(path, { before: topics.before, tag, filter })}>{t('forum.olderTopics')}</Action>}
     </section>
@@ -3948,33 +3944,33 @@ export function ForumRemove({ portal, section, category, hasTopics, destinations
   </PortalSettingsShell>
 }
 
-export function ForumTopicForm({ portal, article, categories = [], sections, selected, draft, error, question }) {
+export function ForumTopicForm({ portal, categories = [], sections, selected, draft, error, question }) {
   const { t } = useI18n()
-  const forum = article ? wikiDiscussionPath(article) : forumPath(portal.slug)
+  const forum = forumPath(portal.slug)
   const category = categories.find(cat => cat.slug === selected)
   const errorId = 'topic-form-error'
   return <div className="container forum-page forum-topic-compose">
-    <ForumBreadcrumb {...{ portal, category, article }} current={t('forum.newTopic')} />
+    <ForumBreadcrumb {...{ portal, category }} current={t('forum.newTopic')} />
     <section className="form-card" aria-labelledby="new-topic-heading">
       <h1 id="new-topic-heading" className="visually-hidden">{t('forum.newTopic')}</h1>
       {error && <p id={errorId} className="form-error" role="alert">{error.message}</p>}
-      {article || categories.length ? <form method="post" action={`${forum}/new`}>
-        {!article && <input type="hidden" name="submissionKey"
-          value={uuidPattern.test(draft?.submissionKey) ? draft.submissionKey : randomUUID()} />}
+      {categories.length ? <form method="post" action={`${forum}/new`}>
+        <input type="hidden" name="submissionKey"
+          value={uuidPattern.test(draft?.submissionKey) ? draft.submissionKey : randomUUID()} />
         <div className="forum-compose-title"><Field label={<span className="visually-hidden">{t('forum.topicTitlePlaceholder')}</span>} name="title" defaultValue={draft?.title} maxLength={150}
           placeholder={t('forum.topicTitlePlaceholder')} required aria-invalid={error?.field === 'title' || undefined}
           aria-describedby={error?.field === 'title' ? errorId : undefined} /></div>
-        {!article && <label className="field">{t('forum.categoryLabel')}
+        <label className="field">{t('forum.categoryLabel')}
           <ForumCategorySelect categories={categories} sections={sections} selected={category?.slug ?? ''} allowPlaceholder
             aria-invalid={error?.field === 'category' || undefined}
             aria-describedby={error?.field === 'category' ? errorId : undefined} />
-        </label>}
+        </label>
         <label className="field">{t('contentAction.topicType')}
           <DesignationSelect options={forumDesignations} defaultValue={draft?.designation ?? (question ? 'question' : 'post')}
             aria-invalid={error?.field === 'designation' || undefined}
             aria-describedby={error?.field === 'designation' ? errorId : undefined} />
         </label>
-        <ForumEditor id="forum-new-body" label={t('forum.newTopic')} mode={article ? 'reply' : 'topic'} body={draft?.body} richDraft={draft?.richBody}
+        <ForumEditor id="forum-new-body" label={t('forum.newTopic')} mode="topic" body={draft?.body} richDraft={draft?.richBody}
           citationsDraft={draft?.citations} invalid={error?.field === 'body'} describedBy={error?.field === 'body' ? errorId : undefined} />
         <ForumTagsField value={draft?.tags} />
         <EditorActions alignEnd>

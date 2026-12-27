@@ -1,6 +1,6 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDiscussionPath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiSourcePath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
+import { articlePatterns, plainWikiExcerpt, portalCategorySettingsPath, portalImportSettingsPath, portalMenuSettingsPath, portalPath, portalReference, portalSeedSettingsPath, portalTriviaPath, portalWikiSettingsPath, profilePath, wikiArticlePath, wikiContributePath, wikiDraftPath, wikiDraftsPath, wikiForksPath, wikiPath, wikiPatternsPath, wikiSharesPath, wikiSourcePath, wikiStubsPath, wikiSubjectPath, wikiWantedPath } from './links.js'
 import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCaptionLimit, wikiImageAlignments, wikiImageSizes } from './forum-document.js'
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
@@ -3080,7 +3080,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
   </Panel>
 }
 
-export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, discussionCount, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false }) {
+export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false }) {
   const { t } = useI18n()
   // A hidden article has nobody to share it with or discuss it with.
   const hidden = item.visibility === 'private'
@@ -3099,9 +3099,6 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
   const dated = date.format(new Date(item.revised_at))
   const archived = item.revision !== item.current_revision
   const revAuthor = { account_id: item.revision_author_id ?? item.account_id, display_name: item.revision_author_name ?? item.display_name, username: item.revision_author_username ?? item.username, origin_editor: item.revision_origin_editor }
-  const discussionLabel = discussionCount
-    ? `${t('wiki.discussion')} (${discussionCount})`
-    : t('wiki.discussion')
   const historyPath = `${path}/history`
   const category = item.category_id && { label: item.category_name, slug: item.category_slug }
   const portal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
@@ -3187,7 +3184,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
       </span>
       <div className="wiki-share-banner-actions">
         {archived && <Action href={path} size="small">Rev {item.current_revision}</Action>}
-        <Action href={wikiDiscussionPath(item)} size="small">{t('wiki.suggestEditsUpstream')}</Action>
+        <Action href={`${wikiArticlePath(item)}#discussion`} size="small">{t('wiki.suggestEditsUpstream')}</Action>
       </div>
     </Panel>}
     {history && item.origin_site && <Panel>
