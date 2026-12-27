@@ -170,11 +170,11 @@ export function PasswordField({ label, help, hidden, fieldProps = {}, ...props }
   </label>
 }
 
-export function SearchForm({ action, id = 'directory-search', name = 'q', defaultValue = '', placeholder, label, buttonLabel, maxLength = 100, hiddenFields = null, compact = false }) {
+export function SearchForm({ action, id = 'directory-search', name = 'q', defaultValue = '', placeholder, label, buttonLabel, maxLength = 100, hiddenFields = null }) {
   const { t } = useI18n()
   const resolvedLabel = label ?? t('header.searchLabel')
   const resolvedButton = buttonLabel ?? t('header.searchButton')
-  return <form className={compact ? 'members-search ui-search-compact' : 'members-search'} action={action} role="search" aria-label={resolvedLabel}>
+  return <form className="members-search" action={action} role="search" aria-label={resolvedLabel}>
     {hiddenFields}
     <div className="members-search-field">
       <label className="visually-hidden" htmlFor={id}>{resolvedLabel}</label>
@@ -182,7 +182,7 @@ export function SearchForm({ action, id = 'directory-search', name = 'q', defaul
       <input id={id} type="search" name={name} defaultValue={defaultValue} maxLength={maxLength}
         placeholder={placeholder ?? t('search.placeholder')} enterKeyHint="search" />
     </div>
-    <Action className={compact ? 'visually-hidden' : undefined} tabIndex={compact ? -1 : undefined}>{resolvedButton}</Action>
+    <Action>{resolvedButton}</Action>
   </form>
 }
 
@@ -441,22 +441,6 @@ export function NavLink({ current, className, children, ...props }) {
 export function Tabs({ as: Element = 'nav', panel, scrollable, ...props }) {
   const className = scrollable ? 'ui-tabs ui-tabs-scrollable' : 'ui-tabs'
   return panel ? <Panel as={Element} className={className} {...props} /> : <Element className={className} {...props} />
-}
-
-// A row of separate buttons that switch what a page shows, each with an icon and a count. The chosen one is filled in.
-export function FilterChips(props) {
-  return <nav className="ui-filter-chips" {...props} />
-}
-
-// A drawn cover for something without a picture. The same `seed` (an id) always gives the same colour and shape.
-const artAccents = ['orange', 'emerald', 'blue', 'violet', 'red', 'teal', 'amber', 'navy']
-export function MediaArt({ seed, title = null, disc = false, wide = false }) {
-  const number = parseInt(String(seed).replaceAll('-', '').slice(0, 8), 16) || 0
-  const shape = [<><circle cx="100" cy="100" r="50" /><circle cx="100" cy="100" r="30" /></>, <path d="M40 140 100 50l60 90Z" />, <rect x="55" y="55" width="90" height="90" />][number % 3]
-  return <span className={`ui-media-art accent-${artAccents[(number >>> 3) % artAccents.length]}`} data-titled={title ? '' : undefined}>
-    {wide ? <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="160" cy="90" r="42" /><path d="M0 150Q80 110 160 150T320 150" /></svg> : <svg viewBox="0 0 200 200" aria-hidden="true"><g transform={`rotate(${number % 360} 100 100)`}>{shape}</g>{disc && <circle className="ui-media-art-disc" cx="100" cy="100" r="8" />}</svg>}
-    {title && <span className="ui-media-art-title">{title}</span>}
-  </span>
 }
 
 export function DirectoryLayoutToggle() {

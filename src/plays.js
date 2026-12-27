@@ -38,8 +38,8 @@ export async function recordPlay(db, { recordingId, accountId = null, visitor, p
 // through the book that is and how much is left. `items` are entries from listAudio, each a book or a story that stands alone.
 export async function loadBooks(db, accountId, items) {
   if (!items.length) return
-  const { rows } = await db.query(`SELECT COALESCE(sp.series_id, c.id) AS book_id, m.recording_id, COALESCE(r.audio_duration_ms, 0) AS length,
-      progress.position_ms, progress.finished, progress.updated_at
+  const { rows } = await db.query(`SELECT COALESCE(sp.series_id, c.id) AS book_id, m.recording_id, r.audio_peaks, COALESCE(r.audio_duration_ms, 0) AS length,
+      b.title, progress.position_ms, progress.finished, progress.updated_at
     FROM iveki.content c JOIN iveki.blog_posts b ON b.content_id = c.id
     JOIN iveki.post_media m ON m.content_id = c.id JOIN iveki.media_recordings r ON r.id = m.recording_id
     LEFT JOIN iveki.series_posts sp ON sp.content_id = c.id
@@ -58,6 +58,6 @@ export async function loadBooks(db, accountId, items) {
     const chapter = chapters[index]
     const place = latest && !done && !chapter.finished ? chapter.position_ms ?? 0 : 0
     const heard = chapters.slice(0, index).reduce((sum, { length }) => sum + length, 0) + Math.min(place, chapter.length)
-    item.book = { recordingId: chapter.recording_id, length: chapter.length, place, total, heard: latest && !done ? heard : 0 }
+    item.book = { title: chapter.title, recordingId: chapter.recording_id, peaks: chapter.audio_peaks, length: chapter.length, place, total, heard: latest && !done ? heard : 0 }
   }
 }

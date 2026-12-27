@@ -6,16 +6,28 @@
 .blog-card-byline { flex: 1 0 100%; flex-wrap: wrap; white-space: normal; }
 .blog-card-author { overflow: visible; }
 .blog-card-counts { margin-inline-start: auto; }
-/* Discover: the type chips and category filter, then a section per type. The tiles are in ui.css. */
-.discover-page > .ui-page-heading { margin-block-end: 0; }
-.discover-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-block-end: .6rem; }
-.discover-bar .field select { width: auto; max-width: 15rem; }
-.discover-section + .discover-section { margin-block-start: 1.6rem; }
-.discover-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-block-end: .9rem; }
+/* Discover: a section per type on All, each with its title and a link to that type's full list. */
+.discover-section + .discover-section { margin-block-start: 2rem; }
+.discover-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-block-end: .75rem; }
 .discover-section-heading > h2 { margin: 0; font-size: 1.2rem; }
-.discover-section-heading > a { font-size: .8rem; font-weight: 600; }
+.discover-section-heading > a { font-size: .85rem; font-weight: 600; }
+[data-discover-types] > a { display: inline-flex; align-items: center; gap: .4rem; }
+/* The arrangement of the owner's mockup: search beside the title, videos four across, and audio in rows that scroll sideways. */
+.discover-page > .ui-page-heading .members-search { width: min(100%, 26rem); margin: 0; }
+.blog-directory.discover-videos { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+.discover-row { display: flex; gap: 1rem; margin: 0; padding: 0 0 .6rem; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+.discover-row > .blog-card { flex: 0 0 230px; }
+/* Audio on Discover: square covers for shows and albums, tall ones for books, beside or above the player. */
+.audio-directory { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); align-items: start; }
+.audio-card .blog-card-media { aspect-ratio: 1; }
+.audio-card[data-shelf="audiobook"] .blog-card-media { aspect-ratio: 2 / 3; }
+.audio-card-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem .6rem; margin: 0; }
 .audio-card-part { margin: 0; }
 .blog-card .audio-player { margin: 0; }
+@media (max-width: 640px) {
+  .audio-directory .audio-card { flex-direction: row; }
+  .audio-directory .audio-card .blog-card-media { flex: none; width: 104px; height: auto; align-self: start; }
+}
 .composer-blog-options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .55rem .75rem; }
 .composer-blog-media { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem; }
 /* Fields that belong to one type of post, and making a podcast, album or audiobook inside the form. */

@@ -139,7 +139,8 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
   const secondFile = await upload(ann, 2)
   const second = await post(ann, { publishAs: 'music', title: 'Track two', seriesId: album.id, recordingId: secondFile })
   const music = await text('/discover?type=music')
-  assert.match(music, /media-tile-label">Album</)
+  assert.match(music, /2 tracks/)
+  assert.match(music, /<span class="ui-badge" data-tone="neutral">Album</)
   const albumPage = await text('/u/ann/music?series=longhand')
   for (const title of ['Track one', 'Track two']) assert.match(albumPage, new RegExp(title))
   assert.match(music, new RegExp(`/audio-recordings/${file}"`), 'an album starts at its first track')
@@ -147,6 +148,7 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
 
   assert.equal((await send(`/blog/${second.id}/delete`, ann, { body: '' })).status, 303)
   assert.equal((await read(`/audio-recordings/${secondFile}`, ann)).status, 404)
+  assert.match(await text('/discover?type=music'), /1 track</)
   const shorter = await text('/u/ann/music?series=longhand')
   assert.match(shorter, /Track one/)
   assert.doesNotMatch(shorter, /Track two/, 'a removed track leaves the album')
@@ -277,7 +279,7 @@ test('Every kind of post is in the feeds and on the profile, under its own addre
   assert.ok(!(await getFeed(db, 'discover', eve.id)).items.some(item => item.id === made.video.id), 'a deleted video leaves the feed')
 })
 
-test('Discover follows the owner\'s mockup: its sections, tiles, release labels, narrators and listening progress', async t => {
+test('Discover follows the owner\'s mockup: its sections, release labels, narrators and listening progress', async t => {
   const { db, member, send, text, upload, post, series } = await setup(t)
   const ann = await member('ann'), bob = await member('bob')
   const length = (id, ms) => db.query('UPDATE iveki.media_recordings SET audio_duration_ms = $2 WHERE id = $1', [id, ms])
@@ -304,16 +306,17 @@ test('Discover follows the owner\'s mockup: its sections, tiles, release labels,
   const all = await text('/discover')
   const order = ['videos', 'music', 'podcasts', 'blogs', 'audiobooks'].map(key => all.indexOf(`id="discover-${key}"`))
   assert.ok(order.every((at, index) => at > (order[index - 1] ?? 0)), 'sections run in the order of the mockup')
-  assert.doesNotMatch(all, /class="[^"]*blog-card/, 'no blog cards here')
+  assert.equal(all.match(/<li class="card ui-panel blog-card/g).length, 7, 'everything is a blog card')
+  assert.match(all, /class="blog-directory blog-rows"/)
   assert.doesNotMatch(all, /data-directory-layout-toggle/)
-  for (const label of ['Album', 'EP', 'Single']) assert.match(all, new RegExp(`media-tile-label">${label}<`))
+  for (const label of ['Album', 'EP', 'Single']) assert.match(all, new RegExp(`data-tone="neutral">${label}<`))
   assert.match(all, /Narrated by June Ashbury/)
-  assert.match(all, /<\/svg> 2h<\/span>/, 'the whole book, not one chapter')
+  assert.match(all, /<span>2h<\/span>/, 'the whole book, not one chapter')
   assert.match(await text('/discover?type=music'), /id="discover-artists"/)
   assert.doesNotMatch(all, /id="discover-artists"/)
 
   const played = (kind, id, who, fields = {}) => send(`/${kind}-recordings/${id}/played`, who, { body: new URLSearchParams(fields) })
-  const views = async () => (await text('/discover?type=videos')).match(/(\d+) views?/)[1]
+  const views = async () => (await text('/discover?type=videos')).match(/aria-label="(\d+) views?"/)[1]
   assert.equal(await views(), '0')
   for (const [who, headers] of [[bob], [bob], [null, { 'user-agent': 'one' }], [null, { 'user-agent': 'one' }], [null, { 'user-agent': 'two' }]]) {
     assert.equal((await send(`/video-recordings/${film}/played`, who, { body: '', headers })).status, 204)

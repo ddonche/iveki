@@ -107,7 +107,7 @@ export function BlogPostPage({ item, ...discussion }) {
 }
 
 // 4:05, or 1:02:09 from an hour up.
-export function playTime(ms) {
+function playTime(ms) {
   const total = Math.round(ms / 1000)
   const [hours, minutes, seconds] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
   return `${hours ? `${hours}:${String(minutes).padStart(2, '0')}` : minutes}:${String(seconds).padStart(2, '0')}`
@@ -117,11 +117,52 @@ export function playTime(ms) {
 // then tags, title, excerpt and a footer. The grid and list views are CSS only (see .blog-directory in public/ui.css).
 function CardAudio({ item }) {
   const media = item.postMedia
-  return media?.recording_kind === 'audio' ? <AudioPlayer src={recordingPath(media.recording_id, 'audio')} peaks={media.audio_peaks} duration={media.audio_duration_ms} resume={media.listen_ms ?? undefined} /> : null
+  if (media?.recording_kind !== 'audio') return null
+  const { recordingId, peaks, length, place } = item.book ?? { recordingId: media.recording_id, peaks: media.audio_peaks, length: media.audio_duration_ms, place: media.listen_ms }
+  return <AudioPlayer src={recordingPath(recordingId, 'audio')} peaks={peaks} duration={length} resume={media.listen_ms == null ? undefined : place} />
+}
+
+// "9h 12m", in the reader's language.
+function runtime(ms, locale) {
+  const minutes = Math.max(1, Math.round(ms / 60000))
+  const part = (value, unit) => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(value)
+  return [minutes >= 60 && part(Math.floor(minutes / 60), 'hour'), (minutes % 60 > 0 || minutes < 60) && part(minutes % 60, 'minute')].filter(Boolean).join(' ')
+}
+
+// A show, album or book on Discover, or an audio post that stands alone. The player starts its newest episode or first part, and an
+// audiobook carries on in the chapter its listener stopped in.
+export function AudioCard({ item }) {
+  const { t, locale } = useI18n()
+  const cover = item.series_cover_id ?? item.part_cover_id ?? item.cover_image_id
+  const href = item.seriesPath ?? item.path
+  const total = item.series_total
+  const book = item.book
+  const started = book?.heard > 0 && book.total > book.heard
+  return <Panel as="li" className="blog-card audio-card" data-shelf={item.shelf} aria-labelledby={`audio-${item.id}`}>
+    <a className="blog-card-media accent-indigo" href={href} tabIndex={-1} aria-hidden="true">
+      {cover ? <img src={forumImagePath(cover)} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
+    </a>
+    {item.shelf === 'music' && <span className="blog-card-status"><Badge tone="neutral">{t('discover.release.' + (item.series_id ? item.release_type : 'single'))}</Badge></span>}
+    <div className="blog-card-body">
+      <h2 className="blog-card-title" id={`audio-${item.id}`}><CardTitleLink href={href}>{item.series_title ?? item.title}</CardTitleLink></h2>
+      <p className="audio-card-meta muted">
+        <a href={item.portal_slug ? portalPath(item.portal_slug) : profilePath(item.username ?? item.account_id)}>{item.portal_name ?? item.display_name}</a>
+        {item.series_id && <span>{t(`blog.${total === 1 ? 'one' : 'many'}.${item.shelf}`, { count: total })}</span>}
+      </p>
+      {item.narrator && <p className="audio-card-part muted">{t('discover.narratedBy', { name: item.narrator })}</p>}
+      {item.series_id && <p className="audio-card-part muted">{book?.title ?? item.title}</p>}
+      {book?.total > 0 && <p className="audio-card-meta muted">
+        <span>{runtime(book.total, locale)}</span>
+        {started && <span>{t('discover.timeLeft', { time: runtime(book.total - book.heard, locale) })}</span>}
+      </p>}
+      {started && <progress className="ui-progress" max={book.total} value={book.heard} aria-label={t('discover.progress')} />}
+      <CardAudio item={item} />
+    </div>
+  </Panel>
 }
 
 export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { replyActions } = React.useContext(InlineActions)
   const { interactions } = React.useContext(InlineActions)
   const likes = interactions?.states.get(item.id)?.count ?? 0
@@ -138,7 +179,10 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
     <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
       {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
     </a>
-    {item.draft && <span className="blog-card-status"><Badge tone="neutral">{t('blog.draftBadge')}</Badge></span>}
+    {(item.draft || video?.audio_duration_ms) && <span className="blog-card-status ui-badge-row">
+      {item.draft && <Badge tone="neutral">{t('blog.draftBadge')}</Badge>}
+      {video?.audio_duration_ms && <Badge tone="neutral">{playTime(video.audio_duration_ms)}</Badge>}
+    </span>}
     <div className="blog-card-body">
       {item.tags?.length > 0 && <nav className="blog-card-tags feed-card-kicker" aria-label={t('blog.tags')}>
         {item.tags.map(tag => <a key={tag} href={`${tagHref}${tagHref.includes('?') ? '&' : '?'}tag=${encodeURIComponent(tag)}`}>{tag}</a>)}
@@ -152,12 +196,13 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
           {portal ? <a className="blog-card-author" href={portalPath(portal.slug)}><PortalMark portal={portal} showInitial />{portal.name}</a>
             : <a className="blog-card-author" href={profilePath(author)}><Avatar user={item} />{item.display_name}</a>}
           <time dateTime={created.toISOString()}>{date.format(created)}</time>
-          {video ? video.audio_duration_ms && <span>{playTime(video.audio_duration_ms)}</span> : item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
+          {!video && item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
         </span>
         <MediaMix mix={item.media_mix} />
         <span className="blog-card-counts">
           <span><Icon name="like" size={14} /> {likes}<span className="visually-hidden"> {t('discussion.like')}</span></span>
           <span><Icon name="replies" size={14} /> {total}<span className="visually-hidden"> {t('blog.replies')}</span></span>
+          {video && !item.draft && <span aria-label={t(item.views === 1 ? 'discover.views.one' : 'discover.views.many', { count: item.views })}><Icon name="eye" size={14} /> {new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(item.views)}</span>}
         </span>
       </footer>
     </div>
