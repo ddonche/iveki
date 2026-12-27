@@ -4,6 +4,7 @@ import { portalSlugPattern, readActivityCursor, uuidPattern } from './links.js'
 import { payCivicWork } from './economy.js'
 import { shelfCounts } from './blog.js'
 import { authorizeWrite, publicContent, reachableReplies } from './policy.js'
+import { hasHiddenArticles } from './wiki-access.js'
 
 export const portalAccents = {
   red: 'Red', rose: 'Rose', pink: 'Pink', orange: 'Orange', amber: 'Amber',
@@ -145,7 +146,7 @@ export async function findPortal(db, address) {
   if (!portalSlugPattern.test(slug)) return null
   const { rows: [portal] } = await db.query(`
     SELECT p.id, p.slug, p.name, p.owner_id, p.description, p.welcome, p.accent, p.created_at, p.image_id, p.banner_id, p.portal_type,
-      p.wiki_enabled, p.wiki_seed_yaml, p.wiki_guidelines, p.trivia_enabled, p.is_official, p.official_category_slug,
+      p.wiki_enabled, p.wiki_access, p.wiki_seed_yaml, p.wiki_guidelines, p.trivia_enabled, p.is_official, p.official_category_slug,
       owner.display_name AS owner_name, u.username AS owner_username
     FROM iveki.portals p
     JOIN iveki.profiles owner ON owner.account_id = p.owner_id
@@ -246,6 +247,10 @@ export function updatePortal(db, actor, portal, input) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'portal.update', { accountId: portal.owner_id })
     const { name, description, welcome, accent, portalType } = portalDetails(input)
+    // Community wikis have no hidden articles, and turning the portal into one must not publish them.
+    if (portalType === 'community' && portal.portal_type !== 'community' && await hasHiddenArticles(client, portal.id)) {
+      throw fail(409, 'This portal has hidden wiki articles. Make them Public or Locked before turning it into a Community portal.', 'portalType')
+    }
     const updated = await client.query(`
       UPDATE iveki.portals SET name = $3, description = $4, welcome = $5, accent = $6,
         portal_type = COALESCE($7, portal_type)
@@ -302,6 +307,7 @@ export function deletePortal(db, actor, portal, confirmedId) {
     const current = await client.query('SELECT id FROM iveki.portals WHERE id = $1 AND owner_id = $2 FOR UPDATE', [portal.id, portal.owner_id])
     if (!current.rowCount) throw fail(404, 'That portal could not be found.')
     if (await portalHasTopics(client, portal.id)) throw fail(409, 'This portal has forum topics. Deleting it would remove those discussions.')
+    if (await hasHiddenArticles(client, portal.id)) throw fail(409, 'This portal has hidden wiki articles. Only this portal can open them, so change or remove them first.')
     const trivia = await client.query('SELECT 1 FROM iveki.trivia_questions WHERE portal_id = $1 LIMIT 1', [portal.id])
     if (trivia.rowCount) throw fail(409, 'This portal has trivia questions. Deleting it would remove their portal.')
     const { rows: [deleted] } = await client.query(`

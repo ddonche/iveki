@@ -3,7 +3,7 @@ import { parse } from 'yaml'
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { articlePatterns, reservedWikiArticleSlugs, slugifyWikiTitle, uuidPattern, wikiArticlePath, wikiArticleSlugPattern, wikiTitleSlug } from './links.js'
-import { authorizeWrite, publicContent } from './policy.js'
+import { authorizeWrite, publicContent, readableArticle } from './policy.js'
 import { articlePatternLimit, canUsePattern, findPattern, patternAddress } from './wiki-patterns.js'
 
 const siteCategoryScope = '00000000-0000-0000-0000-000000000000'
@@ -464,7 +464,7 @@ export async function portalCategoryPatternSummary(db, portal, categoryId) {
       SELECT a.article_status, (wpa.category_id = $2) AS is_direct
       FROM iveki.wiki_portal_articles wpa
       JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.origin_portal_id = $1
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${readableArticle('c', { id: portal.owner_id })}
       WHERE wpa.portal_id = $1 AND wpa.category_id IN (SELECT id FROM branch)
     )
     SELECT
@@ -523,7 +523,7 @@ export function backfillCategoryPatterns(db, actor, { portal, category, patterns
         r.title, r.body, r.rich_body, r.infobox, r.citations, r.image_count, r.video_count
       FROM iveki.wiki_portal_articles wpa
       JOIN iveki.wiki_articles a ON a.content_id = wpa.content_id AND a.origin_portal_id = $1
-      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${readableArticle('c', { id: portal.owner_id })}
       JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
       WHERE wpa.portal_id = $1 AND wpa.category_id IN (SELECT id FROM branch)
         AND a.article_status = ANY($3::text[])

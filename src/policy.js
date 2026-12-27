@@ -14,6 +14,27 @@ export const publicContent = alias => `${published(alias)} AND (
     WHERE quiz.content_id = ${alias}.id AND NOT quiz_portal.trivia_enabled
   )`
 
+const accountId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+// Public content, plus a hidden article for the owner of the Creator-run portal it belongs to and for site administrators.
+export function readableArticle(alias, reader) {
+  if (!accountId.test(reader?.id ?? '')) return publicContent(alias)
+  const keeper = reader.isSiteAdmin ? 'true' : `EXISTS (
+    SELECT 1 FROM iveki.wiki_articles kept JOIN iveki.portals keeper ON keeper.id = kept.origin_portal_id
+    WHERE kept.content_id = ${alias}.id AND keeper.owner_id = '${reader.id}')`
+  return `((${publicContent(alias)}) OR (${alias}.kind = 'article' AND ${alias}.publication = 'published'
+    AND ${alias}.visibility = 'private' AND ${alias}.moderation = 'visible' AND ${keeper}))`
+}
+
+// Leaves out the locked articles an account (a query parameter, empty for a visitor) may not edit.
+export const openArticle = (alias, account) => `NOT EXISTS (
+    SELECT 1 FROM iveki.wiki_articles guarded
+    JOIN iveki.portals guard ON guard.id = guarded.origin_portal_id AND guard.portal_type = 'creator-run'
+    WHERE guarded.content_id = ${alias}.id AND COALESCE(guarded.access, guard.wiki_access) = 'locked'
+      AND guard.owner_id IS DISTINCT FROM ${account}::uuid
+      AND NOT EXISTS (SELECT 1 FROM iveki.portal_wiki_editors named WHERE named.portal_id = guard.id AND named.account_id = ${account}::uuid)
+  )`
+
 export const wikiDraftContent = alias =>
   `${alias}.kind = 'article' AND ${alias}.publication = 'draft' AND
     ${alias}.visibility = 'public' AND ${alias}.moderation = 'visible'`
@@ -68,11 +89,51 @@ export async function can(db, actor, action, resource = {}) {
     Boolean(permission.trained)
 }
 
-export async function authorizeWrite(client, actor, action, resource) {
+// The level an article has: its own, or its wiki's. Only Creator-run portals have levels; anywhere else it is null.
+const articleLevel = `CASE WHEN p.portal_type = 'creator-run' THEN COALESCE(a.access, p.wiki_access) END`
+
+async function mayEditAtLevel(db, actor, { level, keeper_id, named }) {
+  if (!await can(db, actor, 'article.edit', { accountId: actor.id })) return false
+  return hasOwnershipAccess(actor, keeper_id) || level === 'public' || (level === 'locked' && named)
+}
+
+// Who can change an article. In a Creator-run portal its level decides, so an author does not keep the right to edit a locked article.
+// Anywhere else it is the article's author, or anyone who can write articles while the page is still only wanted.
+export async function canEditArticle(db, actor, contentId, { quest = false } = {}) {
+  if (!actor?.id) return false
+  const { rows: [article] } = await db.query(`SELECT c.owner_id, a.article_status, p.owner_id AS keeper_id, ${articleLevel} AS level,
+      EXISTS (SELECT 1 FROM iveki.portal_wiki_editors e WHERE e.portal_id = p.id AND e.account_id = $2) AS named
+    FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
+    LEFT JOIN iveki.portals p ON p.id = a.origin_portal_id
+    WHERE a.content_id = $1`, [contentId, actor.id])
+  if (!article) return false
+  if (article.level) return mayEditAtLevel(db, actor, article)
+  if (await can(db, actor, 'article.edit', { accountId: article.owner_id })) return true
+  return (quest || article.article_status === 'wanted') && can(db, actor, 'article.create')
+}
+
+// Who can add an article to a wiki. A locked or hidden wiki takes new articles only from the people who could edit them.
+export async function canAddArticle(db, actor, portal) {
+  if (!await can(db, actor, 'article.create')) return false
+  if (!portal) return true
+  const { rows: [wiki] } = await db.query(`SELECT p.owner_id AS keeper_id, p.portal_type, p.wiki_access AS level,
+      EXISTS (SELECT 1 FROM iveki.portal_wiki_editors e WHERE e.portal_id = p.id AND e.account_id = $2) AS named
+    FROM iveki.portals p WHERE p.id = $1`, [portal.id, actor.id])
+  return wiki?.portal_type === 'creator-run' ? mayEditAtLevel(db, actor, wiki) : true
+}
+
+async function lockAccount(client, actor, allowed) {
   const { rowCount } = await client.query('SELECT id FROM iveki.accounts WHERE id = $1 FOR UPDATE', [actor.id])
-  if (!rowCount || !(await can(client, actor, action, resource))) {
+  if (!rowCount || !(await allowed())) {
     throw Object.assign(new Error('You do not have permission to perform this action.'), { status: 403 })
   }
+}
+
+export const authorizeArticleEdit = (client, actor, contentId) => lockAccount(client, actor, () => canEditArticle(client, actor, contentId))
+export const authorizeArticleAdd = (client, actor, portal) => lockAccount(client, actor, () => canAddArticle(client, actor, portal))
+
+export async function authorizeWrite(client, actor, action, resource) {
+  await lockAccount(client, actor, () => can(client, actor, action, resource))
 }
 
 export async function recordPrivilege(client, { accountId, action, decision, reason, actorId = null }) {

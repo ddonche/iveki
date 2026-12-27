@@ -70,6 +70,7 @@ import { randomUUID } from 'node:crypto'
 import { editTrivia, publishTrivia, triviaCards, triviaForEdit, triviaLocked, triviaStats } from './trivia.js'
 import { contributorStats, quickPlaySuggestions } from './wiki-contribute.js'
 import { searchWikiArticles, wikiMaintenanceCounts } from './wiki.js'
+import { addWikiEditor, removeWikiEditor, setPortalWikiAccess } from './wiki-access.js'
 import { configureTringFromEnv } from './tring.js'
 
 const authAge = 7 * 24 * 60 * 60 * 1000
@@ -269,7 +270,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   }
 
   app.get('/forum-images/:id', async (req, res) => {
-    const image = await getForumImage(db, store, req.params.id, res.locals.actor?.id)
+    const image = await getForumImage(db, store, req.params.id, res.locals.actor)
     if (!image) return res.sendStatus(404)
     return res.type(image.mime).send(image.body)
   })
@@ -783,10 +784,24 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
 
   app.post('/p/:slug/settings/wiki', member, async (req, res) => {
     const portal = await editablePortal(req, res)
-    const setting = req.body?.wiki
+    const settings = `${portalPath(portal.slug)}/settings/wiki`
+    const form = req.body ?? {}
+    if (form.wikiAccess !== undefined) {
+      await setPortalWikiAccess(db, res.locals.actor, portal, form.wikiAccess)
+      return res.redirect(303, settings + '#wiki-access')
+    }
+    if (form.wikiEditor !== undefined) {
+      await addWikiEditor(db, res.locals.actor, portal, form.wikiEditor)
+      return res.redirect(303, settings + '#wiki-editors')
+    }
+    if (form.removeEditor !== undefined) {
+      await removeWikiEditor(db, res.locals.actor, portal, form.removeEditor)
+      return res.redirect(303, settings + '#wiki-editors')
+    }
+    const setting = form.wiki
     if (setting !== 'enable' && setting !== 'disable') throw fail(400, 'Choose whether to enable or disable the wiki.')
     await changePortalWiki(db, res.locals.actor, portal, setting === 'enable')
-    return res.redirect(303, `${portalPath(portal.slug)}/settings/wiki`)
+    return res.redirect(303, settings)
   })
 
   async function categoryAt(portal, slug) {

@@ -2073,5 +2073,17 @@
   "discover.release.ep": "EP",
   "discover.release.single": "Single",
   "series.releaseType": "Álbum ou EP",
-  "series.narrator": "Narrador (opcional)"
+  "series.narrator": "Narrador (opcional)",
+  "wiki.accessLabel": "Quem pode ler e editar",
+  "wiki.accessTitle": "Acesso",
+  "wiki.accessHelp": "Público: qualquer pessoa pode ler e qualquer membro pode editar. Bloqueado: qualquer pessoa pode ler, só você e as pessoas que você indicar podem editar. Oculto: só você pode ler ou editar.",
+  "wiki.accessPublic": "Público",
+  "wiki.accessLocked": "Bloqueado",
+  "wiki.accessHidden": "Oculto",
+  "wiki.accessInherit": "Igual à wiki ({level})",
+  "wiki.accessWikiHelp": "Vale para todos os artigos desta wiki. Você pode dar a um artigo sua própria configuração na página dele ou no editor.",
+  "wiki.accessOwn": "Artigos com configuração própria",
+  "wiki.accessEditors": "Pessoas que podem editar artigos bloqueados",
+  "wiki.accessEditorsHelp": "Elas também podem adicionar artigos novos enquanto a wiki estiver bloqueada. Elas não veem os artigos ocultos.",
+  "wiki.accessAddEditor": "Adicionar pessoa"
 }

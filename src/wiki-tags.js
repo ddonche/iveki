@@ -1,7 +1,7 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { slugifyWikiTitle, uuidPattern } from './links.js'
-import { authorizeWrite, publicContent } from './policy.js'
+import { authorizeArticleEdit, authorizeWrite, publicContent, readableArticle } from './policy.js'
 
 const siteScope = '00000000-0000-0000-0000-000000000000'
 
@@ -65,7 +65,7 @@ export async function tagChildren(db, tagId) {
 }
 
 // Same row shape as listCategoryArticlesIndex, for the shared alphabetical index.
-export async function listTagArticlesIndex(db, { portal = null, tag, limit = 2000 }) {
+export async function listTagArticlesIndex(db, { portal = null, tag, limit = 2000, reader = null }) {
   if (!tag?.id) return []
   const { rows } = await db.query(`WITH RECURSIVE below AS (
       SELECT $2::uuid AS id
@@ -78,7 +78,7 @@ export async function listTagArticlesIndex(db, { portal = null, tag, limit = 200
     FROM iveki.wiki_article_tags at
     JOIN below b ON b.id = at.tag_id
     JOIN iveki.wiki_articles a ON a.content_id = at.content_id
-    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    JOIN iveki.content c ON c.id = a.content_id AND c.kind = 'article' AND ${readableArticle('c', reader)}
     LEFT JOIN iveki.portals origin ON origin.id = a.origin_portal_id
     LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = COALESCE($1, a.origin_portal_id) AND placement.content_id = a.content_id
       AND ($1::uuid IS NOT NULL OR origin.wiki_enabled)
@@ -91,7 +91,7 @@ export async function listTagArticlesIndex(db, { portal = null, tag, limit = 200
 // Replaces an article's tags with the named ones, creating any that do not exist yet in the site-wide scope.
 export function setArticleTags(db, actor, contentId, names) {
   return transaction(db, async client => {
-    await authorizeArticleEdit(client, actor, contentId)
+    await authorizeTagging(client, actor, contentId)
     const wanted = [...new Map(names.map(name => [name.toLowerCase(), name])).values()]
     if (wanted.length > 6) throw fail(400, 'Use up to six tags.', 'tags')
     const ids = []
@@ -167,15 +167,15 @@ export function saveWikiTag(db, actor, tag, input, portal) {
   })
 }
 
-async function authorizeArticleEdit(client, actor, contentId) {
-  const { rows: [article] } = await client.query('SELECT owner_id FROM iveki.content WHERE id = $1 AND kind = \'article\' AND deleted_at IS NULL', [contentId])
-  if (!article) throw fail(404, 'That article could not be found.')
-  await authorizeWrite(client, actor, 'article.edit', { accountId: article.owner_id })
+async function authorizeTagging(client, actor, contentId) {
+  const { rowCount } = await client.query('SELECT 1 FROM iveki.content WHERE id = $1 AND kind = \'article\' AND deleted_at IS NULL', [contentId])
+  if (!rowCount) throw fail(404, 'That article could not be found.')
+  await authorizeArticleEdit(client, actor, contentId)
 }
 
 export function tagArticle(db, actor, contentId, tagId, portal) {
   return transaction(db, async client => {
-    await authorizeArticleEdit(client, actor, contentId)
+    await authorizeTagging(client, actor, contentId)
     await requireTag(client, tagId, portal?.id ?? siteScope)
     await client.query('INSERT INTO iveki.wiki_article_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [contentId, tagId])
   })
@@ -183,7 +183,7 @@ export function tagArticle(db, actor, contentId, tagId, portal) {
 
 export function untagArticle(db, actor, contentId, tagId) {
   return transaction(db, async client => {
-    await authorizeArticleEdit(client, actor, contentId)
+    await authorizeTagging(client, actor, contentId)
     await client.query('DELETE FROM iveki.wiki_article_tags WHERE content_id = $1 AND tag_id = $2', [contentId, tagId])
   })
 }

@@ -5,7 +5,7 @@ import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCapt
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField } from './ui.jsx'
+import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
@@ -1252,8 +1252,18 @@ function InlinePortalCategoryDialog({ portal, categories }) {
   </dialog>
 }
 
+const levelNames = { public: 'wiki.accessPublic', locked: 'wiki.accessLocked', hidden: 'wiki.accessHidden' }
+
+function WikiLevelField({ name, value, inherited, ...props }) {
+  const { t } = useI18n()
+  return <SelectField label={t('wiki.accessLabel')} name={name} defaultValue={value ?? ''} help={t('wiki.accessHelp')} {...props}>
+    {inherited && <option value="">{t('wiki.accessInherit', { level: t(levelNames[inherited]) })}</option>}
+    {Object.entries(levelNames).map(([level, label]) => <option key={level} value={level}>{t(label)}</option>)}
+  </SelectField>
+}
+
 export function ArticleForm({ categories, portal, portalCategories, portalMenus = [], sidebarMenuChoice = 'inherit', item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
-  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases = [] }) {
+  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases = [], wikiAccess = null }) {
   const { t } = useI18n()
   const base = wikiPath(portal?.slug)
   const action = savedDraft ? wikiDraftPath(savedDraft.id)
@@ -1326,6 +1336,11 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
           : 'Stub and Wanted pages display a help notice and appear in this wiki’s maintenance lists.'}
       </p>
     </Panel>
+    {wikiAccess && <Panel className="wiki-editor-status" aria-labelledby="wiki-editor-access-title">
+      <h2 className="ui-panel-heading" id="wiki-editor-access-title">{t('wiki.accessTitle')}</h2>
+      <WikiLevelField name="articleAccess" value={draft?.articleAccess ?? item?.access} inherited={wikiAccess}
+        aria-invalid={error?.field === 'articleAccess' || undefined} />
+    </Panel>}
     {portal && portalMenus.length > 0 && <Panel className="wiki-editor-menu" aria-labelledby="wiki-editor-menu-title">
       <h2 className="ui-panel-heading" id="wiki-editor-menu-title">{t('wiki.navigationMenu')}</h2>
       <SidebarMenuSelectField menus={portalMenus}
@@ -1394,7 +1409,50 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
   </div>
 }
 
-export function PortalWikiSettings({ portal, saved = false, draft, error = null }) {
+function WikiAccessSettings({ portal, access }) {
+  const { t } = useI18n()
+  const settings = portalWikiSettingsPath(portal.slug)
+  return <>
+    <Panel className="form-card" id="wiki-access">
+      <PageHeading title={t('wiki.accessTitle')} />
+      <p className="muted">{t('wiki.accessWikiHelp')}</p>
+      <form method="post" action={settings} className="ui-form-stack">
+        <WikiLevelField name="wikiAccess" value={portal.wiki_access} />
+        <div className="form-actions">
+          <Action type="submit" tone="primary">{t('common.saveChanges')}</Action>
+        </div>
+      </form>
+      {access.articles.length > 0 && <>
+        <h2 className="ui-panel-heading">{t('wiki.accessOwn')}<Count value={access.total} /></h2>
+        <ul className="wiki-category-settings-list">
+          {access.articles.map(article => <li key={article.id}>
+            <span><a href={wikiArticlePath(article)}>{article.title}</a>{' '}<Badge>{t(levelNames[article.access])}</Badge></span>
+          </li>)}
+        </ul>
+      </>}
+    </Panel>
+    <Panel className="form-card" id="wiki-editors">
+      <PageHeading title={t('wiki.accessEditors')} />
+      <p className="muted">{t('wiki.accessEditorsHelp')}</p>
+      {access.editors.length > 0 && <ul className="wiki-category-settings-list">
+        {access.editors.map(person => <li key={person.account_id}>
+          <span><a href={profilePath(person)}>{person.display_name}</a>{person.username && <>{' '}<small className="muted">u/{person.username}</small></>}</span>
+          <form method="post" action={settings}>
+            <Action type="submit" size="small" name="removeEditor" value={person.account_id}>{t('common.remove')}</Action>
+          </form>
+        </li>)}
+      </ul>}
+      <form method="post" action={settings} className="ui-form-stack">
+        <TextInputField label={t('settings.username')} name="wikiEditor" required maxLength={40} autoComplete="off" />
+        <div className="form-actions">
+          <Action type="submit" tone="primary">{t('wiki.accessAddEditor')}</Action>
+        </div>
+      </form>
+    </Panel>
+  </>
+}
+
+export function PortalWikiSettings({ portal, saved = false, draft, error = null, access = null }) {
   const { t } = useI18n()
   const settings = portalWikiSettingsPath(portal.slug)
   return <PortalSettingsShell portal={portal} section="wiki">
@@ -1409,6 +1467,7 @@ export function PortalWikiSettings({ portal, saved = false, draft, error = null 
         </div>
       </form>
     </Panel>
+    {portal.wiki_enabled && access && <WikiAccessSettings portal={portal} access={access} />}
     {portal.wiki_enabled && <Panel className="form-card" id="wiki-guidelines">
       <PageHeading title={t('wiki.guidelines')} />
       <p className="muted">{t('wiki.guidelinesSubtitle')}</p>
@@ -2485,6 +2544,17 @@ function ArticleBacklinks({ path, backlinks }) {
   </Panel>
 }
 
+function ArticleAccessRail({ item }) {
+  const { t } = useI18n()
+  return <Panel as="section" className="ui-panel-inset wiki-subject-rail" aria-labelledby="wiki-article-access-title">
+    <h2 id="wiki-article-access-title" className="ui-panel-heading">{t('wiki.accessTitle')}</h2>
+    <form className="wiki-subject-assign-form" method="post" action={articleActionPath(item, 'access')}>
+      <WikiLevelField name="articleAccess" value={item.access} inherited={item.wiki_access} />
+      <Action type="submit" size="small" tone="primary">{t('common.saveChanges')}</Action>
+    </form>
+  </Panel>
+}
+
 function ArticleSubjectRail({ item, subject, canCurate, archived }) {
   const { t } = useI18n()
   if (!subject && (!canCurate || archived)) return null
@@ -3010,8 +3080,10 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
   </Panel>
 }
 
-export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, discussionCount, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [] }) {
+export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, discussionCount, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false }) {
   const { t } = useI18n()
+  // A hidden article has nobody to share it with or discuss it with.
+  const hidden = item.visibility === 'private'
   const { flagStates } = React.useContext(InlineActions)
   const earnedBreakdown = earned ? [
     earned.intro ? t('quests.statIntros') : '',
@@ -3193,15 +3265,15 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
                 {t('wiki.history')}{item.current_revision > 1 && <Count value={item.current_revision} />}
               </Action>
             )}
-            {!archived && (
+            {!archived && !hidden && (
               <Action href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)} size="small" icon="embed">
                 {t('wiki.share')}{(item.share_count ?? 0) > 0 && <Count value={item.share_count} />}
               </Action>
             )}
-            <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)} size="small" icon="fork">
+            {!hidden && <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)} size="small" icon="fork">
               {archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')}
               {(item.fork_count ?? 0) > 0 && <Count value={item.fork_count} />}
-            </Action>
+            </Action>}
           </div>
           {rightMenu && <MobileDisclosure label={rightMenu.menu.name}>
             <WikiSidebarMenuPanel sidebarMenu={rightMenu} canEdit={canManageMenu} />
@@ -3211,6 +3283,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
               <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} />
             </MobileDisclosure>
           </div>}
+          {canManageAccess && !archived && <ArticleAccessRail item={item} />}
           <ArticleSubjectRail item={item} subject={subject} canCurate={canCurateSubjects} archived={archived} />
           {backlinks && <ArticleBacklinks path={path} backlinks={backlinks} />}
         </aside>
@@ -3242,14 +3315,14 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
                 <Action href={historyPath} size="small" icon="history"
                   aria-label={t('wiki.history')} title={t('wiki.history')} />
               )}
-              {!archived && (
+              {!archived && !hidden && (
                 <Action href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)} size="small" icon="embed"
                   aria-label={t('wiki.share')} title={t('wiki.share')} />
               )}
-              <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)}
+              {!hidden && <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)}
                 size="small" icon="fork"
                 aria-label={archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')}
-                title={archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')} />
+                title={archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')} />}
             </div>
           </div>
           <ArticleStatusAdmonition item={item} portal={portal} canEdit={canEdit} archived={archived} />
@@ -3261,7 +3334,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           <WikiSidebarMenuPager sidebarMenu={sidebarMenu} />
           <ArticleCategories categories={categories} portal={portal} status={item.article_status} />
           {!archived && !revisionView && <ArticleTags item={item} tags={tags} canEdit={canEdit} />}
-          {!archived && !revisionView && <section className="wiki-inline-discussion post-with-replies" id="discussion">
+          {!archived && !revisionView && !hidden && <section className="wiki-inline-discussion post-with-replies" id="discussion">
             <div className="feed-card-actions">
               <DiscussionActions item={item} kind="article" href={path} repliesHref={`/article/${item.id}`}
                 total={articleReplyTotal} panelId={`replies-${item.id}`} />

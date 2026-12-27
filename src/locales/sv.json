@@ -2073,5 +2073,17 @@
   "discover.release.ep": "EP",
   "discover.release.single": "Singel",
   "series.releaseType": "Album eller EP",
-  "series.narrator": "Uppläsare (valfritt)"
+  "series.narrator": "Uppläsare (valfritt)",
+  "wiki.accessLabel": "Vem som kan läsa och redigera",
+  "wiki.accessTitle": "Åtkomst",
+  "wiki.accessHelp": "Offentlig: alla kan läsa, alla medlemmar kan redigera. Låst: alla kan läsa, bara du och de personer du anger kan redigera. Dold: bara du kan läsa eller redigera.",
+  "wiki.accessPublic": "Offentlig",
+  "wiki.accessLocked": "Låst",
+  "wiki.accessHidden": "Dold",
+  "wiki.accessInherit": "Samma som wikin ({level})",
+  "wiki.accessWikiHelp": "Det här gäller varje artikel i wikin. Du kan ge en enskild artikel en egen inställning på dess sida eller i redigeraren.",
+  "wiki.accessOwn": "Artiklar med egen inställning",
+  "wiki.accessEditors": "Personer som kan redigera låsta artiklar",
+  "wiki.accessEditorsHelp": "De kan också lägga till nya artiklar medan wikin är låst. De kan inte se dolda artiklar.",
+  "wiki.accessAddEditor": "Lägg till person"
 }

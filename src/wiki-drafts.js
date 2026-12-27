@@ -3,13 +3,13 @@ import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
 import { forumWriting } from './forum-writing.js'
 import { readActivityCursor, uuidPattern } from './links.js'
-import { authorizeWrite, hasOwnershipAccess, publicContent, wikiDraftContent } from './policy.js'
+import { authorizeArticleAdd, authorizeArticleEdit, canEditArticle, readableArticle, wikiDraftContent } from './policy.js'
 import { articlePatternInputs } from './wiki-patterns.js'
 
 const textFields = [
   'title', 'body', 'richBody', 'preview', 'previewRich', 'citations', 'categoryId', 'subcategoryId', 'portalCategoryId',
   'originalPortalCategoryId', 'requestedSlug', 'revision', 'subjectId', 'subjectName', 'subjectDescription',
-  'forkSourceId', 'forkSourceRevision', 'articleStatus', 'aliases', 'sidebarMenu',
+  'forkSourceId', 'forkSourceRevision', 'articleStatus', 'aliases', 'sidebarMenu', 'articleAccess',
 ]
 const infoboxFields = ['infoboxPattern', 'infoboxLabel', 'infoboxValue', 'infoboxImageId', 'infoboxImageAlt']
 const repeatedFields = new Set(['infoboxLabel', 'infoboxValue'])
@@ -62,8 +62,8 @@ export async function listWikiDrafts(db, ownerId, before) {
   return { items: rows.slice(0, 20), before: rows[20] ? rows[19].cursor : null }
 }
 
-export async function lockWikiArticle(client, id, { allowDraft = false } = {}) {
-  const publication = publicContent('c')
+export async function lockWikiArticle(client, id, { allowDraft = false, reader = null } = {}) {
+  const publication = readableArticle('c', reader)
   const allowed = allowDraft ? `(${publication} OR ${wikiDraftContent('c')})` : publication
   const { rows: [article] } = await client.query(`SELECT c.owner_id, c.publication, a.current_revision, a.article_status
     FROM iveki.wiki_articles a JOIN iveki.content c ON c.id = a.content_id
@@ -85,7 +85,7 @@ async function retainImages(client, ownerId, draftId, articleId, fields, bodyIma
     WHERE i.id = ANY($1::uuid[]) AND (
       i.content_id = $3
       OR (i.uploader_id = $2 AND i.content_id IS NULL)
-      OR (c.kind = 'article' AND ${publicContent('c')})
+      OR (c.kind = 'article' AND ${readableArticle('c', { id: ownerId })})
     )
     ORDER BY i.id FOR UPDATE OF i`, [ids, ownerId, articleId])
   if (rows.length !== ids.length) throw fail(400, 'An image is unavailable. Remove it or upload it again.', 'body')
@@ -98,8 +98,8 @@ export function saveWikiDraft(db, actor, item, portal, input, draft) {
   return transaction(db, async client => {
     const articleId = item?.id ?? null
     const portalId = portal?.id ?? null
-    const adoptingWanted = item?.article_status === 'wanted' && !hasOwnershipAccess(actor, item.owner_id)
-    await authorizeWrite(client, actor, item && !adoptingWanted ? 'article.edit' : 'article.create', { accountId: item?.owner_id })
+    if (item) await authorizeArticleEdit(client, actor, item.id)
+    else await authorizeArticleAdd(client, actor, portal)
     const fields = draftFields(input)
     if (inputText(fields.title).length > 150) throw fail(400, 'Enter an article title of up to 150 characters.', 'title')
     const writing = forumWriting(fields, 'article', { allowEmpty: true })
@@ -124,10 +124,8 @@ export function saveWikiDraft(db, actor, item, portal, input, draft) {
       }
     }
     if (item) {
-      const article = await lockWikiArticle(client, item.id, { allowDraft: Boolean(draft) })
-      if (article.article_status !== 'wanted' && !hasOwnershipAccess(actor, article.owner_id)) {
-        throw fail(403, 'You do not have permission to edit this article.')
-      }
+      await lockWikiArticle(client, item.id, { allowDraft: Boolean(draft), reader: actor })
+      if (!await canEditArticle(client, actor, item.id)) throw fail(403, 'You do not have permission to edit this article.')
     }
     await retainImages(client, actor.id, id, articleId, fields, writing.imageIds)
     return id

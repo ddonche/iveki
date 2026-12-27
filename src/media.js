@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 import { fail } from './accounts.js'
 import { defaultAvatars } from './avatars.js'
 import { transaction } from './db.js'
-import { authorizeWrite, publicContent, reachableReplies, wikiDraftContent } from './policy.js'
+import { authorizeWrite, publicContent, reachableReplies, readableArticle, wikiDraftContent } from './policy.js'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const slots = new Set(['avatar', 'banner'])
@@ -393,8 +393,14 @@ export async function claimForumImages(client, actorId, contentId, ids, field = 
     const remaining = ids.filter(id => !claimed.some(row => row.id === id))
     const { rowCount } = await client.query(`SELECT 1 FROM iveki.forum_images i
       JOIN iveki.content c ON c.id = i.content_id
-      WHERE i.id = ANY($1::uuid[]) AND c.kind = 'article' AND ${publicContent('c')}`, [remaining])
-    if (rowCount === remaining.length) return
+      WHERE i.id = ANY($1::uuid[]) AND c.kind = 'article' AND ${readableArticle('c', { id: actorId })}`, [remaining])
+    if (rowCount === remaining.length) {
+      // A picture from a hidden article that is now used on a public one belongs to the public one.
+      await client.query(`UPDATE iveki.forum_images i SET content_id = $2 FROM iveki.content c, iveki.content target
+        WHERE i.id = ANY($1::uuid[]) AND c.id = i.content_id AND c.visibility = 'private'
+          AND target.id = $2 AND target.visibility = 'public'`, [remaining, contentId])
+      return
+    }
   }
   throw fail(400, 'An image is unavailable. Remove it or upload it again.', field)
 }
@@ -405,14 +411,14 @@ export async function attachForumImages(client, actorId, contentId, ids) {
     WHERE content_id = $1 AND NOT (id = ANY($2::uuid[]))`, [contentId, ids])
 }
 
-export async function getForumImage(db, store, id, actorId) {
+export async function getForumImage(db, store, id, actor) {
   if (!uuid.test(id)) return null
   const { rows: [record] } = await db.query(`WITH RECURSIVE selected AS (
       SELECT * FROM iveki.forum_images WHERE id = $1
     ), ${reachableReplies('SELECT content_id FROM selected')}
     SELECT i.mime FROM selected i LEFT JOIN iveki.content c ON c.id = i.content_id
     WHERE (i.content_id IS NULL AND i.uploader_id = $2)
-      OR (c.kind IN ('post', 'topic', 'article', 'blog') AND ${publicContent('c')})
+      OR (c.kind IN ('post', 'topic', 'article', 'blog') AND ${readableArticle('c', actor)})
       OR (c.kind = 'blog' AND c.publication = 'draft' AND c.author_id = $2)
       OR (${wikiDraftContent('c')} AND EXISTS (
         SELECT 1 FROM iveki.wiki_drafts d WHERE d.article_id = i.content_id AND d.owner_id = $2
@@ -432,7 +438,7 @@ export async function getForumImage(db, store, id, actorId) {
         SELECT 1 FROM iveki.series s JOIN iveki.series_posts sp ON sp.series_id = s.id
         JOIN iveki.content part ON part.id = sp.content_id
         WHERE s.cover_image_id = i.id AND ${publicContent('part')}
-      )`, [id, actorId ?? null])
+      )`, [id, actor?.id ?? null])
   if (!record) return null
   const body = await store.get(id)
   return body ? { mime: record.mime, body } : null

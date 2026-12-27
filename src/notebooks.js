@@ -191,6 +191,7 @@ async function resolveInternalTitle(client, parsed) {
           `SELECT a.content_id AS id, r.title
            FROM iveki.wiki_articles a
            JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+           JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
            WHERE a.content_id = $1::uuid LIMIT 1`,
           [parsed.targetId],
         )
@@ -203,6 +204,7 @@ async function resolveInternalTitle(client, parsed) {
           `SELECT a.content_id AS id, r.title
            FROM iveki.wiki_articles a
            JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+           JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
            JOIN iveki.portals p ON p.id = a.origin_portal_id
            WHERE lower(p.slug) = lower($1) AND lower(a.slug) = lower($2) LIMIT 1`,
           [decodeURIComponent(portalWiki[1]), decodeURIComponent(portalWiki[2])],
@@ -213,6 +215,7 @@ async function resolveInternalTitle(client, parsed) {
           `SELECT a.content_id AS id, r.title
            FROM iveki.wiki_articles a
            JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
+           JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
            WHERE a.origin_portal_id IS NULL AND lower(a.slug) = lower($1) LIMIT 1`,
           [decodeURIComponent(siteWiki[1])],
         )

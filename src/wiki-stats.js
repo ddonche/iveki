@@ -1,6 +1,6 @@
 import { forumImagePath, forumLinkNodes, forumMedia } from './forum-document.js'
 import { articlePatterns, splitReferences, youtubeVideo } from './links.js'
-import { publicContent } from './policy.js'
+import { readableArticle } from './policy.js'
 
 export function wikiMediaCounts({ body, rich_body, infobox }, siteOrigin) {
   const { images, links } = forumMedia(rich_body)
@@ -39,7 +39,7 @@ export async function backfillWikiMediaCounts(client, siteOrigin) {
   }
 }
 
-export async function wikiStats(db, portal, siteOrigin) {
+export async function wikiStats(db, portal, siteOrigin, reader = null) {
   const { rows: [totals] } = await db.query(`SELECT count(*) AS pages,
     COALESCE(sum(r.image_count), 0) AS images,
     COALESCE(sum(r.video_count), 0) AS videos,
@@ -47,7 +47,7 @@ export async function wikiStats(db, portal, siteOrigin) {
     COALESCE(json_agg(json_build_object('body', r.body, 'rich_body', r.rich_body, 'infobox', r.infobox))
       FILTER (WHERE r.image_count IS NULL), '[]') AS uncatalogued
     FROM iveki.wiki_articles a
-    JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+    JOIN iveki.content c ON c.id = a.content_id AND ${readableArticle('c', reader)}
     JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = a.current_revision
     WHERE a.article_status <> 'wanted' AND ($1::uuid IS NULL OR EXISTS (
       SELECT 1 FROM iveki.wiki_portal_articles placement WHERE placement.portal_id = $1 AND placement.content_id = a.content_id

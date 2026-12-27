@@ -5,7 +5,7 @@ import { activateInvitationIfEligible } from './invitations.js'
 import { transaction } from './db.js'
 import { documentLimits, forumImagePath, forumLink, forumMedia, parseForumDocument } from './forum-document.js'
 import { articlePatterns, uuidPattern, wikiArticlePath } from './links.js'
-import { authorizeWrite, publicContent } from './policy.js'
+import { authorizeWrite, canEditArticle, openArticle, publicContent } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { saveWikiBacklinks } from './wiki-backlinks.js'
 import { citationDraft, emptyCitations, readArticleCitations } from './wiki-citations.js'
@@ -1191,7 +1191,7 @@ async function listQuestSlotFields(db, mode, { portal = null, category = null, l
     )
     SELECT min(qs.field_label) AS label, count(*)::int AS total
     FROM iveki.wiki_quest_slots qs
-    JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')} AND ${openArticle('c', '$4')}
     LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
     WHERE qs.mode = $5
       AND ${categoryScopeSql(1, 2, 3)}
@@ -1224,7 +1224,7 @@ export async function nextContributionTask(db, { portal = null, mode = 'infobox'
   const cleanField = (mode === 'infobox' || mode === 'section') ? inputText(field).toLowerCase() : ''
   const slotParams = [portal?.id ?? null, category?.id ?? null, local, accountId ?? null, cleanField || null, mode]
   const slotWhere = `FROM iveki.wiki_quest_slots qs
-    JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+    JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')} AND ${openArticle('c', '$4')}
     LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
     WHERE qs.mode = $6
       AND ($5::text IS NULL OR qs.target_key = $5)
@@ -1457,7 +1457,7 @@ export async function contributeCategoryOptions(db, { portal = null, mode = 'inf
            JOIN iveki.wiki_quest_slots qs ON qs.content_id = wpa.content_id AND qs.mode = $2`
         : `JOIN iveki.wiki_article_categories ac ON ac.category_id = t.descendant_id
            JOIN iveki.wiki_quest_slots qs ON qs.content_id = ac.content_id AND qs.mode = $2`}
-      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')} AND ${openArticle('c', '$3')}
       WHERE NOT EXISTS (
           SELECT 1 FROM iveki.wiki_contribution_field_states fs
           WHERE fs.content_id = qs.content_id AND fs.mode = qs.mode AND fs.target_key = qs.target_key
@@ -1607,7 +1607,7 @@ export async function quickPlaySuggestions(db, { portal = null, accountId = null
   const [{ rows: [topField] }, { rows: [introReady] }, { rows: [sectionReady] }] = await Promise.all([
     db.query(`SELECT cat.slug AS cat_slug, cat.name AS cat_name, count(DISTINCT qs.content_id)::int AS total
       FROM iveki.wiki_quest_slots qs
-      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')} AND ${openArticle('c', '$2')}
       ${portal
         ? `JOIN iveki.wiki_portal_articles wpa ON wpa.portal_id = $1 AND wpa.content_id = qs.content_id
            JOIN iveki.wiki_categories cat ON cat.id = wpa.category_id`
@@ -1616,10 +1616,10 @@ export async function quickPlaySuggestions(db, { portal = null, accountId = null
       WHERE qs.mode = 'infobox'
       GROUP BY cat.id, cat.slug, cat.name
       ORDER BY total DESC, lower(cat.name) ASC
-      LIMIT 1`, [scope]),
+      LIMIT 1`, [scope, accountId ?? null]),
     db.query(`SELECT count(*)::int AS total
       FROM iveki.wiki_quest_slots qs
-      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')} AND ${openArticle('c', '$2')}
       LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
       WHERE qs.mode = 'intro'
         AND qs.priority = 1
@@ -1634,7 +1634,7 @@ export async function quickPlaySuggestions(db, { portal = null, accountId = null
         ))`, [portal?.id ?? null, accountId ?? null]),
     db.query(`SELECT min(qs.field_label) AS heading_label, count(*)::int AS total
       FROM iveki.wiki_quest_slots qs
-      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')}
+      JOIN iveki.content c ON c.id = qs.content_id AND c.kind = 'article' AND ${publicContent('c')} AND ${openArticle('c', '$2')}
       LEFT JOIN iveki.wiki_portal_articles placement ON placement.portal_id = $1 AND placement.content_id = c.id
       WHERE qs.mode = 'section'
         AND ($1::uuid IS NULL OR placement.content_id IS NOT NULL)
@@ -1644,7 +1644,7 @@ export async function quickPlaySuggestions(db, { portal = null, accountId = null
         )
       GROUP BY qs.target_key
       ORDER BY total DESC, lower(min(qs.field_label)) ASC
-      LIMIT 1`, [portal?.id ?? null]),
+      LIMIT 1`, [portal?.id ?? null, accountId ?? null]),
   ])
   if (topField?.cat_slug) {
     suggestions.push({
@@ -1714,6 +1714,7 @@ export function submitContribution(db, actor, input, siteOrigin, { portal = null
     }
 
     const article = await lockWikiArticle(client, articleId)
+    if (!await canEditArticle(client, actor, articleId, { quest: true })) throw fail(403, 'You do not have permission to edit this article.')
     const { rows: [current] } = await client.query(`SELECT r.*,
         a.slug, a.address_scope, a.origin_portal_id,
         ac.category_id AS site_category_id,

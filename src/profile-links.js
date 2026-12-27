@@ -3,7 +3,7 @@ import { articlePatterns, facebookEmbedText, infoboxFactParts, profilePath, spli
 import { notifyMentions } from './notifications.js'
 import { forumLinkNodes, normalizeFacebookVideoDocument } from './forum-document.js'
 import { loadPostMedia } from './post-media.js'
-import { publicContent } from './policy.js'
+import { readableArticle } from './policy.js'
 
 function profileReference(part) {
   const match = part.href?.match(/^\/u\/([^?#]+)(.*)$/)
@@ -21,20 +21,20 @@ function collectWikiLink(links, part, siteOrigin) {
   links.get(key).parts.push(part)
 }
 
-async function markMissingWikiLinks(db, links) {
+async function markMissingWikiLinks(db, links, reader) {
   if (!links.size) return
   const addresses = [...links.values()].map(entry => entry.article)
   const { rows } = await db.query(`
     SELECT a.address_scope, a.slug, a.content_id AS id
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_articles a USING (address_scope, slug)
-    JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+    JOIN iveki.content c ON c.id = a.content_id AND ${readableArticle('c', reader)}
     UNION
     SELECT al.address_scope, al.alias_slug AS slug, al.content_id AS id
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_article_aliases al
       ON al.address_scope = target.address_scope AND al.alias_slug = target.slug
-    JOIN iveki.content c ON c.id = al.content_id AND ${publicContent('c')}`,
+    JOIN iveki.content c ON c.id = al.content_id AND ${readableArticle('c', reader)}`,
   [addresses.map(a => a.address_scope), addresses.map(a => a.slug)])
   for (const row of rows) {
     const key = wikiArticlePath(row)
@@ -62,13 +62,13 @@ function collectArticleIdLink(articleIdLinks, part, siteOrigin) {
   articleIdLinks.get(id).push({ part, suffix })
 }
 
-async function resolveArticleIdLinks(db, articleIdLinks) {
+async function resolveArticleIdLinks(db, articleIdLinks, reader) {
   if (!articleIdLinks.size) return
   const ids = [...articleIdLinks.keys()]
   const { rows } = await db.query(`
     SELECT a.content_id AS id, a.address_scope, a.slug
     FROM iveki.wiki_articles a
-    JOIN iveki.content c ON c.id = a.content_id AND ${publicContent('c')}
+    JOIN iveki.content c ON c.id = a.content_id AND ${readableArticle('c', reader)}
     WHERE a.content_id = ANY($1::uuid[])`, [ids])
   const canonical = new Map(rows.map(row => [row.id, wikiArticlePath(row)]))
   for (const [id, entries] of articleIdLinks.entries()) {
@@ -106,7 +106,7 @@ export async function captureProfileLinks(client, contentId, body, siteOrigin, {
   if (actorId && mentioned.size) await notifyMentions(client, contentId, actorId)
 }
 
-export async function prepareContentBodies(db, items, siteOrigin, viewerId = null) {
+export async function prepareContentBodies(db, items, siteOrigin, viewerId = null, reader = null) {
   const references = []
   const withTypedLinks = new Set()
   const wikiLinks = new Map()
@@ -147,8 +147,8 @@ export async function prepareContentBodies(db, items, siteOrigin, viewerId = nul
     }
   }
   await Promise.all([
-    markMissingWikiLinks(db, wikiLinks),
-    resolveArticleIdLinks(db, articleIdLinks),
+    markMissingWikiLinks(db, wikiLinks, reader),
+    resolveArticleIdLinks(db, articleIdLinks, reader),
   ])
 
   const bindings = new Map()

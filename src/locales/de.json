@@ -2073,5 +2073,17 @@
   "discover.release.ep": "EP",
   "discover.release.single": "Single",
   "series.releaseType": "Album oder EP",
-  "series.narrator": "Sprecher (optional)"
+  "series.narrator": "Sprecher (optional)",
+  "wiki.accessLabel": "Wer lesen und bearbeiten darf",
+  "wiki.accessTitle": "Zugriff",
+  "wiki.accessHelp": "Öffentlich: Alle können lesen, jedes Mitglied kann bearbeiten. Gesperrt: Alle können lesen, nur du und die von dir benannten Personen können bearbeiten. Verborgen: Nur du kannst lesen und bearbeiten.",
+  "wiki.accessPublic": "Öffentlich",
+  "wiki.accessLocked": "Gesperrt",
+  "wiki.accessHidden": "Verborgen",
+  "wiki.accessInherit": "Wie das Wiki ({level})",
+  "wiki.accessWikiHelp": "Das gilt für jeden Artikel in diesem Wiki. Einem einzelnen Artikel kannst du auf seiner Seite oder im Editor eine eigene Einstellung geben.",
+  "wiki.accessOwn": "Artikel mit eigener Einstellung",
+  "wiki.accessEditors": "Personen, die gesperrte Artikel bearbeiten dürfen",
+  "wiki.accessEditorsHelp": "Sie können auch neue Artikel hinzufügen, solange das Wiki gesperrt ist. Verborgene Artikel sehen sie nicht.",
+  "wiki.accessAddEditor": "Person hinzufügen"
 }

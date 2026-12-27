@@ -2073,5 +2073,17 @@
   "discover.release.ep": "EP",
   "discover.release.single": "Single",
   "series.releaseType": "Album or EP",
-  "series.narrator": "Narrator (optional)"
+  "series.narrator": "Narrator (optional)",
+  "wiki.accessLabel": "Who can read and edit",
+  "wiki.accessTitle": "Access",
+  "wiki.accessHelp": "Public: anyone can read, any member can edit. Locked: anyone can read, only you and the people you name can edit. Hidden: only you can read or edit.",
+  "wiki.accessPublic": "Public",
+  "wiki.accessLocked": "Locked",
+  "wiki.accessHidden": "Hidden",
+  "wiki.accessInherit": "Same as the wiki ({level})",
+  "wiki.accessWikiHelp": "This applies to every article in this wiki. You can give a single article its own setting from its page or its editor.",
+  "wiki.accessOwn": "Articles with their own setting",
+  "wiki.accessEditors": "People who can edit locked articles",
+  "wiki.accessEditorsHelp": "They can also add new articles while the wiki is locked. They cannot see hidden articles.",
+  "wiki.accessAddEditor": "Add person"
 }

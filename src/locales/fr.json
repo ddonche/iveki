@@ -2073,5 +2073,17 @@
   "discover.release.ep": "EP",
   "discover.release.single": "Single",
   "series.releaseType": "Album ou EP",
-  "series.narrator": "Narrateur (facultatif)"
+  "series.narrator": "Narrateur (facultatif)",
+  "wiki.accessLabel": "Qui peut lire et modifier",
+  "wiki.accessTitle": "Accès",
+  "wiki.accessHelp": "Public : tout le monde peut lire, tout membre peut modifier. Verrouillé : tout le monde peut lire, seuls vous et les personnes que vous désignez pouvez modifier. Masqué : vous seul pouvez lire ou modifier.",
+  "wiki.accessPublic": "Public",
+  "wiki.accessLocked": "Verrouillé",
+  "wiki.accessHidden": "Masqué",
+  "wiki.accessInherit": "Comme le wiki ({level})",
+  "wiki.accessWikiHelp": "Ce réglage s’applique à tous les articles de ce wiki. Vous pouvez donner à un article son propre réglage depuis sa page ou son éditeur.",
+  "wiki.accessOwn": "Articles avec leur propre réglage",
+  "wiki.accessEditors": "Personnes pouvant modifier les articles verrouillés",
+  "wiki.accessEditorsHelp": "Elles peuvent aussi ajouter des articles tant que le wiki est verrouillé. Elles ne voient pas les articles masqués.",
+  "wiki.accessAddEditor": "Ajouter une personne"
 }

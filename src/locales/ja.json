@@ -2073,5 +2073,17 @@
   "discover.release.ep": "EP",
   "discover.release.single": "シングル",
   "series.releaseType": "アルバムまたは EP",
-  "series.narrator": "ナレーター（任意）"
+  "series.narrator": "ナレーター（任意）",
+  "wiki.accessLabel": "閲覧と編集ができる人",
+  "wiki.accessTitle": "アクセス",
+  "wiki.accessHelp": "公開：誰でも読めて、メンバーなら誰でも編集できます。ロック：誰でも読めますが、編集できるのはあなたとあなたが指定した人だけです。非表示：読むのも編集するのもあなただけです。",
+  "wiki.accessPublic": "公開",
+  "wiki.accessLocked": "ロック",
+  "wiki.accessHidden": "非表示",
+  "wiki.accessInherit": "Wikiと同じ（{level}）",
+  "wiki.accessWikiHelp": "このWikiのすべての記事に適用されます。記事ごとの設定は、記事のページまたは編集画面で変更できます。",
+  "wiki.accessOwn": "個別に設定された記事",
+  "wiki.accessEditors": "ロックされた記事を編集できる人",
+  "wiki.accessEditorsHelp": "Wikiがロックされている間も新しい記事を追加できます。非表示の記事は見えません。",
+  "wiki.accessAddEditor": "人を追加"
 }

@@ -43,9 +43,10 @@ export async function forkDestinationPortals(db, actor) {
       (p.owner_id = $1) AS is_owner,
       EXISTS (SELECT 1 FROM iveki.portal_follows f WHERE f.portal_id = p.id AND f.account_id = $1) AS is_joined
     FROM iveki.portals p
-    WHERE p.wiki_enabled
+    WHERE p.wiki_enabled AND (p.portal_type IS DISTINCT FROM 'creator-run' OR p.owner_id = $1 OR $2::boolean OR p.wiki_access = 'public'
+      OR (p.wiki_access = 'locked' AND EXISTS (SELECT 1 FROM iveki.portal_wiki_editors e WHERE e.portal_id = p.id AND e.account_id = $1)))
     ORDER BY is_owner DESC, is_joined DESC, p.is_official ASC, lower(p.name) ASC
-    LIMIT 60`, [actor.id])
+    LIMIT 60`, [actor.id, Boolean(actor.isSiteAdmin)])
   return rows
 }
 
