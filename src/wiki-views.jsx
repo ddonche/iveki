@@ -955,16 +955,16 @@ function PortalCategoryField({ categories, selected, error }) {
   </label>
 }
 
-function CategoryFields({ categories, selection, error, portal }) {
+function CategoryFields({ categories, selection, error, optional = false }) {
   const { t } = useI18n()
   const roots = categories.filter(category => !category.parent_id)
   const selected = categories.find(category => category.id === selection.category_id)
   const rootId = selection.categoryId ?? selected?.root_id ?? ''
   const subId = selection.subcategoryId ?? (selected?.parent_id ? selected.id : '')
   return <div className="wiki-category-fields" data-wiki-category-fields>
-    <label className="field">{t('wiki.mainCategory')}
-      <select name="categoryId" required defaultValue={rootId} aria-invalid={error?.field === 'categoryId' || undefined}>
-        <option value="" disabled>{t('wiki.chooseMainCategory')}</option>
+    <label className="field">{t(optional ? 'wiki.mainCategoryOptional' : 'wiki.mainCategory')}
+      <select name="categoryId" required={!optional} defaultValue={rootId} aria-invalid={error?.field === 'categoryId' || undefined}>
+        <option value="" disabled={!optional}>{t(optional ? 'wiki.noMainCategory' : 'wiki.chooseMainCategory')}</option>
         {roots.map(root => <option key={root.id} value={root.id}>{root.name}</option>)}
       </select>
     </label>
@@ -1272,7 +1272,8 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
   const breadcrumbs = <Breadcrumbs items={[...wikiBreadcrumbs(portal),
     ...(item ? [{ href: pathFor(item), label: item.title }] : []), { label: title }]} />
   const errorMessage = error && <p className="form-error" role="alert">{error.message}</p>
-  const categoryFields = <CategoryFields categories={categories} selection={draft ?? selection ?? {}} error={error} portal={portal} />
+  const categoryFields = <CategoryFields categories={categories} selection={draft ?? selection ?? {}} error={error}
+    optional={!classification && (item ?? portal)?.portal_type === 'creator-run'} />
   const actions = <EditorActions>
     <div className="wiki-actions">
       <Action href={savedDraft ? wikiDraftsPath : item ? pathFor(item) : forkSource ? pathFor(forkSource) : base}>{savedDraft ? t('wiki.backToDrafts') : t('common.cancel')}</Action>
@@ -2350,7 +2351,7 @@ export function WikiSeedPage({ portal, categories, portalCategories = [], patter
         </details>}
         {!preview.toCreate.length && <p className="muted">All of these articles already exist.</p>}
       </section>}
-      <CategoryFields categories={categories} selection={draft ?? {}} error={error} portal={portal} />
+      <CategoryFields categories={categories} selection={draft ?? {}} error={error} />
       {portal && portalCategories.length > 0 && <datalist id="wiki-seed-existing-categories">
         {portalCategories.map(cat => <option key={cat.id} value={cat.name} />)}
       </datalist>}

@@ -219,9 +219,14 @@ export function mergeOrDeleteWikiCategory(db, actor, portal, category, input) {
   })
 }
 
-async function chooseCategory(client, input) {
+// The article's place in the site-wide categories. An article in a Creator-run portal can go without one.
+async function chooseCategory(client, input, portalId = null) {
   const main = inputText(input.categoryId)
   const sub = inputText(input.subcategoryId)
+  if (!main && !sub && portalId) {
+    const { rowCount } = await client.query("SELECT 1 FROM iveki.portals WHERE id = $1 AND portal_type = 'creator-run'", [portalId])
+    if (rowCount) return null
+  }
   if (!uuidPattern.test(main)) throw fail(400, 'Choose a main category.', 'categoryId')
   if (sub && !uuidPattern.test(sub)) throw fail(400, 'Choose a subcategory from the selected main category.', 'subcategoryId')
   const { rows: [category] } = await client.query(`WITH RECURSIVE ancestry AS (
@@ -244,8 +249,8 @@ async function choosePortalCategory(client, portal, input) {
 }
 
 async function setArticleCategory(client, id, categoryId) {
-  await client.query('DELETE FROM iveki.wiki_article_categories WHERE content_id = $1 AND is_primary AND category_id <> $2', [id, categoryId])
-  await client.query(`INSERT INTO iveki.wiki_article_categories (content_id, category_id, is_primary) VALUES ($1, $2, true)
+  await client.query('DELETE FROM iveki.wiki_article_categories WHERE content_id = $1 AND is_primary AND category_id IS DISTINCT FROM $2', [id, categoryId])
+  if (categoryId) await client.query(`INSERT INTO iveki.wiki_article_categories (content_id, category_id, is_primary) VALUES ($1, $2, true)
     ON CONFLICT (content_id, category_id) DO UPDATE SET is_primary = true`, [id, categoryId])
 }
 
@@ -394,7 +399,7 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
     await authorizeArticleAdd(client, actor, portal)
     if (draft) await consumeWikiDraft(client, actor, draft, input)
     if (portal) await requireEnabledWiki(client, portal)
-    const categoryId = await chooseCategory(client, input)
+    const categoryId = await chooseCategory(client, input, portal?.id)
     const portalCategoryId = portal ? await choosePortalCategory(client, portal, input) : null
     const sidebarMenuChoice = portal && input.sidebarMenu !== undefined
       ? await validatePortalSidebarMenuChoice(client, portal.id, input.sidebarMenu)
@@ -603,7 +608,7 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
       'SELECT body, rich_body, infobox FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
       [item.id, article.current_revision],
     )
-    const categoryId = await chooseCategory(client, input)
+    const categoryId = await chooseCategory(client, input, item.origin_portal_id)
     if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
     if (portal && portal.id === item.origin_portal_id && input.sidebarMenu !== undefined) {
       const menuChoice = await validatePortalSidebarMenuChoice(client, portal.id, input.sidebarMenu)

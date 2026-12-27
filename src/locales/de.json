@@ -989,6 +989,8 @@
   "wiki.writeTriviaShortcut": "Quizfrage schreiben (+1 Pkt. · +ᵻᴍ 0.010) →",
   "wiki.mainCategory": "Hauptkategorie",
   "wiki.chooseMainCategory": "Hauptkategorie wählen",
+  "wiki.mainCategoryOptional": "Hauptkategorie (optional)",
+  "wiki.noMainCategory": "Keine Hauptkategorie",
   "wiki.subcategoryOptional": "Unterkategorie (optional)",
   "wiki.noSubcategory": "Keine Unterkategorie",
   "wiki.choosePattern": "Muster wählen",

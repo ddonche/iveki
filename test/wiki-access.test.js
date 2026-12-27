@@ -235,3 +235,34 @@ test('Wiki articles take replies and have no Discussion page, while an older art
   assert.equal(removed.headers.get('location'), path)
   assert.equal((await fetch(new URL(`/post/${topic.id}`, opened.url))).status, 404)
 })
+
+test('Wiki categories: a main category is optional in a Creator-run portal and required everywhere else', async t => {
+  const { db, owner, write, edit, read, send, categoryId, fields, origin } = await setup(t)
+  const form = await (await read('/p/everwind/wiki/new', owner)).text()
+  assert.doesNotMatch(form.match(/<select name="categoryId"[^>]*>/)[0], /required/)
+  assert.match(form, /No main category/)
+  const none = { categoryId: '', subcategoryId: '' }
+  const posted = await send('/p/everwind/wiki/new', owner, { title: 'Puzzle Notes', body: 'Level puzzles.', ...none })
+  assert.equal(posted.status, 303)
+  const { rows: [{ content_id: id }] } = await db.query("SELECT content_id FROM iveki.wiki_articles WHERE slug = 'puzzle-notes'")
+  const category = async () => (await findArticle(db, id)).category_id
+  assert.equal(await category(), null)
+  for (const place of ['/p/everwind/wiki/puzzle-notes', '/p/everwind/wiki?view=az', '/wiki?view=az', '/wiki?q=puzzle']) {
+    assert.match(await (await read(place)).text(), /Puzzle Notes/, place)
+  }
+  await edit(owner, id, none)
+  assert.equal(await category(), null)
+  await edit(owner, id)
+  assert.equal(await category(), categoryId)
+  await edit(owner, id, none)
+  assert.equal(await category(), null, 'choosing none again clears it')
+  await assert.rejects(write(owner, 'Odd Page', { categoryId: 'nonsense' }), error => error.field === 'categoryId')
+
+  const needsOne = error => error.status === 400 && error.field === 'categoryId'
+  await assert.rejects(publishArticle(db, owner, null, fields('Loose Page', none), origin.origin), needsOne)
+  assert.match((await (await read('/wiki/new', owner)).text()).match(/<select name="categoryId"[^>]*>/)[0], /required/)
+  await db.query("UPDATE iveki.portals SET portal_type = 'community'")
+  await assert.rejects(write(owner, 'Town Hall', none), needsOne)
+  await assert.rejects(edit(owner, id, none), needsOne)
+  assert.match((await (await read('/p/everwind/wiki/new', owner)).text()).match(/<select name="categoryId"[^>]*>/)[0], /required/)
+})

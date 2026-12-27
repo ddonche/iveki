@@ -989,6 +989,8 @@
   "wiki.writeTriviaShortcut": "クイズ問題を作成（+1 pt · +ᵻᴍ 0.010）→",
   "wiki.mainCategory": "メインカテゴリ",
   "wiki.chooseMainCategory": "メインカテゴリを選択",
+  "wiki.mainCategoryOptional": "メインカテゴリ（任意）",
+  "wiki.noMainCategory": "メインカテゴリなし",
   "wiki.subcategoryOptional": "サブカテゴリ（任意）",
   "wiki.noSubcategory": "サブカテゴリなし",
   "wiki.choosePattern": "パターンを選択",

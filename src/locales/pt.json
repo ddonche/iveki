@@ -989,6 +989,8 @@
   "wiki.writeTriviaShortcut": "Escrever uma pergunta de trivia (+1 pt · +ᵻᴍ 0.010) →",
   "wiki.mainCategory": "Categoria principal",
   "wiki.chooseMainCategory": "Escolha uma categoria principal",
+  "wiki.mainCategoryOptional": "Categoria principal (opcional)",
+  "wiki.noMainCategory": "Sem categoria principal",
   "wiki.subcategoryOptional": "Subcategoria (opcional)",
   "wiki.noSubcategory": "Sem subcategoria",
   "wiki.choosePattern": "Escolha um padrão",

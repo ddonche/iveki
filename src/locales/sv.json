@@ -989,6 +989,8 @@
   "wiki.writeTriviaShortcut": "Skriv en frågesportfråga (+1 p · +ᵻᴍ 0.010) →",
   "wiki.mainCategory": "Huvudkategori",
   "wiki.chooseMainCategory": "Välj en huvudkategori",
+  "wiki.mainCategoryOptional": "Huvudkategori (valfritt)",
+  "wiki.noMainCategory": "Ingen huvudkategori",
   "wiki.subcategoryOptional": "Underkategori (valfritt)",
   "wiki.noSubcategory": "Ingen underkategori",
   "wiki.choosePattern": "Välj ett mönster",

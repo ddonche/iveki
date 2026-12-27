@@ -989,6 +989,8 @@
   "wiki.writeTriviaShortcut": "Write a trivia question (+1 pt · +ᵻᴍ 0.010) →",
   "wiki.mainCategory": "Main category",
   "wiki.chooseMainCategory": "Choose a main category",
+  "wiki.mainCategoryOptional": "Main category (optional)",
+  "wiki.noMainCategory": "No main category",
   "wiki.subcategoryOptional": "Subcategory (optional)",
   "wiki.noSubcategory": "No subcategory",
   "wiki.choosePattern": "Choose a pattern",
