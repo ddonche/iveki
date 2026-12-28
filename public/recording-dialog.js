@@ -420,7 +420,7 @@ export function createRecordingDialog(dialog) {
     open({ kind, type, opener, maxBytes = null, onClose, onUse }) {
       if (active) return null
       const canCapture = Boolean(type)
-      const job = { kind, type, opener, onClose, onUse, devices: [], message: canCapture ? '' : `Select a ${kind} file to upload.`, phase: kind === 'video' && canCapture ? 'camera' : 'ready' }
+      const job = { kind, type, opener, maxBytes, onClose, onUse, devices: [], message: canCapture ? '' : `Select a ${kind} file to upload.`, phase: kind === 'video' && canCapture ? 'camera' : 'ready' }
       active = job
       render(job)
       dialog.showModal()
