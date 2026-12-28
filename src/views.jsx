@@ -1362,15 +1362,20 @@ function QuestionDuplicateNotice({ item, href }) {
 }
 
 function LatestReplyPreview({ reply, href, panelId }) {
+  const { t } = useI18n()
   if (!reply) return null
   const text = (reply.body || '').replace(/\s+/g, ' ').trim()
-  if (!text) return null
+  if (!text && !reply.picture) return null
   return <a className="feed-card-latest-reply" href={`${href}#replies`}
     data-open-replies={panelId ? '' : undefined} aria-controls={panelId || undefined}>
     <Avatar user={reply} />
     <span className="feed-card-latest-reply-copy">
       <strong>{reply.display_name}</strong>
-      <span>{text}</span>
+      <span>
+        {reply.picture && <><Icon name="image" size={14} />{' '}</>}
+        {reply.picture && text && <span className="visually-hidden">{t('discussion.picture')} </span>}
+        {text || t('discussion.picture')}
+      </span>
     </span>
   </a>
 }

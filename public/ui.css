@@ -1325,6 +1325,10 @@ a.badge-tally:hover { color: var(--ui-accent); }
 .feed-card-latest-reply-copy span {
   color: var(--muted);
 }
+.feed-card-latest-reply-copy .ui-icon {
+  display: inline-block;
+  vertical-align: text-bottom;
+}
 .feed-card-quick-reply {
   display: flex;
   align-items: center;

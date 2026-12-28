@@ -145,6 +145,12 @@ export function forumDocumentText(node) {
   return (node.content ?? []).map(forumDocumentText).join(separator)
 }
 
+// The writing without its pictures, for places that show a picture as an icon and not by its name.
+export function forumDocumentTextWithoutImages(node) {
+  const strip = part => part.content ? { ...part, content: part.content.filter(child => child.type !== 'image').map(strip) } : part
+  return forumDocumentText(strip(node))
+}
+
 export function normalizeFacebookVideoDocument(node) {
   if (node.type === 'paragraph' && node.content?.length && node.content.every(child => child.type === 'text' && !child.marks?.some(mark => mark.type === 'code'))) {
     const text = forumDocumentText(node).trim()

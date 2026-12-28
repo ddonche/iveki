@@ -7,6 +7,7 @@ import { authorizeWrite, publicContent, readableReply } from './policy.js'
 import { triviaLocked } from './trivia.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
+import { forumDocumentTextWithoutImages } from './forum-document.js'
 import { forumWriting, readPlainCitations, readRichCitations } from './forum-writing.js'
 import { attachForumImages } from './media.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
@@ -86,6 +87,7 @@ export async function replyActivity(db, discussionIds) {
     db.query(`${visibleReplies}
     SELECT DISTINCT ON (v.discussion_id)
       v.discussion_id, v.content_id AS id, c.created_at, left(r.body, 280) AS body,
+      CASE WHEN jsonb_path_exists(r.rich_body, '$.**.type ? (@ == "image")') THEN r.rich_body END AS picture_body,
       p.account_id, p.display_name, p.default_avatar, u.username, m.object_id AS avatar_id
     FROM visible_replies v
     JOIN iveki.content c ON c.id = v.content_id
@@ -101,9 +103,11 @@ export async function replyActivity(db, discussionIds) {
     if (!result.has(discussion_id)) result.set(discussion_id, { total, participants: { total: participant_total, people: [] }, latestReply: null })
     result.get(discussion_id).participants.people.push(person)
   }
-  for (const { discussion_id, ...latest } of latestRows) {
+  for (const { discussion_id, picture_body, ...latest } of latestRows) {
     const entry = result.get(discussion_id)
-    if (entry) entry.latestReply = latest
+    // A picture's text is usually its file name, so the preview says there is a picture and leaves the name out.
+    if (picture_body) latest.body = forumDocumentTextWithoutImages(picture_body).trim().slice(0, 280)
+    if (entry) entry.latestReply = { ...latest, picture: Boolean(picture_body) }
   }
   return result
 }

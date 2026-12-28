@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
 import { migrate } from '../src/migrations.js'
-import { publishReply } from '../src/replies.js'
+import { publishReply, replyActivity } from '../src/replies.js'
 import { changeFollow, getFeed, publishPost } from '../src/social.js'
 import { feedPath } from '../src/links.js'
 
@@ -84,4 +84,22 @@ test('Home feed: still loads when the database refuses the write that records wh
     for (const mode of ['discover', 'following', 'portals']) assert.ok(await getFeed(readOnly, mode, alice.id), mode)
     assert.deepEqual(bodies(await getFeed(readOnly, 'discover', alice.id)), ['bob plain'])
   } finally { console.error = originalError }
+})
+
+test('The latest reply on a card says it has a picture and leaves the file name out', async t => {
+  const { db, member } = await setup(t)
+  const [alice, bob] = [await member('alice'), await member('bob')]
+  const post = await publishPost(db, alice, { body: 'Who is the best villain?' }, origin)
+  const latest = async () => { const { body, picture } = (await replyActivity(db, [post])).get(post).latestReply; return { body, picture } }
+  const reply = async (...content) => {
+    const { rows: [{ id }] } = await db.query("INSERT INTO iveki.forum_images (id, uploader_id, mime) VALUES (gen_random_uuid(), $1, 'image/png') RETURNING id", [bob.id])
+    const image = { type: 'image', attrs: { src: `/forum-images/${id}`, alt: 'images (8)' } }
+    await publishReply(db, bob, { id: post, kind: 'post' }, { richBody: JSON.stringify({ type: 'doc', content: [image, ...content] }) }, origin)
+  }
+  await publishReply(db, bob, { id: post, kind: 'post' }, { body: 'Words only.' }, origin)
+  assert.deepEqual(await latest(), { body: 'Words only.', picture: false })
+  await reply({ type: 'paragraph', content: [{ type: 'text', text: 'This is my answer.' }] })
+  assert.deepEqual(await latest(), { body: 'This is my answer.', picture: true })
+  await reply({ type: 'paragraph' })
+  assert.deepEqual(await latest(), { body: '', picture: true })
 })

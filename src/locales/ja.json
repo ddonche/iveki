@@ -100,6 +100,7 @@
   "composer.postReply": "返信を投稿",
   "composer.cancel": "キャンセル",
   "discussion.reply": "返信",
+  "discussion.picture": "画像",
   "discussion.repost": "リポスト",
   "discussion.undoRepost": "リポストを取り消す",
   "discussion.quotePost": "引用投稿",
