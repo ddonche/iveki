@@ -902,7 +902,7 @@ export function ArticleDirectory({
   }
 
   const rootCategory = categories.find(category => category.id === active.root_id)
-  return <div className="container wiki-layout wiki-directory">
+  return <div className="container wiki-layout">
     {crumbs && <Breadcrumbs items={crumbs} />}
     <PageHeading title={heading} description={active.description}
       mark={rootCategory && <SubjectIcon slug={rootCategory.slug} size={42} />}
@@ -1825,6 +1825,30 @@ function ArticleContents({ headings, hasNotes, hasReferences, compact = false })
   return <Panel as="nav" className="ui-panel-inset wiki-contents" aria-labelledby="wiki-contents-title">
     <h2 id="wiki-contents-title" className="ui-panel-heading">{t('wiki.onThisPage')}</h2>
     {list}
+  </Panel>
+}
+
+// The article's tools as rows, like the portal card's sections, so a name and its number always have room.
+function ArticleActions({ item, actor, canEdit, canClassify, canCreate, archived, revisionView, hidden, path, historyPath }) {
+  const { t } = useI18n()
+  const changeable = !archived && !revisionView
+  const rows = [
+    changeable && canEdit && { icon: 'edit', label: t('common.edit'), href: articleActionPath(item, 'edit') },
+    changeable && !canEdit && canClassify && { icon: 'edit', label: t('wiki.category'), href: articleActionPath(item, 'category') },
+    { icon: 'codeBlock', label: t('wiki.viewSource'), href: wikiSourcePath(item) },
+    revisionView
+      ? { icon: 'arrowLeft', label: t('wiki.currentArticle'), href: path }
+      : { icon: 'history', label: t('wiki.history'), href: historyPath, count: item.current_revision > 1 ? item.current_revision : 0 },
+    !archived && !hidden && { icon: 'embed', label: t('wiki.share'), href: actor ? articleActionPath(item, 'share') : wikiSharesPath(item), count: item.share_count },
+    !hidden && { icon: 'fork', label: archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork'), count: item.fork_count,
+      href: canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item) },
+  ].filter(Boolean)
+  return <Panel as="nav" className="profile-card-nav wiki-reading-actions" aria-label={t('wiki.articleActions')}>
+    {rows.map(({ icon, label, href, count: total }) => <NavLink key={icon} href={href}>
+      <Icon name={icon} size={16} />
+      <span className="profile-card-nav-label">{label}</span>
+      {total > 0 && <Count value={total} />}
+    </NavLink>)}
   </Panel>
 }
 
@@ -3113,7 +3137,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
   const hasContents = headings.size > 0 || hasNotes || hasReferences
   const leftMenu = !history && sidebarMenu?.menu?.placement === 'left' ? sidebarMenu : null
   const rightMenu = !history && sidebarMenu?.menu?.placement === 'right' ? sidebarMenu : null
-  return <article className={`container wiki-layout wiki-reading${leftMenu ? ' wiki-reading-has-left-menu' : ''}`}>
+  return <article className="container wiki-layout wiki-reading">
     <Breadcrumbs items={[...breadcrumbs, ...(history
       ? [{ label: item.title, href: path }, { label: t('wiki.revisionHistory') }]
       : revisionView
@@ -3248,31 +3272,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           </MobileDisclosure>
         </aside>}
         <aside className="wiki-reading-rail" aria-label="Article tools">
-          <div className="wiki-reading-actions" role="group" aria-label="Article actions">
-            {!archived && !revisionView && canEdit && (
-              <Action href={articleActionPath(item, 'edit')} size="small" icon="edit">{t('common.edit')}</Action>
-            )}
-            {!archived && !revisionView && !canEdit && canClassify && (
-              <Action href={articleActionPath(item, 'category')} size="small" icon="edit">{t('wiki.category')}</Action>
-            )}
-            <Action href={wikiSourcePath(item)} size="small" icon="codeBlock">{t('wiki.viewSource')}</Action>
-            {revisionView ? (
-              <Action href={path} size="small" icon="arrowLeft">{t('wiki.currentArticle')}</Action>
-            ) : (
-              <Action href={historyPath} size="small" icon="history">
-                {t('wiki.history')}{item.current_revision > 1 && <Count value={item.current_revision} />}
-              </Action>
-            )}
-            {!archived && !hidden && (
-              <Action href={actor ? articleActionPath(item, 'share') : wikiSharesPath(item)} size="small" icon="embed">
-                {t('wiki.share')}{(item.share_count ?? 0) > 0 && <Count value={item.share_count} />}
-              </Action>
-            )}
-            {!hidden && <Action href={canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item)} size="small" icon="fork">
-              {archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')}
-              {(item.fork_count ?? 0) > 0 && <Count value={item.fork_count} />}
-            </Action>}
-          </div>
+          <ArticleActions {...{ item, actor, canEdit, canClassify, canCreate, archived, revisionView, hidden, path, historyPath }} />
           {rightMenu && <MobileDisclosure label={rightMenu.menu.name}>
             <WikiSidebarMenuPanel sidebarMenu={rightMenu} canEdit={canManageMenu} />
           </MobileDisclosure>}

@@ -59,7 +59,7 @@ export function PatternLibrary({ portal, items, next, query, canCreate, workspac
     </div>
   </>
   if (workspace) return <PortalSettingsShell portal={portal} section="wiki" wikiPanel="patterns">{content}</PortalSettingsShell>
-  return <div className="container wiki-layout wiki-directory">
+  return <div className="container wiki-layout">
     <PatternBreadcrumbs portal={portal} />
     {content}
   </div>
