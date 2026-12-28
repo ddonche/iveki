@@ -28,7 +28,7 @@ import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listAr
 import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startWikiImport, stopImport, continueImport, startFileImport } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, assignArticleSubject, classifyArticle, classifyPortalArticle, editArticle, editArticleSource, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
+import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, articleRevisionNumbers, assignArticleSubject, classifyArticle, clearArticleHistory, classifyPortalArticle, editArticle, editArticleSource, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
 
 const earnedFlashCookie = 'iveki_wiki_earned'
 
@@ -78,6 +78,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
 
   // The owner of a Creator-run portal finds their hidden articles in their own wiki's lists. Nobody else does.
   const wikiKeeper = (actor, portal) => actor && portal && actor.id === portal.owner_id ? actor : null
+  const clearedCounts = query => /^\d{1,7}$/.test(query.cleared) && /^\d{1,7}$/.test(query.kept)
+    ? { cleared: Number(query.cleared), kept: Number(query.kept) } : null
   const canSetAccess = async (actor, item) => item?.portal_type === 'creator-run' && await canManagePortal(actor, item.portal_owner_id)
 
   function canManageCategories(actor, portal) {
@@ -241,8 +243,9 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
           return res.redirect(303, wikiDraftPath(draftId))
         }
         let reward = null
+        let keptPrevious = false
         if (classification) await classifyArticle(db, actor, item.id, posted)
-        else if (item) ({ reward } = await editArticle(db, actor, item, posted, origin.origin, portal, savedDraft))
+        else if (item) ({ reward, keptPrevious } = await editArticle(db, actor, item, posted, origin.origin, portal, savedDraft))
         const saved = item || await publishArticle(db, actor, portal, posted, origin.origin, savedDraft)
         if (!item && saved?.reward) reward = saved.reward
         if (reward && (reward.totalPoints > 0 || reward.totalPaidMilli > 0n)) {
@@ -261,7 +264,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
             maxAge: 60 * 1000,
           })
         }
-        return res.redirect(303, wikiArticlePath(saved))
+        return res.redirect(303, wikiArticlePath(saved) + (keptPrevious ? '?saved=version' : ''))
       } catch (failure) {
         if (!failure.field) throw failure
         error = failure
@@ -468,6 +471,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       const address = req.params.id ?? { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }
       const item = await findArticle(db, address, revision, res.locals.actor)
       if (!item) {
+        if (revision && await findArticle(db, address, null, res.locals.actor)) throw fail(404, 'That version is no longer kept.')
         if (!historyPage && !revision && typeof address === 'object') {
           const aliasMatches = await findArticlesByAlias(db, address.scope, address.slug, res.locals.actor)
           if (aliasMatches.length === 1) {
@@ -503,10 +507,10 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       const revisionView = Boolean(revision)
       const actionable = !historyPage && !revisionView
       const baseRevisionNumber = revisionView
-        ? (compareFrom && compareFrom < item.revision ? compareFrom : item.revision > 1 ? item.revision - 1 : null)
+        ? (compareFrom && compareFrom < item.revision ? compareFrom : item.previous_revision)
         : null
       const originPortal = await prepareWikiPortal(res)
-      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, previousRevision, revisionAwards, sidebarMenu, , , tags, canManageAccess] = await Promise.all([
+      const [canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, contributors, categories, aliases, backlinks, previousRevision, revisionAwards, sidebarMenu, , , tags, canManageAccess, revisionNumbers] = await Promise.all([
         actionable && canEditArticle(db, actor, item.id),
         actionable && can(db, actor, taxonomyPrivilege),
         actionable && can(db, actor, subjectCuratePrivilege),
@@ -528,7 +532,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         !historyPage && prepareContentBodies(db, [item], origin.origin, null, wikiKeeper(actor, originPortal)),
         actionable && preparePostList ? preparePostList(res, [], { articles: [item] }) : null,
         !historyPage ? articleTags(db, item.id) : [],
-        actionable && canSetAccess(actor, item),
+        !revisionView && canSetAccess(actor, item),
+        revisionView ? articleRevisionNumbers(db, item.id) : [],
       ])
       const forkPreview = !historyPage && !revisionView && item.fork_count > 0 ? await listArticleForks(db, item.id) : null
       const redirectedFrom = actionable ? inputText(req.query.redirectedFrom).slice(0, 150) : ''
@@ -541,7 +546,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       const articleReplyTotal = res.locals.replyActions?.activity?.get(item.id)?.total ?? 0
       const canReplyArticle = Boolean(res.locals.replyActions?.canReply)
       return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
-        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags, canManageAccess }} />)
+        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags, canManageAccess, revisionNumbers,
+          savedAsVersion: actionable && req.query.saved === 'version', cleared: historyPage ? clearedCounts(req.query) : null }} />)
     }
   }
 
@@ -953,7 +959,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       }
     }
     const portals = await shareablePortals(db, actor, item)
-    return wikiPage(res, `Embed ${item.title}`, <ArticleSharePage {...{ item, portals, draft: posted, error }} />, error?.status)
+    return wikiPage(res, `Embed ${item.title}`, <ArticleSharePage {...{ item, portals, draft: posted, error, revisions: await articleRevisionNumbers(db, item.id) }} />, error?.status)
   }
 
   app.get(`${siteWiki}/:id/share`, member, articleShareView)
@@ -1016,8 +1022,9 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         value = typeof req.body?.source === 'string' ? req.body.source : ''
         try {
           const { document } = wikitextToDocument(value, { portalSlug })
-          await editArticleSource(db, actor, item, { document, revision: req.body.revision }, origin.origin)
-          return res.redirect(303, wikiArticlePath(item))
+          const { keptPrevious } = await editArticleSource(db, actor, item,
+            { document, revision: req.body.revision, revisedAt: req.body.revisedAt, smallEdit: req.body.smallEdit }, origin.origin)
+          return res.redirect(303, wikiArticlePath(item) + (keptPrevious ? '?saved=version' : ''))
         } catch (failure) {
           if (!failure.field) throw failure
           error = failure
@@ -1326,6 +1333,14 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
   app.get(articleReads.map(path => `${path}/source`), articleSourcePage(false))
   app.get(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
   app.post(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
+  app.post(articleReads.map(path => `${path}/history/clear`), member, async (req, res) => {
+    const item = await findArticle(db, { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }, null, res.locals.actor)
+    if (!item) throw fail(404, 'That article is unavailable.')
+    if (!await canSetAccess(res.locals.actor, item)) throw fail(403, 'Only the owner of a Creator-run portal can clear old versions.')
+    if (req.body?.confirm !== 'yes') throw fail(400, 'Tick the box to confirm you want to clear the old versions.')
+    const { cleared, kept } = await clearArticleHistory(db, res.locals.actor, item)
+    return res.redirect(303, `${wikiArticlePath(item)}/history?${new URLSearchParams({ cleared, kept })}`)
+  })
   app.get(articleReads.map(path => `${path}/shares`), articleNetwork('shares'))
   app.get(articleReads.map(path => `${path}/forks`), articleNetwork('forks'))
   app.get([...articleReads, ...articleReads.map(path => `${path}/history/:revision`),

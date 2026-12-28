@@ -1262,6 +1262,16 @@ function WikiLevelField({ name, value, inherited, ...props }) {
   </SelectField>
 }
 
+// Beside Save in both article editors. The browser remembers the last choice (public/wiki.js).
+function SmallEditCheck({ item }) {
+  const { t } = useI18n()
+  if (item?.portal_type !== 'creator-run' || item.article_status === 'wanted') return null
+  return <label className="wiki-pattern-check" title={t('wiki.smallEditHelp')}>
+    <input type="checkbox" name="smallEdit" value="yes" data-small-edit="" />
+    {t('wiki.smallEdit')}
+  </label>
+}
+
 export function ArticleForm({ categories, portal, portalCategories, portalMenus = [], sidebarMenuChoice = 'inherit', item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
   patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases = [], wikiAccess = null }) {
   const { t } = useI18n()
@@ -1280,6 +1290,7 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
       {savedDraft && !classification && <Action type="submit" tone="danger" formAction={wikiDraftPath(savedDraft.id) + '/delete'} formNoValidate>{t('wiki.deleteDraft')}</Action>}
     </div>
     {classification ? <Action type="submit" tone="primary">{t('common.saveChanges')}</Action> : <div className="wiki-actions">
+      <SmallEditCheck item={item} />
       <Action type="submit" name="wikiAction" value="save-draft" formNoValidate>{t('wiki.saveDraft')}</Action>
       <Action type="submit" tone="primary">{item ? savedDraft ? t('wiki.publishChanges') : t('common.saveChanges') : forkSource ? t('wiki.publishFork') : t('wiki.publishArticle')}</Action>
     </div>}
@@ -1375,6 +1386,7 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
         <input type="hidden" name="forkSourceRevision" value={forkSource.revision} />
       </>}
       {item && <input type="hidden" name="revision" value={draft?.revision ?? item.current_revision} />}
+      {item && <input type="hidden" name="revisedAt" value={draft ? draft.revisedAt ?? '' : new Date(item.revised_at).getTime()} />}
       {errorMessage}
       <PageColumns aside={sidebar}>
         <Panel className="form-card wiki-editor-writing">
@@ -1838,7 +1850,7 @@ function ArticleActions({ item, actor, canEdit, canClassify, canCreate, archived
     { icon: 'codeBlock', label: t('wiki.viewSource'), href: wikiSourcePath(item) },
     revisionView
       ? { icon: 'arrowLeft', label: t('wiki.currentArticle'), href: path }
-      : { icon: 'history', label: t('wiki.history'), href: historyPath, count: item.current_revision > 1 ? item.current_revision : 0 },
+      : { icon: 'history', label: t('wiki.history'), href: historyPath, count: item.revision_count > 1 ? item.revision_count : 0 },
     !archived && !hidden && { icon: 'embed', label: t('wiki.share'), href: actor ? articleActionPath(item, 'share') : wikiSharesPath(item), count: item.share_count },
     !hidden && { icon: 'fork', label: archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork'), count: item.fork_count,
       href: canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item) },
@@ -2693,11 +2705,10 @@ export function SubjectPage({ subject, articles, canCurate, canCreate, draft, er
   </div>
 }
 
-export function ArticleSharePage({ item, portals, draft, error }) {
+export function ArticleSharePage({ item, portals, draft, error, revisions }) {
   const { t } = useI18n()
   const path = pathFor(item)
   const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
-  const revisions = Array.from({ length: item.current_revision }, (_, idx) => item.current_revision - idx)
   return <div className="container narrow wiki-layout wiki-network-page">
     <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: t('wiki.share') }]} />
     <PageHeading title={t('wiki.shareArticle')} description={item.title} actions={<div className="wiki-actions">
@@ -2885,10 +2896,15 @@ export function ArticleSourcePage({ item, source, editing, canEdit, error, value
         maxLength={editing ? 200000 : undefined} defaultValue={value ?? source.body} />
       {editing && <>
         <input type="hidden" name="revision" value={item.current_revision} />
+        <input type="hidden" name="revisedAt" value={new Date(item.revised_at).getTime()} />
         <EditorActions>
           <Action href={wikiSourcePath(item)}>{t('common.cancel')}</Action>
-          <Action type="submit" tone="primary">{t('wiki.saveSource')}</Action>
+          <div className="wiki-actions">
+            <SmallEditCheck item={item} />
+            <Action type="submit" tone="primary">{t('wiki.saveSource')}</Action>
+          </div>
         </EditorActions>
+        <script type="module" src="/assets/wiki.js" />
       </>}
     </Wrapper>
   </div>
@@ -3023,11 +3039,11 @@ function DiffSegments({ segments, fallback, kind }) {
     : <React.Fragment key={index}>{part.text}</React.Fragment>)
 }
 
-function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
+function RevisionDiff({ diff, previous, current, historyPath, awards, actor, revisionNumbers }) {
   const { t } = useI18n()
   if (!diff || !previous) return null
   const revAuthor = { account_id: current.revision_author_id, display_name: current.revision_author_name, username: current.revision_author_username, origin_editor: current.revision_origin_editor }
-  const earlierRevisions = Array.from({ length: current.revision - 1 }, (_, i) => current.revision - 1 - i)
+  const earlierRevisions = revisionNumbers.filter(revision => revision < current.revision)
   return <Panel as="section" className="wiki-diff-panel" id="diff" aria-labelledby="wiki-diff-heading">
     <header className="wiki-diff-header">
       <div className="wiki-diff-title-row">
@@ -3105,7 +3121,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor }) {
   </Panel>
 }
 
-export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false }) {
+export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false, revisionNumbers = [], savedAsVersion = false, cleared = null }) {
   const { t } = useI18n()
   // A hidden article has nobody to share it with or discuss it with.
   const hidden = item.visibility === 'private'
@@ -3157,6 +3173,10 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
     {!history && <ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     {!history && redirectedFrom && <p className="wiki-redirect-notice muted">
       {t('wiki.redirectedFrom')} <strong>{redirectedFrom}</strong>
+    </p>}
+    {savedAsVersion && <p className="wiki-redirect-notice muted" role="status">{t('wiki.smallEditKept')}</p>}
+    {cleared && <p className="wiki-redirect-notice muted" role="status">
+      {t('wiki.clearedVersions', { count: count.format(cleared.cleared) })}{cleared.kept > 0 && ` ${t('wiki.clearedKept', { count: count.format(cleared.kept) })}`}
     </p>}
     {!history && aliases.length > 0 && <p className="wiki-aliases-bar muted">
       {t('wiki.alsoKnownAs')} {aliases.map((alias, idx) => <React.Fragment key={alias.slug}>
@@ -3216,7 +3236,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
       <strong>{t('wiki.originalEditors', { site: item.origin_site })}</strong>
       <p>{(item.origin_editor_list ?? []).map(([who, edits]) => `${who || '—'} (${edits})`).join(', ')}{Number(item.origin_editors) > (item.origin_editor_list ?? []).length ? ' …' : ''}</p>
     </Panel>}
-    {history ? <Panel as="ol" className="wiki-history">
+    {history ? <><Panel as="ol" className="wiki-history">
       {history.items.map(entry => <li key={entry.revision} className="wiki-history-row">
         <div className="wiki-history-main">
           <span><a className="wiki-history-rev" href={`${historyPath}/${entry.revision}`}>Rev {entry.revision}</a> · <ArticleAuthor item={entry} /></span>
@@ -3226,14 +3246,28 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           {entry.origin_summary && <span className="muted">{entry.origin_summary}</span>}
         </div>
         <div className="wiki-history-actions">
-          {entry.revision > 1 && <Action href={`${historyPath}/${entry.revision}#diff`} size="small">{t('wiki.viewDiff')}</Action>}
+          {entry.has_previous && <Action href={`${historyPath}/${entry.revision}#diff`} size="small">{t('wiki.viewDiff')}</Action>}
           <RevisionAwardButton articleId={item.id} revision={entry.revision}
             authorId={entry.account_id} authorName={entry.display_name}
             actor={actor} awards={revisionAwards} source="history" />
         </div>
       </li>)}
       {history.before && <li><Action href={`${historyPath}?before=${history.before}`}>{t('wiki.olderRevisions')}</Action></li>}
-    </Panel> : <>
+    </Panel>
+    {canManageAccess && item.revision_count > 1 && <Panel className="form-card">
+      <form className="wiki-seed-form" method="post" action={`${historyPath}/clear`}>
+        <h2 className="ui-panel-heading">{t('wiki.clearVersions')}</h2>
+        <p className="muted">{t('wiki.clearVersionsHelp')}</p>
+        <label className="wiki-pattern-check">
+          <input type="checkbox" name="confirm" value="yes" required />
+          {t('wiki.clearVersionsConfirm')}
+        </label>
+        <div className="wiki-actions">
+          <Action type="submit" tone="danger">{t('wiki.clearVersions')}</Action>
+        </div>
+      </form>
+    </Panel>}
+    </> : <>
       {revisionView && <Panel className="wiki-revision-banner">
         <div className="wiki-revision-banner-info">
           <strong>Rev {item.revision} / {item.current_revision}</strong>
@@ -3241,8 +3275,8 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           <span><ArticleAuthor item={revAuthor} /> · <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time></span>
         </div>
         <div className="wiki-revision-banner-actions">
-          {item.revision > 1 && <Action href={`${historyPath}/${item.revision - 1}`} size="small">← Rev {item.revision - 1}</Action>}
-          {item.revision < item.current_revision && <Action href={`${historyPath}/${item.revision + 1}`} size="small">Rev {item.revision + 1} →</Action>}
+          {item.previous_revision && <Action href={`${historyPath}/${item.previous_revision}`} size="small">← Rev {item.previous_revision}</Action>}
+          {item.next_revision && <Action href={`${historyPath}/${item.next_revision}`} size="small">Rev {item.next_revision} →</Action>}
           <Action href={historyPath} size="small">{t('wiki.allHistory')}</Action>
           <Action href={path} size="small" tone="primary">{t('wiki.currentArticle')}</Action>
           <RevisionAwardButton articleId={item.id} revision={item.revision}
@@ -3250,7 +3284,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
             actor={actor} awards={revisionAwards} source="revision" />
         </div>
       </Panel>}
-      {revisionView && diff && <RevisionDiff diff={diff} previous={previousRevision} current={item} historyPath={historyPath} awards={revisionAwards} actor={actor} />}
+      {revisionView && diff && <RevisionDiff diff={diff} previous={previousRevision} current={item} historyPath={historyPath} awards={revisionAwards} actor={actor} revisionNumbers={revisionNumbers} />}
       <div className="wiki-byline">
         <AvatarStack participants={contributors} label="Contributors" />
         {item.origin_site && <span>{t('wiki.importedFrom', { date: date.format(new Date(item.origin_created_at)), site: item.origin_site,
@@ -3259,9 +3293,9 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           {revisionView ? `Rev ${item.revision}` : t('wiki.lastUpdated')}{' '}
           <time dateTime={new Date(item.revised_at).toISOString()}>{dated}</time>
           {' · '}<ArticleAuthor item={revAuthor} />
-          {!revisionView && item.current_revision > 1 && <>
+          {!revisionView && item.revision_count > 1 && <>
             {' · '}<a href={`${historyPath}/${item.revision}#diff`}>{t('wiki.viewDiff')}</a>
-            {' · '}<a href={historyPath}>{t('wiki.history')}<Count value={item.current_revision} /></a>
+            {' · '}<a href={historyPath}>{t('wiki.history')}<Count value={item.revision_count} /></a>
           </>}
         </span>
       </div>

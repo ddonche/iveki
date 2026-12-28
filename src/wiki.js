@@ -362,8 +362,63 @@ async function articleDraft(client, portalId, input, previous) {
   return { title, ...writing, citations, infobox, preview: articlePreview(input) }
 }
 
+// A version its author may replace or clear, in a Creator-run portal: they wrote it themselves, and nothing else relies on it.
+// Imported versions carry someone else's name, and an embed, a fork, a fork in progress or an award points at the exact version.
+const ownDisposableRevision = (r, actor) => `${r}.author_id = ${actor}
+  AND EXISTS (SELECT 1 FROM iveki.wiki_articles own JOIN iveki.portals p ON p.id = own.origin_portal_id
+    WHERE own.content_id = ${r}.content_id AND p.portal_type = 'creator-run')
+  AND NOT EXISTS (SELECT 1 FROM iveki.wiki_revision_origin o WHERE o.content_id = ${r}.content_id AND o.revision = ${r}.revision)
+  AND NOT EXISTS (SELECT 1 FROM iveki.wiki_portal_articles s WHERE s.content_id = ${r}.content_id AND s.pinned_revision = ${r}.revision)
+  AND NOT EXISTS (SELECT 1 FROM iveki.wiki_articles f WHERE f.forked_from_article_id = ${r}.content_id AND f.forked_from_revision = ${r}.revision)
+  AND NOT EXISTS (SELECT 1 FROM iveki.wiki_drafts d WHERE d.fields ->> 'forkSourceId' = ${r}.content_id::text AND d.fields ->> 'forkSourceRevision' = ${r}.revision::text)
+  AND NOT EXISTS (SELECT 1 FROM iveki.reputation_awards w WHERE w.content_id = ${r}.content_id AND w.target_revision = ${r}.revision)`
+
+// A small edit replaces the current version when it can. Otherwise it becomes a new version like any other edit.
+async function replacesCurrentRevision(client, actor, id, article, input) {
+  if (input.smallEdit !== 'yes' || article.article_status === 'wanted') return false
+  const { rowCount } = await client.query(`SELECT 1 FROM iveki.wiki_article_revisions r
+    WHERE r.content_id = $1 AND r.revision = $2 AND ${ownDisposableRevision('r', '$3::uuid')}`, [id, article.current_revision, actor.id])
+  return rowCount > 0
+}
+
+// A small edit keeps the version number, so the time it was saved also has to match what the editor opened.
+function requireLatestRevision(input, article, savedAt) {
+  const opened = inputText(input.revisedAt)
+  if (inputText(input.revision) !== String(article.current_revision) || (opened && opened !== String(new Date(savedAt).getTime()))) {
+    throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
+  }
+}
+
+// Removes the member's own older versions. The current version stays, and so does any version somebody else's edit was made on top of.
+export function clearArticleHistory(db, actor, item) {
+  return transaction(db, async client => {
+    await authorizeArticleEdit(client, actor, item.id)
+    await authorizeWrite(client, actor, 'portal.update', { accountId: item.portal_owner_id })
+    const article = await lockWikiArticle(client, item.id, { reader: actor })
+    // A version without its own quick preview shows an earlier one's, so each keeps a copy before the earlier ones go.
+    await client.query(`UPDATE iveki.wiki_article_revisions r SET preview = earlier.preview, preview_set = true
+      FROM iveki.wiki_article_revisions target
+      CROSS JOIN LATERAL (SELECT p.preview FROM iveki.wiki_article_revisions p
+        WHERE p.content_id = target.content_id AND p.revision < target.revision AND p.preview_set ORDER BY p.revision DESC LIMIT 1) earlier
+      WHERE target.content_id = $1 AND NOT target.preview_set AND r.content_id = target.content_id AND r.revision = target.revision`, [item.id])
+    const { rowCount: cleared } = await client.query(`DELETE FROM iveki.wiki_article_revisions r
+      WHERE r.content_id = $1 AND r.revision < $2 AND ${ownDisposableRevision('r', '$3::uuid')}
+        AND NOT EXISTS (SELECT 1 FROM iveki.wiki_article_revisions later WHERE later.content_id = r.content_id AND later.author_id <> r.author_id
+          AND later.revision = (SELECT min(n.revision) FROM iveki.wiki_article_revisions n WHERE n.content_id = r.content_id AND n.revision > r.revision))`,
+    [item.id, article.current_revision, actor.id])
+    const { rows: [{ kept }] } = await client.query(
+      'SELECT count(*)::int AS kept FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision < $2', [item.id, article.current_revision])
+    return { cleared, kept }
+  })
+}
+
+export async function articleRevisionNumbers(db, id) {
+  const { rows } = await db.query('SELECT revision FROM iveki.wiki_article_revisions WHERE content_id = $1 ORDER BY revision DESC', [id])
+  return rows.map(row => row.revision)
+}
+
 // Says whether the article is hidden. Hidden writing is not sent to the link index and earns nothing, since nobody else can see it.
-async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin, { articleStatus = 'published' } = {}) {
+async function saveRevision(client, actor, { id, address_scope }, revision, writing, siteOrigin, { articleStatus = 'published', replace = false } = {}) {
   const { rows: [{ visibility }] } = await client.query('SELECT visibility FROM iveki.content WHERE id = $1', [id])
   await claimForumImages(client, actor.id, id, writing.imageIds, 'body', { allowPublicArticleImages: true })
   const patterns = articlePatterns(writing.infobox)
@@ -371,7 +426,9 @@ async function saveRevision(client, actor, { id, address_scope }, revision, writ
   for (const image of writing.imageIds) patternImages.delete(image)
   if (patternImages.size) await claimForumImages(client, actor.id, id, [...patternImages], 'infoboxImageId', { allowPublicArticleImages: true })
   const { images, videos } = wikiMediaCounts({ body: writing.body, rich_body: writing.document, infobox: writing.infobox }, siteOrigin)
-  await client.query(`INSERT INTO iveki.wiki_article_revisions
+  await client.query(replace ? `UPDATE iveki.wiki_article_revisions SET author_id = $3, title = $4, body = $5, rich_body = $6, infobox = $7,
+    citations = $8, image_count = $9, video_count = $10, preview = CASE WHEN $12 THEN $11 ELSE preview END, preview_set = preview_set OR $12, created_at = now()
+    WHERE content_id = $1 AND revision = $2` : `INSERT INTO iveki.wiki_article_revisions
     (content_id, revision, author_id, title, body, rich_body, infobox, citations, image_count, video_count, preview, preview_set)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
   [id, revision, actor.id, writing.title, writing.body, writing.document, writing.infobox, writing.citations, images, videos,
@@ -611,13 +668,11 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     const isWanted = article.article_status === 'wanted'
     if (!await canEditArticle(client, actor, item.id)) throw fail(403, 'You do not have permission to edit this article.')
     if (input.articleAccess !== undefined) await setArticleAccess(client, actor, item.id, input.articleAccess)
-    if (inputText(input.revision) !== String(article.current_revision)) {
-      throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
-    }
     const { rows: [prevRev] } = await client.query(
-      'SELECT body, rich_body, infobox FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
+      'SELECT body, rich_body, infobox, created_at FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
       [item.id, article.current_revision],
     )
+    requireLatestRevision(input, article, prevRev.created_at)
     const categoryId = await chooseCategory(client, input, item.origin_portal_id)
     if (changesPortalCategory) await setPortalArticleCategory(client, portal, item.id, input)
     if (portal && portal.id === item.origin_portal_id && input.sidebarMenu !== undefined) {
@@ -633,8 +688,9 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
       : (isWanted ? 'stub' : article.article_status)
     const updatesSubject = input.subjectId !== undefined || input.subjectName !== undefined
     const subjectId = updatesSubject ? await resolveArticleSubject(client, actor, input) : undefined
-    const revision = article.current_revision + 1
-    const { hidden } = await saveRevision(client, actor, item, revision, writing, siteOrigin, { articleStatus: nextStatus })
+    const replace = await replacesCurrentRevision(client, actor, item.id, article, input)
+    const revision = article.current_revision + (replace ? 0 : 1)
+    const { hidden } = await saveRevision(client, actor, item, revision, writing, siteOrigin, { articleStatus: nextStatus, replace })
     await setArticleCategory(client, item.id, categoryId)
     if (updatesSubject) {
       await client.query('UPDATE iveki.wiki_articles SET current_revision = $2, subject_id = $3, article_status = $4 WHERE content_id = $1',
@@ -682,23 +738,21 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
     })
     await activateInvitationIfEligible(client, actor.id)
     await syncAccountAchievements(client, actor.id, { triggers: ['wiki_article', 'wiki_quest'] })
-    return { reward }
+    return { reward, keptPrevious: input.smallEdit === 'yes' && !isWanted && !replace }
   })
 }
 
 // Saves an article body written as source (wikitext). The title, infobox patterns, categories and everything else stay as they were.
-export function editArticleSource(db, actor, item, { document, revision, summary = '' }, siteOrigin) {
+export function editArticleSource(db, actor, item, { document, ...input }, siteOrigin) {
   return transaction(db, async client => {
     await authorizeArticleEdit(client, actor, item.id)
     const article = await lockWikiArticle(client, item.id, { reader: actor })
     if (article.article_status === 'wanted') throw fail(409, 'Write this article in the editor first.')
     if (!await canEditArticle(client, actor, item.id)) throw fail(403, 'You do not have permission to edit this article.')
-    if (inputText(revision) !== String(article.current_revision)) {
-      throw fail(409, 'This article changed while you were editing. Open its latest version before saving.', 'revision')
-    }
     const { rows: [previous] } = await client.query(
-      'SELECT title, rich_body, infobox, citations FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
+      'SELECT title, rich_body, infobox, citations, created_at FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
       [item.id, article.current_revision])
+    requireLatestRevision(input, article, previous.created_at)
     const writing = forumWriting({ richBody: JSON.stringify(document) }, 'article')
     let citations
     try {
@@ -706,11 +760,12 @@ export function editArticleSource(db, actor, item, { document, revision, summary
     } catch (error) {
       throw fail(400, error.message, 'source')
     }
-    const next = article.current_revision + 1
+    const replace = await replacesCurrentRevision(client, actor, item.id, article, input)
+    const next = article.current_revision + (replace ? 0 : 1)
     const { hidden } = await saveRevision(client, actor, item, next, {
       title: previous.title, ...writing, citations, infobox: previous.infobox,
       preview: { set: false, document: null },
-    }, siteOrigin, { articleStatus: article.article_status })
+    }, siteOrigin, { articleStatus: article.article_status, replace })
     await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, next])
     // Source edits are paid like any other edit: new infobox facts are not touched here, but sections added in the source earn what the editor earns.
     if (!hidden) await rewardDirectWikiWork(client, actor, {
@@ -718,7 +773,7 @@ export function editArticleSource(db, actor, item, { document, revision, summary
       previous: { body: article.body ?? '', rich_body: previous.rich_body, infobox: previous.infobox }, prevStatus: article.article_status,
       current: { body: writing.body, rich_body: writing.document, infobox: previous.infobox }, nextStatus: article.article_status,
     })
-    return next
+    return { revision: next, keptPrevious: input.smallEdit === 'yes' && !replace }
   })
 }
 
@@ -815,6 +870,9 @@ async function readArticle(db, lookup, values, visibility) {
   const { rows: [item] } = await db.query(`SELECT ${articleColumns}, origin.image_id AS portal_image_id, origin.accent AS portal_accent,
     r.title, r.body, r.rich_body, r.infobox, r.citations, pv.preview,
     r.revision, r.created_at AS revised_at,
+    (SELECT count(*)::int FROM iveki.wiki_article_revisions n WHERE n.content_id = a.content_id) AS revision_count,
+    (SELECT max(n.revision) FROM iveki.wiki_article_revisions n WHERE n.content_id = a.content_id AND n.revision < r.revision) AS previous_revision,
+    (SELECT min(n.revision) FROM iveki.wiki_article_revisions n WHERE n.content_id = a.content_id AND n.revision > r.revision) AS next_revision,
     imp.site AS origin_site, imp.created_at AS origin_created_at, imp.created_by AS origin_created_by, imp.edited_by AS origin_edited_by,
     imp.edit_count AS origin_edits, imp.editor_count AS origin_editors, imp.editors AS origin_editor_list,
     ro.editor AS revision_origin_editor, ro.summary AS revision_origin_summary,
@@ -1045,7 +1103,8 @@ export async function recentWikiEdits(db, limit = 6) {
 
 export async function articleHistory(db, id, before, reader = null) {
   const { rows } = await db.query(`SELECT r.revision, r.title, r.created_at, p.display_name, u.username, r.author_id AS account_id,
-      ro.editor AS origin_editor, ro.summary AS origin_summary
+      ro.editor AS origin_editor, ro.summary AS origin_summary,
+      EXISTS (SELECT 1 FROM iveki.wiki_article_revisions n WHERE n.content_id = r.content_id AND n.revision < r.revision) AS has_previous
     FROM iveki.wiki_article_revisions r JOIN iveki.content c ON c.id = r.content_id
     LEFT JOIN iveki.wiki_revision_origin ro ON ro.content_id = r.content_id AND ro.revision = r.revision
     JOIN iveki.profiles p ON p.account_id = r.author_id

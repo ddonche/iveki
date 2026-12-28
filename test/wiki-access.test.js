@@ -10,7 +10,7 @@ import { migrate } from '../src/migrations.js'
 import { changePortalWiki, createPortal, deletePortal, findPortal, updatePortal } from '../src/portals.js'
 import { addWikiEditor, changeArticleAccess, removeWikiEditor, setPortalWikiAccess } from '../src/wiki-access.js'
 import { nextContributionTask, submitContribution } from '../src/wiki-contribute.js'
-import { editArticle, editArticleSource, findArticle, importWikiArticle, listArticles, publishArticle, searchWikiArticles } from '../src/wiki.js'
+import { clearArticleHistory, editArticle, editArticleSource, findArticle, importWikiArticle, listArticles, publishArticle, searchWikiArticles } from '../src/wiki.js'
 import { setArticleTags } from '../src/wiki-tags.js'
 import { createApp } from '../build/app.mjs'
 
@@ -306,4 +306,81 @@ test('Wiki links reach a retitled article by its new title, and every alias a me
   assert.match(await (await read(`/p/everwind/wiki/${notes.slug}`, owner)).text(), new RegExp(`data-wiki-preview="${direct.id}"[^>]*>Now Henry, Too<`))
   await edit(owner, pages[2].id, { title: 'Level 5' })
   assert.deepEqual(await missing(owner), ['Café & Bar', 'Nowhere'])
+})
+
+const versions = async (db, id) => (await db.query('SELECT revision FROM iveki.wiki_article_revisions WHERE content_id = $1 ORDER BY revision', [id])).rows.map(row => row.revision)
+
+test('A small edit replaces your own last version in a Creator-run portal, and never one that somebody else relies on', async t => {
+  const { db, owner, friend, portal, write, edit, read, fields, origin } = await setup(t)
+  const { id, slug } = await write(owner, 'Ann Lee', { preview: 'Ann, briefly.' })
+  const small = (who, extra = {}) => edit(who, id, { smallEdit: 'yes', ...extra })
+  assert.equal((await small(owner, { richBody: rich(paragraph('Ann Lee is a sailor.')) })).keptPrevious, false)
+  assert.deepEqual(await versions(db, id), [1])
+  const now = await findArticle(db, id, null, owner)
+  assert.equal(now.body, 'Ann Lee is a sailor.')
+  assert.ok(now.preview, 'the quick preview stays')
+  await edit(owner, id)
+  assert.deepEqual(await versions(db, id), [1, 2], 'an ordinary edit still adds a version')
+
+  // Somebody who opened the page before a small edit cannot save over it.
+  const opened = await findArticle(db, id, null, owner)
+  await new Promise(resolve => setTimeout(resolve, 5))
+  await editArticleSource(db, owner, opened, { document: { type: 'doc', content: [paragraph('Fixed.')] }, revision: '2', smallEdit: 'yes' }, origin.origin)
+  assert.deepEqual(await versions(db, id), [1, 2])
+  await assert.rejects(editArticle(db, owner, opened, fields('Ann Lee', { revision: '2', revisedAt: String(new Date(opened.revised_at).getTime()) }), origin.origin, portal),
+    error => error.status === 409)
+
+  // Another member's version, an awarded one and a forked one are kept, and the save says so.
+  await addWikiEditor(db, owner, portal, 'friend')
+  assert.equal((await small(friend)).keptPrevious, true)
+  assert.deepEqual(await versions(db, id), [1, 2, 3])
+  await small(friend)
+  assert.deepEqual(await versions(db, id), [1, 2, 3], 'their own last version can be replaced')
+  await db.query('INSERT INTO iveki.reputation_awards (content_id, target_revision, awarder_id, recipient_id) VALUES ($1, 3, $2, $3)', [id, owner.id, friend.id])
+  assert.equal((await small(friend)).keptPrevious, true)
+  const copy = await write(owner, 'Ann copy')
+  await db.query('UPDATE iveki.wiki_articles SET forked_from_article_id = $1, forked_from_revision = 4 WHERE content_id = $2', [id, copy.id])
+  assert.equal((await small(friend)).keptPrevious, true)
+  assert.deepEqual(await versions(db, id), [1, 2, 3, 4, 5])
+  assert.match(await (await read(`/wiki/${id}/edit`, owner)).text(), /name="smallEdit"/)
+  assert.match(await (await read(`/p/everwind/wiki/${slug}?saved=version`, owner)).text(), /Saved as a new version/)
+})
+
+test('Small edits stay ordinary edits outside Creator-run portals', async t => {
+  const { db, owner, write, edit, read, send } = await setup(t, 'community')
+  const { id, slug } = await write(owner, 'Shared page')
+  assert.equal((await edit(owner, id, { smallEdit: 'yes' })).keptPrevious, true)
+  assert.deepEqual(await versions(db, id), [1, 2])
+  assert.doesNotMatch(await (await read(`/wiki/${id}/edit`, owner)).text(), /name="smallEdit"/)
+  assert.doesNotMatch(await (await read(`/p/everwind/wiki/${slug}/history`, owner)).text(), /history\/clear/)
+  assert.equal((await send(`/p/everwind/wiki/${slug}/history/clear`, owner, { confirm: 'yes' })).status, 403)
+})
+
+test('Clearing old versions keeps the current one, other people\'s work and everything that points at a version', async t => {
+  const { db, owner, friend, portal, write, edit, read, send } = await setup(t)
+  const { id, slug } = await write(owner, 'Bo Ray', { preview: 'Bo, briefly.' })
+  for (let i = 0; i < 4; i++) await edit(owner, id)
+  const page = `/p/everwind/wiki/${slug}`
+  await addWikiEditor(db, owner, portal, 'friend')
+  assert.match(await (await read(`${page}/history`, owner)).text(), /history\/clear/)
+  assert.doesNotMatch(await (await read(`${page}/history`, friend)).text(), /history\/clear/)
+  assert.equal((await send(`${page}/history/clear`, friend, { confirm: 'yes' })).status, 403)
+  assert.equal((await send(`${page}/history/clear`, owner, {})).status, 400, 'it has to be confirmed')
+  assert.deepEqual(await versions(db, id), [1, 2, 3, 4, 5])
+  const cleared = await send(`${page}/history/clear`, owner, { confirm: 'yes' })
+  assert.equal(cleared.status, 303)
+  assert.deepEqual(await versions(db, id), [5])
+  assert.match(await (await read(cleared.headers.get('location'), owner)).text(), /Old versions cleared: 4\./)
+  const article = await findArticle(db, id, null, owner)
+  assert.ok(article.preview, 'the quick preview written on a cleared version stays')
+  assert.equal(article.revision_count, 1)
+  assert.equal((await read(`${page}/history/2`, owner)).status, 404)
+  assert.equal((await read(`${page}/history/5`, owner)).status, 200)
+
+  await edit(owner, id); await edit(friend, id); await edit(owner, id); await edit(owner, id); await edit(owner, id)
+  await db.query('INSERT INTO iveki.wiki_revision_origin (content_id, revision, editor) VALUES ($1, 8, $2)', [id, 'Old editor'])
+  assert.deepEqual(await clearArticleHistory(db, owner, await findArticle(db, id, null, owner)), { cleared: 2, kept: 3 })
+  assert.deepEqual(await versions(db, id), [6, 7, 8, 10], 'the version before a friend\'s edit, their edit and an imported version stay')
+  assert.match(await (await read(`${page}/history/8`, owner)).text(), /history\/7/, 'neighbours skip the gaps')
+  assert.equal((await read(`${page}/history/10`, owner)).status, 200)
 })

@@ -8,7 +8,7 @@ import { articlePatternInputs } from './wiki-patterns.js'
 
 const textFields = [
   'title', 'body', 'richBody', 'preview', 'previewRich', 'citations', 'categoryId', 'subcategoryId', 'portalCategoryId',
-  'originalPortalCategoryId', 'requestedSlug', 'revision', 'subjectId', 'subjectName', 'subjectDescription',
+  'originalPortalCategoryId', 'requestedSlug', 'revision', 'revisedAt', 'subjectId', 'subjectName', 'subjectDescription',
   'forkSourceId', 'forkSourceRevision', 'articleStatus', 'aliases', 'sidebarMenu', 'articleAccess',
 ]
 const infoboxFields = ['infoboxPattern', 'infoboxLabel', 'infoboxValue', 'infoboxImageId', 'infoboxImageAlt']

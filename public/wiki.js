@@ -1,5 +1,12 @@
 import './help.js'
 
+const smallEdit = document.querySelector('[data-small-edit]')
+if (smallEdit) {
+  const key = 'iveki.wikiSmallEdit'
+  try { smallEdit.checked = localStorage.getItem(key) === 'yes' } catch { /* Private windows can refuse. */ }
+  smallEdit.addEventListener('change', () => { try { localStorage.setItem(key, smallEdit.checked ? 'yes' : 'no') } catch { /* As above. */ } })
+}
+
 for (const picker of document.querySelectorAll('[data-wiki-category-fields]')) {
   const main = picker.querySelector('[name="categoryId"]')
   const sub = picker.querySelector('[name="subcategoryId"]')
