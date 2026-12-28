@@ -259,9 +259,14 @@ test('Rabbit Holes: a fact is its own kind of content, never a post', async t =>
   const { rows: [counts] } = await db.query(`SELECT count(*)::int AS posts FROM iveki.content WHERE kind = 'post' AND author_id = $1`, [bob.id])
   assert.equal(counts.posts, 0, 'a fact does not count as a post')
 
-  // Facts take no likes or replies. They can be collected into a notebook as themselves.
+  // Facts and the replies under them can be liked. Facts can be collected into a notebook as themselves.
   const { changeInteraction } = await import('../src/interactions.js')
-  await assert.rejects(changeInteraction(db, alice, child, 'like', true), /unavailable/)
+  assert.equal((await changeInteraction(db, alice, child, 'like', true)).state.count, 1)
+  assert.equal((await changeInteraction(db, alice, child, 'like', false)).state.count, 0)
+  const { publishReply } = await import('../src/replies.js')
+  await publishReply(db, bob, { id: child, kind: 'rabbit' }, { body: 'Copper, not iron.' }, 'http://x')
+  const { rows: [reply] } = await db.query('SELECT content_id AS id FROM iveki.replies WHERE discussion_id = $1', [child])
+  assert.equal((await changeInteraction(db, alice, reply.id, 'like', true)).state.count, 1)
   const { parseReferenceTarget } = await import('../src/notebooks.js')
   assert.deepEqual(parseReferenceTarget(`/rabbit-holes/${child}`, 'http://x'), { itemType: 'rabbit', targetUrl: `/rabbit-holes/${child}`, targetId: child })
 })
