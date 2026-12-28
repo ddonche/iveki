@@ -418,7 +418,7 @@ export async function getForumImage(db, store, id, actor) {
     ), ${reachableReplies('SELECT content_id FROM selected')}
     SELECT i.mime FROM selected i LEFT JOIN iveki.content c ON c.id = i.content_id
     WHERE (i.content_id IS NULL AND i.uploader_id = $2)
-      OR (c.kind IN ('post', 'topic', 'article', 'blog') AND ${readableArticle('c', actor)})
+      OR (c.kind IN ('post', 'topic', 'article', 'blog', 'rabbit') AND ${readableArticle('c', actor)})
       OR (c.kind = 'blog' AND c.publication = 'draft' AND c.author_id = $2)
       OR (${wikiDraftContent('c')} AND EXISTS (
         SELECT 1 FROM iveki.wiki_drafts d WHERE d.article_id = i.content_id AND d.owner_id = $2

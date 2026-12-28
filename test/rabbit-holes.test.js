@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { register } from '../src/accounts.js'
 import { transaction } from '../src/db.js'
+import { getForumImage } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { recordReputation } from '../src/policy.js'
 import { addRabbitSource, extendRabbitFact, rabbitCategoryCounts, rabbitExplorer, rabbitFact, rabbitHoleDirectory, rabbitRandomHole, rabbitResume, startRabbitHole } from '../src/rabbit-holes.js'
@@ -338,4 +339,17 @@ test('Rabbit Holes: discovery filters by category and sorts, and Surprise me lan
   assert.deepEqual([...(await rabbitCategoryCounts(db))].sort(), [['life-sciences', 1], ['physical-and-space-sciences', 1]])
   assert.ok((await rabbitHoleDirectory(db, { category: 'bogus' })).length === 0, 'a category nobody uses has no holes')
   assert.ok(await rabbitRandomHole(db))
+})
+
+test('Rabbit Holes: everyone can load a fact\'s picture until the fact is hidden', async t => {
+  const { db, member } = await setup(t)
+  const [alice, bob] = [await member('alice'), await member('bob')]
+  const { rows: [{ id: imageId }] } = await db.query("INSERT INTO iveki.forum_images (id, uploader_id, mime) VALUES (gen_random_uuid(), $1, 'image/png') RETURNING id", [alice.id])
+  const store = { get: async () => Buffer.from('picture') }
+  const loads = async who => Boolean(await getForumImage(db, store, imageId, who))
+  assert.deepEqual([await loads(alice), await loads(bob)], [true, false], 'an unposted picture is private')
+  const rootId = await startRabbitHole(db, alice, { title: 'Lapis lazuli', body: 'It was mined in Afghanistan.', imageId, imageAlt: 'Blue stones', ...source })
+  assert.deepEqual([await loads(alice), await loads(bob), await loads(null)], [true, true, true])
+  await db.query("UPDATE iveki.content SET moderation = 'hidden' WHERE id = $1", [rootId])
+  assert.equal(await loads(bob), false)
 })
