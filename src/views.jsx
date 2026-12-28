@@ -703,7 +703,7 @@ function VideoCoverContent({ thumbnail, draftImage, playsVideo = true, label = '
 }
 
 // `state` is set for a video we convert ourselves, which can be watched once it is ready.
-export function RecordedVideo({ id, hasPoster, state, thumbnail }) {
+export function RecordedVideo({ id, hasPoster, state, thumbnail, iconOnly = false }) {
   const { t } = useI18n()
   const src = recordingPath(id, 'video')
   const pending = Boolean(state) && state !== 'ready'
@@ -711,7 +711,7 @@ export function RecordedVideo({ id, hasPoster, state, thumbnail }) {
   return <div className="video-preview recorded-video" data-recorded-video data-video-pending={pending && state !== 'failed' ? '' : undefined}>
     <div className="video-stage">
       <a className="video-cover" href={state ? src + '.m3u8' : src} data-play-recording data-hosted-video={state ? '' : undefined} aria-label="Play video recording" hidden={pending || undefined}>
-        <VideoCoverContent thumbnail={picture} />
+        <VideoCoverContent thumbnail={picture} label={iconOnly ? '' : undefined} />
       </a>
       {pending && <span className="video-play" role="status" data-video-message data-preparing={t('video.preparing')} data-failed={t('video.failed')}>
         {t(state === 'failed' ? 'video.failed' : 'video.preparing')}</span>}

@@ -729,6 +729,46 @@ document.addEventListener('load', event => {
   image.closest('.video-cover')?.closest('.video-preview')?.setAttribute('data-video-portrait', '')
 }, true)
 
+// A video tile in a list expands to the full row while it plays, and closing it puts the tile back. One is open at a time.
+const openCards = new Map()
+// Keeps something at the same height on the screen while the page around it changes, then brings all of it into view.
+function holdInView(element, change) {
+  const top = element.getBoundingClientRect().top
+  change()
+  window.scrollBy({ top: element.getBoundingClientRect().top - top, behavior: 'instant' })
+  element.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+}
+function setExpanded(card, expanded) {
+  card.toggleAttribute('data-expanded', expanded)
+  card.querySelector('[data-video-details]').hidden = !expanded
+}
+function closeVideoCard(card) {
+  const { player, cover } = openCards.get(card)
+  openCards.delete(card)
+  // Playing it again carries on from here.
+  if (player.currentTime && !player.ended) cover.dataset.resumeAt = player.currentTime
+  else delete cover.dataset.resumeAt
+  player.pause()
+  player.dispatchEvent(new Event('recordingclose'))
+  player.closest('[data-recorded-video]').removeAttribute('data-recording-playing')
+  player.replaceWith(cover)
+  const likes = card.querySelector('[data-video-details] [data-like-count]')
+  if (likes) card.querySelector('[data-card-likes]').textContent = likes.textContent
+  setExpanded(card, false)
+}
+function openVideoCard(card, player, cover) {
+  for (const other of [...openCards.keys()]) closeVideoCard(other)
+  openCards.set(card, { player, cover })
+  setExpanded(card, true)
+}
+document.addEventListener('click', event => {
+  const card = event.target.closest('[data-video-close]')?.closest('[data-video-card]')
+  if (!card || !openCards.has(card)) return
+  const { cover } = openCards.get(card)
+  holdInView(card, () => closeVideoCard(card))
+  cover.focus({ preventScroll: true })
+})
+
 document.addEventListener('click', event => {
   const recording = event.target.closest('[data-play-recording]')
   if (recording && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -746,13 +786,18 @@ document.addEventListener('click', event => {
         if (!player.isConnected) return
         const stop = playHosted(player, recording.href)
         window.addEventListener('pagehide', event => { if (!event.persisted) stop() }, { once: true })
+        player.addEventListener('recordingclose', stop, { once: true })
         player.play().catch(() => {})
       }).catch(() => { location.href = recording.href })
     } else player.src = recording.href
     frame.toggleAttribute('data-recording-playing', true)
     stopOtherPlayback(player)
-    recording.replaceWith(player)
-    player.focus()
+    const at = Number(recording.dataset.resumeAt)
+    if (at) player.addEventListener('loadedmetadata', () => { player.currentTime = at }, { once: true })
+    const card = recording.closest('[data-video-card]')
+    if (card) holdInView(card, () => { recording.replaceWith(player); openVideoCard(card, player, recording) })
+    else recording.replaceWith(player)
+    player.focus({ preventScroll: Boolean(card) })
     if (player.hasAttribute('src')) player.play().catch(() => {})
     return
   }

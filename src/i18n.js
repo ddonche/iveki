@@ -66,3 +66,11 @@ export function createTranslator(code = defaultLocale) {
     return text
   }
 }
+
+// How long ago something happened, in the reader's language: "2 days ago".
+const ages = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]
+export function timeAgo(date, locale = defaultLocale, now = Date.now()) {
+  const seconds = Math.max(0, (now - date.getTime()) / 1000)
+  const [unit, size] = ages.find(([, length]) => seconds >= length) ?? ['second', 1]
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-(unit === 'second' ? 0 : Math.floor(seconds / size)), unit)
+}

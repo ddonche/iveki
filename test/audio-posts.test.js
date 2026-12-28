@@ -306,7 +306,8 @@ test('Discover follows the owner\'s mockup: its sections, release labels, narrat
   const all = await text('/discover')
   const order = ['videos', 'music', 'podcasts', 'blogs', 'audiobooks'].map(key => all.indexOf(`id="discover-${key}"`))
   assert.ok(order.every((at, index) => at > (order[index - 1] ?? 0)), 'sections run in the order of the mockup')
-  assert.equal(all.match(/<li class="card ui-panel blog-card/g).length, 7, 'everything is a blog card')
+  assert.equal(all.match(/<li class="card ui-panel blog-card/g).length, 6, 'everything but a video is a blog card')
+  assert.equal(all.match(/<li class="blog-card video-card"/g).length, 1, 'a video is a tile')
   assert.match(all, /class="blog-directory blog-rows"/)
   assert.doesNotMatch(all, /data-directory-layout-toggle/)
   for (const label of ['Album', 'EP', 'Single']) assert.match(all, new RegExp(`data-tone="neutral">${label}<`))
@@ -316,7 +317,7 @@ test('Discover follows the owner\'s mockup: its sections, release labels, narrat
   assert.doesNotMatch(all, /id="discover-artists"/)
 
   const played = (kind, id, who, fields = {}) => send(`/${kind}-recordings/${id}/played`, who, { body: new URLSearchParams(fields) })
-  const views = async () => (await text('/discover?type=videos')).match(/aria-label="(\d+) views?"/)[1]
+  const views = async () => (await text('/discover?type=videos')).match(/<span>(\d+) views? · <time[^>]*>now</)[1]
   assert.equal(await views(), '0')
   for (const [who, headers] of [[bob], [bob], [null, { 'user-agent': 'one' }], [null, { 'user-agent': 'one' }], [null, { 'user-agent': 'two' }]]) {
     assert.equal((await send(`/video-recordings/${film}/played`, who, { body: '', headers })).status, 204)

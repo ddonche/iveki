@@ -3,6 +3,7 @@ import { MediaMix } from './media-mix-views.jsx'
 import React, { useId } from 'react'
 import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves, shelfPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
+import { timeAgo } from './i18n.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
@@ -162,8 +163,54 @@ export function AudioCard({ item }) {
   </Panel>
 }
 
-export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
+// A video in a list: the tile of the owner's Discover mockup. Pressing play expands it to the full row, where its details and actions
+// show under the player (public/post-media.js). It keeps the blog card's layout, so the grid and list views work on it too.
+export function VideoCard({ item }) {
   const { t, locale } = useI18n()
+  const { actor, interactions, replyActions } = React.useContext(InlineActions)
+  const likes = interactions?.states.get(item.id)?.count ?? 0
+  const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
+  const created = when(item)
+  const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
+  const ownerHref = portal ? portalPath(portal.slug) : profilePath(item.username ?? item.account_id)
+  const video = item.postMedia
+  // A video without a thumbnail of its own shows a frame from it.
+  const cover = item.shown_cover_id ? forumImagePath(item.shown_cover_id) : video.has_poster ? recordingPath(video.recording_id, 'video') + '/poster' : undefined
+  const views = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(item.views)
+  const excerpt = blogExcerpt(item, 400)
+  return <li className="blog-card video-card" data-video-card="" aria-labelledby={`video-${item.id}`}>
+    <div className="blog-card-media accent-indigo">
+      <RecordedVideo id={video.recording_id} state={video.video_state} thumbnail={cover} iconOnly />
+      {video.audio_duration_ms && <span className="blog-card-status"><Badge tone="neutral">{playTime(video.audio_duration_ms)}</Badge></span>}
+      <Action type="button" size="small" icon="close" data-video-close="" aria-label={t('common.close')} title={t('common.close')} />
+    </div>
+    <div className="video-card-row">
+      <a className="video-card-mark" href={ownerHref} tabIndex={-1} aria-hidden="true">{portal ? <PortalMark portal={portal} showInitial /> : <Avatar user={item} />}</a>
+      <div className="video-card-text">
+        <h2 className="blog-card-title" id={`video-${item.id}`}><CardTitleLink href={item.path}>{item.title}</CardTitleLink></h2>
+        <a className="video-card-by" href={ownerHref}>{portal?.name ?? item.display_name}</a>
+        <p className="audio-card-meta muted">
+          <span>{t(item.views === 1 ? 'discover.views.one' : 'discover.views.many', { count: views })} · <time dateTime={created.toISOString()} title={date.format(created)}>{timeAgo(created, locale)}</time></span>
+          <span className="blog-card-counts">
+            <span><Icon name="like" size={14} /> <span data-card-likes>{likes}</span><span className="visually-hidden"> {t('discussion.like')}</span></span>
+            <span><Icon name="replies" size={14} /> {total}<span className="visually-hidden"> {t('blog.replies')}</span></span>
+          </span>
+        </p>
+        <div className="video-card-details" data-video-details="" hidden>
+          {item.tags?.length > 0 && <nav className="blog-card-tags feed-card-kicker" aria-label={t('blog.tags')}>
+            {item.tags.map(tag => <a key={tag} href={`${shelfPath(item)}?tag=${encodeURIComponent(tag)}`}>{tag}</a>)}
+          </nav>}
+          {excerpt && <p className="blog-card-excerpt">{excerpt}</p>}
+          <DiscussionActions item={item} kind="blog" href={item.path} total={total}
+            replyControl={actor && <a className="reply-action" href={`${item.path}?compose=1#replies`}><Icon name="reply" size={15} />{t('discussion.reply')}</a>} />
+        </div>
+      </div>
+    </div>
+  </li>
+}
+
+export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
+  const { t } = useI18n()
   const { replyActions } = React.useContext(InlineActions)
   const { interactions } = React.useContext(InlineActions)
   const likes = interactions?.states.get(item.id)?.count ?? 0
@@ -177,12 +224,9 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   const cover = item.shown_cover_id ? forumImagePath(item.shown_cover_id) : video?.has_poster ? recordingPath(video.recording_id, 'video') + '/poster' : null
   const accent = portal?.accent && /^[a-z]+$/.test(portal.accent) ? portal.accent : 'indigo'
   return <Panel as="li" className="blog-card" aria-labelledby={`blog-${item.id}`}>
-    {video && !item.draft
-      // A video plays right here, with the feed's player. Its title opens its page.
-      ? <div className={`blog-card-media accent-${accent}`}><RecordedVideo id={video.recording_id} state={video.video_state} thumbnail={cover ?? undefined} /></div>
-      : <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
-        {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
-      </a>}
+    <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
+      {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
+    </a>
     {(item.draft || video?.audio_duration_ms) && <span className="blog-card-status ui-badge-row">
       {item.draft && <Badge tone="neutral">{t('composer.mode.' + item.shelf)}</Badge>}
       {item.draft && <Badge tone="neutral">{t('blog.draftBadge')}</Badge>}
@@ -207,7 +251,6 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
         <span className="blog-card-counts">
           <span><Icon name="like" size={14} /> {likes}<span className="visually-hidden"> {t('discussion.like')}</span></span>
           <span><Icon name="replies" size={14} /> {total}<span className="visually-hidden"> {t('blog.replies')}</span></span>
-          {video && !item.draft && <span aria-label={t(item.views === 1 ? 'discover.views.one' : 'discover.views.many', { count: item.views })}><Icon name="eye" size={14} /> {new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(item.views)}</span>}
         </span>
       </footer>
     </div>
@@ -299,8 +342,8 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
     {editing && manages && series ? null : items.length === 0 ? <Panel className="notebook-empty-state">
       <Icon name={shelfIcon(shelf)} size={28} />
       <p className="muted">{series ? t('series.empty') : drafts ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
-    </Panel> : <ul className={series ? 'blog-directory series-parts' : 'blog-directory'} data-directory-switchable="">
-      {items.map((item, index) => <BlogCard key={item.id} item={item} tagHref={drafts ? shelfPath(item) : listHref} inSeries={Boolean(series)}
+    </Panel> : <ul className={series ? 'blog-directory series-parts' : shelf === 'video' ? 'blog-directory discover-videos' : 'blog-directory'} data-directory-switchable="">
+      {items.map((item, index) => !drafts && item.shelf === 'video' ? <VideoCard key={item.id} item={item} /> : <BlogCard key={item.id} item={item} tagHref={drafts ? shelfPath(item) : listHref} inSeries={Boolean(series)}
         order={series && manages && items.length > 1 && <PartOrder series={series} item={item} first={index === 0} last={index === items.length - 1} />} />)}
     </ul>}
     {more && nextHref && <p><Action href={nextHref}>{t('home.olderPosts')}</Action></p>}

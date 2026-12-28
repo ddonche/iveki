@@ -1,5 +1,5 @@
 import React from 'react'
-import { AudioCard, BlogCard } from './blog-views.jsx'
+import { AudioCard, BlogCard, VideoCard } from './blog-views.jsx'
 import { shelfPath } from './blog.js'
 import { discoverHref, discoverTypes, sectionOrder } from './discover.js'
 import { useI18n } from './i18n-context.jsx'
@@ -14,12 +14,15 @@ import { Avatar, PortalMark } from './views.jsx'
 const audioCards = (items, full) => <ul className={full ? 'blog-directory audio-directory' : 'discover-row'}>
   {items.map(item => <AudioCard key={item.id} item={item} />)}
 </ul>
-const postCards = className => items => <ul className={`blog-directory ${className}`}>
+const blogCards = items => <ul className="blog-directory blog-rows">
   {items.map(item => <BlogCard key={item.id} item={item} tagHref={discoverHref({ type: 'blogs' })} />)}
+</ul>
+const videoCards = items => <ul className="blog-directory discover-videos">
+  {items.map(item => <VideoCard key={item.id} item={item} />)}
 </ul>
 const cards = {
   podcasts: audioCards, music: audioCards, audiobooks: audioCards,
-  blogs: postCards('blog-rows'), videos: postCards('discover-videos'),
+  blogs: blogCards, videos: videoCards,
 }
 
 // Someone, or a portal, with music on the site, shown as on a blog card's byline.
