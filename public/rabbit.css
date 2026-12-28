@@ -1,24 +1,14 @@
 /* Rabbit Hole explorer and discovery. Surfaces come from the shared panels; this file only arranges them. */
-.rbx-explorer { display: grid; gap: 1rem; }
-.rbx-hud { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem 1rem; }
-.rbx-hud-mark { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; color: var(--ui-accent); }
-.rbx-hud-title h2 { margin: 0; font-size: 1.3rem; line-height: 1.2; overflow-wrap: anywhere; }
+.rbx-explorer { container-type: inline-size; }
+.rbx-hud { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-block-end: 1rem; }
+.rbx-hud-title { min-inline-size: 0; }
+.rbx-hud-title h2 { margin: .125rem 0 0; font-size: 1.25rem; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
 .rbx-hud-title h2 a { color: var(--ink); text-decoration: none; }
-.rbx-hud-title .rbx-kicker { display: flex; align-items: center; gap: .4rem; }
-.rbx-hud-actions { display: flex; gap: .5rem; }
-.rbx-kicker { margin: 0; color: var(--ui-accent); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.rbx-hud-actions { display: flex; flex: none; gap: .5rem; }
+.rbx-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; color: var(--gold-dark); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.rbx-counts { margin: .25rem 0 0; color: var(--muted); font-size: .8125rem; }
 
-.rbx-board {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 15rem;
-  grid-template-areas: "up side" "slide side" "ways side";
-  gap: .75rem 1.25rem;
-  align-items: start;
-}
-.rbx-up { grid-area: up; display: flex; justify-content: center; }
-.rbx-slide { grid-area: slide; min-inline-size: 0; }
-.rbx-ways { grid-area: ways; display: grid; grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: space-between; gap: .5rem; }
-.rbx-side { grid-area: side; display: grid; gap: .75rem; align-self: end; }
+.rbx-board { display: grid; grid-template-columns: minmax(0, 1fr) 13.5rem; gap: 1.25rem; }
 .rbx-slide[data-slide-from] { animation: rbx-slide .26s ease-out; }
 .rbx-slide[data-slide-from="top"] { --from: 0 -2rem; }
 .rbx-slide[data-slide-from="bottom"] { --from: 0 2rem; }
@@ -27,62 +17,54 @@
 @keyframes rbx-slide { from { translate: var(--from); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .rbx-slide[data-slide-from] { animation: none; } }
 
-.rbx-way { inline-size: 100%; justify-content: center; }
-.rbx-up .rbx-way { inline-size: auto; min-inline-size: 11rem; }
-.rbx-way-text { display: grid; text-align: start; line-height: 1.15; }
-.rbx-way-hint { font-size: .72rem; opacity: .8; }
-
-.rbx-fact { display: grid; gap: .85rem; min-inline-size: 0; }
+.rbx-fact { display: flex; flex-direction: column; min-inline-size: 0; }
 .rbx-fact-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .65rem; }
+.rbx-fact-head > .content-header-actions { align-self: center; }
 .rbx-fact-author { display: grid; min-inline-size: 0; line-height: 1.2; overflow-wrap: anywhere; }
-.rbx-source-link { color: var(--muted); font-size: .85rem; white-space: nowrap; }
-.rbx-source-link.is-missing { color: var(--ui-accent); }
+.rbx-source-link { display: inline-flex; align-items: center; gap: .25rem; color: var(--muted); font-size: .8125rem; white-space: nowrap; }
+.rbx-source-link.is-missing { color: var(--gold-dark); }
 .rbx-fact-meta { display: flex; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: .8rem; }
-.rbx-connection { color: var(--ui-accent); font-weight: 650; }
-.rbx-fact-image { overflow: hidden; border-radius: var(--ui-panel-radius); }
-.rbx-fact-image img { display: block; inline-size: 100%; max-block-size: 18rem; object-fit: cover; }
-.rbx-fact-text {
-  display: grid;
-  align-content: center;
-  min-block-size: 8rem;
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 700;
-  line-height: 1.25;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-.rbx-fact-text[data-has-image] { min-block-size: 0; font-size: 1.2rem; text-align: start; }
+.rbx-connection { color: var(--gold-dark); font-weight: 600; }
+.rbx-fact-image { margin-block-start: .75rem; overflow: hidden; border-radius: var(--ui-panel-radius); }
+.rbx-fact-image img { display: block; inline-size: 100%; aspect-ratio: 16 / 9; max-block-size: 26rem; object-fit: cover; object-position: 50% 35%; }
+.rbx-fact-text { margin: .25rem 0 0; font-size: 1.3rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; text-wrap: pretty; }
+/* Without a picture the fact fills the space one would take, so the panel beside it stays put. */
+.rbx-fact-body { display: flex; flex: 1; flex-direction: column; justify-content: center; margin-block-start: .75rem; padding: 1.5rem; }
+.rbx-fact-body[data-has-image] { display: block; flex: none; padding: 0; }
+.rbx-fact-body[data-has-image] .rbx-fact-text { font-size: 1.0625rem; line-height: 1.4; }
+.rbx-fact > .rbx-counts { margin-block-start: .65rem; }
+.rbx-fact-actions { margin-block-start: .5rem; }
 
-.rbx-minimap { display: grid; gap: .5rem; }
-.rbx-minimap-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.rbx-nav { align-self: start; padding: .75rem; }
+.rbx-minimap-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-block-size: 2rem; }
 .rbx-minimap-head h3 { margin: 0; }
-.rbx-minimap-graph { display: block; inline-size: 100%; block-size: auto; max-block-size: 11rem; }
-.rbx-line { fill: none; stroke: var(--line); stroke-width: 1.2; }
-.rbx-line.is-hot { stroke: var(--ui-accent); stroke-width: 1.8; }
-.rbx-dot { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; }
+.rbx-minimap-graph { display: block; inline-size: 100%; block-size: 9.25rem; }
+.rbx-row { display: flex; justify-content: space-between; margin: 0; color: var(--muted); font-size: .8125rem; }
+.rbx-row strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.rbx-segments { display: flex; gap: .25rem; margin-block-start: .25rem; }
+.rbx-segment { flex: 1; block-size: 5px; background: var(--line); }
+.rbx-segment[data-on] { background: var(--ui-accent); }
+.rbx-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; margin-block-start: .75rem; }
+.rbx-pad .rbx-way { flex-direction: column; justify-content: center; gap: 0; min-block-size: 2.875rem; padding: 0; font-size: .75rem; line-height: 1.2; }
+.rbx-pad .rbx-way[data-rabbit-way="up"] { grid-column: 2; }
+.rbx-pad .rbx-way[data-rabbit-way="left"] { grid-column: 1; }
+.rbx-pad .rbx-way:disabled { border-style: dashed; }
+.rbx-status { margin: .5rem 0 .75rem; color: var(--muted); font-size: .8125rem; text-align: center; }
+.rbx-nav-move .ui-progress { --ui-progress-track: var(--line); display: block; inline-size: 100%; margin-block-start: .25rem; }
+.rbx-add-fact { inline-size: 100%; justify-content: center; margin-block-start: .75rem; }
+.rbx-line { fill: none; stroke: var(--line); stroke-width: 2; }
+.rbx-line.is-hot { stroke: var(--ui-accent); }
+.rbx-dot { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
 .rbx-dot.is-seen { fill: var(--muted); }
-.rbx-dot.is-hot { fill: var(--ui-accent-soft); stroke: var(--ui-accent); }
+.rbx-dot.is-hot { stroke: var(--ui-accent); }
 .rbx-dot.is-here { fill: var(--ui-accent); stroke: var(--ui-accent); }
 a:is(:hover, :focus-visible) > .rbx-dot { stroke-width: 2.5; }
-.rbx-here { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .8rem; }
-.rbx-here svg { flex: none; }
-.rbx-depth { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; font-size: .85rem; }
-.rbx-depth label { color: var(--muted); }
-.rbx-depth progress, .rbx-explored progress { accent-color: var(--ui-accent); }
-.rbx-depth progress { grid-column: 1 / -1; inline-size: 100%; block-size: .5rem; }
-.rbx-add-fact { inline-size: 100%; justify-content: center; }
-
-.rbx-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; font-size: .85rem; }
-.rbx-keys { display: inline-flex; align-items: center; gap: .2rem; }
-.rbx-explored { display: inline-flex; align-items: center; gap: .6rem; }
-.rbx-explored progress { inline-size: 5rem; block-size: .45rem; }
+.rbx-add-form { margin-block-start: 1rem; }
 .rbx-add-form[hidden] { display: none; }
 .rbx-map-dialog { inline-size: min(60rem, 94vw); max-block-size: 88vh; padding: 1rem; overflow: auto; }
 .rbx-map-head { display: flex; align-items: center; justify-content: space-between; margin-block-end: .5rem; }
 .rbx-map-head h3 { margin: 0; }
 .rbx-lazy-body { display: grid; gap: .75rem; justify-items: start; }
-.rbx-lazy-body .rbx-fact-text { text-align: start; min-block-size: 0; font-size: 1.15rem; }
 
 /* Discovery */
 .rbx-continue { display: grid; gap: .6rem; justify-items: start; margin-block-end: 1.25rem; }
@@ -111,45 +93,26 @@ a:is(:hover, :focus-visible) > .rbx-dot { stroke-width: 2.5; }
 .rbx-figures > div { display: flex; align-items: baseline; gap: .4rem; }
 .rbx-figures dd { margin: 0; font-size: 1.2rem; font-weight: 750; line-height: 1; }
 .rbx-figures dt { color: var(--muted); font-size: .82rem; }
-.rbx-hud-figures { grid-column: 1 / -1; padding-block-start: .25rem; }
-.rbx-fact-figures { justify-content: space-around; font-size: .9rem; }
-.rbx-fact-figures dd { font-size: .95rem; color: var(--ui-accent); }
-.rbx-fact-figures dt { color: var(--ui-accent); }
-.rbx-segments { grid-column: 1 / -1; display: flex; gap: .25rem; }
-.rbx-segment { flex: 1; block-size: .4rem; background: var(--line); }
-.rbx-segment[data-on] { background: var(--ui-accent); }
 .rbx-image-field { display: grid; gap: .5rem; }
 .rbx-image-field img { max-inline-size: 16rem; max-block-size: 10rem; object-fit: cover; }
 .rbx-summary .rbx-figures { font-size: .9rem; }
 .rbx-summary .rbx-figures dd { color: var(--ui-accent); font-size: .95rem; }
 
+/* A narrow card, on a phone or in a narrow column: the panel goes under the fact. */
+@container (max-width: 540px) {
+  .rbx-hud { flex-direction: column; gap: .75rem; }
+  .rbx-hud-actions { inline-size: 100%; }
+  .rbx-hud-actions .ui-action { flex: 1; justify-content: center; min-block-size: 2.75rem; }
+  .rbx-board { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .rbx-nav { align-self: stretch; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0 .75rem; }
+  .rbx-minimap-graph { block-size: 7.5rem; }
+  .rbx-pad { margin-block-start: 0; }
+  .rbx-pad .rbx-way { min-block-size: 3.25rem; }
+  .rbx-add-fact { grid-column: 1 / -1; min-block-size: 2.75rem; }
+  .rbx-fact-body { padding: 1.25rem 1rem; }
+}
+
 @media (max-width: 52rem) {
-  .rbx-explorer { gap: .6rem; }
-  .rbx-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: "up" "slide" "ways" "side"; gap: .5rem; }
-  .rbx-up { justify-content: stretch; }
-  .rbx-up .rbx-way { inline-size: 100%; min-inline-size: 0; }
-  .rbx-up .rbx-way, .rbx-ways .rbx-way { min-block-size: 2.4rem; padding-block: .3rem; }
-  .rbx-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; align-self: stretch; gap: .5rem; }
-  .rbx-side .rbx-minimap { grid-row: span 3; }
-  .rbx-minimap-graph { max-block-size: 7rem; }
-  .rbx-here { display: none; }
-  .rbx-ways { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
-  .rbx-way-hint { display: none; }
-  .rbx-fact { gap: .6rem; }
-  .rbx-fact-head { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .5rem; }
-  .rbx-fact-text { min-block-size: 0; font-size: 1.2rem; text-align: start; }
-  .rbx-fact-meta { font-size: .78rem; }
-  .rbx-hud { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
-  .rbx-hud-mark { display: none; }
-  .rbx-hud-title h2 { font-size: 1.1rem; }
-  .rbx-hud-actions { grid-column: 1; }
-  .rbx-hud-actions .ui-action { flex: 1; justify-content: center; }
-  .rbx-hud-title .rbx-kicker { flex-wrap: wrap; }
-  .rbx-hud-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; text-align: center; }
-  .rbx-hud-figures > div { flex-direction: column; align-items: center; gap: .15rem; }
-  .rbx-hud-figures dt { font-size: .7rem; }
-  .rbx-keys { display: none; }
-  .rbx-foot { justify-content: space-between; }
   .rbx-discovery-head { grid-template-columns: minmax(0, 1fr); }
   .rbx-sort { flex-wrap: wrap; }
 }

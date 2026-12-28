@@ -11,6 +11,7 @@ a:where([href]:not(.button)):is(:hover, :focus-visible) { text-decoration: under
 
 .ui-panel { border-radius: var(--ui-panel-radius); }
 .ui-panel-inset { padding: var(--ui-panel-padding); }
+.ui-surface-filled { border-radius: var(--ui-panel-radius); background: var(--ui-surface-inset); }
 .ui-panel-heading { margin: 0 0 .55rem; color: var(--muted); font-size: .72rem; font-weight: 750; letter-spacing: .085em; text-transform: uppercase; }
 .ui-panel-stack { display: grid; gap: .4rem; }
 .ui-panel-stack p { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
@@ -2172,7 +2173,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
   gap: .25rem;
   margin-left: auto;
 }
-.ui-action.content-flag-trigger {
+.ui-action:is(.content-flag-trigger, .ui-quiet) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2188,7 +2189,7 @@ a.badge-tally:hover { color: var(--ui-accent); }
   box-shadow: none;
   cursor: pointer;
 }
-.ui-action.content-flag-trigger:is(:hover, :focus-visible) {
+.ui-action:is(.content-flag-trigger, .ui-quiet):is(:hover, :focus-visible) {
   color: var(--ink);
   background: var(--ui-surface-hover);
 }

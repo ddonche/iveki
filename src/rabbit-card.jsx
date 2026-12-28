@@ -65,8 +65,7 @@ export function RabbitFeedExplorer({ item }) {
   const card = item.rabbit
   return <section className="rbx-explorer rbx-feed-explorer card ui-panel ui-panel-inset" data-rabbit-lazy={rabbitPath(card) + '?explorer=1'} aria-label={card.hole_title}>
     <header className="rbx-hud">
-      <span className="rbx-hud-mark"><Icon name="rabbit" size={22} /></span>
-      <div className="rbx-hud-title"><p className="rbx-kicker">{t('rabbit.title')}</p><h2><a href={rabbitPath({ id: card.hole_id, slug: card.hole_slug })}>{card.hole_title}</a></h2></div>
+      <div className="rbx-hud-title"><p className="rbx-kicker"><Icon name="rabbit" size={16} /> {t('rabbit.title')}</p><h2><a href={rabbitPath({ id: card.hole_id, slug: card.hole_slug })}>{card.hole_title}</a></h2></div>
     </header>
     <div className="rbx-lazy-body">
       <p className="rbx-fact-text">{item.body}</p>
