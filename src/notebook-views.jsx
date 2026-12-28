@@ -5,7 +5,7 @@ import { Icon } from './icons.jsx'
 import { profilePath } from './links.js'
 import { notebookPath, userNotebooksPath } from './notebooks.js'
 import { customPortalAccent, portalAccents } from './portals.js'
-import {
+import { MemberLink,
   Action, Badge, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, CoverImagePicker, Count,
   DirectoryLayoutToggle, DirectoryToolbar, EditorActions, EntityCard, NavLink, PageHeading, Panel, SearchForm, SelectField, Tabs,
 } from './ui.jsx'
@@ -99,13 +99,13 @@ function NotebookCard({ notebook, actor, returnTo = null, detail = false, folder
     bannerSrc={coverSrc}
     heroClass={heroClass}
     dataPortalAccent={dataAccent}
-    avatar={<a href={profilePath(ownerAddr)} data-profile-preview={notebook.owner_id} aria-label={notebook.owner_name}>
+    avatar={<MemberLink address={ownerAddr} id={notebook.owner_id} aria-label={notebook.owner_name}>
       <Avatar user={{
         display_name: notebook.owner_name,
         default_avatar: notebook.owner_default_avatar,
         avatar_id: notebook.owner_avatar_id,
       }} size="large" />
-    </a>}
+    </MemberLink>}
     title={<TitleHeading>
       {detail ? notebook.title : <CardTitleLink href={href}>{notebook.title}</CardTitleLink>}
       {notebook.visibility === 'private' && (
@@ -114,9 +114,9 @@ function NotebookCard({ notebook, actor, returnTo = null, detail = false, folder
         </span>
       )}
     </TitleHeading>}
-    handle={<a className="profile-card-handle" href={profilePath(ownerAddr)} data-profile-preview={notebook.owner_id}>
+    handle={<MemberLink className="profile-card-handle" address={ownerAddr} id={notebook.owner_id}>
       {notebook.owner_username ? `@${notebook.owner_username}` : notebook.owner_name}
-    </a>}
+    </MemberLink>}
     stats={[
       { id: 'items', icon: 'notebook', value: count.format(notebook.item_count ?? 0), label: t('notebooks.items') },
       { id: 'folders', icon: 'folder', value: count.format(folderCount ?? notebook.folder_count ?? 1), label: t('notebooks.folders') },
@@ -238,7 +238,7 @@ export function NotebooksDirectoryPage({
                       <a href={nbHref}><strong>{item.notebook_title}</strong></a>
                       {item.folder_title ? ` · ${item.folder_title}` : ''}
                       {' · '}
-                      <a href={profilePath(item.notebook_owner_username ?? item.notebook_owner_id)}>{item.notebook_owner_name}</a>
+                      <MemberLink address={item.notebook_owner_username ?? item.notebook_owner_id}>{item.notebook_owner_name}</MemberLink>
                     </span>
                     {curatorNote && <span className="notebook-entry-note-inline">{curatorNote}</span>}
                   </div>
@@ -256,10 +256,10 @@ export function NotebooksDirectoryPage({
                         <Avatar user={item.feedItem} />
                         <div className="post-byline">
                           <div className="post-author-line">
-                            <a className="person" href={profilePath(item.feedItem.username ?? item.feedItem.account_id)}
-                              data-profile-preview={item.feedItem.account_id}>
+                            <MemberLink className="person" address={item.feedItem.username ?? item.feedItem.account_id}
+                              id={item.feedItem.account_id}>
                               <strong>{item.feedItem.display_name}</strong>
-                            </a>
+                            </MemberLink>
                             <span className="post-date">
                               <time dateTime={new Date(item.created_at).toISOString()}>{dateFmt.format(new Date(item.created_at))}</time>
                             </span>
@@ -588,10 +588,10 @@ export function NotebookDetailPage({
                         <Avatar user={item.feedItem} />
                         <div className="post-byline">
                           <div className="post-author-line">
-                            <a className="person" href={profilePath(item.feedItem.username ?? item.feedItem.account_id)}
-                              data-profile-preview={item.feedItem.account_id}>
+                            <MemberLink className="person" address={item.feedItem.username ?? item.feedItem.account_id}
+                              id={item.feedItem.account_id}>
                               <strong>{item.feedItem.display_name}</strong>
-                            </a>
+                            </MemberLink>
                             <span className="post-date">
                               <time dateTime={new Date(item.created_at).toISOString()}>{dateFmt.format(new Date(item.created_at))}</time>
                             </span>

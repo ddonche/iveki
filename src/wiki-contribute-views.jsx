@@ -3,7 +3,7 @@ import { portalPath, portalReference, profilePath, wikiContributePath, wikiPath,
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
-import { Action, Badge, Breadcrumbs, HelpTooltip, Panel, Pill, SelectField, TextInputField } from './ui.jsx'
+import { MemberLink, Action, Badge, Breadcrumbs, HelpTooltip, Panel, Pill, SelectField, TextInputField } from './ui.jsx'
 import { Avatar, CitationControls, Field, ForumEditor, SourcesButton, SourcesDrawer } from './views.jsx'
 import { formatMarks, formatMarksRange } from './economy.js'
 import { triviaLimits, triviaMinePath, triviaPath, triviaPoints } from './trivia.js'
@@ -261,11 +261,10 @@ function LeaderboardPanel({ base, leaderboard, lbScope = 'week' }) {
     ) : <>
       {podiumOrder.length > 0 && <div className="ui-quest-podium">
         {podiumOrder.map(person => {
-          const href = person.username ? profilePath(person.username) : undefined
           return <div key={person.id} className={`ui-quest-podium-slot rank-${person.pos}`}>
             <Avatar user={person} size="small" />
-            {href
-              ? <a className="ui-quest-podium-name" href={href}>{person.isViewer ? 'You' : person.display_name}</a>
+            {person.username
+              ? <MemberLink className="ui-quest-podium-name" address={person.username}>{person.isViewer ? 'You' : person.display_name}</MemberLink>
               : <span className="ui-quest-podium-name">{person.isViewer ? 'You' : person.display_name}</span>}
             <div className="ui-quest-podium-block">
               <span>{podiumMedals[person.pos] || `#${person.pos}`} · {count.format(person.points)}</span>
@@ -277,14 +276,13 @@ function LeaderboardPanel({ base, leaderboard, lbScope = 'week' }) {
       <div className="ui-quest-lb-rows">
         {entries.slice(3).map(person => {
           const pct = Math.max(6, Math.round((person.points / topPts) * 100))
-          const href = person.username ? profilePath(person.username) : undefined
           return <div key={person.id} className={`ui-quest-lb-row${person.isViewer ? ' is-viewer' : ''}`}>
             <div className="ui-quest-lb-row-top">
               <div className="ui-quest-lb-user">
                 <span className="ui-quest-lb-pos">#{person.pos}</span>
                 <Avatar user={person} size="small" />
-                {href
-                  ? <a href={href}>{person.isViewer ? `You (${person.display_name})` : person.display_name}</a>
+                {person.username
+                  ? <MemberLink address={person.username}>{person.isViewer ? `You (${person.display_name})` : person.display_name}</MemberLink>
                   : <span>{person.display_name}</span>}
               </div>
               <strong>{formatPoints(person.points)}</strong>

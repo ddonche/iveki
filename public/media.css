@@ -4,7 +4,6 @@
 /* A blog card's footer: the byline on its own line, then what the post is made of and its counts. */
 .blog-card-foot { flex-wrap: wrap; row-gap: .4rem; }
 .blog-card-byline { flex: 1 0 100%; flex-wrap: wrap; white-space: normal; }
-.blog-card-author { overflow: visible; }
 .blog-card-counts { margin-inline-start: auto; }
 /* Discover: a section per type on All, each with its title and a link to that type's full list. */
 .discover-section + .discover-section { margin-block-start: 2rem; }

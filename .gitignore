@@ -6,4 +6,5 @@ build/
 .data/
 .claude/ui-plan.md
 .claude/.ui-plan-approved
+.claude/.ui-plan-asked
 .claude/settings.local.json

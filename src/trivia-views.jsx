@@ -4,7 +4,7 @@ import { useSiteCategories } from './site-categories-context.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { forumImagePath } from './forum-document.js'
 import { forumTopicListPath, portalPath, portalReference, profilePath, socialVideo } from './links.js'
-import { Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, Notice, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, SelectField, StatGrid, Tabs } from './ui.jsx'
+import { MemberLink, Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, Notice, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, SelectField, StatGrid, Tabs } from './ui.jsx'
 import { Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
 import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
@@ -158,8 +158,8 @@ function TriviaCard({ question, actor, canPlay, canCrop, playReturn, showAccurac
       {question.portal_id ? (!portalContext && <TriviaPortalSource question={question} />) : <>
         <Avatar user={user} />
         <div className="post-byline post-author-line">
-          <a className="person" href={profilePath(question.username ?? question.author_id)}
-            data-profile-preview={question.author_id}><strong>{question.display_name}</strong></a>
+          <MemberLink className="person" address={question.username ?? question.author_id}
+            id={question.author_id}><strong>{question.display_name}</strong></MemberLink>
           <InlineFollow user={user} />
           {question.username && <span className="post-date">@{question.username}</span>}
           <time className="post-date" dateTime={created.toISOString()}>{publicationDate.format(created)}</time>
@@ -510,9 +510,9 @@ function TriviaLeaderboard({ board, total, playing }) {
       {board.map(row => <li key={row.account_id}>
         <span className="trivia-place">{row.place}</span>
         <Avatar user={row} />
-        <a href={profilePath(row.username ?? row.account_id)} data-profile-preview={row.account_id}>
+        <MemberLink address={row.username ?? row.account_id} id={row.account_id}>
           <strong>{row.display_name}</strong><small>{raceTime(row.ms)}</small>
-        </a>
+        </MemberLink>
         <b>{row.score}/{row.answered}</b>
       </li>)}
     </ol> : <p className="muted">{t('trivia.leaderboardEmpty')}</p>}

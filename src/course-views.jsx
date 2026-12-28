@@ -1,5 +1,5 @@
 import React, { useContext } from 'react'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, Notice, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { MemberLink, PortalLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, Notice, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
@@ -151,13 +151,13 @@ function CourseCard({ course, actor }) {
       <Icon name="courses" size={26} />
     </span>
   ) : course.owner_id ? (
-    <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
+    <MemberLink address={ownerAddr} id={course.owner_id} aria-label={course.owner_name}>
       <Avatar user={{
         display_name: course.owner_name,
         default_avatar: course.owner_default_avatar,
         avatar_id: course.owner_avatar_id,
       }} size="large" />
-    </a>
+    </MemberLink>
   ) : (
     <span className="course-official-mark" aria-hidden="true">
       <Icon name="courses" size={26} />
@@ -176,9 +176,9 @@ function CourseCard({ course, actor }) {
     handle={course.is_official ? (
       <span className="profile-card-handle">{t('courses.officialIveki')}</span>
     ) : course.owner_id ? (
-      <a className="profile-card-handle" href={profilePath(ownerAddr)} data-profile-preview={course.owner_id}>
+      <MemberLink className="profile-card-handle" address={ownerAddr} id={course.owner_id}>
         {course.owner_username ? `@${course.owner_username}` : course.owner_name}
-      </a>
+      </MemberLink>
     ) : null}
     stats={[
       { id: 'lessons', icon: 'citation', value: countFmt.format(course.lesson_count ?? 0), label: t('courses.steps') },
@@ -314,7 +314,7 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
     avatar_id: course.owner_avatar_id,
   }
   const ownerLink = course.owner_id
-    ? <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id}>{course.owner_name}</a>
+    ? <MemberLink address={ownerAddr} id={course.owner_id}>{course.owner_name}</MemberLink>
     : null
   const language = contentLanguages.find(item => item.code === course.language)
   const avgRating = reviews.avgRating
@@ -324,8 +324,8 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
   const byline = portal
     ? <>
       <span className="course-byline-line">
-        <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
-        {t('courses.publishedInPortal')} <a href={portalPath(course.portal_slug)}>{portal.name}</a>
+        <PortalLink slug={course.portal_slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></PortalLink>
+        {t('courses.publishedInPortal')} <PortalLink slug={course.portal_slug}>{portal.name}</PortalLink>
       </span>
       {ownerLink && <span className="course-byline-line"><Avatar user={ownerUser} />{t('courses.taughtBy')} {ownerLink}</span>}
     </>
@@ -422,7 +422,7 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
         </ul>
         {portal && (
           <div className="course-enroll-portal">
-            <a href={portalPath(course.portal_slug)} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
+            <PortalLink slug={course.portal_slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></PortalLink>
             <div>
               <strong>{portal.name}</strong>
               <span className="muted">p/{course.portal_slug}</span>
@@ -545,9 +545,9 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
             <Panel as="section" className="ui-panel-inset course-instructor-panel" aria-labelledby="course-instructor-heading">
               <h2 id="course-instructor-heading" className="ui-panel-heading">{t('courses.instructorHeading')}</h2>
               <div className="course-instructor">
-                <a href={profilePath(ownerAddr)} data-profile-preview={course.owner_id} aria-label={course.owner_name}>
+                <MemberLink address={ownerAddr} id={course.owner_id} aria-label={course.owner_name}>
                   <Avatar user={ownerUser} size="large" />
-                </a>
+                </MemberLink>
                 <div>
                   <strong>{ownerLink}</strong>
                   {course.owner_username && <span className="muted"> @{course.owner_username}</span>}
@@ -628,11 +628,11 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
                     <Panel className="ui-panel-inset course-review-card">
                       <div className="course-review-head">
                         <div className="course-review-author">
-                          <a href={profilePath(addr)} data-profile-preview={r.account_id}>
+                          <MemberLink address={addr} id={r.account_id}>
                             <Avatar user={r} size="small" />
-                          </a>
+                          </MemberLink>
                           <div>
-                            <a href={profilePath(addr)} data-profile-preview={r.account_id}><strong>{r.display_name}</strong></a>
+                            <MemberLink address={addr} id={r.account_id}><strong>{r.display_name}</strong></MemberLink>
                             <div className="course-review-meta">
                               <RatingStars rating={r.rating} />
                               <span className="muted"> · {dateFmt.format(new Date(r.updated_at))}</span>

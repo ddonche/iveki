@@ -1063,7 +1063,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.redirect(303, ['discover', 'latest'].includes(input.source) ? discoverPath('latest') : await postAddress(db, id))
   })
   registerAddressRoutes(app, { db })
-  registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader })
+  registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalActions, preparePortalHeader })
   // A reply in an address is its number in the discussion; routes work on its id.
   async function replyNumber(id) {
     const { rows: [row] } = await db.query('SELECT number FROM iveki.replies WHERE content_id = $1', [id])

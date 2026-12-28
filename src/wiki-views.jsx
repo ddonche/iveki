@@ -5,7 +5,7 @@ import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCapt
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
@@ -43,13 +43,14 @@ function categoryBreadcrumbs(base, active, categories, local) {
 // Imported revisions name the editor from the original wiki, who has no account here.
 function ArticleAuthor({ item }) {
   if (item.origin_editor != null) return <span>{item.origin_editor || '—'}</span>
-  return <a href={profilePath(item.username ?? item.account_id)}>{item.display_name}</a>
+  return <MemberLink address={item.username ?? item.account_id}>{item.display_name}</MemberLink>
 }
 
 function ArticleSource({ item }) {
-  return item.portal_slug && <a href={item.portal_wiki_enabled ? wikiPath(item.portal_slug) : portalPath(item.portal_slug)}>
-    {portalReference(item.portal_slug)}{item.portal_wiki_enabled ? ' Wiki' : ''}
-  </a>
+  if (!item.portal_slug) return null
+  const name = portalReference(item.portal_slug)
+  return item.portal_wiki_enabled ? <a href={wikiPath(item.portal_slug)} data-portal-preview={item.portal_slug}>{name} Wiki</a>
+    : <PortalLink slug={item.portal_slug}>{name}</PortalLink>
 }
 
 function SubjectIcon({ slug, size = 34 }) {
@@ -206,13 +207,13 @@ function PortalWikiNavigation({
       <ul className="wiki-builders-list">
         {topBuilders.map(person => (
           <li key={person.account_id}>
-            <a className="wiki-builder-row" href={profilePath(person.username ?? person.account_id)} data-profile-preview={person.account_id}>
+            <MemberLink className="wiki-builder-row" address={person.username ?? person.account_id} id={person.account_id}>
               <Avatar user={person} size="small" />
               <span className="wiki-builder-info">
                 <strong>{person.display_name}</strong>
                 <span className="muted">{count.format(person.edits)} {person.edits === 1 ? 'edit' : 'edits'} · {count.format(person.articles)} {person.articles === 1 ? 'page' : 'pages'}</span>
               </span>
-            </a>
+            </MemberLink>
           </li>
         ))}
       </ul>
@@ -1449,7 +1450,7 @@ function WikiAccessSettings({ portal, access }) {
       <p className="muted">{t('wiki.accessEditorsHelp')}</p>
       {access.editors.length > 0 && <ul className="wiki-category-settings-list">
         {access.editors.map(person => <li key={person.account_id}>
-          <span><a href={profilePath(person)}>{person.display_name}</a>{person.username && <>{' '}<small className="muted">u/{person.username}</small></>}</span>
+          <span><MemberLink address={person.username ?? person.account_id} id={person.account_id}>{person.display_name}</MemberLink>{person.username && <>{' '}<small className="muted">u/{person.username}</small></>}</span>
           <form method="post" action={settings}>
             <Action type="submit" size="small" name="removeEditor" value={person.account_id}>{t('common.remove')}</Action>
           </form>

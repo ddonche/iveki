@@ -309,6 +309,12 @@ test('Discover follows the owner\'s mockup: its sections, release labels, narrat
   assert.equal(all.match(/<li class="card ui-panel blog-card/g).length, 6, 'everything but a video is a blog card')
   assert.equal(all.match(/<li class="blog-card video-card"/g).length, 1, 'a video is a tile')
   assert.match(all, /class="blog-directory blog-rows"/)
+  // Names are the site's own author line, with the hover card and the follow button, on every kind of card.
+  const visitor = await text('/discover', bob)
+  for (const card of visitor.match(/<li class="(?:card ui-panel )?blog-card[\s\S]*?<\/li>/g)) {
+    assert.match(card, new RegExp(`class="forum-topic-byline"><a href="/u/ann" data-profile-preview="${ann.id}">(?:<span class="avatar.*?</span>)?<strong>ann</strong></a><[^>]*inline-follow`))
+  }
+  for (const page of [visitor, await text('/discover?type=music', bob)]) assert.doesNotMatch(page, /<a (?![^>]*data-profile-preview)[^>]*href="\/u\/ann"/, 'no name without its hover card')
   assert.doesNotMatch(all, /data-directory-layout-toggle/)
   for (const label of ['Album', 'EP', 'Single']) assert.match(all, new RegExp(`data-tone="neutral">${label}<`))
   assert.match(all, /Narrated by June Ashbury/)

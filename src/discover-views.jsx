@@ -7,7 +7,7 @@ import { Icon } from './icons.jsx'
 import { mediaKinds } from './media-mix.js'
 import { useSiteCategories } from './site-categories-context.jsx'
 import { Action, Count, DirectoryToolbar, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs } from './ui.jsx'
-import { Avatar, PortalMark } from './views.jsx'
+import { ContentOwner } from './views.jsx'
 
 // How each type is arranged, as in the owner's mockup: videos four across, blog posts as rows, and audio in a row that scrolls sideways
 // on All and a grid on its own tab. Every type with a `list` in discover.js needs one here.
@@ -25,12 +25,13 @@ const cards = {
   blogs: blogCards, videos: videoCards,
 }
 
-// Someone, or a portal, with music on the site, shown as on a blog card's byline.
+// Someone, or a portal, with music on the site, with a link to it.
 function Artist({ item }) {
-  const name = item.portal_name ?? item.display_name
-  return <Panel as="li" className="ui-panel-inset"><a className="blog-card-author" href={shelfPath(item)}>
-    {item.portal_id ? <PortalMark portal={{ id: item.portal_id, slug: item.portal_slug, name, image_id: item.portal_image_id, accent: item.portal_accent }} showInitial /> : <Avatar user={item} />}{name}
-  </a></Panel>
+  const { t } = useI18n()
+  return <Panel as="li" className="ui-panel-inset audio-card-meta">
+    <ContentOwner item={item} />
+    <a href={shelfPath(item)}>{t('discover.music')}</a>
+  </Panel>
 }
 
 const hidden = fields => Object.entries(fields).map(([name, value]) => value ? <input key={name} type="hidden" name={name} value={value} /> : null)

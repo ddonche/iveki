@@ -2,7 +2,7 @@ import React, { useId } from 'react'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { forumImagePath } from './forum-document.js'
-import { contentReference } from './links.js'
+import { contentReference, portalPath, profilePath } from './links.js'
 
 export function CopyReference({ href, kind, showReference = false, menu = false }) {
   const { t } = useI18n()
@@ -76,6 +76,16 @@ export function ContentCard({ as = 'article', className, ...props }) {
 
 export function CardTitleLink(props) {
   return <a className="ui-card-title" {...props} />
+}
+
+// Every name or picture that opens a member's or a portal's page. Hovering it shows their card (public/profile-preview.js).
+// `address` is the member's username, or their id when they have none. The build check refuses a handwritten link to either page.
+export function MemberLink({ address, id = address, ...props }) {
+  return <a {...props} href={profilePath(address)} data-profile-preview={id} />
+}
+// `href` opens a section of the portal instead, for a card about that section.
+export function PortalLink({ slug, href = portalPath(slug), preview = true, ...props }) {
+  return <a {...props} href={href} data-portal-preview={preview ? slug : undefined} />
 }
 
 export function PreviewCard({ className, name, href, subtitle, mark, action, children, ...props }) {

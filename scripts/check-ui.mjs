@@ -29,16 +29,48 @@ function record(path, line, rule, detail) {
   findings.set(key, lines)
 }
 
+// Whose page an address opens: a member's (profilePath, /u/<name>) or a portal's (portalPath, /p/<slug>). Looks through the constants
+// and either-or choices an address is built from. An address below that page, such as /u/<name>/video, is an ordinary link.
+function opensOwner(node, scopes) {
+  if (!node) return null
+  if (node.type === 'JSXExpressionContainer') return opensOwner(node.expression, scopes)
+  if (node.type === 'CallExpression') return { profilePath: 'MemberLink', portalPath: 'PortalLink' }[node.callee.name] ?? null
+  if (node.type === 'ConditionalExpression') return opensOwner(node.consequent, scopes) ?? opensOwner(node.alternate, scopes)
+  if (node.type === 'LogicalExpression') return opensOwner(node.left, scopes) ?? opensOwner(node.right, scopes)
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 1 && !node.quasis[1].value.raw) {
+    return { '/u/': 'MemberLink', '/p/': 'PortalLink' }[node.quasis[0].value.raw] ?? null
+  }
+  if (node.type === 'Identifier') {
+    const at = scopes.findLastIndex(scope => scope.has(node.name))
+    return at < 0 ? null : opensOwner(scopes[at].get(node.name), scopes.slice(0, at + 1).map((scope, index) => index === at ? new Map([...scope].filter(([name]) => name !== node.name)) : scope))
+  }
+  return null
+}
+
 function checkMarkup(path, input) {
   if (path === 'src/ui.jsx') return
   const tree = parse(input, { sourceType: 'module', plugins: ['jsx'] })
+  const scopes = [new Map()]
+  // Links that say what they do (Cancel, Profile) rather than whose page they open.
+  const labelled = new WeakSet()
   function visit(node) {
     if (!node || typeof node !== 'object') return
+    const inner = /Function|^ObjectMethod$/.test(node.type) && node.body
+    if (inner) scopes.push(new Map())
+    if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier') scopes.at(-1).set(node.id.name, node.init)
+    visitNode(node)
+    if (inner) scopes.pop()
+  }
+  function visitNode(node) {
+    if (node.type === 'JSXElement' && node.children.length && node.children.every(child => child.type === 'JSXText' && !/\w/.test(child.value) ||
+        child.type === 'JSXExpressionContainer' && child.expression.type === 'CallExpression' && child.expression.callee.name === 't')) labelled.add(node.openingElement)
     if (node.type === 'JSXOpeningElement') {
       const name = node.name.name
       const attrs = new Map(node.attributes.filter(attr => attr.type === 'JSXAttribute')
         .map(attr => [attr.name.name, attr.value]))
       const type = attrs.get('type')?.value
+      const owner = name === 'a' && !labelled.has(node) && opensOwner(attrs.get('href'), scopes)
+      if (owner) record(path, node.loc.start.line, 'use shared ' + owner, input.slice(attrs.get('href').start, attrs.get('href').end).replace(/\s+/g, ' '))
       const styles = attrs.get('className')
       const classText = styles ? input.slice(styles.start, styles.end) : ''
       const field = ['select', 'textarea'].includes(name) || (name === 'input' && (!attrs.has('type') || nativeFields.has(type)))

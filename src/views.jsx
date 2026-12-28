@@ -27,7 +27,7 @@ import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, PasswordField, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { PortalLink, MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, PasswordField, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -277,10 +277,10 @@ export function PortalCard({ portal, section, isHome = false }) {
     dataPortalAccent={custom ? portal.accent : undefined}
     bannerAction={canManage && <ImageEditButton slot="portal-banner" imageId={portal.banner_id} image={portalBanner} />}
     avatar={isHome ? <PortalMark portal={portal} showInitial />
-      : <a href={home} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>}
+      : <PortalLink slug={portal.slug} preview={false} aria-label={portal.name}><PortalMark portal={portal} showInitial /></PortalLink>}
     avatarClass="portal-profile-avatar"
     avatarAction={canManage && <ImageEditButton slot="portal" imageId={portal.image_id} image={portalImage} />}
-    title={isHome ? <h1>{portal.name}</h1> : <a className="portal-profile-title-link" href={home}>{portal.name}</a>}
+    title={isHome ? <h1>{portal.name}</h1> : <PortalLink className="portal-profile-title-link" slug={portal.slug} preview={false}>{portal.name}</PortalLink>}
     handle={<p className="profile-card-handle">{address}</p>}
     aboutClass="portal-profile-about"
     description={portal.description}
@@ -296,8 +296,8 @@ export function PortalCard({ portal, section, isHome = false }) {
         </>}
         {portal.owner_name && <>
           <span aria-hidden="true">·</span>
-          <span>{t('portals.by')} <a href={profilePath(portal.owner_username ?? portal.owner_id)}
-            data-profile-preview={portal.owner_id}>{portal.owner_name}</a></span>
+          <span>{t('portals.by')} <MemberLink address={portal.owner_username ?? portal.owner_id}
+            id={portal.owner_id}>{portal.owner_name}</MemberLink></span>
         </>}
       </>}
     </p>}
@@ -486,10 +486,10 @@ export function page(res, title, actor, content, status = 200) {
 }
 
 function Person({ user }) {
-  return <a className="person" href={profilePath(user.username ?? user.account_id)} data-profile-preview={user.account_id}>
+  return <MemberLink className="person" address={user.username ?? user.account_id} id={user.account_id}>
     <Avatar user={user} />
     <span><strong>{user.display_name}</strong>{user.username && <small>@{user.username}</small>}</span>
-  </a>
+  </MemberLink>
 }
 
 function PeopleList({ people, label, empty }) {
@@ -1265,9 +1265,9 @@ export function AvatarStack({ participants, label, discussion }) {
   const others = participants ? participants.total - participants.people.length : 0
   return <div className="reply-participants card-participants" role={label ? 'group' : undefined} aria-label={label}
     data-discussion-participant-stack={discussion ? '' : undefined} hidden={!participants?.people.length}>
-    {participants?.people.map(person => <a key={person.account_id} title={person.display_name}
-      href={profilePath(person.username ?? person.account_id)} data-profile-preview={person.account_id}
-      aria-label={`View profile of ${person.display_name}`}><Avatar user={person} /></a>)}
+    {participants?.people.map(person => <MemberLink key={person.account_id} title={person.display_name}
+      address={person.username ?? person.account_id} id={person.account_id}
+      aria-label={`View profile of ${person.display_name}`}><Avatar user={person} /></MemberLink>)}
     {others > 0 && <span>+{others} {others === 1 ? 'other' : 'others'}</span>}
   </div>
 }
@@ -1431,7 +1431,6 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
   const panelId = standalone ? 'replies' : `replies-${item.id}`
   const citations = discussionCitations(item)
-  const authorHref = profilePath(item.username ?? item.account_id)
   const created = new Date(item.created_at)
   const isPortalTrivia = Boolean(trivia?.portal_id)
   // Trivia keeps its reply bar hidden until the viewer has answered (the author can always see it).
@@ -1458,30 +1457,30 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
         : topic ? forumCategoryPath(item.portal_slug, item.category_slug) : undefined,
     }}
     repostByline={item.reposter_id && <p className="repost-byline"><Icon name="repost" />
-      <a href={profilePath(item.reposter_username ?? item.reposter_id)} data-profile-preview={item.reposter_id}>{item.reposter_name}</a> {t('discussion.reposted')}
+      <MemberLink address={item.reposter_username ?? item.reposter_id} id={item.reposter_id}>{item.reposter_name}</MemberLink> {t('discussion.reposted')}
     </p>}
     primaryMark={isPortalTrivia ? (
       <a href={portalTriviaPath(triviaPortal.slug)} data-portal-preview={triviaPortal.slug} aria-label={triviaPortal.name}>
         <PortalMark portal={triviaPortal} showInitial />
       </a>
     ) : (
-      <a href={authorHref} data-profile-preview={item.account_id} aria-label={item.display_name}>
+      <MemberLink address={item.username ?? item.account_id} id={item.account_id} aria-label={item.display_name}>
         <Avatar user={item} />
-      </a>
+      </MemberLink>
     )}
     primaryTitle={isPortalTrivia ? <>
       <a href={portalTriviaPath(triviaPortal.slug)} data-portal-preview={triviaPortal.slug}>{triviaPortal.name}</a>
       {!portalContext && <InlinePortalJoin portal={triviaPortal} />}
       <DiscussionBadges item={item} href={standalone ? undefined : href} />
     </> : <>
-      <a className="person" href={authorHref} data-profile-preview={item.account_id}
-        aria-label={item.username ? `${item.display_name} @${item.username}` : undefined}>{item.display_name}</a>
+      <MemberLink className="person" address={item.username ?? item.account_id} id={item.account_id}
+        aria-label={item.username ? `${item.display_name} @${item.username}` : undefined}>{item.display_name}</MemberLink>
       <InlineFollow user={item} />
       <DiscussionBadges item={item} href={standalone ? undefined : href} />
       <ThreadFocusLabel root />
     </>}
     primaryMeta={isPortalTrivia ? <>
-      <a href={portalPath(triviaPortal.slug)} data-portal-preview={triviaPortal.slug}>{portalReference(triviaPortal.slug)}</a>
+      <PortalLink slug={triviaPortal.slug}>{portalReference(triviaPortal.slug)}</PortalLink>
       <span aria-hidden="true">·</span>
       <a href={portalTriviaPath(triviaPortal.slug)}>{t('portals.trivia')}</a>
     </> : <>
@@ -1583,20 +1582,27 @@ function InlinePortalJoin({ portal }) {
   return <span className="inline-portal-joined" role="img" aria-label={label} title={label}><Icon name="joined" size={14} /></span>
 }
 
-export function PortalSource({ portal, href = portalPath(portal.slug), children }) {
+export function PortalSource({ portal, href = portalPath(portal.slug), mark = true, children }) {
   return <span className="forum-topic-byline">
     <a className="forum-topic-source" href={href} data-portal-preview={portal.slug}>
-      <PortalMark portal={portal} />{children ?? portalReference(portal.slug)}
+      {mark && <PortalMark portal={portal} />}{children ?? portalReference(portal.slug)}
     </a>
     <InlinePortalJoin portal={portal} />
   </span>
 }
 
-export function DiscussionAuthor({ user, replied }) {
+// Whose a post is: the portal it was posted as, or its author. `mark` leaves out the picture where one is already shown beside it.
+export function ContentOwner({ item, mark = true }) {
+  if (!item.portal_id) return <DiscussionAuthor user={item} mark={mark} />
+  const portal = { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
+  return <PortalSource portal={portal} mark={mark}><strong>{portal.name}</strong></PortalSource>
+}
+
+export function DiscussionAuthor({ user, replied, mark = true }) {
   const { t } = useI18n()
   return <span className="forum-topic-byline">
-    <a href={profilePath(user.username ?? user.account_id)} data-profile-preview={user.account_id}>
-      <Avatar user={user} /><strong>{user.display_name}</strong></a>
+    <MemberLink address={user.username ?? user.account_id} id={user.account_id}>
+      {mark && <Avatar user={user} />}<strong>{user.display_name}</strong></MemberLink>
     {replied ? <span>{t('discussion.replied')}</span> : <InlineFollow user={user} />}
   </span>
 }
@@ -1605,8 +1611,8 @@ function PortalCreation({ item, showCreator }) {
   const portal = { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
   const created = new Date(item.activity_at)
   const name = <CardTitleLink href={portalPath(item.portal_slug)} data-portal-preview={item.portal_slug}>{portalReference(item.portal_slug)}</CardTitleLink>
-  const creator = <a href={profilePath(item.creator_username ?? item.creator_id)}
-    data-profile-preview={item.creator_id}>{item.creator_name}</a>
+  const creator = <MemberLink address={item.creator_username ?? item.creator_id}
+    id={item.creator_id}>{item.creator_name}</MemberLink>
   return <ContentCard className="portal-activity" data-portal-activity={item.portal_id}>
     <PortalMark portal={portal} />
     <p>{showCreator ? <>{creator} created the </> : 'Created the '}{name} portal</p>
@@ -2177,11 +2183,11 @@ function PortalSidebarList({ actor, portals }) {
     const memberLabel = portal.members === 1 ? 'member' : 'members'
     const signIn = `Sign in to join ${name}`
     return <li key={portal.id} className="home-portal-row" data-home-portal-row={portal.id}>
-      <a className="home-portal-link" href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={name}>
+      <PortalLink className="home-portal-link" slug={portal.slug} aria-label={name}>
         <PortalMark portal={portal} showInitial />
         <span className="home-portal-name">{name}</span>
         {portal.description && <span className="home-portal-description">{portal.description}</span>}
-      </a>
+      </PortalLink>
       <span className="home-portal-members" data-home-portal-members={portal.id}>
         <Icon name="members" size={13} />
         <span aria-hidden="true" data-home-portal-member-count>{count}</span>
@@ -2773,9 +2779,9 @@ function ReplyCard({ node, tier, level, parent, trail, ids, sectionStart, previo
         hidden={tier !== 0 && previousId === parent.id} />}
       <header className="reply-author">
         {deleted ? <p className="reply-deleted">{t('discussion.replyDeleted')}</p> : <>
-          <a className="person" href={profilePath(node.username ?? node.account_id)}
-            data-profile-preview={node.account_id}
-            aria-label={node.username ? `${node.display_name} @${node.username}` : undefined}><strong>{node.display_name}</strong></a>
+          <MemberLink className="person" address={node.username ?? node.account_id}
+            id={node.account_id}
+            aria-label={node.username ? `${node.display_name} @${node.username}` : undefined}><strong>{node.display_name}</strong></MemberLink>
           <InlineFollow user={node} />
           <a className="post-date" href={permalink}><time dateTime={new Date(node.created_at).toISOString()}>{date.format(new Date(node.created_at))}</time></a>
           {node.edited_at && <span className="post-date">{t('discussion.edited')}</span>}
@@ -3062,7 +3068,7 @@ export function Saved({ items, before }) {
       return <li key={item.id} className="saved-row" data-saved-item>
         <Avatar user={item} />
         <div className="saved-content">
-          <a className="person" href={profilePath(item.username ?? item.account_id)}><strong>{item.display_name}</strong></a>
+          <MemberLink className="person" address={item.username ?? item.account_id}><strong>{item.display_name}</strong></MemberLink>
           {item.kind !== 'reply' && item.title && <a className="saved-topic-title" href={href}>{item.title}</a>}
           <DiscussionBody item={item} card />
           <a className="post-date" href={href}>Open {item.kind}</a>
@@ -3120,11 +3126,11 @@ function PortalDirectoryCard({ portal, actor, view, returnTo, portalFollow }) {
     dataSubject={portal.official_category_slug || undefined}
     dataPortalAccent={custom ? portal.accent : undefined}
     avatarClass="portal-profile-avatar"
-    avatar={<a href={path} data-portal-preview={portal.slug} aria-label={portal.name}>
+    avatar={<PortalLink slug={portal.slug} aria-label={portal.name}>
       <PortalMark portal={portal} showInitial />
-    </a>}
+    </PortalLink>}
     title={<h2><CardTitleLink href={path} data-portal-preview={portal.slug}>{portal.name}</CardTitleLink></h2>}
-    handle={<a className="profile-card-handle" href={path} data-portal-preview={portal.slug}>{address}</a>}
+    handle={<PortalLink className="profile-card-handle" slug={portal.slug}>{address}</PortalLink>}
     stats={portalFeatureMetrics(portal, undefined, t).map(({ id, icon, href, count: total, label }) => ({
       id, icon, href, value: total.toLocaleString('en-US'), label,
     }))}
@@ -3232,17 +3238,17 @@ export function ForumTopicCard({ item, showPortal = false, categoryScope, reply 
       'data-forum-topic': reply ? undefined : item.id,
       'data-portal-reply': reply ? item.id : undefined,
     }}
-    primaryMark={<a href={portalHref} data-portal-preview={portal.slug} aria-label={portal.name || portalReference(portal.slug)}>
+    primaryMark={<PortalLink slug={portal.slug} href={portalHref} aria-label={portal.name || portalReference(portal.slug)}>
       <PortalMark portal={portal} showInitial />
-    </a>}
+    </PortalLink>}
     primaryTitle={<>
-      <a href={portalHref} data-portal-preview={portal.slug}>{portal.name || portalReference(portal.slug)}</a>
+      <PortalLink slug={portal.slug} href={portalHref}>{portal.name || portalReference(portal.slug)}</PortalLink>
       {showPortal && <InlinePortalJoin portal={portal} />}
       {!reply && <DiscussionBadges item={item} href={path} />}
       {!reply && <ThreadFocusLabel root />}
     </>}
     primaryMeta={<>
-      <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portalReference(portal.slug)}</a>
+      <PortalLink slug={portal.slug}>{portalReference(portal.slug)}</PortalLink>
       <span aria-hidden="true">›</span>
       {article ? (
         <a href={wikiArticlePath(article)}>{article.title}</a>
@@ -3342,7 +3348,7 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
       {item.is_shared && <Badge tone="neutral">{item.pinned_revision ? `Rev ${item.pinned_revision}` : t('badge.shared')}</Badge>}
     </>}
     primaryMeta={<>
-      {portal && <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portalReference(portal.slug)}</a>}
+      {portal && <PortalLink slug={portal.slug}>{portalReference(portal.slug)}</PortalLink>}
       {portal && <span aria-hidden="true">›</span>}
       <a href={portal ? wikiPath(portal.slug) : wikiPath()}>{t('wiki.title')}</a>
       {categoryHref && <>
@@ -3370,9 +3376,9 @@ export function WikiPublicationCard({ item, showPortal, portalContext = null, he
       </>} />}
     actions={<DiscussionActions item={item} kind="article" href={canonicalHref} repliesHref={articleRepliesBase} total={total} panelId={panelId} />}
     footerLeft={<>
-      <a className="forum-topic-author-link" href={profilePath(item.username ?? item.account_id)} data-profile-preview={item.account_id}>
+      <MemberLink className="forum-topic-author-link" address={item.username ?? item.account_id} id={item.account_id}>
         <Avatar user={item} /><strong>{item.display_name}</strong>
-      </a>
+      </MemberLink>
       <span>{t('discussion.publishedWiki')}</span>
       <time dateTime={created.toISOString()}>{date.format(created)}</time>
     </>}
@@ -3388,7 +3394,6 @@ function LongPostCard({ item, heading: Title = 'h2' }) {
   const { t } = useI18n()
   const { actor, replyActions, flagStates } = useContext(InlineActions)
   const portal = item.portal_id && { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent }
-  const authorHref = profilePath(item.username ?? item.account_id)
   const published = new Date(item.published_at ?? item.created_at)
   const panelId = `replies-${item.id}`
   const { total = 0, participants, latestReply = null } = replyActions?.activity.get(item.id) ?? {}
@@ -3401,16 +3406,16 @@ function LongPostCard({ item, heading: Title = 'h2' }) {
     cardClass="forum-topic-card"
     cardProps={{ 'data-long-post': item.shelf }}
     primaryMark={portal
-      ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></a>
-      : <a href={authorHref} data-profile-preview={item.account_id} aria-label={item.display_name}><Avatar user={item} /></a>}
+      ? <PortalLink slug={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></PortalLink>
+      : <MemberLink address={item.username ?? item.account_id} id={item.account_id} aria-label={item.display_name}><Avatar user={item} /></MemberLink>}
     primaryTitle={portal ? <>
-      <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>
+      <PortalLink slug={portal.slug}>{portal.name}</PortalLink>
       <InlinePortalJoin portal={portal} />
     </> : <>
-      <a className="person" href={authorHref} data-profile-preview={item.account_id}>{item.display_name}</a>
+      <MemberLink className="person" address={item.username ?? item.account_id} id={item.account_id}>{item.display_name}</MemberLink>
       <InlineFollow user={item} />
     </>}
-    primaryMeta={portal ? <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portalReference(portal.slug)}</a> : <>
+    primaryMeta={portal ? <PortalLink slug={portal.slug}>{portalReference(portal.slug)}</PortalLink> : <>
       {item.username && <><span>@{item.username}</span><span aria-hidden="true">·</span></>}
       <a className="post-date" href={item.path}>{time}</a>
     </>}
@@ -3541,10 +3546,10 @@ function PortalMemberPreview({ portal, members, count }) {
         const creator = portal.owner_id === member.account_id
         const label = `${member.display_name}${creator ? ', portal creator' : ''}`
         return <li key={member.account_id}>
-          <a href={profilePath(member.username ?? member.account_id)} data-profile-preview={member.account_id} aria-label={label}>
+          <MemberLink address={member.username ?? member.account_id} id={member.account_id} aria-label={label}>
             <Avatar user={member} />
             {creator && <span className="portal-creator-mark" title="Portal creator"><Icon name="star" size={10} /></span>}
-          </a>
+          </MemberLink>
         </li>
       })}
     </ul>
@@ -4042,7 +4047,7 @@ export function PortalForm({ title, portal, draft, error }) {
         <Field label={t('portals.portalName')} name="name" defaultValue={values.name} required maxLength={80}
           aria-invalid={error?.field === 'name' || undefined}
           aria-describedby={error?.field === 'name' ? 'portal-form-error' : undefined} />
-        {portal ? <p className="field">{t('portals.portalAddress')} <a href={path}>{path}</a></p> :
+        {portal ? <p className="field">{t('portals.portalAddress')} <PortalLink slug={portal.slug} preview={false}>{path}</PortalLink></p> :
           <div className="field">
             <label htmlFor="portal-address">{t('portals.portalAddress')}</label>
             <input id="portal-address" name="slug" defaultValue={values.slug} maxLength={60} placeholder="example-portal"

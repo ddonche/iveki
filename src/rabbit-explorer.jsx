@@ -4,7 +4,7 @@ import { useI18n } from './i18n-context.jsx'
 import { profilePath } from './links.js'
 import { rabbitPath } from './rabbit-holes.js'
 import { RabbitExtendForm } from './rabbit-card.jsx'
-import { Action, Badge, Notice, Panel } from './ui.jsx'
+import { MemberLink, Action, Badge, Notice, Panel } from './ui.jsx'
 import { Avatar, ContentActions, DiscussionActions, InlineActions, RepliesPanel } from './views.jsx'
 
 const number = new Intl.NumberFormat('en')
@@ -111,7 +111,7 @@ export function RabbitStage({ data, item, map }) {
         <header className="rbx-fact-head">
           <Avatar user={{ ...fact, account_id: fact.author_id }} />
           <div className="rbx-fact-author">
-            <a className="person" href={profilePath(fact.username ?? fact.author_id)} data-profile-preview={fact.author_id}><strong>{fact.display_name}</strong></a>
+            <MemberLink className="person" address={fact.username ?? fact.author_id} id={fact.author_id}><strong>{fact.display_name}</strong></MemberLink>
             <span className="muted">{fact.username ? `@${fact.username} · ` : ''}<time dateTime={created.toISOString()}>{shortDate.format(created)}</time>{fact.edited_at ? ` · ${t('discussion.edited')}` : ''}</span>
           </div>
           <SourceLink fact={fact} />

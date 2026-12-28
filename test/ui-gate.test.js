@@ -40,6 +40,17 @@ test('Interface gate: shell commands that write interface files are gated, readi
   assert.equal(decide(bash('node --test test/wiki-source.test.js > /dev/null'), none).decision, 'allow')
 })
 
+test('Interface gate: a plan and the edits made under it never go in one command, also through a script', () => {
+  const approved = { planText: plan, approvedHash: decide(edit('src/ui.jsx'), { planText: plan, approvedHash: '' }).hash }
+  assert.equal(decide(bash("sed -i 's/a/b/' src/ui.jsx"), approved).decision, 'allow')
+  assert.equal(decide(bash("cat > .claude/ui-plan.md <<'EOF'\nnew plan\nEOF\nsed -i 's/a/b/' src/ui.jsx"), approved).decision, 'deny')
+  assert.equal(decide(bash("cat > .claude/ui-plan.md <<'EOF'\nnew plan\nEOF"), approved).decision, 'allow')
+  const script = join(mkdtempSync(join(tmpdir(), 'script-')), 'edit.py')
+  writeFileSync(script, "open('src/blog-views.jsx','w').write('x')")
+  assert.equal(decide(bash(`python3 ${script}`), none).decision, 'deny', 'a script outside the project is read')
+  assert.equal(decide(bash('node scripts/check-ui.mjs'), none).decision, 'allow')
+})
+
 test('Interface gate: the gate and its approval record cannot be changed without the owner', () => {
   assert.equal(decide(edit('.claude/settings.json'), none).decision, 'ask')
   assert.equal(decide(edit('scripts/ui-gate.mjs'), none).decision, 'ask')
@@ -58,6 +69,10 @@ test('Interface gate: the hook script itself answers a tool call as Claude Code 
   run('post', edit(join(project, 'src/ui.jsx')))
   assert.equal(run('pre', edit(join(project, 'src/ui.jsx'))).stdout, '', 'approved plan: no objection')
   assert.equal(run('pre', edit(join(project, 'src/wiki.js'))).stdout, '')
+  // A new plan is not approved because something ran: only a plan the owner was asked about is.
+  writeFileSync(join(project, '.claude/ui-plan.md'), plan + 'Another task\n')
+  run('post', edit(join(project, 'src/ui.jsx')))
+  assert.equal(JSON.parse(run('pre', edit(join(project, 'src/ui.jsx'))).stdout).hookSpecificOutput.permissionDecision, 'ask')
 })
 
 test('Page check: a new route or page component is reported until the owner adds it to the baseline', () => {

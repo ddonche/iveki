@@ -10,11 +10,11 @@ import { portalPath, profilePath } from './links.js'
 import { discoverHref, shelfIcon, shelfTitle } from './discover.js'
 import { recordingPath } from './media.js'
 import {
-  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, Notice, PageHeading, Panel,
-  Pill, SelectField, Tabs, TextAreaField, TextInputField,
+  Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, MemberLink, Notice, PageHeading, Panel,
+  Pill, PortalLink, SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
-  AudioPlayer, Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RecordedVideo, RepliesPanel, ReplyThread, TopicTags,
+  AudioPlayer, Avatar, ContentActions, ContentOwner, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, PortalSource, RecordedVideo, RepliesPanel, ReplyThread, TopicTags,
 } from './views.jsx'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -88,7 +88,7 @@ export function BlogPostPage({ item, ...discussion }) {
     <Panel as="div" className="ui-panel-inset wiki-document">
       <div className="feed-card-footer-left">
         <DiscussionAuthor user={item} />
-        {portal && <a href={portalPath(portal.slug)} data-portal-preview={portal.slug}>{portal.name}</a>}
+        {portal && <PortalSource portal={portal}>{portal.name}</PortalSource>}
         <time dateTime={created.toISOString()}>{date.format(created)}</time>
         {item.edited_at && !item.draft && <span>{t('blog.edited')}</span>}
         {item.body && item.shelf !== 'video' && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
@@ -147,10 +147,10 @@ export function AudioCard({ item }) {
     {item.shelf === 'music' && <span className="blog-card-status"><Badge tone="neutral">{t('discover.release.' + (item.series_id ? item.release_type : 'single'))}</Badge></span>}
     <div className="blog-card-body">
       <h2 className="blog-card-title" id={`audio-${item.id}`}><CardTitleLink href={href}>{item.series_title ?? item.title}</CardTitleLink></h2>
-      <p className="audio-card-meta muted">
-        <a href={item.portal_slug ? portalPath(item.portal_slug) : profilePath(item.username ?? item.account_id)}>{item.portal_name ?? item.display_name}</a>
+      <div className="audio-card-meta muted">
+        <ContentOwner item={item} />
         {item.series_id && <span>{t(`blog.${total === 1 ? 'one' : 'many'}.${item.shelf}`, { count: total })}</span>}
-      </p>
+      </div>
       {item.narrator && <p className="audio-card-part muted">{t('discover.narratedBy', { name: item.narrator })}</p>}
       {item.series_id && <p className="audio-card-part muted">{book?.title ?? item.title}</p>}
       {book?.total > 0 && <p className="audio-card-meta muted">
@@ -172,7 +172,6 @@ export function VideoCard({ item }) {
   const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
   const created = when(item)
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
-  const ownerHref = portal ? portalPath(portal.slug) : profilePath(item.username ?? item.account_id)
   const video = item.postMedia
   // A video without a thumbnail of its own shows a frame from it.
   const cover = item.shown_cover_id ? forumImagePath(item.shown_cover_id) : video.has_poster ? recordingPath(video.recording_id, 'video') + '/poster' : undefined
@@ -185,10 +184,11 @@ export function VideoCard({ item }) {
       <Action type="button" size="small" icon="close" data-video-close="" aria-label={t('common.close')} title={t('common.close')} />
     </div>
     <div className="video-card-row">
-      <a className="video-card-mark" href={ownerHref} tabIndex={-1} aria-hidden="true">{portal ? <PortalMark portal={portal} showInitial /> : <Avatar user={item} />}</a>
+      {portal ? <PortalLink className="feed-card-mark video-card-mark" slug={portal.slug} aria-label={portal.name}><PortalMark portal={portal} showInitial /></PortalLink>
+        : <MemberLink className="feed-card-mark video-card-mark" address={item.username ?? item.account_id} id={item.account_id} aria-label={item.display_name}><Avatar user={item} /></MemberLink>}
       <div className="video-card-text">
         <h2 className="blog-card-title" id={`video-${item.id}`}><CardTitleLink href={item.path}>{item.title}</CardTitleLink></h2>
-        <a className="video-card-by" href={ownerHref}>{portal?.name ?? item.display_name}</a>
+        <ContentOwner item={item} mark={false} />
         <p className="audio-card-meta muted">
           <span>{t(item.views === 1 ? 'discover.views.one' : 'discover.views.many', { count: views })} · <time dateTime={created.toISOString()} title={date.format(created)}>{timeAgo(created, locale)}</time></span>
           <span className="blog-card-counts">
@@ -218,7 +218,6 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   const created = when(item)
   const href = item.draft ? `${item.path}/edit` : item.path
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
-  const author = item.username ?? item.account_id
   const video = item.shelf === 'video' && item.postMedia?.recording_kind === 'video' ? item.postMedia : null
   // A video without a thumbnail of its own shows a frame from it.
   const cover = item.shown_cover_id ? forumImagePath(item.shown_cover_id) : video?.has_poster ? recordingPath(video.recording_id, 'video') + '/poster' : null
@@ -242,8 +241,7 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
       <CardAudio item={item} />
       <footer className="blog-card-foot">
         <span className="blog-card-byline">
-          {portal ? <a className="blog-card-author" href={portalPath(portal.slug)}><PortalMark portal={portal} showInitial />{portal.name}</a>
-            : <a className="blog-card-author" href={profilePath(author)}><Avatar user={item} />{item.display_name}</a>}
+          <ContentOwner item={item} />
           <time dateTime={created.toISOString()}>{date.format(created)}</time>
           {!video && item.body && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
         </span>

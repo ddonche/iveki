@@ -25,6 +25,10 @@ Keep palettes and decorative shell assets in `public/theme-*.css`. Theme files o
 - **Wiki.** Portal article breadcrumbs read `p/portal › Wiki › Article title`. The article leads with its title and contributor avatars, with the canonical copy control and updated date aligned right. Wiki pages use the shared page width, with the 260px right column of portal and forum pages. Show the article's tools (Edit, View source, History, Embed, Fork) as the portal card's list above the sticky contents sidebar: icon, name, and number lined up on the right. Put category links in one compact list. Keep the infobox with the article. In the editor, give pattern and category controls a sidebar beside the writing surface. Keep Save draft beside the publish action and make private work available from My drafts on Wiki pages. Saving a draft keeps the editor’s work private while the current article stays published. Assign authority to remove a public article through a separate platform permission, independent of portal ownership.
 - **Site shell.** Open a dropdown under the notification bell. Show recent notifications in a scrollable list with Mark all as read and a link to the full inbox. Update read state and the badge in place. Render the shared footer on every page. Use the same up and down scroll controls across pages. Keep mobile navigation and editing controls reachable without making readers scroll past desktop sidebars.
 
+## Names
+
+Every name or picture that opens a member's or a portal's page is `MemberLink` or `PortalLink` from `src/ui.jsx`, which show the hover card. A card that says whose content it is uses `ContentOwner`, the feed's author line: name, hover card, and the follow or join button. The build fails on a handwritten link to either page.
+
 ## Feed cards
 
 A single feed image keeps its native proportions and uses the width of the card up to the shared media height limit. Keep gallery tiles in their existing grid. Give portrait video posters and players a taller frame than landscape video, with enough room to read captions and see the subject.

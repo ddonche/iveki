@@ -1,7 +1,7 @@
 import React from 'react'
 import { portalPath, profilePath, wikiContributePath } from './links.js'
 import { useI18n } from './i18n-context.jsx'
-import { Action, Badge, Breadcrumbs, Panel, Pill, Tabs } from './ui.jsx'
+import { MemberLink, Action, Badge, Breadcrumbs, Panel, Pill, Tabs } from './ui.jsx'
 import { CURRENCY_CODE, CURRENCY_NAME, formatMarks, formatMarksInput } from './economy.js'
 
 const count = new Intl.NumberFormat('en-US')
@@ -273,7 +273,7 @@ export function BankPage({
                       <Badge tone={item.kind === 'clawback' ? 'attention' : positive ? 'info' : 'neutral'}>{badgeText}</Badge>
                       <strong>
                         {item.counterparty?.username
-                          ? <a href={profilePath(item.counterparty.username)}>{item.counterparty.name} (@{item.counterparty.username})</a>
+                          ? <MemberLink address={item.counterparty.username}>{item.counterparty.name} (@{item.counterparty.username})</MemberLink>
                           : item.counterparty?.name || 'Bank of Inora'}
                       </strong>
                     </div>
@@ -480,7 +480,7 @@ export function EconomyAdminPage({ actor, data, flags = [], notice = null, error
                   <div>
                     <strong>
                       {flag.username
-                        ? <a href={profilePath(flag.username)}>{flag.display_name} (@{flag.username})</a>
+                        ? <MemberLink address={flag.username}>{flag.display_name} (@{flag.username})</MemberLink>
                         : flag.display_name}
                     </strong>
                     <span className="muted"> · {t('economy.balanceLabel', { amount: formatMarks(flag.balanceMilli) })}</span>

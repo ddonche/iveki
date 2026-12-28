@@ -3,7 +3,7 @@ import { formatMarks } from './economy.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { profilePath } from './links.js'
-import { Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, PageColumns, SelectField, StatGrid, TextInputField } from './ui.jsx'
+import { MemberLink, Action, Badge, Count, Breadcrumbs, EditorActions, PageHeading, Panel, PageColumns, SelectField, StatGrid, TextInputField } from './ui.jsx'
 import { Field } from './views.jsx'
 import { registrationModes } from './invitations.js'
 
@@ -435,9 +435,9 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
                   <span aria-hidden="true">·</span>
                   <span>
                     {t('invites.joinedBy')}{' '}
-                    <a href={profilePath(invite.invitee_username ?? invite.accepted_by)}>
+                    <MemberLink address={invite.invitee_username ?? invite.accepted_by}>
                       {invite.invitee_name || `@${invite.invitee_username}`}
-                    </a>
+                    </MemberLink>
                   </span>
                 </>}
                 {(earnedPts > 0 || earnedMilli > 0n) && <>
@@ -471,7 +471,7 @@ export function InvitationsWorkspace({ actor, overview, origin, notice = null, e
       {people.length ? <ul className="invite-list">
         {people.slice(0, 20).map(invite => <li key={invite.id} className="invite-row">
           <div className="invite-main">
-            <a href={profilePath(invite.invitee_username ?? invite.accepted_by)}>{invite.invitee_name || `@${invite.invitee_username}`}</a>
+            <MemberLink address={invite.invitee_username ?? invite.accepted_by}>{invite.invitee_name || `@${invite.invitee_username}`}</MemberLink>
             <span className="muted">{date.format(new Date(invite.accepted_at ?? invite.created_at))}{invite.activated_at ? ` · ${t('invites.status.active')}` : ''}</span>
           </div>
         </li>)}
@@ -604,7 +604,7 @@ export function GrowthAdminPage({ data, notice = null, error = null }) {
       <h2 id="top-inviters-heading" className="ui-panel-heading">{t('growth.topInviters')}</h2>
       <ul className="invite-list">
         {topInviters.map(person => <li key={person.id} className="invite-row">
-          <a href={profilePath(person.username ?? person.id)}><strong>{person.display_name}</strong></a>
+          <MemberLink address={person.username ?? person.id}><strong>{person.display_name}</strong></MemberLink>
           <span className="muted">
             {count.format(person.accepted)} {t('invites.joined').toLowerCase()} · {count.format(person.activated)} {t('invites.status.active').toLowerCase()} ({count.format(person.created)})
           </span>

@@ -4,7 +4,7 @@ import { useI18n } from './i18n-context.jsx'
 import { profilePath } from './links.js'
 import { useSiteCategories } from './site-categories-context.jsx'
 import { rabbitDirectoryPath, rabbitLimits, rabbitNewPath, rabbitPath, rabbitSourceReputation } from './rabbit-holes.js'
-import { Action, Badge, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, NavLink, Notice, PageHeading, Panel, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { MemberLink, Action, Badge, Breadcrumbs, DirectoryToolbar, EditorActions, GameCard, NavLink, Notice, PageHeading, Panel, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Avatar, ContentActions, DiscussionActions, InlineActions, Post } from './views.jsx'
 import { Figures, RabbitExplorer } from './rabbit-explorer.jsx'
 import { RabbitEarns, RabbitExtendForm, RabbitHelp, RabbitImageField } from './rabbit-card.jsx'
@@ -104,7 +104,7 @@ function RabbitSummary({ hole, item, resume }) {
     <header className="rbx-fact-head">
       <Avatar user={hole} />
       <div className="rbx-fact-author">
-        <a className="person" href={profilePath(hole.username ?? hole.author_id)} data-profile-preview={hole.author_id}><strong>{hole.display_name}</strong></a>
+        <MemberLink className="person" address={hole.username ?? hole.author_id} id={hole.author_id}><strong>{hole.display_name}</strong></MemberLink>
         <span className="muted">{hole.username ? `@${hole.username} · ` : ''}<time dateTime={created.toISOString()}>{shortDate.format(created)}</time></span>
       </div>
       {hole.source_url && <a className="rbx-source-link" href={hole.source_url} rel="noopener noreferrer nofollow ugc" target="_blank" title={hole.source_label || host}>

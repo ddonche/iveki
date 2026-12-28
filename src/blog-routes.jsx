@@ -18,7 +18,7 @@ import { forumTag } from './forum-document.js'
 import { replyActivity } from './replies.js'
 import { page } from './views.jsx'
 
-export function registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalHeader }) {
+export function registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalActions, preparePortalHeader }) {
   const pageSize = 20
 
   // Each kind has its own address under its member or portal: /u/<member>/video/<slug>, /podcast, /music, /audiobook and /blog.
@@ -81,11 +81,15 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     return page(res, view.title, res.locals.actor, view.element, status)
   }
 
+  // The follow or join button beside whoever each post belongs to.
+  const prepareOwners = (res, items) => Promise.all([prepareInlineActions(res, { blogs: items }),
+    preparePortalActions(res, items.map(({ portal_id, portal_owner_id }) => ({ portal_id, creator_id: portal_owner_id })))])
+
   // Lists need reply counts, the shared actions, and like and bookmark state for each card.
-  async function prepareList(res, items) {
+  async function prepareList(res, items, owners = items) {
     const activity = await replyActivity(db, items.filter(item => !item.draft).map(item => item.id))
     res.locals.replyActions = { activity, canReply: false }
-    await Promise.all([loadPostMedia(db, items, res.locals.actor?.id), prepareInlineActions(res, { blogs: items }), prepareInteractions(res, items.filter(item => !item.draft))])
+    await Promise.all([loadPostMedia(db, items, res.locals.actor?.id), prepareOwners(res, owners), prepareInteractions(res, items.filter(item => !item.draft))])
   }
 
   // The list query: paging by date, plus an optional tag. The link to the next page keeps the tag.
@@ -221,7 +225,8 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
       ...shown.map(entry => entry.list(db, { q, category: category || null, before, tag, mix: made, limit: type ? pageSize : sectionSize(entry.key) })),
     ])
     const sections = shown.map((entry, index) => ({ type: entry.key, ...lists[index] })).filter(section => section.items.length)
-    await Promise.all([prepareList(res, sections.flatMap(section => section.items)),
+    const listed = sections.flatMap(section => section.items)
+    await Promise.all([prepareList(res, listed, [...listed, ...artists]),
       loadBooks(db, res.locals.actor?.id ?? null, sections.find(section => section.type === 'audiobooks')?.items ?? [])])
     res.locals.wikiStyles = true
     const last = type && sections[0]?.more ? sections[0].items.at(-1) : null
