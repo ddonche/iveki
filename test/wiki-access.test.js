@@ -266,3 +266,44 @@ test('Wiki categories: a main category is optional in a Creator-run portal and r
   await assert.rejects(edit(owner, id, none), needsOne)
   assert.match((await (await read('/p/everwind/wiki/new', owner)).text()).match(/<select name="categoryId"[^>]*>/)[0], /required/)
 })
+
+test('Wiki links reach a retitled article by its new title, and every alias a member types is kept', async t => {
+  const { db, origin, owner, other, write, edit, read, send, categoryId } = await setup(t)
+  const { readFile } = await import('node:fs/promises')
+  const names = ['Chapter 2 — Into Thin Air', 'Now Henry, Too', 'Café & Bar']
+  const pages = []
+  for (const title of ['Level 2 — Into Thin Air', 'Level 4', 'Level 5']) pages.push(await write(owner, title, { articleAccess: 'hidden' }))
+  const notes = await write(owner, 'Puzzle Notes', { richBody: rich(...[...names, 'Level 4', 'Nowhere'].map(name => paragraph(`[[${name}]]`))) })
+  const missing = async who => [...(await (await read(`/p/everwind/wiki/${notes.slug}`, who)).text()).matchAll(/class="wiki-missing-link">([^<]*)</g)].map(match => match[1].replace('&amp;', '&'))
+  assert.deepEqual(await missing(owner), [...names, 'Nowhere'])
+
+  const retitle = async (page, title, aliases) => {
+    const item = await findArticle(db, page.id, null, { ...owner, isSiteAdmin: true })
+    const saved = await send(`/wiki/${page.id}/edit`, owner, { title, aliases, richBody: rich(paragraph('Story.')), revision: String(item.current_revision), categoryId, subcategoryId: '', articleAccess: 'hidden' })
+    assert.equal(saved.headers.get('location'), `/p/everwind/wiki/${page.slug}`, 'the address stays')
+  }
+  await retitle(pages[0], names[0], 'Level 2 — Into Thin Air')
+  await retitle(pages[1], names[1], '')
+  await retitle(pages[2], names[2], '')
+  const box = async page => (await (await read(`/wiki/${page.id}/edit`, owner)).text()).match(/<input[^>]*name="aliases"[^>]*>/)[0].match(/ value="([^"]*)"/)?.[1] ?? ''
+  assert.equal(await box(pages[0]), 'Level 2 — Into Thin Air', 'an alias that matches the address is kept')
+  assert.equal(await box(pages[1]), '', 'the title is not added to what the member typed')
+  assert.deepEqual(await missing(owner), ['Nowhere'])
+  assert.deepEqual(await missing(other), [...names, 'Level 4', 'Nowhere'], 'a hidden article stays unknown to others')
+  assert.match((await read('/p/everwind/wiki/chapter-2-into-thin-air', owner)).headers.get('location'), /\/wiki\/level-2-into-thin-air\?/)
+
+  // The database update gives articles retitled earlier the same aliases that saving does.
+  const automatic = async () => (await db.query('SELECT content_id, alias_slug, alias_title FROM iveki.wiki_article_aliases WHERE automatic ORDER BY alias_slug')).rows
+  const saved = await automatic()
+  assert.deepEqual(saved.map(row => row.alias_slug), ['cafe-and-bar', 'chapter-2-into-thin-air', 'now-henry-too'])
+  await db.query('ALTER TABLE iveki.wiki_article_aliases DROP COLUMN automatic')
+  await db.query("DELETE FROM iveki.wiki_article_aliases WHERE alias_slug <> 'level-2-into-thin-air'")
+  await db.query(await readFile(new URL('../migrations/131_wiki_title_aliases.sql', import.meta.url), 'utf8'))
+  assert.deepEqual(await automatic(), saved)
+
+  // An article written at the address itself comes first, and a later title replaces the earlier automatic one.
+  const direct = await write(owner, 'Now Henry, Too')
+  assert.match(await (await read(`/p/everwind/wiki/${notes.slug}`, owner)).text(), new RegExp(`data-wiki-preview="${direct.id}"[^>]*>Now Henry, Too<`))
+  await edit(owner, pages[2].id, { title: 'Level 5' })
+  assert.deepEqual(await missing(owner), ['Café & Bar', 'Nowhere'])
+})

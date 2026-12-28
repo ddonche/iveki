@@ -45,15 +45,24 @@ export function parseArticleAliases(raw, ownSlug = '') {
 
 async function saveArticleAliases(client, contentId, addressScope, rawAliases, ownSlug) {
   const aliases = parseArticleAliases(rawAliases, ownSlug)
-  await client.query('DELETE FROM iveki.wiki_article_aliases WHERE content_id = $1', [contentId])
+  await client.query('DELETE FROM iveki.wiki_article_aliases WHERE content_id = $1 AND NOT automatic', [contentId])
   if (!aliases.length) return
   await client.query(
     `INSERT INTO iveki.wiki_article_aliases (content_id, address_scope, alias_slug, alias_title)
      SELECT $1, $2, t.slug, t.title
      FROM unnest($3::text[], $4::text[]) AS t(slug, title)
-     ON CONFLICT (content_id, alias_slug) DO NOTHING`,
+     ON CONFLICT (content_id, alias_slug) DO UPDATE SET alias_title = excluded.alias_title, automatic = false`,
     [contentId, addressScope ?? '', aliases.map(a => a.slug), aliases.map(a => a.title)],
   )
+}
+
+// A retitled article keeps its address, so its current title is recorded as an alias for links written with that title.
+async function saveTitleAlias(client, contentId, addressScope, title, ownSlug) {
+  await client.query('DELETE FROM iveki.wiki_article_aliases WHERE content_id = $1 AND automatic', [contentId])
+  const slug = wikiTitleSlug(title)
+  if (!slug || slug === ownSlug) return
+  await client.query(`INSERT INTO iveki.wiki_article_aliases (content_id, address_scope, alias_slug, alias_title, automatic)
+    VALUES ($1, $2, $3, $4, true) ON CONFLICT (content_id, alias_slug) DO NOTHING`, [contentId, addressScope ?? '', slug, title])
 }
 
 export async function articleAliases(db, contentId) {
@@ -61,7 +70,7 @@ export async function articleAliases(db, contentId) {
   const { rows } = await db.query(
     `SELECT alias_slug AS slug, alias_title AS title
      FROM iveki.wiki_article_aliases
-     WHERE content_id = $1
+     WHERE content_id = $1 AND NOT automatic
      ORDER BY lower(alias_title) ASC, alias_slug ASC`,
     [contentId],
   )
@@ -457,8 +466,9 @@ export function publishArticle(db, actor, portal, input, siteOrigin, draft) {
       [portal.id, id, actor.id, portalCategoryId, sidebarMenuChoice.mode, sidebarMenuChoice.menuId],
     )
     if (input.aliases !== undefined) {
-      await saveArticleAliases(client, id, address_scope, input.aliases, slug)
+      await saveArticleAliases(client, id, address_scope, input.aliases)
     }
+    await saveTitleAlias(client, id, address_scope, writing.title, slug)
     const reward = hidden ? null : await rewardDirectWikiWork(client, actor, {
       articleId: id,
       revision: 1,
@@ -634,8 +644,9 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
         [item.id, revision, nextStatus])
     }
     if (input.aliases !== undefined) {
-      await saveArticleAliases(client, item.id, item.address_scope, input.aliases, item.slug)
+      await saveArticleAliases(client, item.id, item.address_scope, input.aliases)
     }
+    await saveTitleAlias(client, item.id, item.address_scope, writing.title, item.slug)
     if (isWanted && nextStatus !== 'wanted') {
       if (actor.id !== article.owner_id) {
         await client.query('UPDATE iveki.content SET author_id = $2, owner_id = $2, created_at = now() WHERE id = $1', [item.id, actor.id])

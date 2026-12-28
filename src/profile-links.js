@@ -25,17 +25,19 @@ async function markMissingWikiLinks(db, links, reader) {
   if (!links.size) return
   const addresses = [...links.values()].map(entry => entry.article)
   const { rows } = await db.query(`
-    SELECT a.address_scope, a.slug, a.content_id AS id
+    SELECT a.address_scope, a.slug, a.content_id AS id, 0 AS rank
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_articles a USING (address_scope, slug)
     JOIN iveki.content c ON c.id = a.content_id AND ${readableArticle('c', reader)}
     UNION
-    SELECT al.address_scope, al.alias_slug AS slug, al.content_id AS id
+    SELECT al.address_scope, al.alias_slug AS slug, al.content_id AS id, 1 AS rank
     FROM unnest($1::text[], $2::text[]) AS target(address_scope, slug)
     JOIN iveki.wiki_article_aliases al
       ON al.address_scope = target.address_scope AND al.alias_slug = target.slug
-    JOIN iveki.content c ON c.id = al.content_id AND ${readableArticle('c', reader)}`,
+    JOIN iveki.content c ON c.id = al.content_id AND ${readableArticle('c', reader)}
+    ORDER BY rank, id`,
   [addresses.map(a => a.address_scope), addresses.map(a => a.slug)])
+  // An article at the address itself comes before one that is only known by that name.
   for (const row of rows) {
     const key = wikiArticlePath(row)
     // Remember which article each link reaches so it can offer a quick preview.
