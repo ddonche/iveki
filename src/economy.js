@@ -359,9 +359,11 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
         counter.kind AS counter_kind,
         counter.system_code AS counter_system,
         cp.display_name AS counter_name,
-        cu.username AS counter_username
+        cu.username AS counter_username,
+        long_post.shelf AS post_shelf
       FROM iveki.bank_entries e
       JOIN iveki.bank_transactions t ON t.id = e.transaction_id
+      LEFT JOIN iveki.blog_posts long_post ON t.reference_type = 'blog_post' AND long_post.content_id = t.reference_id
       LEFT JOIN LATERAL (
         SELECT ba.kind, ba.system_code, ba.owner_account_id
         FROM iveki.bank_entries oe
@@ -419,7 +421,7 @@ export async function memberBankOverview(db, accountId, { filter = 'all' } = {})
       if (bucket.items.length < 30) {
         bucket.items.push({
           id: row.transaction_id,
-          memo: row.memo,
+          memo: paymentMemo(row),
           articleTitle: row.metadata?.articleTitle || row.metadata?.question || '',
           fieldLabel: row.metadata?.fieldLabel || row.metadata?.targetKey || (mode === 'trivia' ? 'Trivia question' : ''),
           mode: mode || 'infobox',
@@ -628,14 +630,19 @@ export function resolveEconomyReviewFlag(db, actor, flagId, input) {
 
 
 // ---- Paying for earlier activity ----
-// Portals, blog posts and notebook items that earned points before Marks were paid for them. Each is paid once: a payment is
+// What the Marks history calls each kind of long post.
+export const longPostNames = { blog: 'Blog post', podcast: 'Podcast episode', music: 'Song', audiobook: 'Audiobook chapter', video: 'Video' }
+// Payments made before the kinds had names of their own all say "Blog post". The ledger keeps them; the history shows the right name.
+const paymentMemo = row => row.post_shelf ? row.memo.replace(/^Blog post(?=: )/, longPostNames[row.post_shelf]) : row.memo
+
+// Portals, long posts and notebook items that earned points before Marks were paid for them. Each is paid once: a payment is
 // recorded against the item, so anything with a payment is left out, and new activity is paid when it happens.
 const retroactiveKinds = [
   { mode: 'portal_create', type: 'portal', points: 'creation_points', memo: row => `Portal created: ${row.title}`,
     sql: `SELECT p.id, p.owner_id AS account_id, p.name AS title, p.creation_points AS points FROM iveki.portals p
       WHERE p.creation_points > 0 AND NOT p.is_official` },
-  { mode: 'blog_post', type: 'blog_post', memo: row => `Blog post: ${row.title}`,
-    sql: `SELECT c.id, c.author_id AS account_id, b.title, c.participation_points AS points FROM iveki.content c
+  { mode: 'blog_post', type: 'blog_post', memo: row => `${longPostNames[row.shelf]}: ${row.title}`,
+    sql: `SELECT c.id, c.author_id AS account_id, b.title, b.shelf, c.participation_points AS points FROM iveki.content c
       JOIN iveki.blog_posts b ON b.content_id = c.id WHERE c.kind = 'blog' AND c.publication = 'published' AND c.participation_points > 0` },
   { mode: 'notebook_item', type: 'notebook_item', memo: row => `Notebook item: ${row.title}`,
     sql: `SELECT i.id, i.added_by AS account_id, i.title, i.participation_points AS points FROM iveki.notebook_items i

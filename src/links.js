@@ -97,7 +97,8 @@ export const focusedReplyPath = (path, reply, order = 'oldest') => {
 }
 export const replyPath = (post, reply) => discussionReplyPath(postPath(post), reply)
 export const rabbitPath = fact => `/rabbit-holes/${typeof fact === 'string' ? fact : fact.slug ?? fact.id}`
-export const blogPath = id => `/blog/${id}`
+// A long post by its id, under its own kind: /video/<id>, /podcast/<id>. Only a blog post is under /blog.
+export const blogPath = post => `/${post.shelf ?? 'blog'}/${post.id}`
 export const discussionPath = item => item.portal_slug
   ? forumTopicPath(item.portal_slug, item.category_slug, item.topic_slug ?? (item.discussion_id ? item.discussion_id : item.slug) ?? item.id)
   : item.kind === 'rabbit' || item.root_kind === 'rabbit' ? rabbitPath(item.discussion_id ?? item)

@@ -30,14 +30,15 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
   }
   const shelf = blogShelves.includes(values.publishAs) ? values.publishAs : 'blog'
   const published = post && !post.draft
-  const back = post ? (post.draft ? `${blogPath(post.id)}/edit` : post.path) : '/'
+  const back = post ? (post.draft ? `${post.path}/edit` : post.path) : '/'
+  const home = published ? { label: t(shelfTitle(post.shelf)), href: shelfPath(post) } : { label: t('blog.myDrafts'), href: blogDraftsPath }
   return <div className="container narrow">
-    <Breadcrumbs items={[{ label: t('blog.title'), href: blogDraftsPath }, { label: post ? t('blog.editTitle') : t('blog.newTitle') }]} />
+    <Breadcrumbs items={[home, { label: post ? t('blog.editTitle') : t('blog.newTitle') }]} />
     <Panel className="form-card">
       <PageHeading title={post ? t('blog.editTitle') : t('blog.newTitle')} />
-      {saved && <Notice>{t('blog.draftSaved')}</Notice>}
+      {saved && <Notice>{t('blog.draftSaved')} <a href={blogDraftsPath}>{t('blog.myDrafts')}</a></Notice>}
       {error && <p className="form-error" role="alert">{error.message}</p>}
-      <form className="ui-form-stack wiki-editor-form" method="post" data-blog-edit action={post ? `${blogPath(post.id)}/edit` : '/blog'}>
+      <form className="ui-form-stack wiki-editor-form" method="post" data-blog-edit action={post ? `${blogPath(post)}/edit` : blogDraftsPath}>
         <SelectField label={t('composer.what')} name="publishAs" defaultValue={shelf}>
           {['blog', 'podcast', 'audiobook', 'music', ...(videoUploads || shelf === 'video' ? ['video'] : [])].map(kind => <option key={kind} value={kind}>{t('composer.mode.' + kind)}</option>)}
         </SelectField>
@@ -101,7 +102,7 @@ export function BlogPostPage({ item, ...discussion }) {
         </div>
       </section>}
     </Panel>
-    {item.draft ? <p><Action href={`${blogPath(item.id)}/edit`} tone="primary" icon="edit">{t('blog.editTitle')}</Action></p>
+    {item.draft ? <p><Action href={`${item.path}/edit`} tone="primary" icon="edit">{t('blog.editTitle')}</Action></p>
       : <RepliesPanel postId={item.id} path={discussion.path}><ReplyThread {...discussion} /></RepliesPanel>}
   </div>
 }
@@ -168,7 +169,7 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   const likes = interactions?.states.get(item.id)?.count ?? 0
   const { total = 0 } = replyActions?.activity.get(item.id) ?? {}
   const created = when(item)
-  const href = item.draft ? `${blogPath(item.id)}/edit` : item.path
+  const href = item.draft ? `${item.path}/edit` : item.path
   const portal = item.portal_id ? { id: item.portal_id, slug: item.portal_slug, name: item.portal_name, image_id: item.portal_image_id, accent: item.portal_accent } : null
   const author = item.username ?? item.account_id
   const video = item.shelf === 'video' && item.postMedia?.recording_kind === 'video' ? item.postMedia : null
@@ -183,6 +184,7 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
         {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
       </a>}
     {(item.draft || video?.audio_duration_ms) && <span className="blog-card-status ui-badge-row">
+      {item.draft && <Badge tone="neutral">{t('composer.mode.' + item.shelf)}</Badge>}
       {item.draft && <Badge tone="neutral">{t('blog.draftBadge')}</Badge>}
       {video?.audio_duration_ms && <Badge tone="neutral">{playTime(video.audio_duration_ms)}</Badge>}
     </span>}
@@ -216,7 +218,7 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
 // Moves one part of a podcast, album or audiobook up or down its list.
 function PartOrder({ series, item, first, last }) {
   const { t } = useI18n()
-  const move = (direction, icon, label) => <form method="post" action="/blog">
+  const move = (direction, icon, label) => <form method="post" action={blogDraftsPath}>
     <input type="hidden" name="intent" value="series-move" />
     <input type="hidden" name="seriesId" value={series.id} />
     <input type="hidden" name="postId" value={item.id} />
@@ -232,7 +234,7 @@ function PartOrder({ series, item, first, last }) {
 function SeriesEditor({ series, href }) {
   const { t } = useI18n()
   return <Panel className="form-card">
-    <form className="ui-form-stack" method="post" action="/blog">
+    <form className="ui-form-stack" method="post" action={blogDraftsPath}>
       <input type="hidden" name="intent" value="series" />
       <input type="hidden" name="seriesId" value={series.id} />
       <SeriesFields series={series} shelf={series.shelf} />
@@ -244,15 +246,16 @@ function SeriesEditor({ series, href }) {
         </div>
       </EditorActions>
     </form>
-    {series.is_empty && <form id="series-delete" method="post" action="/blog"><input type="hidden" name="seriesId" value={series.id} /></form>}
+    {series.is_empty && <form id="series-delete" method="post" action={blogDraftsPath}><input type="hidden" name="seriesId" value={series.id} /></form>}
   </Panel>
 }
 
-// A person's or a portal's posts, in a grid or a list. People see their own drafts on a second tab.
+// A person's or a portal's posts, in a grid or a list. A person's own list links to their drafts, which are one page for every kind.
 export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [], manages = false, editing = false, items, more, view = 'published', own, listHref, nextHref, tag = '', tags = [] }) {
   const { t } = useI18n()
   // The drafts page holds drafts of every kind.
-  const heading = t(shelfTitle(shelf))
+  const drafts = view === 'drafts'
+  const heading = t(drafts ? 'blog.myDrafts' : shelfTitle(shelf))
   const home = owner.portal ? portalPath(owner.portal.slug) : profilePath(owner.address)
   const seriesHref = series && `${listHref}?series=${series.slug}`
   return <div className="container ui-page-frame">
@@ -264,7 +267,7 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
           <Action href={`/#new-${series.shelf}-${series.id}`} tone="primary" icon="plus">{t('series.add.' + series.shelf)}</Action>
           <Action href={`${seriesHref}&edit=1`} icon="edit">{t('series.edit')}</Action>
         </>}
-        <Action href={`${listHref}.rss` + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>
+        {!drafts && <Action href={`${listHref}.rss` + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>}
       </div>} />
     {series && manages && editing ? <SeriesEditor series={series} href={seriesHref} />
       : series && (series.cover_image_id || series.description || series.narrator) && <Panel as="div" className="ui-panel-inset series-heading">
@@ -275,17 +278,17 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
         </div>
       </Panel>}
     {!series && <DirectoryToolbar>
-      {own ? <Tabs panel scrollable aria-label={heading}>
-        <a href={listHref} aria-current={view === 'published' ? 'page' : undefined}>{t('blog.published')}</a>
-        <a href={blogDraftsPath} aria-current={view === 'drafts' ? 'page' : undefined}>{t('blog.myDrafts')}</a>
+      {own && !drafts ? <Tabs panel scrollable aria-label={heading}>
+        <a href={listHref} aria-current="page">{t('blog.published')}</a>
+        <a href={blogDraftsPath}>{t('blog.myDrafts')}</a>
       </Tabs> : <span />}
     </DirectoryToolbar>}
-    {view === 'published' && shelves.length > 0 && <nav className="blog-tag-filter" aria-label={t('series.all')}>
+    {!drafts && shelves.length > 0 && <nav className="blog-tag-filter" aria-label={t('series.all')}>
       <ul className="forum-topic-tags">
         {shelves.map(entry => <li key={entry.id}><Pill href={`${listHref}?series=${entry.slug}`}><Icon name={shelfIcon(entry.shelf)} size={13} /> {entry.title}</Pill></li>)}
       </ul>
     </nav>}
-    {view === 'published' && (tags.length > 0 || tag) && <nav className="blog-tag-filter" aria-label={t('blog.filterByTag')}>
+    {!drafts && (tags.length > 0 || tag) && <nav className="blog-tag-filter" aria-label={t('blog.filterByTag')}>
       <ul className="forum-topic-tags">
         <li><Pill href={listHref} aria-current={tag ? undefined : 'true'}>{t('blog.allTags')}</Pill></li>
         {tags.map(entry => <li key={entry.tag}>
@@ -295,9 +298,9 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
     </nav>}
     {editing && manages && series ? null : items.length === 0 ? <Panel className="notebook-empty-state">
       <Icon name={shelfIcon(shelf)} size={28} />
-      <p className="muted">{series ? t('series.empty') : view === 'drafts' ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
+      <p className="muted">{series ? t('series.empty') : drafts ? t('blog.emptyDrafts') : tag ? t('blog.emptyTag') : t('blog.empty')}</p>
     </Panel> : <ul className={series ? 'blog-directory series-parts' : 'blog-directory'} data-directory-switchable="">
-      {items.map((item, index) => <BlogCard key={item.id} item={item} tagHref={listHref} inSeries={Boolean(series)}
+      {items.map((item, index) => <BlogCard key={item.id} item={item} tagHref={drafts ? shelfPath(item) : listHref} inSeries={Boolean(series)}
         order={series && manages && items.length > 1 && <PartOrder series={series} item={item} first={index === 0} last={index === items.length - 1} />} />)}
     </ul>}
     {more && nextHref && <p><Action href={nextHref}>{t('home.olderPosts')}</Action></p>}
@@ -311,7 +314,7 @@ export function BlogDeletePage({ post }) {
       <PageHeading title={t('contentAction.deletePost')} />
       <p>{post.title}</p>
       <p>{t('contentAction.deleteDiscussionConfirm')}</p>
-      <form method="post" action={`${blogPath(post.id)}/delete`}>
+      <form method="post" action={`${blogPath(post)}/delete`}>
         <div className="content-action-buttons">
           <Action href={post.draft ? blogDraftsPath : post.path}>{t('common.cancel')}</Action>
           <Action tone="danger" type="submit">{t('contentAction.deletePost')}</Action>

@@ -16,7 +16,7 @@ import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { SiteCategoriesProvider } from './site-categories-context.jsx'
 import { BlogDetailFields, SeriesPicker } from './blog-fields.jsx'
-import { blogExcerpt, blogShelves } from './blog.js'
+import { blogDraftsPath, blogExcerpt, blogShelves } from './blog.js'
 import { shelfIcon, shelfTitle } from './discover.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
@@ -1988,8 +1988,8 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
-        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action="/blog"
-          data-draft-saved={t('blog.draftSaved')} data-audio-needed={t('blog.audioNeeded')} data-video-needed={t('blog.videoNeeded')} hidden disabled aria-label={t('blog.longPost')}>
+        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action={blogDraftsPath}
+          data-draft-saved={t('blog.draftSaved')} data-drafts-label={t('blog.myDrafts')} data-audio-needed={t('blog.audioNeeded')} data-video-needed={t('blog.videoNeeded')} hidden disabled aria-label={t('blog.longPost')}>
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
             <input type="hidden" name="publishAs" />
             <SeriesPicker portals={blogComposer?.portals} series={blogComposer?.series} />
@@ -2591,11 +2591,7 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
           <span><strong>{postCount}</strong> {t('profile.posts')}</span>
         </NavLink>
       </div>
-      <NavLink href={`${path}/blog`}>
-        <Icon name="write" size={16} />
-        <span className="profile-card-nav-label">{t('blog.title')}</span>
-      </NavLink>
-      {blogShelves.filter(shelf => shelf !== 'blog' && shelves[shelf] > 0).map(shelf => <NavLink key={shelf} href={`${path}/${shelf}`}>
+      {blogShelves.filter(shelf => shelves[shelf] > 0).map(shelf => <NavLink key={shelf} href={`${path}/${shelf}`}>
         <Icon name={shelfIcon(shelf)} size={16} />
         <span className="profile-card-nav-label">{t(shelfTitle(shelf))}</span>
       </NavLink>)}
@@ -2610,6 +2606,7 @@ function ProfileCard({ actor, profile, direction, canEdit, canFollow, follows, p
       {own && <>
         <NavLink href="/invitations"><Icon name="members" size={16} /><span className="profile-card-nav-label">{t('profile.invitations')}</span></NavLink>
         <NavLink href="/bank"><Icon name="portals" size={16} /><span className="profile-card-nav-label">{t('profile.bank')}</span></NavLink>
+        <NavLink href={blogDraftsPath}><Icon name="edit" size={16} /><span className="profile-card-nav-label">{t('blog.myDrafts')}</span></NavLink>
         <NavLink href={wikiDraftsPath}><Icon name="footnote" size={16} /><span className="profile-card-nav-label">{t('profile.wikiDrafts')}</span></NavLink>
         <NavLink href="/settings"><Icon name="settings" size={16} /><span className="profile-card-nav-label">{t('profile.settings')}</span></NavLink>
       </>}

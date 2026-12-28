@@ -50,7 +50,7 @@ export function initBlogFiling(form) {
     error.textContent = ''
     const saving = kind
     try {
-      const response = await fetch('/blog', { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams({
+      const response = await fetch('/drafts', { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams({
         intent: 'series', shelf: kind, title: field('title').value, description: field('description').value,
         narrator: field('narrator').value, releaseType: field('releaseType').value,
         coverImageId: field('coverImageId').value, portalId: field('portalId')?.value ?? panel.dataset.seriesOwner,

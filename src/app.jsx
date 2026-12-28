@@ -55,7 +55,7 @@ import { registerNotebookRoutes } from './notebook-routes.jsx'
 import { registerRabbitRoutes } from './rabbit-routes.jsx'
 import { registerBlogRoutes } from './blog-routes.jsx'
 import { BlogPostPage } from './blog-views.jsx'
-import { blogComposerOptions, getBlogPost, getBlogPostsById, shelfCounts, shelfPath } from './blog.js'
+import { blogComposerOptions, blogDraftsPath, blogShelves, getBlogPost, getBlogPostsById, shelfCounts, shelfPath } from './blog.js'
 import { openGraphFor } from './blog-feed.js'
 import { shelfTitle } from './discover.js'
 import { recordPlay, visitorCode } from './plays.js'
@@ -208,7 +208,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     next()
   })
   app.use('/p/:slug/forum', express.urlencoded({ extended: false, limit: '224kb' }))
-  app.use(['/blog', '/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
+  app.use([blogDraftsPath, ...blogShelves.map(shelf => '/' + shelf), '/wiki', '/articles', '/p/:slug/wiki', '/p/:slug/settings/wiki/patterns', '/p/:slug/settings/wiki/seed'], express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/trivia/seed', express.urlencoded({ extended: false, limit: '4mb' }))
   app.use('/courses', express.urlencoded({ extended: false, limit: '600kb' }))
   app.use('/guides', express.urlencoded({ extended: false, limit: '224kb' }))
@@ -1266,20 +1266,14 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   app.get([postRoute, `${postRoute}/reply/:replyId`, `${postRoute}/replies`], async (req, res, next) => {
     const id = req.params.id
     if (!uuidPattern.test(id)) return next()
-    const { rowCount } = await db.query("SELECT 1 FROM iveki.blog_posts WHERE content_id = $1", [id.toLowerCase()])
-    if (!rowCount) return next()
+    const post = await getBlogPost(db, id, res.locals.actor?.id ?? null)
+    if (!post) return next()
     const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''
-    return res.redirect(302, req.path.replace(/^\/post\//, '/blog/') + query)
+    return res.redirect(302, post.path + req.path.slice(`/post/${id}`.length) + query)
   })
   app.get(postRoute, (req, res) => showDiscussion(req, res))
-  // A published post is read at its readable address. The id address only redirects there.
-  app.get(blogRoute, async (req, res) => {
-    if (!req.blogAddress) {
-      const { item } = await discussionAt(req)
-      if (!item.draft && item.path !== req.path) return res.redirect(301, item.path + req.url.slice(req.path.length))
-    }
-    return showDiscussion(req, res)
-  })
+  // Every address of a long post is rewritten to this one before routing; see src/blog-routes.jsx.
+  app.get(blogRoute, (req, res) => showDiscussion(req, res))
   app.get([topicRoute, topicRoute + '/reply/:replyId'], async (req, res) => {
     const { id, replyId } = req.params
     if (uuidPattern.test(id)) {

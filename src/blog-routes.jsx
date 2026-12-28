@@ -44,9 +44,31 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
       const post = target && await findBlogPostBySlug(db, scope === 'u' ? { authorId: target.id, slug } : { portalId: target.id, slug })
       if (!post) throw fail(404, 'That post could not be found.')
       const query = req.url.slice(req.path.length)
-      if (post.shelf !== shelf && !rest && req.method === 'GET') return res.redirect(302, `/${scope}/${owner}/${post.shelf}/${slug}${query}`)
+      if (post.shelf !== shelf && req.method === 'GET') return res.redirect(302, `/${scope}/${owner}/${post.shelf}/${slug}${rest}${query}`)
       req.url = `/blog/${post.id}${rest}${query}`
-      req.blogAddress = true
+      req.longPost = true
+      return next()
+    } catch (error) {
+      return next(error)
+    }
+  })
+  // By id, a post answers under its own kind too: /video/<id>/edit. Reading at an id, or under a kind it is not, goes to the post's
+  // own address, and so do links from when everything was under /blog.
+  const idAddress = new RegExp(`^/(?:${kinds})/([a-f0-9-]{36})(/.*)?$`, 'i')
+  app.use(async (req, res, next) => {
+    if (req.longPost) return next()
+    const query = req.url.slice(req.path.length)
+    if (req.path === '/blog/drafts' && req.method === 'GET') return res.redirect(301, blogDraftsPath + query)
+    const [address, id, rest = ''] = req.path.match(idAddress) ?? []
+    if (!address || !uuidPattern.test(id)) return next()
+    try {
+      if (req.method === 'GET') {
+        const post = await getBlogPost(db, id, res.locals.actor?.id ?? null)
+        const home = post && (/^\/(edit|delete)$/.test(rest) ? blogPath(post) : post.path) + rest
+        if (post && home !== req.path) return res.redirect(302, home + query)
+      }
+      req.url = `/blog/${id}${rest}${query}`
+      req.longPost = true
       return next()
     } catch (error) {
       return next(error)
@@ -119,7 +141,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
 
   // Podcasts, albums and audiobooks are made and managed here too: the form says which with `intent`.
   const seriesActions = { series: saveSeries, 'series-move': moveSeriesPost, 'series-delete': (database, actor, { seriesId }) => deleteSeries(database, actor, seriesId) }
-  app.post('/blog', member, async (req, res) => {
+  app.post([blogDraftsPath, '/blog'], member, async (req, res) => {
     const seriesAction = Object.hasOwn(seriesActions, req.body?.intent ?? '') ? seriesActions[req.body.intent] : null
     try {
       if (seriesAction) {
@@ -129,7 +151,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
       }
       const saved = await saveBlogPost(db, res.locals.actor, { input: req.body ?? {}, siteOrigin: origin.origin })
       if (req.accepts(['html', 'json']) === 'json') return res.status(201).json({ id: saved.id, published: saved.published, location: saved.path })
-      return res.redirect(303, saved.published ? saved.path : `${blogPath(saved.id)}/edit?saved=1`)
+      return res.redirect(303, saved.published ? saved.path : `${saved.path}/edit?saved=1`)
     } catch (error) {
       if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
       if (seriesAction || !error.field) throw error
@@ -139,12 +161,11 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
 
   app.get(blogDraftsPath, member, async (req, res) => {
     const actor = res.locals.actor
-    const { items, more } = await listBlogPosts(db, { drafts: true, viewerId: actor.id })
+    const { items, more } = await listBlogPosts(db, { drafts: true, viewerId: actor.id, limit: 200 })
     await prepareList(res, items)
     const owner = { name: actor.display_name ?? actor.username ?? 'Me', address: actor.username ?? actor.id }
     res.locals.wikiStyles = true
-    return page(res, 'My drafts', actor, <BlogListPage owner={owner} items={items} more={more} view="drafts" own
-      listHref={`${profilePath(owner.address)}/blog`} />)
+    return page(res, 'My drafts', actor, <BlogListPage owner={owner} items={items} more={more} view="drafts" own />)
   })
 
   async function ownPost(req, res) {
@@ -165,7 +186,7 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
     try {
       const saved = await saveBlogPost(db, res.locals.actor, { id: post.id, input: req.body ?? {}, siteOrigin: origin.origin })
       if (req.accepts(['html', 'json']) === 'json') return res.status(200).json({ id: saved.id, published: saved.published, location: saved.path })
-      return res.redirect(303, saved.published ? saved.path : `${blogPath(post.id)}/edit?saved=1`)
+      return res.redirect(303, saved.published ? saved.path : `${saved.path}/edit?saved=1`)
     } catch (error) {
       if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
       if (!error.field) throw error

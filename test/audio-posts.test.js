@@ -144,7 +144,7 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
   const albumPage = await text('/u/ann/music?series=longhand')
   for (const title of ['Track one', 'Track two']) assert.match(albumPage, new RegExp(title))
   assert.match(music, new RegExp(`/audio-recordings/${file}"`), 'an album starts at its first track')
-  assert.match(await text(`/blog/${draft.id}/edit`, ann), new RegExp(`name="recordingId" value="${file}"`))
+  assert.match(await text(`/music/${draft.id}/edit`, ann), new RegExp(`name="recordingId" value="${file}"`))
 
   assert.equal((await send(`/blog/${second.id}/delete`, ann, { body: '' })).status, 303)
   assert.equal((await read(`/audio-recordings/${secondFile}`, ann)).status, 404)
@@ -347,4 +347,73 @@ test('Discover follows the owner\'s mockup: its sections, release labels, narrat
   await post(ann, { intent: 'draft', publishAs: 'audiobook', title: 'Draft', recordingId: secret })
   await played('audio', secret, bob, { position: '5' })
   assert.equal((await db.query('SELECT 1 FROM iveki.listening_progress')).rows.length, 2, 'only real places in published chapters are kept')
+})
+
+// Only a blog post is a blog. Every other kind is checked wherever a member meets it, so the word cannot creep back in.
+test('A video, podcast episode, song or audiobook is never called or addressed as a blog', async t => {
+  const { db, member, send, read, text, upload, post, series } = await setup(t)
+  const ann = await member('ann'), bob = await member('bob')
+  // The page without the menus around it: what it says, and where its links and forms go. The choice of kinds offers a blog post.
+  const clean = async (path, who) => {
+    const page = await text(path, who)
+    const main = page.slice(page.indexOf('<main'), page.indexOf('</main>')).replace(/<(script|style|option)\b[\s\S]*?<\/\1>/g, '')
+      // The one pay rate for all of them names each kind.
+      .replace('Blog post, video, podcast episode, song or chapter published', '')
+      .replace(/<form[^>]*data-composer[\s\S]*?<\/form>/g, '')
+    const targets = [...main.matchAll(/ (?:href|action|formaction)="([^"]*)"/g)].map(match => match[1])
+    assert.deepEqual(targets.filter(target => /blog/i.test(target)), [], `${path} links`)
+    assert.doesNotMatch(main.replace(/<[^>]*>/g, ' '), /blog/i, `${path} words`)
+    assert.doesNotMatch(page.match(/<title>([^<]*)/)[1], /blog/i, `${path} title`)
+    return main
+  }
+  assert.match(await clean('/drafts', ann), /No drafts/)
+  assert.equal((await read('/drafts')).headers.get('location'), '/login')
+
+  const show = await series(ann, { shelf: 'podcast', title: 'Solo' })
+  let fill = 1
+  for (const kind of ['video', 'podcast', 'music', 'audiobook']) {
+    const fields = { publishAs: kind, body: 'About it.', recordingId: await upload(ann, fill++, kind === 'video' ? 'video' : 'audio'), ...(kind === 'podcast' && { seriesId: show.id }) }
+    const draft = await post(ann, { ...fields, title: `Draft ${kind}`, intent: 'draft' })
+    assert.equal(draft.location, `/${kind}/${draft.id}`)
+    const live = await post(ann, { ...fields, title: `Live ${kind}`, recordingId: await upload(ann, fill++, kind === 'video' ? 'video' : 'audio') })
+    assert.equal(live.location, `/u/ann/${kind}/live-${kind}`)
+    for (const path of [draft.location, `${draft.location}/edit`, `${draft.location}/edit?saved=1`, `${draft.location}/delete`]) await clean(path, ann)
+    assert.equal((await read(`${draft.location}/edit`, bob)).status, 404, 'a draft is private')
+    assert.equal((await send(`${live.location}/replies`, bob, { body: new URLSearchParams({ body: 'Nice one' }) })).status, 201)
+    for (const path of [live.location, `${live.location}?reply=1`, `${live.location}/edit`, `${live.location}/delete`, `/u/ann/${kind}`]) await clean(path, ann)
+    assert.doesNotMatch(await text(`/u/ann/${kind}.rss`), /blog/i)
+
+    // Links from when everything was under /blog go to the post's own address, whatever they point at.
+    const moved = async (from, to) => assert.equal((await read(from, ann)).headers.get('location'), to, from)
+    await moved(`/blog/${draft.id}/edit?saved=1`, `${draft.location}/edit?saved=1`)
+    await moved(`/blog/${live.id}`, live.location)
+    await moved(`/blog/${live.id}/edit`, `/${kind}/${live.id}/edit`)
+    await moved(`/blog/${live.id}/delete`, `/${kind}/${live.id}/delete`)
+    await moved(`/blog/${live.id}/reply/1`, `${live.location}/reply/1`)
+    await moved(`/post/${live.id}/reply/1?order=newest`, `${live.location}/reply/1?order=newest`)
+    await moved(`/u/ann/blog/live-${kind}/reply/1`, `${live.location}/reply/1`)
+
+    // Saving under its own address works, including a long text.
+    const saved = await send(`/${kind}/${draft.id}/edit`, ann, { body: new URLSearchParams({ ...fields, title: `Draft ${kind}`, body: 'word '.repeat(12000), intent: 'draft' }) })
+    assert.deepEqual([saved.status, (await saved.json()).location], [200, draft.location])
+  }
+  assert.equal((await read('/blog/drafts', ann)).headers.get('location'), '/drafts')
+
+  const drafts = await clean('/drafts', ann)
+  assert.match(drafts, /<h1[^>]*>\s*My drafts/)
+  for (const label of ['Video', 'Podcast episode', 'Song', 'Story or chapter']) assert.match(drafts, new RegExp(`<span[^>]*>${label}</span>`), label)
+  const profile = await clean('/u/ann', ann)
+  assert.match(profile, /href="\/drafts"/)
+  assert.doesNotMatch(await text('/u/ann', bob), /href="\/drafts"/, 'only on your own profile')
+  await clean('/bank', ann)
+  // A payment made before the kinds had names of their own.
+  await db.query(`UPDATE iveki.bank_transactions SET memo = 'Blog post: Live video' WHERE memo = 'Video: Live video'`)
+  await clean('/bank', ann)
+
+  // A real blog post is one, and shows on the profile once there is one.
+  const words = await post(ann, { publishAs: 'blog', title: 'Words', body: 'Just words.' })
+  assert.equal(words.location, '/u/ann/blog/words')
+  assert.match(await text('/u/ann', bob), /href="\/u\/ann\/blog"/)
+  assert.equal((await read(`/blog/${words.id}/edit`, ann)).status, 200)
+  assert.equal((await send('/drafts', ann, { body: new URLSearchParams({ intent: 'draft', publishAs: 'blog', title: 'Later', body: '' }), headers: { accept: 'text/html' } })).headers.get('location').replace(/[0-9a-f-]{36}/, 'id'), '/blog/id/edit?saved=1')
 })

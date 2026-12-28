@@ -406,7 +406,7 @@ function initComposerModes(form, syncBodyRequired) {
 }
 
 // The type dropdown decides what the composer asks for. A blog post, podcast episode, story or song opens the rich editor with its
-// own fields and goes to /blog. For the others, "Advanced" opens the rich editor in place and it is still a feed post.
+// own fields and goes to /drafts. For the others, "Advanced" opens the rich editor in place and it is still a feed post.
 function initComposerLong(form, body, syncBodyRequired) {
   const toggle = form.querySelector('[data-composer-long-toggle]')
   const panel = form.querySelector('[data-long-fields]')
@@ -490,9 +490,12 @@ function initComposerLong(form, body, syncBodyRequired) {
           body: new URLSearchParams(new FormData(form, draftButton)) })
         const result = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(result.message || 'The draft could not be saved.')
-        panel.dataset.blogAction = `/blog/${result.id}/edit`
+        const drafts = document.createElement('a')
+        drafts.href = '/drafts'
+        drafts.textContent = panel.dataset.draftsLabel
+        panel.dataset.blogAction = `${result.location}/edit`
         form.setAttribute('action', panel.dataset.blogAction)
-        status.textContent = panel.dataset.draftSaved
+        status.replaceChildren(panel.dataset.draftSaved, ' ', drafts)
       } catch (error) {
         status.textContent = error.message
       } finally {
