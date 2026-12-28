@@ -13,7 +13,7 @@ import {
   Pill, SelectField, Tabs, TextAreaField, TextInputField,
 } from './ui.jsx'
 import {
-  AudioPlayer, Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RepliesPanel, ReplyThread, TopicTags,
+  AudioPlayer, Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionBody, EnlargeableImage, ForumEditor, ForumTagsField, InlineActions, PortalMark, RecordedVideo, RepliesPanel, ReplyThread, TopicTags,
 } from './views.jsx'
 
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -176,9 +176,12 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   const cover = item.shown_cover_id ? forumImagePath(item.shown_cover_id) : video?.has_poster ? recordingPath(video.recording_id, 'video') + '/poster' : null
   const accent = portal?.accent && /^[a-z]+$/.test(portal.accent) ? portal.accent : 'indigo'
   return <Panel as="li" className="blog-card" aria-labelledby={`blog-${item.id}`}>
-    <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
-      {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
-    </a>
+    {video && !item.draft
+      // A video plays right here, with the feed's player. Its title opens its page.
+      ? <div className={`blog-card-media accent-${accent}`}><RecordedVideo id={video.recording_id} state={video.video_state} thumbnail={cover ?? undefined} /></div>
+      : <a className={`blog-card-media accent-${accent}`} href={href} tabIndex={-1} aria-hidden="true">
+        {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="blog-card-placeholder"><Icon name={shelfIcon(item.shelf)} size={34} /></span>}
+      </a>}
     {(item.draft || video?.audio_duration_ms) && <span className="blog-card-status ui-badge-row">
       {item.draft && <Badge tone="neutral">{t('blog.draftBadge')}</Badge>}
       {video?.audio_duration_ms && <Badge tone="neutral">{playTime(video.audio_duration_ms)}</Badge>}

@@ -703,7 +703,7 @@ function VideoCoverContent({ thumbnail, draftImage, playsVideo = true, label = '
 }
 
 // `state` is set for a video we convert ourselves, which can be watched once it is ready.
-function RecordedVideo({ id, hasPoster, state, thumbnail }) {
+export function RecordedVideo({ id, hasPoster, state, thumbnail }) {
   const { t } = useI18n()
   const src = recordingPath(id, 'video')
   const pending = Boolean(state) && state !== 'ready'

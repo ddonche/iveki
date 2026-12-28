@@ -212,6 +212,7 @@ test('A video goes from upload to playing, and only for people who may see it', 
   assert.match(page, /My film/)
   assert.match(page, new RegExp(`/video-recordings/${id}/poster`))
   assert.match(page, />0:08</)
+  assert.match(page, new RegExp(`href="/video-recordings/${id}\\.m3u8" data-play-recording`), 'it plays on its card')
   const { rows: [post] } = await db.query('SELECT slug FROM iveki.blog_posts WHERE content_id = $1', [draft.id])
   const watch = await (await visit(`/u/ada/video/${post.slug}`)).text()
   assert.match(watch, /data-hosted-video/)
