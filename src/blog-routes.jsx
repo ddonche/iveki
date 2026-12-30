@@ -1,8 +1,8 @@
 import { mediaKind } from './media-mix.js'
 import React from 'react'
 import { fail, findProfile, inputText } from './accounts.js'
-import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, blogShelves, deleteBlogPost, deleteSeries, findBlogPostBySlug, findSeries, getBlogPost, listArtists, listBlogPosts, listBlogTags, listSeries, moveSeriesPost, saveBlogPost, saveSeries, shelfPath } from './blog.js'
-import { BlogDeletePage, BlogEditorPage, BlogListPage } from './blog-views.jsx'
+import { blogComposerOptions, blogDraftsPath, blogNewPath, blogPath, blogShelves, deleteBlogPost, deleteSeries, findBlogPostBySlug, findSeries, getBlogPost, listArtists, listBlogPosts, listBlogTags, listSeries, previewBlogPost, moveSeriesPost, saveBlogPost, saveSeries, shelfPath } from './blog.js'
+import { BlogDeletePage, BlogEditorPage, BlogListPage, PostPreview } from './blog-views.jsx'
 import { feedXml } from './blog-feed.js'
 import { discoverCounts, discoverHref, discoverType, discoverTypes, sectionSize, shelfTitle } from './discover.js'
 import { createTranslator } from './i18n.js'
@@ -15,7 +15,7 @@ import { loadPostMedia } from './post-media.js'
 import { findPortal } from './portals.js'
 import { forumTag } from './forum-document.js'
 import { replyActivity } from './replies.js'
-import { page } from './views.jsx'
+import { page, renderContentFragment } from './views.jsx'
 
 export function registerBlogRoutes(app, { db, member, origin, prepareInlineActions, prepareInteractions, preparePortalActions, preparePortalHeader }) {
   const pageSize = 20
@@ -142,6 +142,12 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   // Writing happens in the home composer, so the old new-post address sends people there.
   app.get(blogNewPath, member, (_req, res) => res.redirect(303, '/#long-post'))
 
+  // The wizard's last step asks to see the post before it is published. Nothing is saved.
+  async function sendPreview(req, res, id = null) {
+    const item = await previewBlogPost(db, res.locals.actor, { id, input: req.body ?? {}, siteOrigin: origin.origin })
+    return renderContentFragment(res, <PostPreview item={item} />)
+  }
+
   // Podcasts, albums and audiobooks are made and managed here too: the form says which with `intent`.
   const seriesActions = { series: saveSeries, 'series-move': moveSeriesPost, 'series-delete': (database, actor, { seriesId }) => deleteSeries(database, actor, seriesId) }
   app.post([blogDraftsPath, '/blog'], member, async (req, res) => {
@@ -152,11 +158,12 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
         if (req.accepts(['html', 'json']) === 'json') return res.status(200).json(done)
         return res.redirect(303, done.path)
       }
+      if (req.body?.intent === 'preview') return await sendPreview(req, res)
       const saved = await saveBlogPost(db, res.locals.actor, { input: req.body ?? {}, siteOrigin: origin.origin })
       if (req.accepts(['html', 'json']) === 'json') return res.status(201).json({ id: saved.id, published: saved.published, location: saved.path })
       return res.redirect(303, saved.published ? saved.path : `${saved.path}/edit?saved=1`)
     } catch (error) {
-      if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
+      if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message, field: error.field })
       if (seriesAction || !error.field) throw error
       return writePage(req, res, { draft: req.body ?? {}, error })
     }
@@ -187,11 +194,12 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   app.post('/blog/:id/edit', member, async (req, res) => {
     const post = await ownPost(req, res)
     try {
+      if (req.body?.intent === 'preview') return await sendPreview(req, res, post.id)
       const saved = await saveBlogPost(db, res.locals.actor, { id: post.id, input: req.body ?? {}, siteOrigin: origin.origin })
       if (req.accepts(['html', 'json']) === 'json') return res.status(200).json({ id: saved.id, published: saved.published, location: saved.path })
       return res.redirect(303, saved.published ? saved.path : `${saved.path}/edit?saved=1`)
     } catch (error) {
-      if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message })
+      if (req.accepts(['html', 'json']) === 'json' && error.status) return res.status(error.status).json({ message: error.message, field: error.field })
       if (!error.field) throw error
       return writePage(req, res, { post, draft: req.body ?? {}, error })
     }

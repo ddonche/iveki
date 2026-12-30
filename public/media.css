@@ -30,7 +30,6 @@
 .composer-blog-media { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem; }
 /* Fields that belong to one type of post, and making a podcast, album or audiobook inside the form. */
 [data-for][hidden], .series-form[hidden] { display: none; }
-.composer-blog-fields > :is(.series-picker, .composer-more) { grid-column: 1 / -1; }
 .series-picker { display: grid; gap: .75rem; min-width: 0; }
 .series-choice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .series-choice > .field { flex: 1 1 14rem; margin: 0; }
@@ -39,19 +38,17 @@
 .series-form > .form-error { margin: 0; }
 .series-form > .form-error:empty { display: none; }
 .series-form-end { display: flex; justify-content: flex-end; gap: .5rem; }
-.composer-more > summary { width: fit-content; color: var(--blue); font-size: .875rem; font-weight: 600; cursor: pointer; }
-.composer-more-fields { display: grid; gap: .55rem; padding-block-start: .6rem; }
 .notebook-cover-picker[data-cover-aspect="1/1"] .notebook-cover-preview { aspect-ratio: 1; }
 .notebook-cover-picker[data-cover-aspect="2/3"] .notebook-cover-preview { aspect-ratio: 2 / 3; }
 /* While a podcast, album or audiobook is being made, the post's own fields step aside. */
-[data-making-series] .composer-blog-fields[data-blog-fields] > :not(.series-picker), [data-making-series] .composer-long-fields > :not(.composer-blog-fields),
+[data-making-series] .composer-long-fields > :not([data-wizard-part="series"]), [data-making-series] .composer-step,
 [data-making-series] > .composer-top .media-composer, [data-making-series] .series-choice, form[data-blog-edit][data-making-series] > :not(.series-picker) { display: none; }
 .notebook-cover-glyph[hidden] { display: none; }
 .composer-blog-fields .notebook-cover-picker:not([data-cover-aspect="16/9"]) .notebook-cover-preview { width: 9rem; }
 @media (max-width: 700px) {
   .composer-blog-fields > .composer-blog-text { order: 0; }
   .composer-blog-fields > .notebook-cover-picker { order: 1; }
-  .composer-blog-fields > .composer-more, .series-form > .series-form-end, .series-form > .form-error { order: 2; }
+  .series-form > .series-form-end, .series-form > .form-error { order: 2; }
   .composer-blog-fields .notebook-cover-picker .notebook-cover-preview { width: 9rem; }
 }
 /* A video still being prepared shows its message where the play control will be. */
@@ -60,6 +57,10 @@
 .forum-tool-group:not([hidden]) { display: contents; }
 /* The added recording sits above the Post button, next to what it belongs to. */
 [data-long-mode] .media-composer > [data-media-recorder] { order: -1; }
+/* The wizard shows one screen at a time, and the added file on the screen that asks for it. On the others it says only how the upload is going. */
+[data-wizard-part][hidden], [data-long-mode] .media-composer > :not(.composer-toolbar, [data-media-recorder]),
+[data-long-mode]:not([data-wizard-file]) [data-media-recorder], [data-wizard-file="aside"] [data-record-draft],
+[data-wizard-file="aside"] [data-record-inline]:has([data-record-status]:empty) { display: none; }
 /* A podcast, album or audiobook's own page: its cover beside its description, then its parts in order. */
 .series-heading { display: flex; align-items: flex-start; gap: 1.1rem; }
 .series-heading > div { display: grid; gap: .4rem; min-width: 0; }

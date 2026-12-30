@@ -2,9 +2,9 @@
 // podcast, album or audiobook without leaving the form. Used by the composer and by the edit page.
 const aspects = { podcast: '1/1', music: '1/1', audiobook: '2/3' }
 
-export function initBlogFiling(form) {
+export function initBlogFiling(form, { askForSeries = true } = {}) {
   const picker = form.querySelector('[data-series-picker]')
-  if (!picker) return { setKind() {} }
+  if (!picker) return { setKind() {}, ask() {} }
   const panel = picker.querySelector('[data-series-form]')
   const error = panel.querySelector('[data-series-error]')
   const create = panel.querySelector('[data-series-create]')
@@ -38,7 +38,10 @@ export function initBlogFiling(form) {
       if (part.tagName === 'FIELDSET') part.disabled = part.hidden
     }
     if (cover) cover.dataset.coverAspect = aspects[kind] ?? '16/9'
-    // An episode needs a podcast, so someone without one starts by making it.
+    if (askForSeries) ask()
+  }
+  // An episode needs a podcast, so someone without one starts by making it.
+  function ask() {
     if (kind === 'podcast' && select().options.length === 1 && picker.querySelector('[data-series-new]')) open()
   }
 
@@ -85,7 +88,7 @@ export function initBlogFiling(form) {
     error.textContent = panel.dataset.unfinished
     field('title').focus()
   }, { capture: true })
-  return { setKind }
+  return { setKind, ask }
 }
 
 for (const form of document.querySelectorAll('[data-blog-edit]')) {

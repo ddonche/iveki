@@ -130,14 +130,15 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .composer[data-composer-simple] .composer-submit { flex: 1; flex-wrap: nowrap; }
 .composer[data-composer-simple] [data-composer-long-toggle] { margin-inline-end: auto; }
 .composer[data-composer-simple] .composer-submit > [hidden] { display: none; }
-.composer[data-composer-simple]:not([data-advanced-open]) .composer-type { display: none; }
 .composer[data-composer-simple]:not([data-advanced-open]) .composer-submit > :not([data-composer-long-toggle]) { display: none; }
 .composer[data-composer-simple][data-advanced-open] > .composer-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem .7rem; }
 .composer[data-composer-simple][data-advanced-open] .composer-fields { display: contents; }
 .composer[data-composer-simple][data-advanced-open] .composer-fields > * { grid-column: 1 / -1; min-width: 0; }
 .composer[data-composer-simple][data-advanced-open] > .composer-top > .avatar { grid-row: 1; }
-.composer[data-composer-simple][data-advanced-open] .composer-fields > .composer-type { grid-column: 2; grid-row: 1; }
+.composer[data-composer-simple][data-advanced-open] .composer-fields > .composer-step { grid-column: 2; grid-row: 1; }
 .composer[data-composer-simple] .composer-toolbar { justify-content: flex-start; }
+.composer[data-composer-simple] .composer-submit .button.primary { margin-inline-start: 0; }
+.composer-step .ui-panel-heading { margin: 0; }
 .ui-badge[data-designation="quote"] {
   --badge-bg: var(--ui-surface-inset);
   --badge-border: var(--line);
@@ -1550,7 +1551,7 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
   .reply-gutter { grid-template-columns: 24px 25px; }
   .reply-gutter > .avatar { width: 25px; height: 25px; }
   .reply-author { overflow-wrap: anywhere; }
-  body:has(.reply-form:focus-within, .content-options[open]) > .ui-page-jump { display: none; }
+  body:has(.reply-form:focus-within, .composer[data-advanced-open]:focus-within, .content-options[open]) > .ui-page-jump { display: none; }
   .composer-type select, .composer-toolbar :is(.button.primary, .reply-action),
   .reply-form .ui-editor-actions :is(.button, .reply-action), .reply-sort select, .reply-sort .button { min-height: 40px; }
   .reply-action, .engagement-button, .ui-copy-reference { min-height: 34px; }

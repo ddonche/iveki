@@ -1,11 +1,28 @@
-// Home and profile composer: Enter posts a plain post, and Shift+Enter adds a line. What each type shows is in post-media.js.
+// Home and profile composer: Enter posts what is in the box, Shift+Enter adds a line, and the quote button turns the box into a quote.
+// Advanced is in composer-wizard.js.
 for (const form of document.querySelectorAll('[data-composer-simple]')) {
   const submit = form.querySelector('[data-composer-submit]')
   const body = form.querySelector('[data-mention-input]')
-  body?.addEventListener('keydown', event => {
+  const quote = form.querySelector('[data-quote-toggle]')
+  const row = form.querySelector('[data-quote-attribution-row]')
+  const attribution = row.querySelector('input')
+  const type = form.elements.namedItem('designation')
+  const plain = { type: type.value, placeholder: body.placeholder }
+
+  function setQuote(on) {
+    type.value = on ? 'quote' : plain.type
+    body.placeholder = on ? quote.dataset.placeholder : plain.placeholder
+    row.hidden = attribution.disabled = !on
+    quote.setAttribute('aria-pressed', String(on))
+  }
+  quote.addEventListener('click', () => {
+    setQuote(row.hidden)
+    body.focus()
+  })
+  form.addEventListener('reset', () => queueMicrotask(() => setQuote(false)))
+
+  for (const field of [body, attribution]) field.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.defaultPrevented) return
-    // With more fields open the box is one part of a longer form, so Enter stays a new line.
-    if (form.hasAttribute('data-advanced-open')) return
     event.preventDefault()
     if (!body.value.trim() || submit.disabled) return
     form.requestSubmit(submit)

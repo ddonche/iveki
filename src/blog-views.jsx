@@ -256,6 +256,13 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
   </Panel>
 }
 
+// The card a post will have, shown before it is published.
+export function PostPreview({ item }) {
+  return <ul className={`blog-directory ${item.shelf === 'video' ? 'discover-videos' : 'series-parts'}`}>
+    {item.shelf === 'video' ? <VideoCard item={item} /> : <BlogCard item={item} tagHref={shelfPath(item)} />}
+  </ul>
+}
+
 // Moves one part of a podcast, album or audiobook up or down its list.
 function PartOrder({ series, item, first, last }) {
   const { t } = useI18n()

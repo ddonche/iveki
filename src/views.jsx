@@ -27,7 +27,7 @@ import { PrivilegeProgressBar } from './privilege-views.jsx'
 import { createTranslator, localeMeta, supportedLocales } from './i18n.js'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
-import { PortalLink, MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, PasswordField, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
+import { PortalLink, MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ChoiceList, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, PasswordField, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -1984,97 +1984,115 @@ const composerModes = [
   { value: 'trivia', label: 'Trivia', icon: 'question', placeholder: 'Write a trivia question…' },
 ]
 
+// The screens Advanced walks through. Each part of a post is on the page once, and public/composer-wizard.js shows the parts the
+// current screen needs, so going back or choosing something else keeps what was entered.
+const wizardHeadings = {
+  start: 'wizard.start', listen: 'wizard.what', write: 'wizard.write', audio: 'wizard.audio', video: 'wizard.video',
+  'about-podcast': 'wizard.aboutPodcast', 'about-music': 'wizard.aboutMusic', 'about-audiobook': 'wizard.aboutAudiobook',
+  'look-blog': 'wizard.thumbnail', 'look-video': 'wizard.thumbnail', 'look-podcast': 'wizard.cover', 'look-music': 'wizard.cover', 'look-audiobook': 'wizard.cover',
+  preview: 'wizard.preview',
+}
+
+function WizardFields() {
+  const { t } = useI18n()
+  const { blogComposer, videoUploads } = useContext(InlineActions)
+  const choice = (value, label = t('wizard.' + value)) => ({ value, label, help: t(`wizard.${value}Help`) })
+  const wide = ['blog', 'video'], covers = { podcast: 'wizard.coverPodcast', music: 'wizard.coverMusic', audiobook: 'wizard.coverAudiobook' }
+  return <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action={blogDraftsPath}
+    data-draft-saved={t('blog.draftSaved')} data-drafts-label={t('blog.myDrafts')} data-audio-needed={t('blog.audioNeeded')} data-video-needed={t('blog.videoNeeded')}
+    data-text-needed={t('wizard.textNeeded')} data-preview-waiting={t('wizard.previewWaiting')} data-preview-failed={t('wizard.previewFailed')} hidden disabled aria-label={t('composer.advanced')}>
+    <input type="hidden" name="publishAs" />
+    <div data-wizard-part="start"><ChoiceList name="wizardFor" options={[choice('read'), choice('listen'), ...(videoUploads ? [choice('watch')] : []), choice('mixture')]} /></div>
+    <div data-wizard-part="listen" hidden><ChoiceList name="wizardListen" options={['podcast', 'music', 'audiobook'].map(kind => choice(kind, t('composer.mode.' + kind)))} /></div>
+    {[['audio', 'microphone', t('editor.addAudio')], ['video', 'camera', t('editor.addVideo')]].map(([kind, icon, label]) =>
+      <div key={kind} className="composer-blog-text" data-wizard-part={kind} hidden>
+        <div className="composer-blog-media"><Action type="button" icon={icon} data-long-record={kind}>{label}</Action></div>
+        <span className="field-message">{t('wizard.fileHelp')}</span>
+      </div>)}
+    <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} hidden fieldProps={{ 'data-wizard-part': 'title' }} />
+    <div data-wizard-part="series" hidden><SeriesPicker series={blogComposer?.series} /></div>
+    <div className="composer-blog-text" data-wizard-part="text" hidden>
+      <span className="forum-editor-label" data-long-label>
+        {[...blogShelves].map(shelf => <span key={shelf} data-for={shelf} hidden>{t('composer.body.' + shelf)}</span>)}
+      </span>
+      <ForumEditor mode="blog" id="composer-long-body" label={t('blog.bodyLabel')} hideLabel optional recording={false} previewLinks={false}
+        placeholder={t('blog.bodyPlaceholder')} />
+    </div>
+    <div data-wizard-part="cover" hidden>
+      <CoverImagePicker icon="image" aspect="16/9" mode="blog" help={<>
+        <span data-for={wide.join(' ')} hidden>{t('blog.coverHelp')}</span>
+        {Object.entries(covers).map(([shelf, key]) => <span key={shelf} data-for={shelf} hidden>{t(key)}</span>)}
+      </>} />
+    </div>
+    <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} hidden fieldProps={{ 'data-wizard-part': 'summary' }} />
+    <div data-wizard-part="tags" hidden><ForumTagsField /></div>
+    <div data-wizard-part="preview" aria-live="polite" hidden />
+    <p className="media-status" data-long-status role="status"></p>
+  </fieldset>
+}
+
+// The composer. On Home and profiles it is only the text box, the tool icons and the Advanced link, and Enter posts. The owner asked for
+// this default; do not add to it. Advanced opens the wizard in the same place. A notebook's composer keeps its list of types.
 export function Composer({ actor, mode, filter, action = '/posts', extraFields = null }) {
   const { t } = useI18n()
-  const { headerCreation, blogComposer, videoUploads } = useContext(InlineActions)
-  const question = ['questions', 'unanswered'].includes(filter)
-  const quote = filter === 'quote'
-  const initialMode = question ? 'question' : quote ? 'quote' : filter === 'rabbit' && headerCreation?.rabbit ? 'rabbit' : 'post'
-  const localizedModes = [
-    { value: 'post', label: t('composer.mode.post'), icon: 'edit', placeholder: t('composer.placeholder') },
-    ...['blog', 'podcast', 'audiobook', 'music', ...(videoUploads ? ['video'] : [])].map(shelf => ({ value: shelf, shelf, label: t('composer.mode.' + shelf), icon: shelfIcon(shelf), placeholder: '' })),
-    { value: 'question', label: t('composer.mode.question'), icon: 'question', placeholder: t('composer.placeholder.question') },
-    { value: 'quote', label: t('composer.mode.quote'), icon: 'blockquote', placeholder: t('composer.placeholder.quote') },
-    { value: 'trivia', label: t('composer.mode.trivia'), icon: 'question', placeholder: t('composer.placeholder.trivia') },
-    { value: 'rabbit', label: t('composer.mode.rabbit'), icon: 'rabbit', placeholder: t('composer.placeholder.rabbit') },
+  const { headerCreation } = useContext(InlineActions)
+  const simple = mode !== 'notebook'
+  const initialMode = ['questions', 'unanswered'].includes(filter) ? 'question' : 'post'
+  const modes = simple ? [] : [
+    { value: 'post', icon: 'edit', placeholder: t('composer.placeholder') },
+    { value: 'question', icon: 'question', placeholder: t('composer.placeholder.question') },
+    { value: 'quote', icon: 'blockquote', placeholder: t('composer.placeholder.quote') },
+    ...(headerCreation?.trivia ? [{ value: 'trivia', icon: 'question', placeholder: t('composer.placeholder.trivia') }] : []),
+    ...(headerCreation?.rabbit ? [{ value: 'rabbit', icon: 'rabbit', placeholder: t('composer.placeholder.rabbit') }] : []),
   ]
-  const longPosts = Boolean(actor) && (mode === 'discover' || mode === 'profile')
-  const initialPlaceholder = localizedModes.find(entry => entry.value === initialMode).placeholder
-  const modes = localizedModes.filter(({ value, shelf }) => (!shelf || longPosts) && (value !== 'trivia' || headerCreation?.trivia) && (value !== 'rabbit' || headerCreation?.rabbit))
-  const source = question || quote || filter === 'needs-reply' || filter === 'latest' ? filter : mode
-  // Home and profile show only the text box, the tool icons and the Advanced link. Enter posts. Everything else, the type dropdown
-  // included, waits behind Advanced. The owner asked for this default; do not add to it.
-  const simple = longPosts
-  const advancedOpen = simple && initialMode !== 'post'
-  return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer
-    data-composer-simple={simple ? '' : undefined} data-advanced-open={advancedOpen ? '' : undefined}>
-    {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={source} />}
+  return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer data-composer-simple={simple ? '' : undefined}>
+    {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={initialMode === 'question' ? filter : mode} />}
+    {simple && <input type="hidden" name="designation" value={initialMode} />}
     {extraFields}
     <div className="composer-top">
       {actor && <Avatar user={actor} />}
       <div className="composer-fields">
-        <div className="composer-type">
+        {simple ? <div className="composer-step" tabIndex={-1} data-wizard-head data-step-label={t('wizard.step', { step: '{step}', total: '{total}' })} hidden>
+          {Object.entries(wizardHeadings).map(([screen, key]) => <h2 key={screen} className="ui-panel-heading" data-wizard-heading={screen} hidden>{t(key)}</h2>)}
+          <span className="muted" data-wizard-progress hidden />
+        </div> : <div className="composer-type">
           {modes.map(({ value, icon }) => <span key={value} data-composer-type-icon={value} hidden={value !== initialMode}>
             <Icon name={icon} size={15} />
           </span>)}
           <select name="designation" defaultValue={initialMode} data-composer-designation aria-label={t('composer.what')}>
-            <optgroup label={t('composer.what')}>{modes.map(({ value, shelf, label, placeholder }) => <option key={value} value={value} data-composer-mode={value}
+            <optgroup label={t('composer.what')}>{modes.map(({ value, placeholder }) => <option key={value} value={value} data-composer-mode={value}
               data-composer-placeholder={placeholder} data-composer-limit={value === 'trivia' ? triviaLimits.prompt : value === 'rabbit' ? rabbitLimits.fact : postBodyLimit}
-              data-composer-shelf={shelf} data-composer-body={shelf && t('composer.body.' + shelf)}
-              disabled={Boolean(shelf) || value === 'trivia' || value === 'rabbit'}>{label}</option>)}</optgroup>
+              disabled={value === 'trivia' || value === 'rabbit'}>{t('composer.mode.' + value)}</option>)}</optgroup>
           </select>
-        </div>
+        </div>}
         <label className="visually-hidden" htmlFor="body" data-composer-body-label>{t('header.writePost')}</label>
-        <MentionInput rows={2} id="body" name="body" placeholder={initialPlaceholder} required maxLength={postBodyLimit} />
-        <div className="composer-attribution" data-quote-attribution-row hidden={!quote}>
+        <MentionInput rows={2} id="body" name="body" placeholder={t(initialMode === 'question' ? 'composer.placeholder.question' : 'composer.placeholder')} required maxLength={postBodyLimit} />
+        <div className="composer-attribution" data-quote-attribution-row hidden>
           <span className="composer-attribution-dash" aria-hidden="true">—</span>
-          <input type="text" name="quoteAttribution" maxLength={160} disabled={!quote}
+          <input type="text" name="quoteAttribution" maxLength={160} disabled
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
         </div>
-        {longPosts && <fieldset className="composer-long-fields" id="composer-long-fields" data-long-fields data-blog-action={blogDraftsPath}
-          data-draft-saved={t('blog.draftSaved')} data-drafts-label={t('blog.myDrafts')} data-audio-needed={t('blog.audioNeeded')} data-video-needed={t('blog.videoNeeded')} hidden disabled aria-label={t('blog.longPost')}>
-          <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
-            <input type="hidden" name="publishAs" />
-            <SeriesPicker series={blogComposer?.series} />
-            <CoverImagePicker icon="image" aspect="16/9" mode="blog" />
-            <div className="composer-blog-text">
-              <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} />
-              <div className="composer-blog-media" data-for="podcast music audiobook" hidden>
-                <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
-              </div>
-              <div className="composer-blog-media" data-for="video" hidden>
-                <Action type="button" icon="camera" data-long-record="video">{t('editor.addVideo')}</Action>
-              </div>
-            </div>
-            <details className="composer-more">
-              <summary>{t('composer.moreOptions')}</summary>
-              <div className="composer-more-fields">
-                <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
-                <ForumTagsField />
-              </div>
-            </details>
-          </fieldset>
-          <span className="forum-editor-label" data-long-label hidden />
-          <ForumEditor mode="blog" id="composer-long-body" label={t('blog.longPost')} hideLabel optional recording={false} previewLinks={false}
-            placeholder={t('blog.bodyPlaceholder')} />
-          <p className="media-status" data-long-status role="status"></p>
-        </fieldset>}
-        {headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
+        {simple && <WizardFields />}
+        {!simple && headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
           <TriviaFields />
           <p className="form-error" data-trivia-compose-error role="alert" hidden />
         </fieldset>}
-        {headerCreation?.rabbit && <fieldset className="composer-rabbit-fields" data-rabbit-fields data-rabbit-action={rabbitNewPath} hidden disabled aria-label={t('rabbit.title')}>
+        {!simple && headerCreation?.rabbit && <fieldset className="composer-rabbit-fields" data-rabbit-fields data-rabbit-action={rabbitNewPath} hidden disabled aria-label={t('rabbit.title')}>
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
           <TextInputField label={t('rabbit.holeTitle')} name="title" required minLength={3} maxLength={rabbitLimits.title} help={t('rabbit.holeTitleHelp')} />
           <TextInputField label={t('rabbit.sourceUrl')} name="sourceUrl" type="url" maxLength={rabbitLimits.url} placeholder="https://" />
           <label className="rabbit-checkbox"><input type="checkbox" name="noSource" value="on" /> <span>{t('rabbit.noSourceCheck')}</span></label>
         </fieldset>}
-        <MediaComposer mode="post" compactTools submit={<>
-          {longPosts && <Action type="button" tone="link" data-composer-long-toggle aria-expanded={advancedOpen} aria-controls="composer-long-fields"
-            data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{advancedOpen ? t('composer.simple') : t('composer.advanced')}</Action>}
-          {longPosts && <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>}
-          <Action type="submit" tone="primary" data-composer-submit>{t('composer.post')}</Action>
+        <MediaComposer mode="post" compactTools quotes={simple} submit={<>
+          {simple && <>
+            <Action type="button" tone="link" data-composer-long-toggle aria-expanded="false" aria-controls="composer-long-fields"
+              data-label-open={t('composer.simple')} data-label-closed={t('composer.advanced')}>{t('composer.advanced')}</Action>
+            <Action type="button" data-wizard-back hidden>{t('rabbit.back')}</Action>
+            <Action type="submit" name="intent" value="draft" formNoValidate hidden data-composer-draft>{t('blog.saveDraft')}</Action>
+            <Action type="button" tone="primary" data-wizard-next hidden>{t('wizard.next')}</Action>
+          </>}
+          <Action type="submit" tone="primary" data-composer-submit data-publish-label={simple ? t('blog.publish') : undefined}>{t('composer.post')}</Action>
         </>} />
       </div>
     </div>
@@ -2132,7 +2150,13 @@ export function SourcesDrawer({ item, draft }) {
   </>
 }
 
-export function MediaComposer({ mode, item, draft, compactTools, submit }) {
+function MediaTool({ icon, label, compact, ...props }) {
+  return <button type="button" className="reply-action" aria-label={label} title={compact ? label : undefined} {...props}>
+    <Icon name={icon} />{!compact && label}
+  </button>
+}
+
+export function MediaComposer({ mode, item, draft, compactTools, submit, quotes = false }) {
   const { t } = useI18n()
   const isNotebook = mode === 'notebook'
   const media = item?.postMedia
@@ -2140,10 +2164,10 @@ export function MediaComposer({ mode, item, draft, compactTools, submit }) {
   const hidden = draft?.hidePreview === undefined ? media?.hide_preview : draft.hidePreview === '1'
   const previewToggle = <button type="button" className="reply-action" data-toggle-preview hidden>{t('editor.hideLinkPreview')}</button>
   const tools = <div className="media-tools" role="group" aria-label="Editor tools" hidden={Boolean(submit)}>
-    <button type="button" className="reply-action" aria-label={t('composer.addImages')} title={compactTools ? t('composer.addImages') : undefined} data-add-image>
-      <Icon name="image" />{!compactTools && t('composer.addImages')}
-    </button>
+    <MediaTool icon="image" label={t('composer.addImages')} compact={compactTools} data-add-image />
     {!isNotebook && <RecordingTools />}
+    {quotes && <MediaTool icon="blockquote" label={t('composer.writeQuote')} compact aria-pressed="false" data-quote-toggle
+      data-placeholder={t('composer.placeholder.quote')} />}
     {!isNotebook && <SourcesButton compact={compactTools} />}
     <EmojiButton className="reply-action" />
     {!submit && previewToggle}
@@ -4031,14 +4055,9 @@ function PortalTypeField({ portal, selection, error }) {
       <span>{t('portals.switchToCommunity')} <small>{t('portals.permanentChange')}</small></span>
     </label>}
   </div>
-  return <fieldset className="portal-options field" aria-describedby={error?.field === 'portalType' ? 'portal-form-error' : undefined}>
-    <legend>{t('portals.portalType')}</legend>
-    {Object.entries(portalTypes).map(([value, option]) => <label key={value} className="portal-type-choice">
-      <input type="radio" name="portalType" value={value} defaultChecked={selection === value} required
-        aria-label={option.label} aria-describedby={`portal-type-${value}`} />
-      <span>{option.label}<small id={`portal-type-${value}`}>{option.description}</small></span>
-    </label>)}
-  </fieldset>
+  return <ChoiceList legend={t('portals.portalType')} name="portalType" value={selection} idPrefix="portal-type"
+    aria-describedby={error?.field === 'portalType' ? 'portal-form-error' : undefined}
+    options={Object.entries(portalTypes).map(([value, { label, description }]) => ({ value, label, help: description }))} />
 }
 
 export function PortalColorField({ values, error, label, errorId = 'portal-form-error' }) {

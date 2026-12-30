@@ -193,7 +193,7 @@ function mountRecorder(panel) {
     buttons.find(button => button.dataset.recordOpen === kind && !button.hidden)?.focus()
   }, options)
   form.addEventListener('submit', event => {
-    if (form.hasAttribute('data-trivia-mode') || !(cancelCapture || upload || (clip && !idInput.value))) return
+    if (idInput.disabled || !(cancelCapture || upload || (clip && !idInput.value))) return
     event.preventDefault()
     event.stopImmediatePropagation()
     if (cancelCapture) return

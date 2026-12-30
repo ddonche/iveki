@@ -1,5 +1,5 @@
 import { recordBlogMediaMix } from './media-mix.js'
-import { attachRecordings, readPostMedia, savePostMedia } from './post-media.js'
+import { loadPostMedia, attachRecordings, readPostMedia, savePostMedia } from './post-media.js'
 import { fail, inputText } from './accounts.js'
 import { longPostNames, payCivicWork } from './economy.js'
 import { transaction } from './db.js'
@@ -349,7 +349,23 @@ async function fileInSeries(client, postId, scopeId, shelf, seriesId) {
 
 // Saves a draft or publishes. A published post stays published when it is edited. Members only ever post as themselves; posts from when
 // portals could publish keep their portal.
-export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) {
+// What a post will look like, without keeping it: everything publishing does and checks runs, and is then undone.
+export async function previewBlogPost(db, actor, { id = null, input, siteOrigin }) {
+  let item
+  const undo = new Error('A preview is not kept.')
+  try {
+    await saveBlogPost(db, actor, { id, input: { ...input, intent: 'publish' }, siteOrigin, inspect: async (client, post) => {
+      await loadPostMedia(client, [post])
+      item = post
+      throw undo
+    } })
+  } catch (error) {
+    if (error !== undo) throw error
+  }
+  return item
+}
+
+export async function saveBlogPost(db, actor, { id = null, input, siteOrigin, inspect = null }) {
   const wanted = input.intent === 'publish' ? 'publish' : 'draft'
   const { title, summary, tags, coverImageId, writing, ...filing } = readInput(input)
   return transaction(db, async client => {
@@ -428,6 +444,7 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
       })
     }
     const saved = await getBlogPost(client, postId, actor.id)
+    if (inspect) await inspect(client, saved)
     return { id: postId, published: publishing, path: saved.path }
   })
 }

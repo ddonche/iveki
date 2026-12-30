@@ -524,3 +524,46 @@ test('A podcast episode can carry its season and number, and nothing else does',
   await change({ publishAs: 'music', seriesId: '', season: '1', episode: '1' })
   assert.deepEqual(await numbers(), [{ season: null, episode: null }], 'a song has neither')
 })
+
+test('Home offers the wizard, and its preview checks a post without keeping it', async t => {
+  const { db, member, text, upload, post, series, send } = await setup(t)
+  const ann = await member('ann'), bob = await member('bob')
+  for (const path of ['/', '/following', '/u/ann', '/?type=question']) {
+    const form = (await text(path, ann)).match(/<form[^>]*data-post-composer[\s\S]*?data-composer-submit/)[0]
+    assert.doesNotMatch(form, /<select name="designation"/, path)
+    assert.match(form, /data-quote-toggle/, path)
+    assert.match(form, new RegExp(`name="designation" value="${path.includes('question') ? 'question' : 'post'}"`), path)
+    for (const start of ['read', 'listen', 'mixture']) assert.match(form, new RegExp(`name="wizardFor"[^>]*value="${start}"`), path)
+    assert.doesNotMatch(form, /name="wizardFor"[^>]*value="watch"/, 'video needs video storage')
+  }
+
+  const preview = async (who, fields, path = '/drafts') => {
+    const response = await send(path, who, { body: new URLSearchParams({ intent: 'preview', body: '', ...fields }) })
+    return { status: response.status, body: await response.text() }
+  }
+  const kept = async () => (await db.query(`SELECT (SELECT count(*) FROM iveki.blog_posts)::int AS posts, (SELECT count(*) FROM iveki.post_media)::int AS files,
+    (SELECT COALESCE(sum(participation_points), 0) FROM iveki.content)::int AS points`)).rows[0]
+  const before = await kept()
+  const show = await series(ann, { shelf: 'podcast', title: 'Harbour Talk' })
+  const recordingId = await upload(ann)
+  const episode = { publishAs: 'podcast', title: 'Tides', seriesId: show.id, season: '2', episode: '5', recordingId }
+  const seen = await preview(ann, episode)
+  assert.equal(seen.status, 200, seen.body)
+  for (const part of [/Tides/, /Harbour Talk/, /Season 2, episode 5/, new RegExp(recordingId)]) assert.match(seen.body, part)
+  assert.deepEqual(await kept(), before, 'nothing is saved or paid')
+
+  for (const [fields, field] of [[{ publishAs: 'blog', title: '', body: 'Words' }, 'title'], [{ publishAs: 'blog', title: 'Empty' }, 'body'],
+    [{ publishAs: 'podcast', title: 'No file', seriesId: show.id }, 'recordingId'], [{ ...episode, seriesId: '' }, 'seriesId']]) {
+    const refused = await preview(ann, fields)
+    assert.deepEqual([refused.status, JSON.parse(refused.body).field], [400, field])
+  }
+  assert.notEqual((await preview(bob, { ...episode, seriesId: (await series(bob, { shelf: 'podcast', title: 'Mine' })).id })).status, 200, 'not with someone else’s recording')
+  assert.notEqual((await preview(null, episode)).status, 200, 'not signed out')
+
+  const draft = await post(ann, { ...episode, intent: 'draft' })
+  assert.equal(draft.published, false)
+  assert.equal((await preview(ann, { ...episode, title: 'New tides' }, `/podcast/${draft.id}/edit`)).status, 200)
+  assert.equal((await preview(bob, episode, `/podcast/${draft.id}/edit`)).status, 404, 'a draft is its author’s')
+  assert.deepEqual((await db.query('SELECT b.title, c.publication FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id')).rows,
+    [{ title: 'Tides', publication: 'draft' }], 'a preview of a draft changes nothing')
+})

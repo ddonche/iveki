@@ -1,6 +1,6 @@
 import './media-recorder.js'
 import './audio-player.js'
-import { initBlogFiling } from './blog-filing.js'
+import { initComposerWizard } from './composer-wizard.js'
 import { prepareEditorImage, uploadEditorImage } from './image-crop.js'
 import { facebookEmbedText, previewForText, socialPlayerUrl, videoProviderNames } from './links.js'
 
@@ -137,7 +137,7 @@ function initComposer(shell) {
     body.dispatchEvent(new Event('input', { bubbles: true }))
   })
   form.addEventListener('submit', event => {
-    if (!uploading) return
+    if (!uploading || body.disabled) return
     event.preventDefault()
     event.stopPropagation()
     status.textContent = 'Wait for the image to finish uploading.'
@@ -360,7 +360,7 @@ function initComposerModes(form, syncBodyRequired) {
     attributionInput.disabled = !isQuote
   }
 
-  const syncLong = initComposerLong(form, body, syncBodyRequired)
+  initComposerWizard(form, body, syncBodyRequired)
 
   if (designation) {
     for (const option of designation.options) option.disabled = false
@@ -388,7 +388,6 @@ function initComposerModes(form, syncBodyRequired) {
       }
       syncAttribution(current)
       syncBodyRequired()
-      syncLong()
     }
     designation.addEventListener('change', () => {
       if (submit.disabled) designation.value = current
@@ -403,126 +402,6 @@ function initComposerModes(form, syncBodyRequired) {
     editSelect.addEventListener('change', () => syncAttribution(editSelect.value))
     syncAttribution(editSelect.value)
   }
-}
-
-// The type dropdown decides what the composer asks for. A blog post, podcast episode, story or song opens the rich editor with its
-// own fields and goes to /drafts. For the others, "Advanced" opens the rich editor in place and it is still a feed post.
-function initComposerLong(form, body, syncBodyRequired) {
-  const toggle = form.querySelector('[data-composer-long-toggle]')
-  const panel = form.querySelector('[data-long-fields]')
-  const designation = form.querySelector('[data-composer-designation]')
-  if (!toggle || !panel || !designation) return () => {}
-  const blogFields = panel.querySelector('[data-blog-fields]')
-  const publishAs = blogFields.querySelector('input[name="publishAs"]')
-  const bodyLabel = panel.querySelector('[data-long-label]')
-  const postAction = form.getAttribute('action')
-  const bodyField = body.closest('.mention-field') ?? body
-  const draftButton = form.querySelector('[data-composer-draft]')
-  const submit = form.querySelector('[data-composer-submit]')
-  const status = panel.querySelector('[data-long-status]')
-  const filing = initBlogFiling(form)
-  const isNeeded = () => [panel.dataset.audioNeeded, panel.dataset.videoNeeded].includes(status.textContent)
-  // Closed, the composer is only the text box, the icons and the Advanced link. Advanced opens the type dropdown and the full editor.
-  const startsOpen = form.hasAttribute('data-advanced-open')
-  let advanced = startsOpen
-  let rich = false
-  function sync() {
-    const option = designation.selectedOptions[0]
-    const shelf = option.dataset.composerShelf ?? null
-    const plain = !shelf && !['trivia', 'rabbit'].includes(option.value)
-    if (option.value !== 'post') advanced = true
-    if (shelf) rich = true
-    const open = plain ? rich : Boolean(shelf)
-    panel.hidden = panel.disabled = !open
-    bodyField.hidden = open
-    body.disabled = open
-    blogFields.hidden = blogFields.disabled = !shelf
-    publishAs.value = shelf ?? ''
-    filing.setKind(shelf)
-    bodyLabel.hidden = !shelf
-    bodyLabel.textContent = option.dataset.composerBody ?? ''
-    toggle.setAttribute('aria-expanded', String(advanced))
-    toggle.textContent = advanced ? toggle.dataset.labelOpen : toggle.dataset.labelClosed
-    if (isNeeded()) status.textContent = ''
-    draftButton.hidden = !shelf
-    if (shelf) { submit.name = 'intent'; submit.value = 'publish' } else { submit.removeAttribute('name'); submit.removeAttribute('value') }
-    form.toggleAttribute('data-long-mode', open)
-    form.toggleAttribute('data-advanced-open', advanced)
-    if (option.value !== 'rabbit') form.setAttribute('action', shelf ? panel.dataset.blogAction : postAction)
-    syncBodyRequired()
-  }
-  toggle.addEventListener('click', () => {
-    advanced = rich = !advanced
-    // Simple goes back to a plain post.
-    if (!advanced && designation.value !== 'post') {
-      designation.value = 'post'
-      designation.dispatchEvent(new Event('change', { bubbles: true }))
-    }
-    sync()
-  })
-  for (const button of blogFields.querySelectorAll('[data-long-record]')) {
-    button.addEventListener('click', () => {
-      if (isNeeded()) status.textContent = ''
-      form.querySelector(`[data-record-open="${button.dataset.longRecord}"]`)?.click()
-    })
-  }
-  // A podcast, song or audiobook needs its audio file and a video its video, so say so here instead of after the page has gone.
-  form.addEventListener('submit', event => {
-    if (event.submitter === draftButton || blogFields.disabled || publishAs.value === 'blog') return
-    const file = publishAs.value === 'video' ? 'video' : 'audio'
-    // An upload that is still going has its own message.
-    if (form.elements.namedItem('recordingKind')?.value === file && (form.elements.namedItem('recordingId')?.value || form.querySelector('[data-record-draft]:not([hidden])'))) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    status.textContent = panel.dataset[file + 'Needed']
-    blogFields.querySelector(`[data-for~="${publishAs.value}"] [data-long-record="${file}"]`).focus()
-  }, { capture: true })
-  // Saving a draft stays on the page. The first save creates the draft; later saves and Post update that same draft.
-  form.addEventListener('submit', event => {
-    if (event.submitter !== draftButton) return
-    event.preventDefault()
-    // Let the editor copy its content into the form before it is read.
-    setTimeout(async () => {
-      draftButton.disabled = true
-      status.textContent = ''
-      try {
-        const response = await fetch(form.action, { method: 'POST', headers: { accept: 'application/json' },
-          body: new URLSearchParams(new FormData(form, draftButton)) })
-        const result = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(result.message || 'The draft could not be saved.')
-        const drafts = document.createElement('a')
-        drafts.href = '/drafts'
-        drafts.textContent = panel.dataset.draftsLabel
-        panel.dataset.blogAction = `${result.location}/edit`
-        form.setAttribute('action', panel.dataset.blogAction)
-        status.replaceChildren(panel.dataset.draftSaved, ' ', drafts)
-      } catch (error) {
-        status.textContent = error.message
-      } finally {
-        draftButton.disabled = false
-      }
-    })
-  })
-  // Links from elsewhere open the composer on a type: #long-post for a blog post, #new-podcast-<id> for an episode of that podcast.
-  const openFromHash = () => {
-    const [, kind, series] = location.hash.match(/^#new-(podcast|music|audiobook)(?:-([a-f0-9-]{36}))?$/) ?? []
-    const wanted = kind ?? (location.hash === '#long-post' ? 'blog' : null)
-    if (!wanted) return
-    if (designation.value !== wanted) {
-      designation.value = wanted
-      designation.dispatchEvent(new Event('change', { bubbles: true }))
-    }
-    const list = series && form.querySelector(`[data-series-select="${wanted}"]`)
-    if (list && [...list.options].some(option => option.value === series)) {
-      list.value = series
-      list.dispatchEvent(new Event('change', { bubbles: true }))
-    }
-    form.scrollIntoView({ block: 'start' })
-  }
-  queueMicrotask(openFromHash)
-  window.addEventListener('hashchange', openFromHash)
-  form.addEventListener('reset', () => { advanced = startsOpen; rich = false; queueMicrotask(sync) })
-  return sync
 }
 
 export function createDraftPreview(draft) {

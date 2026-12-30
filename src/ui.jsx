@@ -147,6 +147,18 @@ export function SelectField({ label, help, children, ...props }) {
   </label>
 }
 
+// One choice from a few, each explained in a line.
+export function ChoiceList({ legend, name, options, value, idPrefix = name, ...props }) {
+  return <fieldset className="portal-options field" {...props}>
+    {legend && <legend>{legend}</legend>}
+    {options.map(({ value: option, label, help }) => <label key={option} className="portal-type-choice">
+      <input type="radio" name={name} value={option} defaultChecked={value === option} required
+        aria-label={label} aria-describedby={`${idPrefix}-${option}`} />
+      <span>{label}<small id={`${idPrefix}-${option}`}>{help}</small></span>
+    </label>)}
+  </fieldset>
+}
+
 export function TextAreaField({ label, help, hidden, fieldProps = {}, ...props }) {
   return <label className="field" hidden={hidden} {...fieldProps}>
     {label}

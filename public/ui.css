@@ -432,7 +432,7 @@ select { padding-inline-end: 27px; }
   color: var(--ink);
   font: 650 .85rem/1 system-ui, sans-serif;
 }
-.forum-editor-toolbar button:is(:hover, [aria-pressed="true"]) {
+.forum-editor-toolbar button:is(:hover, [aria-pressed="true"]), .composer-toolbar .reply-action[aria-pressed="true"] {
   background: var(--ui-accent-soft);
   color: var(--ui-selected-ink);
 }
