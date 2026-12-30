@@ -581,7 +581,7 @@ function PostBody({ parts }) {
 const forumBlockTags = { paragraph: 'p', blockquote: 'blockquote', bulletList: 'ul', orderedList: 'ol', listItem: 'li', tableRow: 'tr', tableHeader: 'th', tableCell: 'td', definitionList: 'dl', definitionTerm: 'dt', definitionDescription: 'dd' }
 const forumMarkTags = { bold: 'strong', italic: 'em', underline: 'u', code: 'code', strike: 's', superscript: 'sup', subscript: 'sub', small: 'small' }
 
-function ForumNode({ node, parts, links, inlineImages, headingId, annotationMarker }) {
+function ForumNode({ node, parts, links, inlineImages, recordings, headingId, annotationMarker }) {
   if (node.type === 'text') {
     const segments = parts?.get(node)
     let text = segments ? <ReferenceText parts={segments} /> : node.text
@@ -616,9 +616,13 @@ function ForumNode({ node, parts, links, inlineImages, headingId, annotationMark
       ? <figure className="rich-image" data-size={size} data-align={align}>{image}{caption && <figcaption>{caption}</figcaption>}</figure>
       : image
   }
+  if (node.type === 'recording') {
+    const recording = inlineImages && recordings?.get(node.attrs.id)
+    return recording ? <PublishedRecording recording={recording} /> : null
+  }
   if (node.type === 'codeBlock') return <pre><code>{node.content.map(child => child.text).join('')}</code></pre>
   const children = () => node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
-    annotationMarker={annotationMarker} />)
+    recordings={recordings} annotationMarker={annotationMarker} />)
   if (node.type === 'table') return <div className="rich-table"><table><tbody>{children()}</tbody></table></div>
   const Tag = node.type === 'heading' ? node.attrs.level === 3 ? 'h3' : 'h2' : forumBlockTags[node.type]
   if (node.type === 'tableHeader' || node.type === 'tableCell') {
@@ -651,6 +655,14 @@ function DiscussionLinkCard({ item }) {
   return preview && <PostLinkPreview preview={preview} postId={item.id} />
 }
 
+// A recording as readers play it, attached to a post or inside its writing.
+function PublishedRecording({ recording, resume, thumbnail }) {
+  const { recording_id: id, recording_kind: kind } = recording
+  return kind === 'audio'
+    ? <AudioPlayer src={recordingPath(id, 'audio')} peaks={recording.audio_peaks} duration={recording.audio_duration_ms} resume={resume} />
+    : <RecordedVideo id={id} hasPoster={recording.has_poster} state={recording.video_state} thumbnail={thumbnail} />
+}
+
 function PublishedMedia({ item, card, preview }) {
   const media = item.postMedia
   const rich = forumMedia(item.rich_body)
@@ -662,9 +674,7 @@ function PublishedMedia({ item, card, preview }) {
     {images.length > 0 && <div className="post-image-grid" data-image-count={images.length}>
       {images.map(({ href, alt }) => <EnlargeableImage key={href} href={href} alt={alt} />)}
     </div>}
-    {media?.recording_kind === 'audio' && <AudioPlayer src={recordingPath(media.recording_id, 'audio')}
-      peaks={media.audio_peaks} duration={media.audio_duration_ms} resume={media.listen_ms ?? undefined} />}
-    {media?.recording_kind === 'video' && <RecordedVideo id={media.recording_id} hasPoster={media.has_poster} state={media.video_state}
+    {media?.recording_kind && <PublishedRecording recording={media} resume={media.listen_ms ?? undefined}
       thumbnail={item.shelf === 'video' && item.shown_cover_id ? forumImagePath(item.shown_cover_id) : undefined} />}
     {preview && <PostLinkPreview preview={preview} postId={item.id} />}
   </div>
@@ -774,6 +784,24 @@ function RecordingDialog() {
   </dialog>
 }
 
+// The draft player that src/editor-recordings.js puts into the writing. `recordings` are the ones a saved post already has.
+function InlineRecordingTemplate({ recordings }) {
+  const { t } = useI18n()
+  const { videoUploads } = useContext(InlineActions)
+  const hosted = [...recordings?.values() ?? []].filter(recording => recording.video_state).map(recording => recording.recording_id)
+  return <template data-inline-recording data-video-limit={videoUploads?.maxBytes} data-hosted={hosted.join(' ')} data-blog-only={t('editor.recordingBlogOnly')}>
+    <div className="media-recorder">
+      <audio className="post-audio-player" controls preload="metadata" aria-label="Preview audio recording" data-inline-player="audio" hidden />
+      <video className="recording-camera" controls playsInline preload="metadata" aria-label="Preview video recording" data-inline-player="video" hidden />
+      <div className="recording-actions">
+        <Action type="button" tone="link" data-inline-retry hidden>{t('editor.retryUpload')}</Action>
+        <Action type="button" tone="link" data-inline-discard>{t('editor.discard')}</Action>
+      </div>
+      <p className="media-status" role="status" />
+    </div>
+  </template>
+}
+
 function RecordingEditor({ mode, id, kind = 'audio' }) {
   const { t } = useI18n()
   const { videoUploads, hostedRecording } = useContext(InlineActions)
@@ -863,7 +891,7 @@ export function DiscussionBody({ item, card, previewLinks = true, listOnly, text
   const linkOnly = preview && !preview.video && !preview.provider && item.body?.trim() === preview.href
   const text = item.rich_body ? <div className="post-body forum-rich-body">
     {item.rich_body.content.map((node, index) =>
-      <ForumNode key={index} node={node} parts={item.richParts} links={item.richLinks} inlineImages={!card}
+      <ForumNode key={index} node={node} parts={item.richParts} links={item.richLinks} inlineImages={!card} recordings={item.recordings}
         headingId={headings?.get(node)?.id} annotationMarker={annotationMarker} />)}
   </div> : !item.postMedia?.captionless && <PostBody parts={item.bodyParts} />
   return <>
@@ -1841,17 +1869,19 @@ export function CitationControls({ initial, kind = 'article' }) {
   </>
 }
 
+const forumToolIcons = { editImage: 'edit', audio: 'microphone', video: 'camera' }
+
 function ForumTool({ command, label, compact }) {
-  const opensDialog = ['link', 'citation', 'footnote', 'editImage'].includes(command)
+  const opensDialog = ['link', 'citation', 'footnote', 'editImage', 'audio', 'video'].includes(command)
   const controls = command === 'link' ? 'editor-link-dialog' : command === 'editImage' ? 'wiki-image-dialog' : undefined
-  const toggle = !['image', 'horizontalRule', 'citation', 'footnote', 'editImage'].includes(command)
+  const toggle = !['image', 'horizontalRule', 'citation', 'footnote', 'editImage', 'audio', 'video'].includes(command)
   return <button type="button" className={compact ? 'reply-action' : undefined} data-editor-command={command}
     aria-haspopup={opensDialog ? 'dialog' : undefined} aria-controls={controls}
     aria-label={label} title={label} aria-pressed={toggle ? false : undefined}
-    disabled={command === 'editImage' || undefined}><Icon name={command === 'editImage' ? 'edit' : command} /></button>
+    disabled={command === 'editImage' || undefined}><Icon name={forumToolIcons[command] ?? command} /></button>
 }
 
-export function ForumEditor({ field = 'body', hideLabel, optional, recording = true, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
+export function ForumEditor({ field = 'body', hideLabel, optional, recording = true, recordings, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
   const { t } = useI18n()
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
@@ -1879,7 +1909,13 @@ export function ForumEditor({ field = 'body', hideLabel, optional, recording = t
         {forumToolbar.map(([command, name]) => <ForumTool key={command} command={command} label={name} />)}
         {!replyFooter && <>
           {limits.images > 0 && <ForumTool command="image" label={t('editor.uploadImage')} />}
-          {canRecord && <RecordingTools />}
+          {mode === 'blog' ? <>
+            <span className="forum-tool-group" data-for="blog" hidden>
+              <ForumTool command="audio" label={t('editor.addAudio')} />
+              <ForumTool command="video" label={t('editor.addVideo')} />
+            </span>
+            {canRecord && <span className="forum-tool-group" data-for="podcast music audiobook video" hidden><RecordingTools /></span>}
+          </> : canRecord && <RecordingTools />}
           <EmojiButton />
           {limits.wikiImages && <ForumTool command="editImage" label={t('editor.editImage')} />}
           {resolvedCitations && <>
@@ -1889,6 +1925,7 @@ export function ForumEditor({ field = 'body', hideLabel, optional, recording = t
         </>}
       </div>
       <div data-forum-editor-mount />
+      {limits.recordings && <InlineRecordingTemplate recordings={recordings} />}
       <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-forum-image hidden />
       <p data-forum-editor-status className="forum-editor-status" role="status" />
     </div>
@@ -2014,10 +2051,6 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
               <div className="composer-more-fields">
                 <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
                 <ForumTagsField />
-                <div className="composer-blog-media" data-for="blog" hidden>
-                  <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>
-                  <Action type="button" icon="camera" data-long-record="video">{t('editor.addVideo')}</Action>
-                </div>
               </div>
             </details>
           </fieldset>

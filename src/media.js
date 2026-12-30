@@ -332,6 +332,7 @@ export async function saveRecording(db, store, actor, kind, mode, body, requeste
   const { rows } = await db.query(`DELETE FROM iveki.media_recordings recording
     WHERE uploader_id = $1 AND created_at < now() - interval '1 day'
       AND NOT EXISTS (SELECT 1 FROM iveki.post_media m WHERE m.recording_id = recording.id)
+      AND NOT EXISTS (SELECT 1 FROM iveki.content_recordings held WHERE held.recording_id = recording.id)
     RETURNING id, poster_id`, [actor.id])
     .catch(error => { console.error('Draft recording cleanup failed', error.code ?? error.name); return { rows: [] } })
   await Promise.all(rows.flatMap(row => [discardImage(store, row.id), discardImage(store, row.poster_id)]))
@@ -344,7 +345,8 @@ export async function saveRecordingPoster(db, store, actor, id, body) {
   return saveImage(db, store, body, 'image/jpeg', async client => {
     const { rows: [record] } = await client.query(`SELECT poster_id FROM iveki.media_recordings recording
       WHERE id = $1 AND uploader_id = $2 AND mime LIKE 'video/%'
-        AND NOT EXISTS (SELECT 1 FROM iveki.post_media WHERE recording_id = recording.id) FOR UPDATE`, [id, actor.id])
+        AND NOT EXISTS (SELECT 1 FROM iveki.post_media WHERE recording_id = recording.id)
+        AND NOT EXISTS (SELECT 1 FROM iveki.content_recordings held WHERE held.recording_id = recording.id) FOR UPDATE`, [id, actor.id])
     if (!record) throw fail(404, 'That video recording could not be found.')
     return record.poster_id
   }, (client, poster) => client.query('UPDATE iveki.media_recordings SET poster_id = $2 WHERE id = $1', [id, poster]))
@@ -353,9 +355,10 @@ export async function saveRecordingPoster(db, store, actor, id, body) {
 export async function getRecording(db, store, id, actorId, kind, { poster = false } = {}) {
   if (!uuid.test(id)) return null
   const { rows: [record] } = await db.query(`WITH RECURSIVE selected AS (
-    SELECT r.mime, r.poster_id, r.uploader_id, r.byte_size, m.content_id, v.state AS video_state FROM iveki.media_recordings r
+    SELECT r.mime, r.poster_id, r.uploader_id, r.byte_size, COALESCE(m.content_id, held.content_id) AS content_id, v.state AS video_state FROM iveki.media_recordings r
     LEFT JOIN iveki.videos v ON v.recording_id = r.id
-    LEFT JOIN iveki.post_media m ON m.recording_id = r.id WHERE r.id = $1 AND r.mime LIKE $3
+    LEFT JOIN iveki.post_media m ON m.recording_id = r.id
+    LEFT JOIN iveki.content_recordings held ON held.recording_id = r.id WHERE r.id = $1 AND r.mime LIKE $3
   ), ${reachableReplies('SELECT content_id FROM selected')}
     SELECT s.mime, s.poster_id, s.byte_size, s.video_state FROM selected s
     LEFT JOIN iveki.content c ON c.id = s.content_id

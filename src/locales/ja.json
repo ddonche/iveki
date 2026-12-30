@@ -1512,6 +1512,7 @@
   "editor.uploadFile": "ファイルをアップロード",
   "editor.addAudio": "音声を録音またはアップロード",
   "editor.addVideo": "動画を録画またはアップロード",
+  "editor.recordingBlogOnly": "本文の中にプレーヤーを置けるのはブログ記事だけです。ブログ記事を選ぶか、プレーヤーを取り除いてください。",
   "courses.quizSettingsHeading": "クイズ設定",
   "courses.quizPassPreview": "{total}問中 {required}問正解で合格",
   "courses.quizMaxAttemptsShort": "最大 {count} 回",

@@ -1,5 +1,5 @@
 import { recordBlogMediaMix } from './media-mix.js'
-import { readPostMedia, savePostMedia } from './post-media.js'
+import { attachRecordings, readPostMedia, savePostMedia } from './post-media.js'
 import { fail, inputText } from './accounts.js'
 import { longPostNames, payCivicWork } from './economy.js'
 import { transaction } from './db.js'
@@ -380,6 +380,7 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     }
     const images = [...new Set([...writing.imageIds, ...(coverImageId ? [coverImageId] : [])])]
     await attachForumImages(client, actor.id, postId, images)
+    await attachRecordings(client, actor.id, postId, writing.recordings)
     await client.query('UPDATE iveki.blog_posts SET cover_image_id = $2 WHERE content_id = $1', [postId, coverImageId])
     const { rows: [attached] } = await client.query('SELECT * FROM iveki.post_media WHERE content_id = $1', [postId])
     const media = readPostMedia({ recordingId: input.recordingId, body: writing.body }, attached, { recordingOnly: true })

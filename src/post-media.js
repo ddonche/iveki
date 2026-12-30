@@ -1,16 +1,19 @@
 import { fail, inputText } from './accounts.js'
 import { socialVideo, uuidPattern } from './links.js'
-import { discussionLinkPreview, normalizeFacebookVideoDocument } from './forum-document.js'
+import { discussionLinkPreview, hasRecordings, normalizeFacebookVideoDocument } from './forum-document.js'
 import { attachForumImages } from './media.js'
 import { publicContent, reachableReplies } from './policy.js'
 
 const noMedia = { images: [], recording_id: null, captionless: false, hide_preview: false }
 
+const recordingColumns = `split_part(r.mime, '/', 1) AS recording_kind,
+  r.mime AS recording_mime, r.byte_size, (r.poster_id IS NOT NULL OR v.state = 'ready') AS has_poster, v.state AS video_state, r.audio_peaks, r.audio_duration_ms`
+
+// `recordings` holds the players inside each post's writing, by id.
 // `listen_ms` is where the viewer stopped in an audiobook chapter, and is missing for everything that starts from the beginning.
 export async function loadPostMedia(db, items, viewerId = null) {
   if (!items.length) return
-  const { rows } = await db.query(`SELECT m.*, split_part(r.mime, '/', 1) AS recording_kind,
-      r.mime AS recording_mime, r.byte_size, (r.poster_id IS NOT NULL OR v.state = 'ready') AS has_poster, v.state AS video_state, r.audio_peaks, r.audio_duration_ms,
+  const { rows } = await db.query(`SELECT m.*, ${recordingColumns},
       CASE WHEN $2::uuid IS NOT NULL AND b.shelf = 'audiobook' THEN CASE WHEN listened.finished THEN 0 ELSE COALESCE(listened.position_ms, 0) END END AS listen_ms
     FROM iveki.post_media m LEFT JOIN iveki.media_recordings r ON r.id = m.recording_id
     LEFT JOIN iveki.videos v ON v.recording_id = r.id
@@ -19,6 +22,12 @@ export async function loadPostMedia(db, items, viewerId = null) {
     WHERE m.content_id = ANY($1::uuid[])`, [items.map(item => item.id), viewerId])
   const byId = new Map(rows.map(row => [row.content_id, row]))
   for (const item of items) item.postMedia = byId.get(item.id)
+  const holders = items.filter(item => hasRecordings(item.rich_body))
+  if (!holders.length) return
+  const { rows: inline } = await db.query(`SELECT held.content_id, held.recording_id, ${recordingColumns}
+    FROM iveki.content_recordings held JOIN iveki.media_recordings r ON r.id = held.recording_id
+    LEFT JOIN iveki.videos v ON v.recording_id = r.id WHERE held.content_id = ANY($1::uuid[])`, [holders.map(item => item.id)])
+  for (const item of holders) item.recordings = new Map(inline.filter(row => row.content_id === item.id).map(row => [row.recording_id, row]))
 }
 
 export function readPostMedia(input, existing = noMedia, { recordingOnly = false } = {}) {
@@ -42,6 +51,31 @@ export function readPostMedia(input, existing = noMedia, { recordingOnly = false
     hide_preview: recordingOnly || input.hidePreview === undefined ? existing.hide_preview : input.hidePreview === '1' }
 }
 
+// A recording can be used once, by whoever uploaded it, and only when its upload is complete.
+async function claimRecording(client, accountId, id, kind = null) {
+  const { rows: [recording] } = await client.query(`SELECT split_part(mime, '/', 1) AS kind FROM iveki.media_recordings
+    WHERE id = $1 AND uploader_id = $2 FOR UPDATE`, [id, accountId])
+  const { rows: [used] } = await client.query(`SELECT 1 FROM iveki.post_media WHERE recording_id = $1
+    UNION ALL SELECT 1 FROM iveki.content_recordings WHERE recording_id = $1`, [id])
+  const { rows: [video] } = await client.query('SELECT state FROM iveki.videos WHERE recording_id = $1', [id])
+  if (video?.state === 'uploading') throw fail(400, 'Wait for the video to finish uploading.', 'body')
+  if (video?.state === 'failed') throw fail(400, 'That video could not be prepared. Choose another file.', 'body')
+  if (!recording || used || (kind && recording.kind !== kind)) throw fail(400, 'That recording is unavailable. Record it again or remove it.', 'body')
+}
+
+// Keeps a post's recordings the same as the players in its writing. One taken out is held for a day, like a picture, then removed.
+export async function attachRecordings(client, accountId, contentId, recordings) {
+  const { rows: gone } = await client.query('DELETE FROM iveki.content_recordings WHERE content_id = $1 AND NOT (recording_id = ANY($2::uuid[])) RETURNING recording_id',
+    [contentId, recordings.map(({ id }) => id)])
+  if (gone.length) await client.query('UPDATE iveki.media_recordings SET created_at = now() WHERE id = ANY($1::uuid[])', [gone.map(row => row.recording_id)])
+  const { rows: held } = await client.query('SELECT recording_id FROM iveki.content_recordings WHERE content_id = $1', [contentId])
+  for (const { id, kind } of recordings) {
+    if (held.some(row => row.recording_id === id)) continue
+    await claimRecording(client, accountId, id, kind)
+    await client.query('INSERT INTO iveki.content_recordings (recording_id, content_id) VALUES ($1, $2)', [id, contentId])
+  }
+}
+
 export async function savePostMedia(client, accountId, contentId, media, existing) {
   if (!existing && !media.images.length && !media.recording_id && !media.hide_preview) return false
   if (existing && JSON.stringify(existing.images) === JSON.stringify(media.images) &&
@@ -50,13 +84,7 @@ export async function savePostMedia(client, accountId, contentId, media, existin
     await attachForumImages(client, accountId, contentId, media.images.map(image => image.id))
   }
   if (media.recording_id && media.recording_id !== existing?.recording_id) {
-    const { rowCount } = await client.query('SELECT id FROM iveki.media_recordings WHERE id = $1 AND uploader_id = $2 FOR UPDATE',
-      [media.recording_id, accountId])
-    const attached = rowCount && await client.query('SELECT 1 FROM iveki.post_media WHERE recording_id = $1', [media.recording_id])
-    const { rows: [video] } = await client.query('SELECT state FROM iveki.videos WHERE recording_id = $1', [media.recording_id])
-    if (video?.state === 'uploading') throw fail(400, 'Wait for the video to finish uploading.', 'body')
-    if (video?.state === 'failed') throw fail(400, 'That video could not be prepared. Choose another file.', 'body')
-    if (!rowCount || attached.rowCount) throw fail(400, 'That recording is unavailable. Record it again or remove it.', 'body')
+    await claimRecording(client, accountId, media.recording_id)
   }
   if (!media.images.length && !media.recording_id && !media.hide_preview) {
     await client.query('DELETE FROM iveki.post_media WHERE content_id = $1', [contentId])

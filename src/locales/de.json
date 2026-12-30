@@ -1512,6 +1512,7 @@
   "editor.uploadFile": "Datei hochladen",
   "editor.addAudio": "Audio aufnehmen oder hochladen",
   "editor.addVideo": "Video aufnehmen oder hochladen",
+  "editor.recordingBlogOnly": "Nur ein Blogbeitrag kann Player im Text enthalten. Wähle Blogbeitrag oder entferne sie.",
   "courses.quizSettingsHeading": "Quiz-Einstellungen",
   "courses.quizPassPreview": "{required} von {total} zum Bestehen",
   "courses.quizMaxAttemptsShort": "Max. {count} Versuche",

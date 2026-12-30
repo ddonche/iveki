@@ -49,7 +49,7 @@ export function BlogEditorPage({ post = null, draft = null, error = null, series
           aria-invalid={error?.field === 'title' || undefined} />
         <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} defaultValue={values.summary} help={t('blog.summaryHelp')} />
         <ForumTagsField value={draft ? draft.tags : (post?.tags ?? []).join(',')} />
-        <ForumEditor mode="blog" id={`${id}-body`} label={t('blog.bodyLabel')} optional
+        <ForumEditor mode="blog" id={`${id}-body`} label={t('blog.bodyLabel')} optional recordings={post?.recordings}
           recordingId={draft?.recordingId ?? post?.postMedia?.recording_id} recordingKind={draft?.recordingKind ?? post?.postMedia?.recording_kind} previewLinks={false}
           body={draft?.body ?? post?.body ?? ''} document={draft ? undefined : post?.rich_body ?? undefined} richDraft={draft?.richBody}
           invalid={error?.field === 'body'} placeholder={t('blog.bodyPlaceholder')} />

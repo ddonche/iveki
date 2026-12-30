@@ -1512,6 +1512,7 @@
   "editor.uploadFile": "Ladda upp fil",
   "editor.addAudio": "Spela in eller ladda upp ljud",
   "editor.addVideo": "Spela in eller ladda upp video",
+  "editor.recordingBlogOnly": "Bara ett blogginlägg kan ha spelare i texten. Välj Blogginlägg eller ta bort dem.",
   "courses.quizSettingsHeading": "Quizinställningar",
   "courses.quizPassPreview": "{required} av {total} för godkänt",
   "courses.quizMaxAttemptsShort": "Max {count} försök",

@@ -1512,6 +1512,7 @@
   "editor.uploadFile": "Enviar arquivo",
   "editor.addAudio": "Gravar ou enviar áudio",
   "editor.addVideo": "Gravar ou enviar vídeo",
+  "editor.recordingBlogOnly": "Só um post de blog pode ter players dentro do texto. Escolha Post de blog ou remova-os.",
   "courses.quizSettingsHeading": "Configurações do quiz",
   "courses.quizPassPreview": "{required} de {total} para aprovar",
   "courses.quizMaxAttemptsShort": "Máx. {count} tentativas",

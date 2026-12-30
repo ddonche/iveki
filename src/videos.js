@@ -21,7 +21,8 @@ export const videoPart = (id, rendition, number) => `videos/${id}/${rendition}/$
 // Recordings that never made it into a post are dropped after a day. Files of any that were videos are then removed by the worker.
 const dropOldDrafts = (db, accountId) => db.query(`DELETE FROM iveki.media_recordings recording
   WHERE uploader_id = $1 AND created_at < now() - interval '1 day' AND EXISTS (SELECT 1 FROM iveki.videos v WHERE v.recording_id = recording.id)
-    AND NOT EXISTS (SELECT 1 FROM iveki.post_media m WHERE m.recording_id = recording.id)`, [accountId])
+    AND NOT EXISTS (SELECT 1 FROM iveki.post_media m WHERE m.recording_id = recording.id)
+    AND NOT EXISTS (SELECT 1 FROM iveki.content_recordings held WHERE held.recording_id = recording.id)`, [accountId])
   .catch(error => console.error('Draft video cleanup failed', error.code ?? error.name))
 
 export function createVideos({ db, store, wakeUrl = null, onQueued = null }) {

@@ -601,7 +601,8 @@ export async function searchPosts(db, query) {
 export function postInput(input, media, previousCitations) {
   if (inputText(input.richBody)) {
     // A long post written in the rich editor. It stays an ordinary feed post.
-    const { body, document, imageIds, linkText } = forumWriting(input, 'blog')
+    const { body, document, imageIds, recordings, linkText } = forumWriting(input, 'blog')
+    if (recordings.length) throw fail(400, 'Only a blog post can have players inside its writing. Choose Blog post, or take them out.', 'body')
     return { body, document, imageIds, linkText, designation: readDesignation(input.designation), quoteAttribution: '', citations: readPlainCitations(input.citations, previousCitations) }
   }
   const body = facebookEmbedText(inputText(input.body))

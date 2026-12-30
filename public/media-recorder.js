@@ -12,8 +12,57 @@ const formats = {
   video: ['video/webm;codecs=vp8,opus', 'video/mp4;codecs=avc1.42001f,mp4a.40.2', 'video/mp4'],
 }
 
+const captureTypes = Object.fromEntries(Object.entries(formats).map(([kind, types]) =>
+  [kind, navigator.mediaDevices?.getUserMedia && types.find(type => globalThis.MediaRecorder?.isTypeSupported?.(type))]))
+
 function recordingUrl(kind, id) {
   return '/' + kind + '-recordings/' + id
+}
+
+// The window to record or choose a file. Returns a way to close it, or null when it is already in use.
+export const openRecorder = ({ kind, maxBytes = null, onClose = () => {}, ...job }) =>
+  recordingDialog?.open({ ...job, kind, type: captureTypes[kind] || null, maxBytes, onClose }) ?? null
+
+export const clipFrom = take => ({ ...take, waveform: take.kind === 'audio' && take.file.size <= 10 * 1024 * 1024 ? audioEnvelope(take.file) : null })
+
+const uploadFailed = 'Could not upload the media file. Retry or discard it.'
+
+// Uploads what was recorded or chosen and returns its id. `hosted` videos go to video storage, which takes far larger files and
+// prepares them for every screen.
+export async function sendRecording(clip, { mode, hosted = false, signal, say }) {
+  const { file, kind, poster, waveform, durationMs } = clip
+  if (hosted) {
+    say('Uploading video…')
+    try {
+      return await uploadVideo({ file, name: clip.name, durationMs, signal, onProgress: percent => say(`Uploading video… ${percent}%`) })
+    } catch (error) {
+      throw new Error(error.status === 400 && error.message || uploadFailed)
+    }
+  }
+  say(clip.uploaded ? `Uploading ${kind}…` : 'Uploading recording…')
+  try {
+    const headers = { 'Content-Type': file.type, Accept: 'application/json' }
+    const envelope = await waveform
+    signal.throwIfAborted()
+    if (envelope) headers['X-Iveki-Audio-Envelope'] = envelope.duration + ':' + envelope.peaks
+    if (durationMs && durationMs > 0) headers['X-Iveki-Media-Duration'] = String(Math.round(durationMs))
+    const res = await fetch(recordingUrl(kind, mode), { method: 'POST', headers, body: file, signal, redirect: 'error' })
+    const result = res.ok ? await res.json() : null
+    if (!recordingId.test(result?.id ?? '')) throw new Error('Recording upload failed.')
+    const cover = poster ? await Promise.race([poster, new Promise(r => setTimeout(() => r(null), 2500))]) : null
+    if (cover) {
+      const late = new AbortController()
+      const timer = setTimeout(() => late.abort(), 4000)
+      try {
+        await fetch(recordingUrl(kind, result.id) + '/poster', { method: 'POST', body: cover, signal: late.signal, redirect: 'error' })
+      } catch { /* Playback remains available if the cover could not be uploaded. */ }
+      finally { clearTimeout(timer) }
+    }
+    signal.throwIfAborted()
+    return result.id
+  } catch {
+    throw new Error(uploadFailed)
+  }
 }
 
 function mountRecorder(panel) {
@@ -32,8 +81,6 @@ function mountRecorder(panel) {
   const redo = panel.querySelector('[data-record-redo]')
   const status = panel.querySelector('[data-record-status]')
   const initial = { id: idInput.value, kind: kindInput.value }
-  const types = Object.fromEntries(Object.entries(formats).map(([kind, types]) =>
-    [kind, navigator.mediaDevices?.getUserMedia && types.find(type => globalThis.MediaRecorder?.isTypeSupported?.(type))]))
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   let cancelCapture
@@ -89,63 +136,21 @@ function mountRecorder(panel) {
     render()
   }
 
-  // Videos in long posts go to video storage, which takes far larger files and prepares them for every screen.
+  // Videos in long posts go to video storage.
   const hostsVideo = () => Boolean(Number(panel.dataset.videoLimit)) && (panel.dataset.mediaRecorder === 'blog' || Boolean(form.querySelector('[name="publishAs"]:enabled')?.value))
 
-  async function uploadHosted(pending) {
-    const say = text => { if (upload === pending) status.textContent = text }
-    say('Uploading video…')
-    render()
-    try {
-      const id = await uploadVideo({ file: clip.file, name: clip.name, durationMs: clip.durationMs, signal: pending.signal, onProgress: percent => say(`Uploading video… ${percent}%`) })
-      if (upload !== pending) return
-      setRecording(id, 'video')
-      say('')
-    } catch (error) {
-      say(error.status === 400 && error.message || 'Could not upload the media file. Retry or discard it.')
-    } finally {
-      if (upload === pending) {
-        upload = undefined
-        render()
-      }
-    }
-  }
-
   async function uploadClip() {
-    const pending = new AbortController()
-    const { file, kind, poster, waveform, durationMs } = clip
-    upload = pending
-    if (kind === 'video' && hostsVideo()) return uploadHosted(pending)
-    status.textContent = clip.uploaded ? `Uploading ${kind}…` : 'Uploading recording…'
+    const pending = upload = new AbortController()
+    const { kind } = clip
     render()
     try {
-      const headers = { 'Content-Type': file.type, Accept: 'application/json' }
-      const envelope = await waveform
+      const id = await sendRecording(clip, { mode: panel.dataset.mediaRecorder, hosted: kind === 'video' && hostsVideo(), signal: pending.signal,
+        say: text => { if (upload === pending) status.textContent = text } })
       if (upload !== pending) return
-      if (envelope) headers['X-Iveki-Audio-Envelope'] = envelope.duration + ':' + envelope.peaks
-      if (durationMs && durationMs > 0) headers['X-Iveki-Media-Duration'] = String(Math.round(durationMs))
-      const res = await fetch(recordingUrl(kind, panel.dataset.mediaRecorder), {
-        method: 'POST', headers,
-        body: file, signal: pending.signal, redirect: 'error',
-      })
-      const result = res.ok ? await res.json() : null
-      if (!recordingId.test(result?.id ?? '')) throw new Error('Recording upload failed.')
-      const cover = poster ? await Promise.race([poster, new Promise(r => setTimeout(() => r(null), 2500))]) : null
-      if (upload !== pending) return
-      if (cover) {
-        const timer = setTimeout(() => pending.abort(), 4000)
-        try {
-          await fetch(recordingUrl(kind, result.id) + '/poster', {
-            method: 'POST', body: cover, signal: pending.signal, redirect: 'error',
-          })
-        } catch { /* Playback remains available if the cover could not be uploaded. */ }
-        finally { clearTimeout(timer) }
-      }
-      if (upload !== pending) return
-      setRecording(result.id, kind)
+      setRecording(id, kind)
       status.textContent = ''
-    } catch {
-      if (upload === pending) status.textContent = 'Could not upload the media file. Retry or discard it.'
+    } catch (error) {
+      if (upload === pending) status.textContent = error.message
     } finally {
       if (upload === pending) {
         upload = undefined
@@ -157,8 +162,8 @@ function mountRecorder(panel) {
   function openCapture(kind, opener) {
     if (unavailable || cancelCapture || upload) return
     for (const player of Object.values(previews)) player.pause()
-    cancelCapture = recordingDialog.open({
-      kind, type: types[kind] || null, opener, maxBytes: kind === 'video' && hostsVideo() ? Number(panel.dataset.videoLimit) : null,
+    cancelCapture = openRecorder({
+      kind, opener, maxBytes: kind === 'video' && hostsVideo() ? Number(panel.dataset.videoLimit) : null,
       onClose() {
         cancelCapture = undefined
         dialogOpener = undefined
@@ -166,8 +171,7 @@ function mountRecorder(panel) {
       },
       onUse(take) {
         resetPreview()
-        const wantWaveform = kind === 'audio' && take.file.size <= 10 * 1024 * 1024
-        clip = { ...take, waveform: wantWaveform ? audioEnvelope(take.file) : null }
+        clip = clipFrom(take)
         setRecording('', kind)
         previewUrl = take.url
         previews[kind].src = previewUrl

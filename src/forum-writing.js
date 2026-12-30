@@ -18,6 +18,7 @@ export function forumWriting(input, label, { allowEmpty = false } = {}) {
   let body = facebookEmbedText(inputText(input.body))
   let document = null
   let imageIds = []
+  let recordings = []
   if (input.richBody !== undefined && input.richBody !== '') {
     const rich = parseForumDocument(input.richBody, limits)
     if (!rich) throw fail(400, limits.citations
@@ -25,11 +26,12 @@ export function forumWriting(input, label, { allowEmpty = false } = {}) {
       : `Use the editor’s upload button for images. You can attach up to ${limits.images} images.`, 'body')
     document = normalizeFacebookVideoDocument(rich.document)
     imageIds = rich.imageIds
+    recordings = rich.recordings
     body = forumDocumentText(document).trim() || (imageIds.length ? 'Image attachment' : '')
   }
   if ((!allowEmpty && !body) || body.length > limits.text) throw fail(400, `Enter ${label === 'article' ? 'an' : 'a'} ${label} of up to ${limits.text.toLocaleString('en-US')} characters or attach an image.`, 'body')
   const linkText = document ? [...forumLinkNodes(document)].map(node => node.text).join('\n') : body
-  return { body, document, imageIds, linkText }
+  return { body, document, imageIds, recordings, linkText }
 }
 
 export function forumTags(input) {

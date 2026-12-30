@@ -430,3 +430,65 @@ test('A video, podcast episode, song or audiobook is never called or addressed a
   assert.equal((await read(`/blog/${words.id}/edit`, ann)).status, 200)
   assert.equal((await send('/drafts', ann, { body: new URLSearchParams({ intent: 'draft', publishAs: 'blog', title: 'Later', body: '' }), headers: { accept: 'text/html' } })).headers.get('location').replace(/[0-9a-f-]{36}/, 'id'), '/blog/id/edit?saved=1')
 })
+
+test('A blog post holds players inside its writing, private until it is published', async t => {
+  const { db, member, read, text, upload, post, send, series } = await setup(t)
+  const ann = await member('ann')
+  const bob = await member('bob')
+  const words = value => ({ type: 'paragraph', content: [{ type: 'text', text: value }] })
+  const player = (id, kind = 'audio') => ({ type: 'recording', attrs: { id, kind } })
+  const writing = (...content) => JSON.stringify({ type: 'doc', content })
+  const held = async () => (await db.query('SELECT recording_id FROM iveki.content_recordings')).rows.map(row => row.recording_id).sort()
+  const [song, clip, spare] = [await upload(ann, 1), await upload(ann, 2, 'video'), await upload(ann, 3)]
+
+  const draft = await post(ann, { intent: 'draft', publishAs: 'blog', title: 'Mixture', richBody: writing(words('Before'), player(song), words('Between'), player(clip, 'video')) })
+  assert.equal(draft.status, 201, draft.message)
+  assert.deepEqual(await held(), [song, clip].sort())
+  assert.equal((await read(`/audio-recordings/${song}`)).status, 404, 'a draft keeps its recordings private')
+  assert.equal((await read(`/audio-recordings/${song}`, bob)).status, 404)
+  assert.equal((await read(`/audio-recordings/${song}`, ann)).status, 200)
+  assert.match(await text(`${draft.location}/edit`, ann), new RegExp(`&quot;id&quot;:&quot;${song}&quot;`))
+
+  const change = fields => send(`/blog/${draft.id}/edit`, ann, { body: new URLSearchParams({ intent: 'publish', publishAs: 'blog', title: 'Mixture', body: '', ...fields }) })
+  const saved = await change({ richBody: writing(words('Before'), player(song), words('Between'), player(clip, 'video')) })
+  assert.equal(saved.status, 200)
+  const { location } = await saved.json()
+  const page = await text(location)
+  const places = ['>Before<', `/audio-recordings/${song}`, '>Between<', `/video-recordings/${clip}`].map(part => page.indexOf(part))
+  assert.ok(places.every((place, index) => place > (places[index - 1] ?? 0)), `players sit where they were put: ${places}`)
+  assert.equal((await read(`/audio-recordings/${song}`)).status, 200, 'published recordings play for everyone')
+  assert.deepEqual((await db.query('SELECT mix FROM iveki.content_media_mix WHERE content_id = $1', [draft.id])).rows[0].mix, ['text', 'audio', 'video'])
+  assert.match(await text('/discover?type=blogs&made=video'), /Mixture/)
+
+  const refused = async (who, fields) => { const made = await post(who, { publishAs: 'blog', title: 'No', ...fields }); assert.equal(made.status, 400); return made.message }
+  assert.match(await refused(bob, { richBody: writing(words('Mine'), player(spare)) }), /recording is unavailable/, 'not someone else’s')
+  assert.match(await refused(ann, { richBody: writing(words('Again'), player(song)) }), /recording is unavailable/, 'not one another post uses')
+  assert.match(await refused(ann, { richBody: writing(words('Wrong'), player(spare, 'video')) }), /recording is unavailable/, 'audio is not a video')
+  assert.match(await refused(ann, { body: 'Words', recordingId: song }), /recording is unavailable/)
+  await refused(ann, { richBody: writing(words('Not saved'), player(null)) })
+  const plain = await send('/posts', ann, { body: new URLSearchParams({ body: 'x', richBody: writing(words('Post'), player(spare)) }) })
+  assert.equal(plain.status, 400, 'a feed post has no players in its writing')
+
+  // Someone clearing out old uploads never loses one that a post is using.
+  await db.query("UPDATE iveki.media_recordings SET created_at = now() - interval '3 days'")
+  await upload(ann, 4)
+  assert.equal((await read(`/audio-recordings/${song}`)).status, 200)
+  assert.equal((await read(`/audio-recordings/${spare}`, ann)).status, 404)
+
+  assert.equal((await change({ richBody: writing(words('Only the song'), player(song)) })).status, 200)
+  assert.deepEqual(await held(), [song])
+  assert.equal((await read(`/video-recordings/${clip}`)).status, 404, 'taking a player out takes the file off the site')
+  assert.equal((await read(`/video-recordings/${clip}`, ann)).status, 200, 'and it can still be put back')
+  assert.doesNotMatch(await text(location), new RegExp(clip))
+
+  // An episode keeps its own file, and its notes can hold players too.
+  const show = await series(ann, { shelf: 'podcast', title: 'Show' })
+  const [file, extra] = [await upload(ann, 5), await upload(ann, 6)]
+  const episode = await post(ann, { publishAs: 'podcast', title: 'One', seriesId: show.id, recordingId: file, richBody: writing(words('Notes'), player(extra)) })
+  assert.equal(episode.status, 201, episode.message)
+  const heard = await text(episode.location)
+  assert.ok(heard.includes(file) && heard.includes(extra))
+
+  await send(`/blog/${draft.id}/delete`, ann, { body: new URLSearchParams() })
+  assert.equal((await read(`/audio-recordings/${song}`)).status, 404, 'a deleted post stops its recordings')
+})

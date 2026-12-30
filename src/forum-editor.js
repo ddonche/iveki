@@ -8,6 +8,7 @@ import { common, createLowlight } from 'lowlight'
 import { discussionLinkPreview, documentLimits, forumDocumentText, forumLink, forumTag, imageAltLimit, parseForumDocument } from './forum-document.js'
 import { facebookEmbedText } from './links.js'
 import { createCitationEditor } from './wiki-citation-editor.js'
+import { createEditorRecordings } from './editor-recordings.js'
 import { createWikiImageEditor, WikiImage } from './wiki-image-editor.js'
 import { createWikiLinkPicker } from './wiki-link-picker.js'
 
@@ -204,6 +205,7 @@ function mountEditor(wrapper) {
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   const citations = createCitationEditor(wrapper, options)
+  const recordings = createEditorRecordings(wrapper, options, () => sync())
   const openImageEditor = imageEditButton && createWikiImageEditor(
     document.querySelector('[data-wiki-image-dialog]'), prepareImage, uploadImage, options,
   )
@@ -230,6 +232,7 @@ function mountEditor(wrapper) {
       CodeBlockLowlight.configure({ lowlight }),
       ...(limits.tables ? [Table.configure({ resizable: false }), TableRow, TableHeader, TableCell] : []),
       ...(citations?.extensions ?? []),
+      ...(recordings ? [recordings.extension] : []),
     ],
     content: documentInput.value ? JSON.parse(documentInput.value) : plainDocument(fallback.value),
     editorProps: {
@@ -275,7 +278,7 @@ function mountEditor(wrapper) {
     if (imageEditButton) imageEditButton.disabled = handlingImage || editor.state.selection.node?.type.name !== 'image'
   }
   function sync() {
-    const content = editor.getJSON()
+    const content = recordings ? recordings.resolve(editor.getJSON()) : editor.getJSON()
     documentInput.value = JSON.stringify(content)
     citations?.refresh(content)
     fallback.value = editor.getText()
@@ -333,6 +336,8 @@ function mountEditor(wrapper) {
     status.textContent = ''
     if (command === 'image') {
       imageInput.click()
+    } else if (command === 'audio' || command === 'video') {
+      void recordings.open(editor, command, event.target.closest('button')).catch(() => { status.textContent = 'The recorder could not load. Try again.' })
     } else if (command === 'editImage') {
       openImageEditor(editor)
     } else if (command === 'citation') {
@@ -352,6 +357,16 @@ function mountEditor(wrapper) {
     imageInput.value = ''
     if (file) addImage(file)
   }, options)
+  // Checked before anything else reads the form, so a draft is never saved without a file that is still uploading.
+  if (recordings) form.addEventListener('submit', event => {
+    if (documentInput.matches(':disabled')) return
+    const message = recordings.problem(editor.getJSON(), form.elements.namedItem('publishAs')?.value)
+    if (!message) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    status.textContent = message
+    editor.commands.focus()
+  }, { ...options, capture: true })
   form.addEventListener('submit', event => {
     sync()
     const rich = parseForumDocument(documentInput.value, limits)
@@ -398,6 +413,7 @@ function mountEditor(wrapper) {
   editors.set(wrapper, () => {
     listeners.abort()
     showPreview?.(null)
+    recordings?.stop()
     editor.destroy()
   })
   fallback.disabled = true

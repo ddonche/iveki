@@ -22,7 +22,7 @@ export function forumLink(value) {
   } catch { return null }
 }
 
-const blocks = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'image', 'horizontalRule', 'definitionList']
+const blocks = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'codeBlock', 'image', 'recording', 'horizontalRule', 'definitionList']
 const inline = ['text', 'hardBreak']
 const childrenOf = {
   doc: blocks, paragraph: inline, heading: inline, blockquote: blocks, bulletList: ['listItem'],
@@ -40,7 +40,7 @@ const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citat
 const guideLimits = { text: 6000, json: 40000, nodes: 600, images: 0, citations: false }
 const previewLimits = { text: 1200, json: 12000, nodes: 300, images: 0, citations: false }
 const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true, tables: true }
-const blogLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: false, tables: true }
+const blogLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: false, tables: true, recordings: true }
 const articleInline = [...inline, 'citation', 'footnote']
 
 export function documentLimits(mode) {
@@ -63,6 +63,7 @@ export function parseForumDocument(value, limits = discussionLimits) {
   if (typeof value !== 'string' || !value || value.length > limits.json) return null
   let count = 0
   const images = new Set()
+  const recordings = new Map()
   function read(node, allowed, depth, code = false, tables = 0) {
     if (!node || !allowed.includes(node.type) || depth > 24 || ++count > limits.nodes) throw new Error('Invalid document')
     const { type } = node
@@ -102,6 +103,12 @@ export function parseForumDocument(value, limits = discussionLimits) {
       if (limits.wikiImages && typeof align === 'string' && Object.hasOwn(wikiImageAlignments, align)) attrs.align = align
       return { type, attrs }
     }
+    if (type === 'recording') {
+      const { id, kind } = node.attrs ?? {}
+      if (!limits.recordings || typeof id !== 'string' || !uuidPattern.test(id) || !['audio', 'video'].includes(kind)) throw new Error('Choose an uploaded recording')
+      recordings.set(id.toLowerCase(), kind)
+      return { type, attrs: { id: id.toLowerCase(), kind } }
+    }
     if (node.content !== undefined && !Array.isArray(node.content)) throw new Error('Invalid content')
     if (['table', 'tableRow', 'tableHeader', 'tableCell'].includes(type) && !limits.tables) throw new Error('Tables are not allowed here')
     if (type === 'table' && tables >= nestedTableLimit) throw new Error('Tables are nested too deeply')
@@ -128,7 +135,7 @@ export function parseForumDocument(value, limits = discussionLimits) {
   }
   try {
     const document = read(JSON.parse(value), ['doc'], 0)
-    return images.size <= limits.images ? { document, imageIds: [...images] } : null
+    return images.size <= limits.images ? { document, imageIds: [...images], recordings: [...recordings].map(([id, kind]) => ({ id, kind })) } : null
   } catch { return null }
 }
 
@@ -144,6 +151,9 @@ export function forumDocumentText(node) {
   const separator = ['paragraph', 'heading', 'codeBlock', 'definitionTerm', 'definitionDescription'].includes(node.type) ? '' : '\n'
   return (node.content ?? []).map(forumDocumentText).join(separator)
 }
+
+// Whether the writing has an audio or video player in it.
+export const hasRecordings = node => node?.type === 'recording' || Boolean(node?.content?.some(hasRecordings))
 
 // The writing without its pictures, for places that show a picture as an icon and not by its name.
 export function forumDocumentTextWithoutImages(node) {

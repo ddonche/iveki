@@ -56,6 +56,8 @@
 }
 /* A video still being prepared shows its message where the play control will be. */
 .video-cover[hidden] { display: none; }
+/* Toolbar buttons that belong to certain types of post stay in line with the rest. */
+.forum-tool-group:not([hidden]) { display: contents; }
 /* The added recording sits above the Post button, next to what it belongs to. */
 [data-long-mode] .media-composer > [data-media-recorder] { order: -1; }
 /* A podcast, album or audiobook's own page: its cover beside its description, then its parts in order. */

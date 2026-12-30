@@ -1512,6 +1512,7 @@
   "editor.uploadFile": "Importer un fichier",
   "editor.addAudio": "Enregistrer ou importer un audio",
   "editor.addVideo": "Enregistrer ou importer une vidéo",
+  "editor.recordingBlogOnly": "Seul un article de blog peut contenir des lecteurs dans son texte. Choisissez Article de blog ou retirez-les.",
   "courses.quizSettingsHeading": "Paramètres du quiz",
   "courses.quizPassPreview": "{required} sur {total} pour réussir",
   "courses.quizMaxAttemptsShort": "Max {count} essais",
