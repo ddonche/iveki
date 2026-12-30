@@ -18,7 +18,9 @@ function enclosure(item, base) {
   const seconds = Math.round((media.audio_duration_ms ?? 0) / 1000)
   return `
 <enclosure url="${escape(url)}" length="${Number(media.byte_size ?? 0)}" type="${type}" />${seconds ? `
-<itunes:duration>${seconds}</itunes:duration>` : ''}`
+<itunes:duration>${seconds}</itunes:duration>` : ''}${item.season ? `
+<itunes:season>${item.season}</itunes:season>` : ''}${item.episode ? `
+<itunes:episode>${item.episode}</itunes:episode>` : ''}`
 }
 
 // An RSS 2.0 feed of published posts. Feed readers get the plain text of each post, and podcast apps get the audio.

@@ -1,5 +1,5 @@
 import React from 'react'
-import { audioShelves, blogLimits, narratorLimit, releaseTypes, seriesDescriptionLimit } from './blog.js'
+import { audioShelves, blogLimits, episodeNumberLimit, narratorLimit, releaseTypes, seriesDescriptionLimit } from './blog.js'
 import { shelfIcon } from './discover.js'
 import { useI18n } from './i18n-context.jsx'
 import { Action, CoverImagePicker, SelectField, TextAreaField, TextInputField } from './ui.jsx'
@@ -28,7 +28,7 @@ export function SeriesFields({ series = null, shelf }) {
 
 // Which podcast, album or audiobook a post goes in, with a way to make a new one on the spot. A new one is the member's own, so a
 // post from when portals could publish cannot make one.
-export function SeriesPicker({ shelf = null, series = [], value = '', canCreate = true }) {
+export function SeriesPicker({ shelf = null, series = [], value = '', season = '', episode = '', canCreate = true }) {
   const { t } = useI18n()
   return <div className="series-picker" data-series-picker {...forShelves(audioShelves, shelf)}>
     {audioShelves.map(kind => <fieldset key={kind} className="series-choice" {...forShelves([kind], shelf)} disabled={kind !== shelf}>
@@ -38,6 +38,10 @@ export function SeriesPicker({ shelf = null, series = [], value = '', canCreate 
       </SelectField>
       {canCreate && <Action type="button" icon="plus" data-series-new>{t('series.new.' + kind)}</Action>}
     </fieldset>)}
+    <fieldset className="series-choice" {...forShelves(['podcast'], shelf)} disabled={shelf !== 'podcast'}>
+      <TextInputField label={t('episode.season')} name="season" type="number" min={1} max={episodeNumberLimit} defaultValue={season ?? ''} autoComplete="off" />
+      <TextInputField label={t('episode.number')} name="episode" type="number" min={1} max={episodeNumberLimit} defaultValue={episode ?? ''} autoComplete="off" />
+    </fieldset>
     <fieldset className="series-form composer-blog-fields" data-series-form data-unfinished={t('series.unfinished')} hidden disabled>
       {audioShelves.map(kind => <strong key={kind} {...forShelves([kind], shelf)}>{t('series.new.' + kind)}</strong>)}
       <SeriesFields shelf="podcast" />

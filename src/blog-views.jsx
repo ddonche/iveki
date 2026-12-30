@@ -1,7 +1,7 @@
 import { SeriesFields, SeriesPicker, coverAspect } from './blog-fields.jsx'
 import { MediaMix } from './media-mix-views.jsx'
 import React, { useId } from 'react'
-import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves, shelfPath } from './blog.js'
+import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves, episodeLabel, shelfPath } from './blog.js'
 import { forumImagePath } from './forum-document.js'
 import { timeAgo } from './i18n.js'
 import { useI18n } from './i18n-context.jsx'
@@ -27,7 +27,7 @@ export function BlogEditorPage({ post = null, draft = null, error = null, series
   const id = useId()
   const values = draft ?? {
     title: post?.draft && post.title === 'Untitled draft' ? '' : post?.title ?? '', summary: post?.summary ?? '', coverImageId: post?.cover_image_id ?? '',
-    publishAs: post?.shelf ?? 'blog', seriesId: post?.series_id ?? '',
+    publishAs: post?.shelf ?? 'blog', seriesId: post?.series_id ?? '', season: post?.season, episode: post?.episode,
   }
   const shelf = blogShelves.includes(values.publishAs) ? values.publishAs : 'blog'
   const published = post && !post.draft
@@ -43,7 +43,7 @@ export function BlogEditorPage({ post = null, draft = null, error = null, series
         <SelectField label={t('composer.what')} name="publishAs" defaultValue={shelf}>
           {['blog', 'podcast', 'audiobook', 'music', ...(videoUploads || shelf === 'video' ? ['video'] : [])].map(kind => <option key={kind} value={kind}>{t('composer.mode.' + kind)}</option>)}
         </SelectField>
-        <SeriesPicker shelf={shelf} series={series} value={values.seriesId ?? ''} canCreate={!post?.portal_id} />
+        <SeriesPicker shelf={shelf} series={series} value={values.seriesId ?? ''} season={values.season} episode={values.episode} canCreate={!post?.portal_id} />
         <CoverImagePicker imageId={values.coverImageId} icon={shelfIcon(shelf)} help={t('blog.coverHelp')} aspect={coverAspect(shelf)} mode="blog" />
         <TextInputField label={t('blog.titleLabel')} name="title" maxLength={150} defaultValue={values.title}
           aria-invalid={error?.field === 'title' || undefined} />
@@ -89,6 +89,7 @@ export function BlogPostPage({ item, ...discussion }) {
         <DiscussionAuthor user={item} />
         {portal && <PortalSource portal={portal}>{portal.name}</PortalSource>}
         <time dateTime={created.toISOString()}>{date.format(created)}</time>
+        {episodeLabel(item, t) && <span>{episodeLabel(item, t)}</span>}
         {item.edited_at && !item.draft && <span>{t('blog.edited')}</span>}
         {item.body && item.shelf !== 'video' && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
       </div>
@@ -150,7 +151,7 @@ export function AudioCard({ item }) {
         {item.series_id && <span>{t(`blog.${total === 1 ? 'one' : 'many'}.${item.shelf}`, { count: total })}</span>}
       </div>
       {item.narrator && <p className="audio-card-part muted">{t('discover.narratedBy', { name: item.narrator })}</p>}
-      {item.series_id && <p className="audio-card-part muted">{book?.title ?? item.title}</p>}
+      {item.series_id && <p className="audio-card-part muted">{[episodeLabel(item, t), book?.title ?? item.title].filter(Boolean).join(' · ')}</p>}
       {book?.total > 0 && <p className="audio-card-meta muted">
         <span>{runtime(book.total, locale)}</span>
         {started && <span>{t('discover.timeLeft', { time: runtime(book.total - book.heard, locale) })}</span>}
@@ -235,6 +236,7 @@ export function BlogCard({ item, tagHref, inSeries = false, order = null }) {
       </nav>}
       <h2 className="blog-card-title" id={`blog-${item.id}`}><CardTitleLink href={href}>{item.title}</CardTitleLink></h2>
       {item.seriesPath && !inSeries && <p className="audio-card-part"><a href={item.seriesPath}>{item.series_title}</a></p>}
+      {episodeLabel(item, t) && <p className="audio-card-part muted">{episodeLabel(item, t)}</p>}
       <p className="blog-card-excerpt">{blogExcerpt(item, 180)}</p>
       <CardAudio item={item} />
       <footer className="blog-card-foot">

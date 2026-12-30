@@ -22,13 +22,14 @@ export const audioShelves = ['podcast', 'music', 'audiobook']
 export const blogShelves = ['blog', ...audioShelves, 'video']
 export const seriesDescriptionLimit = 2000
 export const narratorLimit = 150
+export const episodeNumberLimit = 9999
 export const releaseTypes = ['album', 'ep']
 
 const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at, c.publication, c.deleted_at,
   COALESCE(mix.mix, '{}') AS media_mix, b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
   portal.name AS portal_name, portal.slug AS portal_slug, portal.image_id AS portal_image_id, portal.accent AS portal_accent,
   portal.owner_id AS portal_owner_id,
-  b.shelf,
+  b.shelf, b.season, b.episode,
   series.id AS series_id, series.title AS series_title, series.slug AS series_slug, series.cover_image_id AS series_cover_id,
   series.narrator, series.release_type, COALESCE(watched.views, 0)::int AS views,
   u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
@@ -207,9 +208,24 @@ export async function findBlogPostBySlug(db, { authorId = null, portalId = null,
   return row ?? null
 }
 
+// "Season 2, episode 5", or whichever of the two the episode has.
+export function episodeLabel({ season, episode }, t) {
+  if (season && episode) return t('episode.seasonAndNumber', { season, episode })
+  return season ? t('episode.seasonOnly', { season }) : episode ? t('episode.numberOnly', { episode }) : null
+}
+
 export function blogExcerpt(post, length = 240) {
   const text = (post.summary || post.body || '').replace(/\s+/g, ' ').trim()
   return text.length > length ? text.slice(0, length - 1).trimEnd() + '…' : text
+}
+
+// Undefined keeps the number a saved episode already has, and an empty box clears it.
+function episodeNumber(input, name) {
+  if (input[name] === undefined) return undefined
+  const value = inputText(input[name]).trim()
+  if (!value) return null
+  if (!/^\d{1,4}$/.test(value) || Number(value) < 1) throw fail(400, `Use a whole number from 1 to ${episodeNumberLimit} for the ${name}.`, name)
+  return Number(value)
 }
 
 function readInput(input) {
@@ -224,7 +240,7 @@ function readInput(input) {
   const shelf = input.publishAs === undefined ? null : blogShelves.includes(input.publishAs) ? input.publishAs : 'blog'
   const series = input.seriesId === undefined ? null : inputText(input.seriesId).toLowerCase()
   if (series && !uuidPattern.test(series)) throw fail(400, 'Choose from your list again.', 'seriesId')
-  return { shelf, series, title, summary, tags: forumTags(input), coverImageId: cover ? cover.toLowerCase() : null, writing }
+  return { shelf, series, season: episodeNumber(input, 'season'), episode: episodeNumber(input, 'episode'), title, summary, tags: forumTags(input), coverImageId: cover ? cover.toLowerCase() : null, writing }
 }
 
 // A new podcast, album or audiobook belongs to the member who makes it. One a portal already has can be changed by its managers.
@@ -390,7 +406,11 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
       const { rowCount } = await client.query('SELECT 1 FROM iveki.media_recordings WHERE id = $1 AND mime LIKE $2', [media.recording_id, file + '/%'])
       if (!rowCount) throw fail(400, `Add the ${file} file before publishing.`, 'recordingId')
     }
-    const { rows: [{ scope_id: scopeId }] } = await client.query('UPDATE iveki.blog_posts SET shelf = $2 WHERE content_id = $1 RETURNING scope_id', [postId, shelf])
+    const numbered = shelf === 'podcast'
+    const { rows: [{ scope_id: scopeId }] } = await client.query(`UPDATE iveki.blog_posts SET shelf = $2,
+        season = CASE WHEN $3 THEN $4::int WHEN $2 = 'podcast' THEN season END, episode = CASE WHEN $5 THEN $6::int WHEN $2 = 'podcast' THEN episode END
+      WHERE content_id = $1 RETURNING scope_id`,
+    [postId, shelf, numbered && filing.season !== undefined, filing.season ?? null, numbered && filing.episode !== undefined, filing.episode ?? null])
     if (filing.series !== null || !audioShelves.includes(shelf)) await fileInSeries(client, postId, scopeId, shelf, filing.series)
     if (publishing && audioShelves.includes(shelf)) {
       const { rows: [held] } = await client.query('SELECT s.shelf FROM iveki.series_posts sp JOIN iveki.series s ON s.id = sp.series_id WHERE sp.content_id = $1', [postId])

@@ -16,7 +16,7 @@ import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { SiteCategoriesProvider } from './site-categories-context.jsx'
 import { SeriesPicker } from './blog-fields.jsx'
-import { blogDraftsPath, blogExcerpt, blogShelves } from './blog.js'
+import { blogDraftsPath, blogExcerpt, blogShelves, episodeLabel } from './blog.js'
 import { shelfIcon, shelfTitle } from './discover.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
@@ -3457,6 +3457,7 @@ function LongPostCard({ item, heading: Title = 'h2' }) {
         kicker={<>
           <Icon name={shelfIcon(item.shelf)} size={13} /><span>{t('composer.mode.' + item.shelf)}</span>
           {item.seriesPath && <> · <a href={item.seriesPath}>{item.series_title}</a></>}
+          {episodeLabel(item, t) && <> · {episodeLabel(item, t)}</>}
         </>} />
       {item.postMedia?.recording_id && <PublishedMedia item={item} />}
     </>}

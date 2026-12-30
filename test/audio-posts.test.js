@@ -492,3 +492,35 @@ test('A blog post holds players inside its writing, private until it is publishe
   await send(`/blog/${draft.id}/delete`, ann, { body: new URLSearchParams() })
   assert.equal((await read(`/audio-recordings/${song}`)).status, 404, 'a deleted post stops its recordings')
 })
+
+test('A podcast episode can carry its season and number, and nothing else does', async t => {
+  const { db, member, text, upload, post, series, send } = await setup(t)
+  const ann = await member('ann')
+  const show = await series(ann, { shelf: 'podcast', title: 'Show' })
+  const numbers = async () => (await db.query('SELECT season, episode FROM iveki.blog_posts ORDER BY published_at')).rows
+  for (const season of ['0', '-1', '1.5', 'two', '10000']) {
+    const refused = await post(ann, { publishAs: 'podcast', title: 'No', seriesId: show.id, season })
+    assert.deepEqual([refused.status, refused.message], [400, 'Use a whole number from 1 to 9999 for the season.'])
+  }
+  const made = await post(ann, { publishAs: 'podcast', title: 'Five', seriesId: show.id, recordingId: await upload(ann, 1), season: '2', episode: '5' })
+  assert.equal(made.status, 201, made.message)
+  for (const path of [made.location, '/u/ann/podcast?series=show', '/discover?type=podcasts', '/', '/u/ann']) {
+    assert.match(await text(path), /Season 2, episode 5/, path)
+  }
+  const feed = await text('/u/ann/podcast.rss?series=show')
+  assert.match(feed, /<itunes:season>2<\/itunes:season>\s*<itunes:episode>5<\/itunes:episode>/)
+  const edit = await text(`/podcast/${made.id}/edit`, ann)
+  assert.match(edit, /name="season"[^>]*value="2"/)
+  assert.match(edit, /name="episode"[^>]*value="5"/)
+
+  const change = async fields => assert.equal((await send(`/blog/${made.id}/edit`, ann, { body: new URLSearchParams({ intent: 'publish', title: 'Five', body: 'Notes', ...fields }) })).status, 200)
+  await change({})
+  assert.deepEqual(await numbers(), [{ season: 2, episode: 5 }], 'a form without the boxes keeps the numbers')
+  await change({ season: '', episode: '6' })
+  assert.deepEqual(await numbers(), [{ season: null, episode: 6 }])
+  const page = await text(made.location)
+  assert.match(page, /Episode 6/)
+  assert.doesNotMatch(page, /Season/)
+  await change({ publishAs: 'music', seriesId: '', season: '1', episode: '1' })
+  assert.deepEqual(await numbers(), [{ season: null, episode: null }], 'a song has neither')
+})
