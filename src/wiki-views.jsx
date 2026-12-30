@@ -5,6 +5,7 @@ import { forumDocumentText, forumImagePath, forumMedia, imageAltLimit, imageCapt
 import { Icon, SubjectGlyph } from './icons.jsx'
 import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
+import { articleSourceLimit } from './wiki-source.js'
 import { MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
@@ -1274,12 +1275,12 @@ function SmallEditCheck({ item }) {
 }
 
 export function ArticleForm({ categories, portal, portalCategories, portalMenus = [], sidebarMenuChoice = 'inherit', item, forkSource, classification, draft, savedDraft, draftKey, draftVersion, selection, error,
-  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases = [], wikiAccess = null }) {
+  patterns, patternPortalSlug, requestedSlug, missingTitle, showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases = [], wikiAccess = null, source = null }) {
   const { t } = useI18n()
   const base = wikiPath(portal?.slug)
   const action = savedDraft ? wikiDraftPath(savedDraft.id)
     : item ? articleActionPath(item, classification ? 'category' : 'edit') : `${base}/new`
-  const title = classification ? t('wiki.changeArticleCategory') : savedDraft ? t('wiki.editDraft') : item ? t('wiki.editArticle') : forkSource ? t('wiki.forkArticle') : t('wiki.writeArticleShort')
+  const title = classification ? t('wiki.changeArticleCategory') : savedDraft ? t('wiki.editDraft') : source !== null ? t('wiki.editSource') : item ? t('wiki.editArticle') : forkSource ? t('wiki.forkArticle') : t('wiki.writeArticleShort')
   const breadcrumbs = <Breadcrumbs items={[...wikiBreadcrumbs(portal),
     ...(item ? [{ href: pathFor(item), label: item.title }] : []), { label: title }]} />
   const errorMessage = error && <p className="form-error" role="alert">{error.message}</p>
@@ -1405,9 +1406,13 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
                 defaultValue={draft?.aliases ?? existingAliases.map(a => a.title).join(', ')} />
             </label>
           </div>
-          <ForumEditor id="article-body" label={t('forum.article')} mode={mode} previewLinks={false} placeholder={t('wiki.writeArticlePlaceholder')}
+          {source !== null ? <>
+            <TextAreaField label={t('forum.article')} help={t('wiki.sourceHelp')} name="source" rows={28} required maxLength={articleSourceLimit} spellCheck={false}
+              defaultValue={source} aria-invalid={['body', 'source'].includes(error?.field) || undefined} />
+            <input type="hidden" name="citations" value={JSON.stringify(citations)} />
+          </> : <ForumEditor id="article-body" label={t('forum.article')} mode={mode} previewLinks={false} placeholder={t('wiki.writeArticlePlaceholder')}
             body={draft?.body ?? sourceItem?.body} document={sourceItem?.rich_body} richDraft={draft?.richBody}
-            invalid={error?.field === 'body'} citationControls={<CitationControls initial={citations} />} />
+            invalid={error?.field === 'body'} citationControls={<CitationControls initial={citations} />} />}
           <ForumEditor id="article-preview" field="preview" mode="preview" optional recording={false} previewLinks={false}
             label={t('wiki.previewLabel')} placeholder={t('wiki.previewPlaceholder')} describedBy="article-preview-help"
             body={draft?.preview} document={sourceItem?.preview ?? undefined} richDraft={draft?.previewRich}
@@ -1415,7 +1420,7 @@ export function ArticleForm({ categories, portal, portalCategories, portalMenus 
           <p className="field-message" id="article-preview-help">{t('wiki.previewHelp')}</p>
         </Panel>
       </PageColumns>
-      <SheriffImportDialog />
+      {source === null && <SheriffImportDialog />}
       {actions}
     </form>
     <WikiImageDialog />
@@ -1841,14 +1846,29 @@ function ArticleContents({ headings, hasNotes, hasReferences, compact = false })
   </Panel>
 }
 
+// The article's source, shown on its page in place of the text.
+function ArticleSourceView({ item, source, canEdit }) {
+  const { t } = useI18n()
+  return <>
+    <div className="wiki-actions">
+      <Action href={pathFor(item)} icon="arrowLeft" data-article-text="">{t('wiki.backToArticle')}</Action>
+      {canEdit && <Action href={wikiSourcePath(item, true)} icon="codeBlock">{t('wiki.editSource')}</Action>}
+    </div>
+    {source.patterns && <TextAreaField label={t('wiki.sourcePatterns')} help={t('wiki.sourcePatternsHelp')}
+      rows={Math.min(14, source.patterns.split('\n').length + 1)} readOnly spellCheck={false} defaultValue={source.patterns} />}
+    <TextAreaField label={t('wiki.source')} help={t('wiki.sourceHelp')} rows={28} readOnly spellCheck={false} defaultValue={source.body} />
+  </>
+}
+
 // The article's tools as rows, like the portal card's sections, so a name and its number always have room.
-function ArticleActions({ item, actor, canEdit, canClassify, canCreate, archived, revisionView, hidden, path, historyPath }) {
+function ArticleActions({ item, actor, canEdit, canClassify, canCreate, archived, revisionView, hidden, path, historyPath, source }) {
   const { t } = useI18n()
   const changeable = !archived && !revisionView
   const rows = [
     changeable && canEdit && { icon: 'edit', label: t('common.edit'), href: articleActionPath(item, 'edit') },
     changeable && !canEdit && canClassify && { icon: 'edit', label: t('wiki.category'), href: articleActionPath(item, 'category') },
-    { icon: 'codeBlock', label: t('wiki.viewSource'), href: wikiSourcePath(item) },
+    source ? { icon: 'arrowLeft', label: t('wiki.backToArticle'), href: path, 'data-article-text': '' }
+      : { icon: 'codeBlock', label: t('wiki.viewSource'), href: wikiSourcePath(item), 'data-article-source': revisionView ? undefined : '' },
     revisionView
       ? { icon: 'arrowLeft', label: t('wiki.currentArticle'), href: path }
       : { icon: 'history', label: t('wiki.history'), href: historyPath, count: item.revision_count > 1 ? item.revision_count : 0 },
@@ -1857,7 +1877,7 @@ function ArticleActions({ item, actor, canEdit, canClassify, canCreate, archived
       href: canCreate ? `${articleActionPath(item, 'fork')}${archived ? `?rev=${item.revision}` : ''}` : wikiForksPath(item) },
   ].filter(Boolean)
   return <Panel as="nav" className="profile-card-nav wiki-reading-actions" aria-label={t('wiki.articleActions')}>
-    {rows.map(({ icon, label, href, count: total }) => <NavLink key={icon} href={href}>
+    {rows.map(({ icon, label, count: total, ...link }) => <NavLink key={icon} {...link}>
       <Icon name={icon} size={16} />
       <span className="profile-card-nav-label">{label}</span>
       {total > 0 && <Count value={total} />}
@@ -2874,43 +2894,6 @@ function ForkTree({ nodes }) {
   </ul>
 }
 
-export function ArticleSourcePage({ item, source, editing, canEdit, error, value }) {
-  const { t } = useI18n()
-  const path = pathFor(item)
-  const originPortal = item.portal_wiki_enabled ? { slug: item.portal_slug } : null
-  const form = editing ? { method: 'post', action: wikiSourcePath(item, true) } : {}
-  const Wrapper = editing ? 'form' : 'div'
-  return <div className="container narrow wiki-layout wiki-network-page">
-    <Breadcrumbs items={[...wikiBreadcrumbs(originPortal), { href: path, label: item.title }, { label: t('wiki.source') }]} />
-    <PageHeading title={item.title} description={editing ? t('wiki.editSource') : t('wiki.viewSource')}
-      actions={<div className="wiki-actions">
-        <Action href={path}>{t('wiki.backToArticle')}</Action>
-        {canEdit && !editing && <Action href={wikiSourcePath(item, true)} icon="codeBlock">{t('wiki.editSource')}</Action>}
-        {canEdit && <Action href={articleActionPath(item, 'edit')} icon="edit">{t('wiki.editWithEditor')}</Action>}
-      </div>} />
-    <Panel className="wiki-network-note"><p>{t('wiki.sourceHelp')}</p></Panel>
-    {error && <p className="form-error" role="alert">{error.message}</p>}
-    <Wrapper {...form}>
-      {source.patterns && <TextAreaField label={t('wiki.sourcePatterns')} help={t('wiki.sourcePatternsHelp')}
-        rows={Math.min(14, source.patterns.split('\n').length + 1)} readOnly spellCheck={false} defaultValue={source.patterns} />}
-      <TextAreaField label={t('wiki.source')} name={editing ? 'source' : undefined} rows={28} readOnly={!editing} spellCheck={false}
-        maxLength={editing ? 200000 : undefined} defaultValue={value ?? source.body} />
-      {editing && <>
-        <input type="hidden" name="revision" value={item.current_revision} />
-        <input type="hidden" name="revisedAt" value={new Date(item.revised_at).getTime()} />
-        <EditorActions>
-          <Action href={wikiSourcePath(item)}>{t('common.cancel')}</Action>
-          <div className="wiki-actions">
-            <SmallEditCheck item={item} />
-            <Action type="submit" tone="primary">{t('wiki.saveSource')}</Action>
-          </div>
-        </EditorActions>
-        <script type="module" src="/assets/wiki.js" />
-      </>}
-    </Wrapper>
-  </div>
-}
-
 export function ArticleNetworkPage({ item, tab, shares, forks, actor, canCreate }) {
   const { t } = useI18n()
   const path = pathFor(item)
@@ -3122,7 +3105,7 @@ function RevisionDiff({ diff, previous, current, historyPath, awards, actor, rev
   </Panel>
 }
 
-export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false, revisionNumbers = [], savedAsVersion = false, cleared = null }) {
+export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu = false, subject, sharedBy, history, contributors, categories, aliases = [], backlinks, articleReplyTotal = 0, canReplyArticle = false, revisionView = false, previousRevision = null, diff = null, revisionAwards = null, redirectedFrom = '', earned = null, sidebarMenu = null, tags = [], canManageAccess = false, revisionNumbers = [], savedAsVersion = false, cleared = null, source = null }) {
   const { t } = useI18n()
   // A hidden article has nobody to share it with or discuss it with.
   const hidden = item.visibility === 'private'
@@ -3307,11 +3290,11 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           </MobileDisclosure>
         </aside>}
         <aside className="wiki-reading-rail" aria-label="Article tools">
-          <ArticleActions {...{ item, actor, canEdit, canClassify, canCreate, archived, revisionView, hidden, path, historyPath }} />
+          <ArticleActions {...{ item, actor, canEdit, canClassify, canCreate, archived, revisionView, hidden, path, historyPath, source }} />
           {rightMenu && <MobileDisclosure label={rightMenu.menu.name}>
             <WikiSidebarMenuPanel sidebarMenu={rightMenu} canEdit={canManageMenu} />
           </MobileDisclosure>}
-          {hasContents && <div className="wiki-rail-toc">
+          {hasContents && !source && <div className="wiki-rail-toc">
             <MobileDisclosure label={t('wiki.onThisPage')}>
               <ArticleContents headings={headings} hasNotes={hasNotes} hasReferences={hasReferences} />
             </MobileDisclosure>
@@ -3322,7 +3305,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
         </aside>
         <Panel as="div" className="ui-panel-inset wiki-document">
           <div className="wiki-mobile-toolbar">
-            {hasContents && <details className="wiki-mobile-toc" data-auto-close-menu="">
+            {hasContents && !source && <details className="wiki-mobile-toc" data-auto-close-menu="">
               <summary className="button secondary small">
                 <Icon name="bulletList" size={14} />
                 <span>{t('wiki.tableOfContents')}</span>
@@ -3358,6 +3341,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
                 title={archived ? `${t('wiki.fork')} Rev ${item.revision}` : t('wiki.fork')} />}
             </div>
           </div>
+          {source ? <ArticleSourceView item={item} source={source} canEdit={canEdit} /> : <>
           <ArticleStatusAdmonition item={item} portal={portal} canEdit={canEdit} archived={archived} />
           {beside.length > 0 && <div className="wiki-vertical-patterns">{beside.map(renderPattern)}</div>}
           <DiscussionBody item={item} previewLinks={false} headings={headings} annotationMarker={citations.marker} />
@@ -3375,8 +3359,10 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
             {canReplyArticle && <QuickReplyForm action={`/article/${item.id}/replies`} panelId={`replies-${item.id}`} />}
             <RepliesPanel postId={item.id} path={`/article/${item.id}`} collapsed />
           </section>}
+          </>}
         </Panel>
       </div>
+      <script type="module" src="/assets/wiki.js" />
     </>}
   </article>
 }

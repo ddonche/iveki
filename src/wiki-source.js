@@ -169,6 +169,9 @@ const patternSource = box => {
   return lines.join('\n')
 }
 
+// The longest source an article can be written in.
+export const articleSourceLimit = 200000
+
 export function articleSource(item, { portalSlug = null } = {}) {
   const patterns = articlePatterns(item.infobox).map(patternSource)
   return { patterns: patterns.join('\n\n'), body: documentToWikitext(item.rich_body ?? plainDocument(item.body), { portalSlug }) }

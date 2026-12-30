@@ -56,7 +56,7 @@ test('Points: adding a section to a wiki article by editing, or by editing its s
   await migrate(db, new URL('../migrations/', import.meta.url), 'http://127.0.0.1')
   const ann = { id: await register(db, { username: 'ann', displayName: 'Ann', password: 'local test passphrase' }) }
   const { findPortal } = await import('../src/portals.js')
-  const { editArticle, editArticleSource, findArticle, publishArticle } = await import('../src/wiki.js')
+  const { editArticle, findArticle, publishArticle } = await import('../src/wiki.js')
   const slug = await createPortal(db, ann, { name: 'Wiki', slug: 'wikis' })
   await db.query('UPDATE iveki.portals SET wiki_enabled = true WHERE slug = $1', [slug])
   const portal = await findPortal(db, slug)
@@ -77,17 +77,17 @@ test('Points: adding a section to a wiki article by editing, or by editing its s
   assert.equal(afterEdit - afterCreate, 10, 'a 100+ word section earns 10')
 
   article = await findArticle(db, { slug: 'ann-lee', scope: slug })
-  await editArticleSource(db, ann, article, { revision: String(article.current_revision),
-    document: { type: 'doc', content: [paragraph(intro), heading('Early life'), paragraph(longText), heading('Later life'), paragraph('She moved to the capital and wrote more.')] } }, origin)
+  await editArticle(db, ann, article, { title: 'Ann Lee', categoryId, revision: String(article.current_revision),
+    richBody: JSON.stringify({ type: 'doc', content: [paragraph(intro), heading('Early life'), paragraph(longText), heading('Later life'), paragraph('She moved to the capital and wrote more.')] }) }, origin, portal)
   const afterSource = await points()
-  assert.equal(afterSource - afterEdit, 5, 'a section added in the source earns the same')
+  assert.equal(afterSource - afterEdit, 5, 'another section earns the same')
 
   // Taking the section out and writing it again does not pay twice.
   article = await findArticle(db, { slug: 'ann-lee', scope: slug })
-  await editArticleSource(db, ann, article, { revision: String(article.current_revision), document: { type: 'doc', content: [paragraph(intro)] } }, origin)
+  await editArticle(db, ann, article, { title: 'Ann Lee', categoryId, revision: String(article.current_revision), richBody: JSON.stringify({ type: 'doc', content: [paragraph(intro)] }) }, origin, portal)
   article = await findArticle(db, { slug: 'ann-lee', scope: slug })
-  await editArticleSource(db, ann, article, { revision: String(article.current_revision),
-    document: { type: 'doc', content: [paragraph(intro), heading('Later life'), paragraph('She moved to the capital and wrote more.')] } }, origin)
+  await editArticle(db, ann, article, { title: 'Ann Lee', categoryId, revision: String(article.current_revision),
+    richBody: JSON.stringify({ type: 'doc', content: [paragraph(intro), heading('Later life'), paragraph('She moved to the capital and wrote more.')] }) }, origin, portal)
   assert.equal(await points(), afterSource)
 })
 

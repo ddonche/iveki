@@ -742,41 +742,6 @@ export function editArticle(db, actor, item, input, siteOrigin, portal, draft) {
   })
 }
 
-// Saves an article body written as source (wikitext). The title, infobox patterns, categories and everything else stay as they were.
-export function editArticleSource(db, actor, item, { document, ...input }, siteOrigin) {
-  return transaction(db, async client => {
-    await authorizeArticleEdit(client, actor, item.id)
-    const article = await lockWikiArticle(client, item.id, { reader: actor })
-    if (article.article_status === 'wanted') throw fail(409, 'Write this article in the editor first.')
-    if (!await canEditArticle(client, actor, item.id)) throw fail(403, 'You do not have permission to edit this article.')
-    const { rows: [previous] } = await client.query(
-      'SELECT title, rich_body, infobox, citations, created_at FROM iveki.wiki_article_revisions WHERE content_id = $1 AND revision = $2',
-      [item.id, article.current_revision])
-    requireLatestRevision(input, article, previous.created_at)
-    const writing = forumWriting({ richBody: JSON.stringify(document) }, 'article')
-    let citations
-    try {
-      citations = readArticleCitations(writing.document, undefined, previous.citations ?? emptyCitations, previous.rich_body, previous.infobox)
-    } catch (error) {
-      throw fail(400, error.message, 'source')
-    }
-    const replace = await replacesCurrentRevision(client, actor, item.id, article, input)
-    const next = article.current_revision + (replace ? 0 : 1)
-    const { hidden } = await saveRevision(client, actor, item, next, {
-      title: previous.title, ...writing, citations, infobox: previous.infobox,
-      preview: { set: false, document: null },
-    }, siteOrigin, { articleStatus: article.article_status, replace })
-    await client.query('UPDATE iveki.wiki_articles SET current_revision = $2 WHERE content_id = $1', [item.id, next])
-    // Source edits are paid like any other edit: new infobox facts are not touched here, but sections added in the source earn what the editor earns.
-    if (!hidden) await rewardDirectWikiWork(client, actor, {
-      articleId: item.id, revision: next, portalId: item.origin_portal_id ?? null, categoryId: null, articleTitle: previous.title,
-      previous: { body: article.body ?? '', rich_body: previous.rich_body, infobox: previous.infobox }, prevStatus: article.article_status,
-      current: { body: writing.body, rich_body: writing.document, infobox: previous.infobox }, nextStatus: article.article_status,
-    })
-    return { revision: next, keptPrevious: input.smallEdit === 'yes' && !replace }
-  })
-}
-
 export function classifyArticle(db, actor, id, input) {
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'wiki.category.edit')
@@ -963,6 +928,9 @@ export async function wikiMaintenanceCounts(db, portal = null, reader = null) {
   return counts
 }
 
+// A title to sort by: numbers in it are compared as numbers, so Chapter 2 comes before Chapter 10. Each is padded to ten digits.
+const titleOrder = String.raw`regexp_replace(regexp_replace(lower(r.title), '(\d+)', '0000000000\1', 'g'), '\d*(\d{10})', '\1', 'g')`
+
 const maintenanceLetterExpr = `CASE
   WHEN translate(upper(left(btrim(r.title), 1)),
     'ÀÁÂÃÄÅĀĂĄÇĆĈĊČÐĎĐÈÉÊËĒĔĖĘĚĜĞĠĢĤĦÌÍÎÏĨĪĬĮİĴĶĹĻĽĿŁÑŃŅŇÒÓÔÕÖØŌŎŐŔŖŘŚŜŞŠŢŤŦÙÚÛÜŨŪŬŮŰŲŴÝŶŸŹŻŽ',
@@ -1043,7 +1011,7 @@ export async function listMaintenanceArticles(db, { portal = null, status, categ
         SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = c.id
       )))
       AND ($6::text IS NULL OR ${maintenanceLetterExpr} = $6)
-    ORDER BY lower(r.title) ASC, c.id ASC
+    ORDER BY ${titleOrder} ASC, c.id ASC
     LIMIT $5 OFFSET $7`,
   [portal?.id ?? null, status, category?.id ?? null, local, limit, letter, offset])
   return rows
@@ -1239,7 +1207,7 @@ export async function listCategoryArticlesIndex(db, { portal = null, category, l
       AND (($3::boolean AND placement.category_id IN (SELECT id FROM branch)) OR (NOT $3 AND EXISTS (
         SELECT 1 FROM iveki.wiki_article_categories entry JOIN branch ON branch.id = entry.category_id WHERE entry.content_id = a.content_id
       )))
-    ORDER BY lower(r.title) ASC, a.content_id ASC
+    ORDER BY ${titleOrder} ASC, a.content_id ASC
     LIMIT $4`, [portal?.id ?? null, category.id, local, limit])
   return rows
 }
@@ -1336,7 +1304,7 @@ export async function portalWikiShowcase(db, portal, { reader = null, actorId = 
       JOIN iveki.wiki_article_revisions r ON r.content_id = a.content_id AND r.revision = COALESCE(wpa.pinned_revision, a.current_revision)
       LEFT JOIN iveki.wiki_categories local_cat ON local_cat.id = wpa.category_id
       WHERE wpa.portal_id = $1 AND a.article_status <> 'wanted'
-      ORDER BY lower(r.title) ASC, a.content_id ASC
+      ORDER BY ${titleOrder} ASC, a.content_id ASC
       LIMIT 250`, [portal.id]),
     db.query(`SELECT a.content_id AS id, a.slug, a.address_scope, r.title,
         local_cat.name AS local_category_name, local_cat.slug AS local_category_slug

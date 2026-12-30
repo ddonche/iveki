@@ -10,7 +10,7 @@ import { migrate } from '../src/migrations.js'
 import { changePortalWiki, createPortal, deletePortal, findPortal, updatePortal } from '../src/portals.js'
 import { addWikiEditor, changeArticleAccess, removeWikiEditor, setPortalWikiAccess } from '../src/wiki-access.js'
 import { nextContributionTask, submitContribution } from '../src/wiki-contribute.js'
-import { clearArticleHistory, editArticle, editArticleSource, findArticle, importWikiArticle, listArticles, publishArticle, searchWikiArticles } from '../src/wiki.js'
+import { clearArticleHistory, editArticle, findArticle, importWikiArticle, listArticles, publishArticle, searchWikiArticles } from '../src/wiki.js'
 import { setArticleTags } from '../src/wiki-tags.js'
 import { createApp } from '../build/app.mjs'
 
@@ -65,8 +65,6 @@ test('Wiki access: a Creator-run wiki starts locked, and only its owner and the 
   await assert.rejects(edit(other, id), refused)
   await assert.rejects(write(other, 'Stray Page'), refused)
   await assert.rejects(setArticleTags(db, other, id, ['coast']), refused)
-  const item = await findArticle(db, id)
-  await assert.rejects(editArticleSource(db, other, item, { document: { type: 'doc', content: [paragraph('Mine now.')] }, revision: '1' }, origin.origin), refused)
   await assert.rejects(submitContribution(db, other, { action: 'submit', mode: 'intro', articleId: id, targetKey: 'intro', revision: '1', value: 'Mine now.' }, origin.origin), refused)
 
   const path = `/p/everwind/wiki/${slug}`
@@ -325,7 +323,7 @@ test('A small edit replaces your own last version in a Creator-run portal, and n
   // Somebody who opened the page before a small edit cannot save over it.
   const opened = await findArticle(db, id, null, owner)
   await new Promise(resolve => setTimeout(resolve, 5))
-  await editArticleSource(db, owner, opened, { document: { type: 'doc', content: [paragraph('Fixed.')] }, revision: '2', smallEdit: 'yes' }, origin.origin)
+  await editArticle(db, owner, opened, fields('Ann Lee', { richBody: rich(paragraph('Fixed.')), revision: '2', smallEdit: 'yes' }), origin.origin, portal)
   assert.deepEqual(await versions(db, id), [1, 2])
   await assert.rejects(editArticle(db, owner, opened, fields('Ann Lee', { revision: '2', revisedAt: String(new Date(opened.revised_at).getTime()) }), origin.origin, portal),
     error => error.status === 409)
@@ -383,4 +381,12 @@ test('Clearing old versions keeps the current one, other people\'s work and ever
   assert.deepEqual(await versions(db, id), [6, 7, 8, 10], 'the version before a friend\'s edit, their edit and an imported version stay')
   assert.match(await (await read(`${page}/history/8`, owner)).text(), /history\/7/, 'neighbours skip the gaps')
   assert.equal((await read(`${page}/history/10`, owner)).status, 200)
+})
+
+test('The A–Z index sorts the numbers in titles as numbers', async t => {
+  const { write, read, owner } = await setup(t)
+  for (const title of ['Chapter 10 — The Burner', 'Chapter 2 — Into Thin Air', 'Chapter 1 — Carbon Copy', 'Chapter 100', 'Chapter 02b', 'Canal']) await write(owner, title)
+  const page = await (await read('/p/everwind/wiki?view=az')).text()
+  assert.deepEqual([...page.matchAll(/class="wiki-index-link"[^>]*>([^<]+)</g)].map(match => match[1]),
+    ['Canal', 'Chapter 1 — Carbon Copy', 'Chapter 2 — Into Thin Air', 'Chapter 02b', 'Chapter 10 — The Burner', 'Chapter 100'])
 })

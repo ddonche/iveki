@@ -1166,6 +1166,7 @@ setupSeedBuilders()
 setupAutoSubmitSelects()
 setupContributeHelpers()
 setupInlineCategoryCreator()
+setupArticleSource()
 document.addEventListener('iveki:settings-workspace', event => {
   setupPatternBuilders(event.detail ?? document)
   setupSeedBuilders(event.detail ?? document)
@@ -1173,6 +1174,52 @@ document.addEventListener('iveki:settings-workspace', event => {
   setupContributeHelpers(event.detail ?? document)
   setupInlineCategoryCreator(event.detail ?? document)
 })
+
+// View source swaps the article's text and tools for the source ones where they stand, and Back to article swaps them back.
+// Without this, both are ordinary links to the same views.
+function setupArticleSource() {
+  const link = document.querySelector('[data-article-source]')
+  if (!link) return
+  const pieces = ['.wiki-document', '.wiki-reading-actions']
+  const contents = document.querySelector('.wiki-rail-toc')
+  const view = page => ({ title: page.title, nodes: pieces.map(selector => page.querySelector(selector)) })
+  const article = { ...view(document), path: location.pathname }
+  let source
+  let shown = article
+  function show(next, focus) {
+    if (next === shown) return
+    shown.nodes.forEach((node, index) => node.replaceWith(next.nodes[index]))
+    shown = next
+    document.title = next.title
+    if (contents) contents.hidden = next === source
+    if (next.nodes[0].getBoundingClientRect().top < 0) next.nodes[0].scrollIntoView()
+    if (focus) next.nodes[1].querySelector('[data-article-source], [data-article-text]')?.focus({ preventScroll: true })
+  }
+  document.addEventListener('click', async event => {
+    const control = event.target.closest('[data-article-source], [data-article-text]')
+    if (!control || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    if (control.matches('[data-article-text]')) {
+      history.pushState(null, '', article.path)
+      return show(article, true)
+    }
+    try {
+      if (!source) {
+        const response = await fetch(control.href)
+        const next = { ...view(new DOMParser().parseFromString(await response.text(), 'text/html')), path: new URL(response.url).pathname }
+        if (!response.ok || next.nodes.includes(null)) throw new Error('No source')
+        source = next
+      }
+    } catch { return location.assign(control.href) }
+    if (shown === source) return
+    history.pushState(null, '', source.path)
+    show(source, true)
+  })
+  window.addEventListener('popstate', () => {
+    if (source && location.pathname === source.path) show(source)
+    else if (location.pathname === article.path) show(article)
+  })
+}
 
 function setupInlineCategoryCreator(root = document) {
   const dialog = root.querySelector('[data-inline-category-dialog]')

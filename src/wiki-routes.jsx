@@ -11,7 +11,7 @@ import { articleRevisionAwardStates } from './reputation.js'
 import { page } from './views.jsx'
 import { articleBacklinks } from './wiki-backlinks.js'
 import { diffRevisions } from './wiki-diff.js'
-import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, ArticleSourcePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, WikiImportPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
+import { AliasDisambiguationPage, ArticleDirectory, ArticleForkPage, ArticleForm, ArticleNetworkPage, ArticlePage, ArticleSharePage, WikiTagPage, WikiDraftList, WikiMaintenancePage, WikiSeedPage, WikiImportPage, CategoryForm, MissingArticle, PortalArticleCategoryForm, PortalCategoryPatternsPage, PortalCategoryRemovePage, PortalWikiCategories, PortalWikiDisabled, PortalWikiMenuForm, PortalWikiMenus, PortalWikiSettings, SubjectPage, categoryPath, renderWikiArticlePreview } from './wiki-views.jsx'
 import { deletePortalSidebarMenu, findPortalSidebarMenu, formatSidebarMenuChoice, listPortalSidebarMenus, resolveMenuForPortalContext, savePortalSidebarMenu } from './wiki-menus.js'
 import { PatternForm, PatternLibrary, PatternPage, PatternPortalPicker } from './wiki-pattern-views.jsx'
 import { WikiContributePage } from './wiki-contribute-views.jsx'
@@ -22,13 +22,13 @@ import { communityProgress, contributeCategoryOptions, contributorStats, listEmp
 import { articlePatternInputs, availablePatterns, canUsePattern, findEditorPattern, findPattern, findPatternReference, listSeedPatterns, patternAddress, patternPortals, patternRevision, savePattern, takeAttachedPattern } from './wiki-patterns.js'
 import { articleTags, findWikiTag, listTagArticlesIndex, setArticleTags, tagChildren, tagParents } from './wiki-tags.js'
 import { wikiStats } from './wiki-stats.js'
-import { articleSource, wikitextToDocument } from './wiki-source.js'
+import { articleSource, articleSourceLimit, wikitextToDocument } from './wiki-source.js'
 import { countWikiDrafts, deleteWikiDraft, findWikiDraft, listWikiDrafts, saveWikiDraft } from './wiki-drafts.js'
 import { findPortalShareBanner, forkDestinationPortals, listArticleForks, listArticleShares, shareArticleToPortal, shareablePortals, unshareArticleFromPortal } from './wiki-network.js'
 import { findImport, importedArticleCount, latestImport, readImportLog, removeImportedArticles, startImport, startWikiImport, stopImport, continueImport, startFileImport } from './wiki-imports.js'
 import { applyWikiSeed, backfillCategoryPatterns, portalCategoryPatternSummary, previewWikiSeed, seedGroupsFromInput, seedGroupsFromStored } from './wiki-seed.js'
 import { addSubjectAlias, findSubject, findSubjectForArticle, mergeSubjects, removeSubjectAlias, searchSubjects, subjectCuratePrivilege, suggestSubjects, updateSubject } from './wiki-subjects.js'
-import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, articleRevisionNumbers, assignArticleSubject, classifyArticle, clearArticleHistory, classifyPortalArticle, editArticle, editArticleSource, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
+import { articleAliases, articleCategoryPaths, articleContributors, articleHistory, articleRevisionNumbers, assignArticleSubject, classifyArticle, clearArticleHistory, classifyPortalArticle, editArticle, findArticle, findArticleForDraft, findArticlesByAlias, getArticleRevision, listArticles, listCategoryArticlesIndex, listMaintenanceArticles, listSubjectArticles, mergeOrDeleteWikiCategory, portalArticlePlacement, portalCategoryDirectCounts, portalCategoryUsage, portalWikiShowcase, publishArticle, randomWikiArticle, recentWikiEdits, saveWikiCategory, wikiCategories, wikiCategoryCounts, wikiMaintenanceCategoryCounts, wikiMaintenanceCounts, wikiMaintenanceLetters, wikiPortalSummaries } from './wiki.js'
 
 const earnedFlashCookie = 'iveki_wiki_earned'
 
@@ -229,6 +229,10 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     if (item && !classification) portal = await prepareWikiPortal(res)
 
     const posted = req.method === 'POST' ? req.body ?? {} : undefined
+    // Edit source: the same form with the text as source. What is written there is read into the document the editor saves.
+    const editsSource = !classification && (posted ? typeof posted.source === 'string' : req.query.source === '1')
+    const portalSlug = (item ? item.address_scope : portal?.slug) || null
+    if (posted && editsSource) posted.richBody = JSON.stringify(wikitextToDocument(posted.source.slice(0, articleSourceLimit), { portalSlug }).document)
     const draft = posted ?? savedDraft?.fields
     const requestedSlug = !item && inputText(draft ? draft.requestedSlug : req.query.missing)
     if (requestedSlug && (!wikiArticleSlugPattern.test(requestedSlug) || reservedWikiArticleSlugs.has(requestedSlug))) {
@@ -238,9 +242,10 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     let error
     if (posted) {
       try {
+        if (editsSource && posted.source.length > articleSourceLimit) throw fail(400, 'That source is too long.', 'source')
         if (!classification && posted.wikiAction === 'save-draft') {
           const draftId = await saveWikiDraft(db, actor, item, portal, posted, savedDraft)
-          return res.redirect(303, wikiDraftPath(draftId))
+          return res.redirect(303, wikiDraftPath(draftId) + (editsSource ? '?source=1' : ''))
         }
         let reward = null
         let keptPrevious = false
@@ -324,11 +329,13 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     const sidebarMenuChoice = formatSidebarMenuChoice(placement?.sidebar_menu_mode, placement?.sidebar_menu_id)
     const accessPortal = !classification && (item ? await canSetAccess(actor, item) && item
       : portal?.portal_type === 'creator-run' && await canManagePortal(actor, portal.owner_id) && portal)
-    const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : item ? 'Edit article' : forkSource ? 'Fork article' : 'Write article'
+    const written = draft?.richBody ? { rich_body: JSON.parse(draft.richBody) } : draft ? { body: draft.body } : sourceForPrefill
+    const source = !editsSource ? null : posted ? posted.source : articleSource({ body: written?.body, rich_body: written?.rich_body }, { portalSlug }).body
+    const title = classification ? 'Change article category' : savedDraft ? 'Edit draft' : editsSource ? 'Edit source' : item ? 'Edit article' : forkSource ? 'Fork article' : 'Write article'
     const draftKey = !classification && !savedDraft && (uuidPattern.test(posted?.draftKey ?? '') ? posted.draftKey : randomUUID())
     const draftVersion = posted?.draftVersion ?? savedDraft?.version
     res.locals.forumEditor = !classification
-    return wikiPage(res, title, <ArticleForm {...{ categories, portal, portalCategories, portalMenus, sidebarMenuChoice, item, forkSource, classification,
+    return wikiPage(res, title, <ArticleForm {...{ source, categories, portal, portalCategories, portalMenus, sidebarMenuChoice, item, forkSource, classification,
       draft, savedDraft, draftKey, draftVersion, selection, error, patterns, patternPortalSlug, requestedSlug, missingTitle,
       showPortalCategory, canManagePortalCategories, portalCategoryId, initialSubject, existingAliases, wikiAccess: accessPortal ? accessPortal.wiki_access : null }} />, error?.status)
   }
@@ -464,7 +471,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     return wikiPage(res, title, <MissingArticle {...{ title, portal, createPath }} />, 404)
   }
 
-  function readArticle(historyPage = false) {
+  // With `sourcePage`, the article page shows the article's source in place of its text.
+  function readArticle(historyPage = false, sourcePage = false) {
     return async (req, res) => {
       const revision = revisionNumber(req.params.revision)
       if (req.params.revision && !revision) throw fail(404, 'That article revision is unavailable.')
@@ -472,6 +480,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       const item = await findArticle(db, address, revision, res.locals.actor)
       if (!item) {
         if (revision && await findArticle(db, address, null, res.locals.actor)) throw fail(404, 'That version is no longer kept.')
+        if (sourcePage) throw fail(404, 'That article is unavailable.')
         if (!historyPage && !revision && typeof address === 'object') {
           const aliasMatches = await findArticlesByAlias(db, address.scope, address.slug, res.locals.actor)
           if (aliasMatches.length === 1) {
@@ -494,7 +503,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
       }
       useWikiOrigin(res, item)
       const canonical = wikiArticlePath(item)
-      const suffix = historyPage ? '/history' : revision ? `/history/${revision}` : ''
+      const suffix = sourcePage ? '/source' : historyPage ? '/history' : revision ? `/history/${revision}` : ''
       const compareFrom = revision ? revisionNumber(req.query.from) : null
       if (req.path !== canonical + suffix) {
         const params = new URLSearchParams()
@@ -502,6 +511,7 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         if (compareFrom) params.set('from', String(compareFrom))
         return res.redirect(308, `${canonical}${suffix}${params.size ? `?${params}` : ''}`)
       }
+      const source = sourcePage ? articleSource(item, { portalSlug: item.address_scope || null }) : null
       const history = historyPage && await articleHistory(db, item.id, revisionNumber(req.query.before), res.locals.actor)
       const actor = res.locals.actor
       const revisionView = Boolean(revision)
@@ -542,11 +552,11 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
         res.clearCookie(earnedFlashCookie, { httpOnly: true, sameSite: 'lax', secure: origin.protocol === 'https:', path: '/' })
       }
       const diff = previousRevision ? diffRevisions(previousRevision, item) : null
-      if (!historyPage) res.locals.canonicalUrl = new URL(canonical, origin).href
+      if (!historyPage) res.locals.canonicalUrl = new URL(sourcePage ? wikiSourcePath(item) : canonical, origin).href
       const articleReplyTotal = res.locals.replyActions?.activity?.get(item.id)?.total ?? 0
       const canReplyArticle = Boolean(res.locals.replyActions?.canReply)
-      return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : item.title,
-        <ArticlePage {...{ forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags, canManageAccess, revisionNumbers,
+      return wikiPage(res, history ? `Revision history for ${item.title}` : revisionView ? `Revision ${item.revision} · ${item.title}` : sourcePage ? `Source · ${item.title}` : item.title,
+        <ArticlePage {...{ source, forkPreview, item, actor, canEdit, canClassify, canCurateSubjects, canCreate, canManageMenu, subject, sharedBy, history, contributors, categories, aliases, backlinks, articleReplyTotal, canReplyArticle, revisionView, previousRevision, diff, revisionAwards, redirectedFrom, earned, sidebarMenu, tags, canManageAccess, revisionNumbers,
           savedAsVersion: actionable && req.query.saved === 'version', cleared: historyPage ? clearedCounts(req.query) : null }} />)
     }
   }
@@ -1003,37 +1013,12 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
     }
   }
 
-  // View source (anyone who can read the article) and Edit source (anyone who can edit it).
-  function articleSourcePage(editing) {
-    return async (req, res) => {
-      const address = { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }
-      const item = await findArticle(db, address, null, res.locals.actor)
-      if (!item) throw fail(404, 'That article is unavailable.')
-      const canonical = wikiSourcePath(item, editing)
-      if (req.path !== canonical) return res.redirect(308, canonical)
-      useWikiOrigin(res, item)
-      const actor = res.locals.actor
-      const canEdit = Boolean(actor && item.article_status !== 'wanted' && await canEditArticle(db, actor, item.id))
-      if (editing && !canEdit) throw fail(403, 'You do not have permission to edit this article.')
-      const portalSlug = item.address_scope || null
-      let error
-      let value
-      if (editing && req.method === 'POST') {
-        value = typeof req.body?.source === 'string' ? req.body.source : ''
-        try {
-          const { document } = wikitextToDocument(value, { portalSlug })
-          const { keptPrevious } = await editArticleSource(db, actor, item,
-            { document, revision: req.body.revision, revisedAt: req.body.revisedAt, smallEdit: req.body.smallEdit }, origin.origin)
-          return res.redirect(303, wikiArticlePath(item) + (keptPrevious ? '?saved=version' : ''))
-        } catch (failure) {
-          if (!failure.field) throw failure
-          error = failure
-        }
-      }
-      res.locals.canonicalUrl = new URL(wikiSourcePath(item), origin).href
-      return wikiPage(res, `${editing ? 'Edit source' : 'Source'} · ${item.title}`,
-        <ArticleSourcePage {...{ item, source: articleSource(item, { portalSlug }), editing, canEdit, error, value }} />, error ? 400 : 200)
-    }
+  // Edit source is the regular editor with the text written as source.
+  async function editSource(req, res) {
+    const item = await findArticle(db, { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }, null, res.locals.actor)
+    if (!item) throw fail(404, 'That article is unavailable.')
+    if (!await canEditArticle(db, res.locals.actor, item.id)) throw fail(403, 'You do not have permission to edit this article.')
+    return res.redirect(303, `${wikiPath()}/${item.id}/edit?source=1`)
   }
 
   function maintenanceList(status) {
@@ -1330,9 +1315,8 @@ export function registerWikiRoutes(app, { db, store, member, origin, portalAt, p
   app.get([wikiStubsPath(), '/p/:slug/wiki/stubs'], maintenanceList('stub'))
   app.get([...siteDirectory, '/p/:slug/wiki', '/p/:slug/wiki/category/:category', '/p/:slug/wiki/local/:localCategory'], directory)
   const articleReads = [`${siteWiki}/:articleSlug`, '/p/:slug/wiki/:articleSlug']
-  app.get(articleReads.map(path => `${path}/source`), articleSourcePage(false))
-  app.get(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
-  app.post(articleReads.map(path => `${path}/source/edit`), member, articleSourcePage(true))
+  app.get(articleReads.map(path => `${path}/source`), readArticle(false, true))
+  app.get(articleReads.map(path => `${path}/source/edit`), member, editSource)
   app.post(articleReads.map(path => `${path}/history/clear`), member, async (req, res) => {
     const item = await findArticle(db, { slug: req.params.articleSlug.toLowerCase(), scope: req.params.slug?.toLowerCase() ?? '' }, null, res.locals.actor)
     if (!item) throw fail(404, 'That article is unavailable.')

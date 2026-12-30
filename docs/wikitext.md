@@ -91,8 +91,8 @@ tracked in the runner's output (`--show N`) and the baseline in `test/wikitext-b
 
 ## Iveki's own source language
 
-Iveki articles are written in the same wikitext (`src/wiki-source.js`). Every article has **View source** (`/wiki/<article>/source`) and members who can edit it have
-**Edit source** (`/source/edit`). The writer turns the stored document into wikitext and the reader turns it back; `test/wiki-source.test.js` checks that a document
+Iveki articles are written in the same wikitext (`src/wiki-source.js`). Every article has **View source** (`/wiki/<article>/source`), which shows the
+source on the article's page in place of its text, and members who can edit it have **Edit source** (`/source/edit`), which opens the regular editor with the text as source. The writer turns the stored document into wikitext and the reader turns it back; `test/wiki-source.test.js` checks that a document
 survives the trip unchanged. Where Iveki needs more than MediaWiki has, it adds to the syntax:
 
 | Document | Source |
@@ -104,7 +104,7 @@ survives the trip unchanged. Where Iveki needs more than MediaWiki has, it adds 
 | infobox pattern | `{{Pattern name \| Label = value}}`, shown read-only in the source view; its fields are edited with the infobox form |
 
 Text that would read as markup is written with character references (`&#91;` for `[`), so what you see in the source reads back as the same text.
-Saving source keeps the article's title, infobox, categories and citations library, and refuses a form opened on an older revision.
+Source is saved by the editor's own save, with its title, infobox, categories, drafts and citations library, and a form opened on an older revision is refused.
 
 ## The reader
 
