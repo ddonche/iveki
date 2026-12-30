@@ -8,7 +8,6 @@ export function initBlogFiling(form) {
   const panel = picker.querySelector('[data-series-form]')
   const error = panel.querySelector('[data-series-error]')
   const create = panel.querySelector('[data-series-create]')
-  const postAs = form.querySelector('[data-post-as]')
   const cover = [...form.querySelectorAll('[data-notebook-cover-field]')].find(field => !panel.contains(field))
   const seriesCover = panel.querySelector('[data-notebook-cover-field]')
   const field = name => panel.querySelector(`[name="${name}"]`)
@@ -21,7 +20,6 @@ export function initBlogFiling(form) {
     form.toggleAttribute('data-making-series', true)
     error.textContent = ''
     seriesCover.dataset.coverAspect = aspects[kind]
-    if (field('portalId')) field('portalId').value = postAs?.value ?? ''
   }
   function close() {
     if (panel.hidden) return
@@ -41,7 +39,7 @@ export function initBlogFiling(form) {
     }
     if (cover) cover.dataset.coverAspect = aspects[kind] ?? '16/9'
     // An episode needs a podcast, so someone without one starts by making it.
-    if (kind === 'podcast' && select().options.length === 1) open()
+    if (kind === 'podcast' && select().options.length === 1 && picker.querySelector('[data-series-new]')) open()
   }
 
   async function save() {
@@ -53,15 +51,12 @@ export function initBlogFiling(form) {
       const response = await fetch('/drafts', { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams({
         intent: 'series', shelf: kind, title: field('title').value, description: field('description').value,
         narrator: field('narrator').value, releaseType: field('releaseType').value,
-        coverImageId: field('coverImageId').value, portalId: field('portalId')?.value ?? panel.dataset.seriesOwner,
+        coverImageId: field('coverImageId').value,
       }) })
       const made = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(made.message || 'That could not be saved. Try again.')
       const list = picker.querySelector(`[data-series-select="${saving}"]`)
-      const portal = field('portalId')?.selectedOptions[0]
-      const option = new Option(made.portalId && portal ? `${made.title} · ${portal.textContent}` : made.title, made.id, true, true)
-      option.dataset.portal = made.portalId
-      list.append(option)
+      list.append(new Option(made.title, made.id, true, true))
       list.dispatchEvent(new Event('change', { bubbles: true }))
       close()
       if (!list.closest('fieldset').hidden) list.focus()
@@ -90,16 +85,6 @@ export function initBlogFiling(form) {
     error.textContent = panel.dataset.unfinished
     field('title').focus()
   }, { capture: true })
-  // A podcast and its episodes have one owner, so the two choices follow each other.
-  picker.addEventListener('change', event => {
-    if (!event.target.matches('[data-series-select]') || !postAs || !event.target.value) return
-    postAs.value = event.target.selectedOptions[0].dataset.portal
-  })
-  postAs?.addEventListener('change', () => {
-    for (const list of picker.querySelectorAll('[data-series-select]')) {
-      if (list.value && list.selectedOptions[0].dataset.portal !== postAs.value) list.value = ''
-    }
-  })
   return { setKind }
 }
 

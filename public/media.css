@@ -27,7 +27,6 @@
   .audio-directory .audio-card { flex-direction: row; }
   .audio-directory .audio-card .blog-card-media { flex: none; width: 104px; height: auto; align-self: start; }
 }
-.composer-blog-options { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .55rem .75rem; }
 .composer-blog-media { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem; }
 /* Fields that belong to one type of post, and making a podcast, album or audiobook inside the form. */
 [data-for][hidden], .series-form[hidden] { display: none; }

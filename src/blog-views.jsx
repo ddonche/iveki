@@ -1,4 +1,4 @@
-import { BlogDetailFields, SeriesFields, SeriesPicker, coverAspect } from './blog-fields.jsx'
+import { SeriesFields, SeriesPicker, coverAspect } from './blog-fields.jsx'
 import { MediaMix } from './media-mix-views.jsx'
 import React, { useId } from 'react'
 import { blogExcerpt, blogReadMinutes, blogDraftsPath, blogPath, blogShelves, shelfPath } from './blog.js'
@@ -7,7 +7,7 @@ import { timeAgo } from './i18n.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { portalPath, profilePath } from './links.js'
-import { discoverHref, shelfIcon, shelfTitle } from './discover.js'
+import { shelfIcon, shelfTitle } from './discover.js'
 import { recordingPath } from './media.js'
 import {
   Action, Badge, Breadcrumbs, CardTitleLink, CoverImagePicker, DirectoryToolbar, EditorActions, MemberLink, Notice, PageHeading, Panel,
@@ -21,13 +21,13 @@ const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC
 const when = post => new Date(post.published_at ?? post.created_at)
 
 // The write and edit page. Saving a draft keeps the post private. Publish makes it public.
-export function BlogEditorPage({ post = null, draft = null, error = null, portals = [], series = [], saved = false }) {
+export function BlogEditorPage({ post = null, draft = null, error = null, series = [], saved = false }) {
   const { t } = useI18n()
   const { videoUploads } = React.useContext(InlineActions)
   const id = useId()
   const values = draft ?? {
-    title: post?.draft && post.title === 'Untitled draft' ? '' : post?.title ?? '', summary: post?.summary ?? '', coverImageId: post?.cover_image_id ?? '', portalId: post?.portal_id ?? '',
-    publishAs: post?.shelf ?? 'blog', seriesId: post?.series_id ?? '', category: post?.category_id ?? '',
+    title: post?.draft && post.title === 'Untitled draft' ? '' : post?.title ?? '', summary: post?.summary ?? '', coverImageId: post?.cover_image_id ?? '',
+    publishAs: post?.shelf ?? 'blog', seriesId: post?.series_id ?? '',
   }
   const shelf = blogShelves.includes(values.publishAs) ? values.publishAs : 'blog'
   const published = post && !post.draft
@@ -43,13 +43,12 @@ export function BlogEditorPage({ post = null, draft = null, error = null, portal
         <SelectField label={t('composer.what')} name="publishAs" defaultValue={shelf}>
           {['blog', 'podcast', 'audiobook', 'music', ...(videoUploads || shelf === 'video' ? ['video'] : [])].map(kind => <option key={kind} value={kind}>{t('composer.mode.' + kind)}</option>)}
         </SelectField>
-        <SeriesPicker shelf={shelf} series={series} value={values.seriesId ?? ''} portals={portals} scopePortalId={post?.portal_id ?? ''} />
+        <SeriesPicker shelf={shelf} series={series} value={values.seriesId ?? ''} canCreate={!post?.portal_id} />
         <CoverImagePicker imageId={values.coverImageId} icon={shelfIcon(shelf)} help={t('blog.coverHelp')} aspect={coverAspect(shelf)} mode="blog" />
         <TextInputField label={t('blog.titleLabel')} name="title" maxLength={150} defaultValue={values.title}
           aria-invalid={error?.field === 'title' || undefined} />
         <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} defaultValue={values.summary} help={t('blog.summaryHelp')} />
         <ForumTagsField value={draft ? draft.tags : (post?.tags ?? []).join(',')} />
-        <BlogDetailFields portals={portals} values={values} />
         <ForumEditor mode="blog" id={`${id}-body`} label={t('blog.bodyLabel')} optional
           recordingId={draft?.recordingId ?? post?.postMedia?.recording_id} recordingKind={draft?.recordingKind ?? post?.postMedia?.recording_kind} previewLinks={false}
           body={draft?.body ?? post?.body ?? ''} document={draft ? undefined : post?.rich_body ?? undefined} richDraft={draft?.richBody}
@@ -92,7 +91,6 @@ export function BlogPostPage({ item, ...discussion }) {
         <time dateTime={created.toISOString()}>{date.format(created)}</time>
         {item.edited_at && !item.draft && <span>{t('blog.edited')}</span>}
         {item.body && item.shelf !== 'video' && <span>{t('blog.minReadCount', { count: blogReadMinutes(item) })}</span>}
-        {item.category_name && <Badge tone="neutral" href={discoverHref({ category: item.category_slug })}>{item.category_name}</Badge>}
       </div>
       {item.shown_cover_id && item.shelf !== 'video' && <div className="forum-rich-body"><EnlargeableImage href={forumImagePath(item.shown_cover_id)} alt="" /></div>}
       <DiscussionBody item={item} previewLinks={false} />
@@ -305,7 +303,7 @@ export function BlogListPage({ shelf = 'blog', owner, series = null, shelves = [
       description={series && `${series.release_type === 'ep' ? t('discover.release.ep') : t('series.kind.' + series.shelf)} · ${t(`blog.${items.length === 1 ? 'one' : 'many'}.${series.shelf}`, { count: items.length })}`}
       actions={<div className="wiki-actions">
         {series && manages && !editing && <>
-          <Action href={`/#new-${series.shelf}-${series.id}`} tone="primary" icon="plus">{t('series.add.' + series.shelf)}</Action>
+          {!owner.portal && <Action href={`/#new-${series.shelf}-${series.id}`} tone="primary" icon="plus">{t('series.add.' + series.shelf)}</Action>}
           <Action href={`${seriesHref}&edit=1`} icon="edit">{t('series.edit')}</Action>
         </>}
         {!drafts && <Action href={`${listHref}.rss` + (series ? `?series=${series.slug}` : '')} icon="rss">{t('blog.rss')}</Action>}

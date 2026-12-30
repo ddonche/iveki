@@ -12,7 +12,6 @@ import { portalPath, profilePath, uuidPattern } from './links.js'
 import { can } from './policy.js'
 import { loadBooks } from './plays.js'
 import { loadPostMedia } from './post-media.js'
-import { categorySlugPattern } from './site-categories.js'
 import { findPortal } from './portals.js'
 import { forumTag } from './forum-document.js'
 import { replyActivity } from './replies.js'
@@ -133,10 +132,10 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   async function writePage(req, res, { post = null, draft = null, error = null, saved = false } = {}) {
     const actor = res.locals.actor
     if (!(await can(db, actor, 'blog.create'))) throw fail(403, 'You do not have permission to write posts.')
-    const { portals, series } = await blogComposerOptions(db, actor, { scopeId: post?.scope_id })
+    const { series } = await blogComposerOptions(db, actor, { scopeId: post?.scope_id })
     if (post) await loadPostMedia(db, [post])
     if (post?.postMedia?.video_state) res.locals.hostedRecording = post.postMedia.recording_id
-    const element = <BlogEditorPage {...{ post, draft, error, portals: post ? [] : portals, series, saved }} />
+    const element = <BlogEditorPage {...{ post, draft, error, series, saved }} />
     return editor(res, { title: post ? 'Edit post' : 'Write a post', element }, error?.status ?? 200)
   }
 
@@ -212,17 +211,16 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
   app.get('/discover', async (req, res) => {
     const type = discoverType(inputText(req.query.type))
     const q = inputText(req.query.q).trim().slice(0, 100)
-    const category = categorySlugPattern.test(inputText(req.query.category)) ? req.query.category : ''
     const blogs = type === 'blogs'
     const before = type ? listQuery(req).before : null
     const tag = blogs ? listQuery(req).tag : null
     const made = blogs ? mediaKind(inputText(req.query.made)) : null
     const shown = discoverTypes.filter(entry => entry.list && (!type || entry.key === type))
     const [counts, tags, artists, ...lists] = await Promise.all([
-      discoverCounts(db, { q, category: category || null }),
+      discoverCounts(db, { q }),
       blogs ? listBlogTags(db) : [],
-      type === 'music' && !before ? listArtists(db, { q, category: category || null }) : [],
-      ...shown.map(entry => entry.list(db, { q, category: category || null, before, tag, mix: made, limit: type ? pageSize : sectionSize(entry.key) })),
+      type === 'music' && !before ? listArtists(db, { q }) : [],
+      ...shown.map(entry => entry.list(db, { q, before, tag, mix: made, limit: type ? pageSize : sectionSize(entry.key) })),
     ])
     const sections = shown.map((entry, index) => ({ type: entry.key, ...lists[index] })).filter(section => section.items.length)
     const listed = sections.flatMap(section => section.items)
@@ -230,8 +228,8 @@ export function registerBlogRoutes(app, { db, member, origin, prepareInlineActio
       loadBooks(db, res.locals.actor?.id ?? null, sections.find(section => section.type === 'audiobooks')?.items ?? [])])
     res.locals.wikiStyles = true
     const last = type && sections[0]?.more ? sections[0].items.at(-1) : null
-    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, category, made, tag, tags, counts, sections, artists }}
-      nextHref={last && discoverHref({ type, q, category, made, tag, before: new Date(last.latest_at ?? last.published_at).toISOString() })} />)
+    return page(res, 'Discover', res.locals.actor, <DiscoverPage {...{ type, q, made, tag, tags, counts, sections, artists }}
+      nextHref={last && discoverHref({ type, q, made, tag, before: new Date(last.latest_at ?? last.published_at).toISOString() })} />)
   })
 
   // Each person's and each portal's posts, with a feed.

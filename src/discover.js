@@ -20,14 +20,14 @@ export const shelfIcon = shelf => discoverTypes.find(type => type.shelf === shel
 // The name of a kind's page, as a translation key: Blog, Videos, Podcasts, Music, Audiobooks.
 export const shelfTitle = shelf => shelf === 'blog' ? 'blog.title' : `discover.${discoverTypes.find(type => type.shelf === shelf).key}`
 
-export function discoverHref({ type = null, q = '', category = '', made = null, tag = null, before = null } = {}) {
+export function discoverHref({ type = null, q = '', made = null, tag = null, before = null } = {}) {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries({ type, q, category, made, tag, before })) if (value) params.set(key, value)
+  for (const [key, value] of Object.entries({ type, q, made, tag, before })) if (value) params.set(key, value)
   return params.size ? `/discover?${params}` : '/discover'
 }
 
-// How much of each type a reader can see, narrowed by the search and category when there are any.
-export async function discoverCounts(db, { q = '', category = null } = {}) {
-  const counts = await Promise.all(discoverTypes.map(({ shelf }) => shelf ? countShelf(db, { shelf, q, category }) : 0))
+// How much of each type a reader can see, narrowed by the search when there is one.
+export async function discoverCounts(db, { q = '' } = {}) {
+  const counts = await Promise.all(discoverTypes.map(({ shelf }) => shelf ? countShelf(db, { shelf, q }) : 0))
   return Object.fromEntries(discoverTypes.map((type, index) => [type.key, counts[index]]))
 }

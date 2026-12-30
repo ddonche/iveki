@@ -9,7 +9,6 @@ import { mediaStore } from '../src/media.js'
 import { migrate } from '../src/migrations.js'
 import { createPortal } from '../src/portals.js'
 import { getFeed, getProfileActivity } from '../src/social.js'
-import { siteCategories } from '../src/site-categories.js'
 import { createApp } from '../build/app.mjs'
 
 async function setup(t) {
@@ -64,7 +63,6 @@ async function setup(t) {
 test('Audio posts: a podcast is posts in a show, listed on Discover with a feed podcast apps can play', async t => {
   const { db, origin, member, read, text, upload, post, series } = await setup(t)
   const ann = await member('ann')
-  const category = (await siteCategories(db))[0]
 
   const solo = await series(ann, { shelf: 'podcast', title: 'The Solo Stack', description: 'Building alone.' })
   assert.equal(solo.status, 200)
@@ -76,7 +74,7 @@ test('Audio posts: a podcast is posts in a show, listed on Discover with a feed 
   assert.deepEqual([loose.status, loose.message], [400, 'Choose the podcast this belongs to.'])
   assert.equal((await db.query('SELECT 1 FROM iveki.blog_posts')).rows.length, 0, 'a refused post leaves nothing behind')
 
-  const first = await post(ann, { publishAs: 'podcast', title: 'Pilot', seriesId: solo.id, category: category.id, recordingId: await upload(ann, 1) })
+  const first = await post(ann, { publishAs: 'podcast', title: 'Pilot', seriesId: solo.id, recordingId: await upload(ann, 1) })
   assert.equal(first.status, 201, 'an episode needs no text')
   const secondFile = await upload(ann, 2)
   const second = await post(ann, { publishAs: 'podcast', title: 'Second one', seriesId: solo.id, recordingId: secondFile })
@@ -93,8 +91,8 @@ test('Audio posts: a podcast is posts in a show, listed on Discover with a feed 
   assert.match(podcasts, /2 episodes/)
   assert.match(podcasts, new RegExp(`src="/audio-recordings/${secondFile}"`), 'a show plays its newest episode')
   assert.doesNotMatch(podcasts, /Loose song|Words/)
-  assert.match(await text(`/discover?type=podcasts&category=${category.slug}`), /The Solo Stack/)
-  assert.match(await text('/discover?type=music&category=no-such-category'), /Nothing matches/)
+  assert.match(await text('/discover?type=music&q=no-such-song'), /Nothing matches/)
+  assert.doesNotMatch(all, /name="category"/)
 
   const show = await text('/u/ann/podcast?series=the-solo-stack')
   assert.ok(show.indexOf('Second one') < show.indexOf('Pilot'), 'newest episode first')
@@ -158,21 +156,28 @@ test('Audio posts: drafts and removed posts keep their audio private, and albums
   assert.match(await text('/discover?type=blogs&made=audio'), /Track one/, 'a blog post with audio is found by what it is made of')
 })
 
-test('Audio posts: a portal publishes its own show, and only through the people who manage it', async t => {
+test('Audio posts: a show a portal already has stays its own, and new ones belong to the member', async t => {
   const { db, member, text, upload, post, series } = await setup(t)
   const ann = await member('ann'), bob = await member('bob')
   const portal = await createPortal(db, ann, { name: 'Everwind', slug: 'everwind', description: 'Books and games.' })
   const { rows: [{ id }] } = await db.query("SELECT id FROM iveki.portals WHERE slug = 'everwind'")
   assert.ok(portal)
   const book = await series(ann, { shelf: 'audiobook', title: 'Arcanum', portalId: id })
-  assert.equal((await series(bob, { shelf: 'audiobook', title: 'Not mine', portalId: id })).status, 403)
-  assert.equal((await post(bob, { publishAs: 'audiobook', title: 'Mine', seriesId: book.id, recordingId: await upload(bob, 1) })).status, 403)
+  assert.equal(book.path, '/u/ann/audiobook?series=arcanum', 'a new one is always the member\'s own')
+  assert.equal((await post(bob, { publishAs: 'audiobook', title: 'Mine', seriesId: book.id, recordingId: await upload(bob, 1) })).status, 400)
   const chapter = await post(ann, { publishAs: 'audiobook', title: 'Chapter 1', seriesId: book.id, recordingId: await upload(ann, 2) })
-  assert.match(chapter.location, /^\/p\/everwind\/audiobook\//)
+  assert.match(chapter.location, /^\/u\/ann\/audiobook\//)
+  // As it was when portals could publish.
+  await db.query('UPDATE iveki.series SET scope_id = $2 WHERE id = $1', [book.id, id])
+  await db.query('UPDATE iveki.blog_posts SET scope_id = $2, portal_id = $2 WHERE content_id = $1', [chapter.id, id])
+  assert.equal((await post(ann, { publishAs: 'audiobook', title: 'Chapter 2', seriesId: book.id, recordingId: await upload(ann, 3) })).status, 400, 'nothing new goes out as a portal')
+  const editing = await text(`/audiobook/${chapter.id}/edit`, ann)
+  assert.match(editing, /<option value="[^"]+" selected="">Arcanum/)
+  assert.doesNotMatch(editing, /data-series-new|name="portalId"|name="category"/)
+  assert.doesNotMatch(await text('/p/everwind/audiobook?series=arcanum', ann), /Add a chapter/)
   assert.match(await text('/p/everwind/audiobook?series=arcanum'), /1 chapter/)
   assert.match(await text('/p/everwind/blog.rss?series=arcanum'), /<itunes:author>Everwind<\/itunes:author>/)
-  assert.match(await text('/', ann), /name="portalId"/)
-  assert.doesNotMatch(await text('/', bob), /name="portalId"/)
+  assert.doesNotMatch(await text('/', ann), /name="portalId"|<option[^>]*>Arcanum/)
 })
 
 test('Audio posts: only its owner can see an empty podcast, change it, reorder it or delete it', async t => {
@@ -208,7 +213,7 @@ test('Audio posts: only its owner can see an empty podcast, change it, reorder i
   for (const fields of [{ intent: 'series-move', postId: ids[0], direction: 'down' }, { intent: 'series', title: 'Mine now' }, { intent: 'series-delete' }]) {
     assert.equal((await act(bob, fields)).status, 403, fields.intent)
   }
-  assert.equal((await post(bob, { publishAs: 'music', title: 'Sneaky', seriesId: album.id, recordingId: await upload(bob, 7) })).status, 403)
+  assert.equal((await post(bob, { publishAs: 'music', title: 'Sneaky', seriesId: album.id, recordingId: await upload(bob, 7) })).status, 400)
   assert.doesNotMatch(await text(album.path, bob), /Move up|Add a song/)
   assert.equal((await act(ann, { intent: 'series', title: 'Longhand II', description: 'Remastered.', coverImageId: cover })).status, 200)
   assert.match(await text(album.path, bob), /Longhand II[\s\S]*Remastered\./)
@@ -235,8 +240,9 @@ test('Every kind of post is in the feeds and on the profile, under its own addre
     assert.equal(made[publishAs].location, `/u/ann/${publishAs}/my-${publishAs}`)
   }
   const draft = await post(ann, { intent: 'draft', publishAs: 'blog', title: 'Not yet', body: 'Secret' })
-  const theirs = await post(ann, { publishAs: 'video', title: 'Portal film', portalId: portal.id, recordingId: await upload(ann, 9, 'video') })
-  assert.match(theirs.location, /^\/p\/everwind\/video\//)
+  const theirs = await post(ann, { publishAs: 'video', title: 'Portal film', recordingId: await upload(ann, 9, 'video') })
+  // As it was when portals could publish.
+  await db.query('UPDATE iveki.blog_posts SET scope_id = $2, portal_id = $2 WHERE content_id = $1', [theirs.id, portal.id])
 
   const kinds = Object.keys(made).sort()
   const shelves = ({ items }) => [...new Set(items.filter(item => item.kind === 'blog').map(item => item.shelf))].sort()

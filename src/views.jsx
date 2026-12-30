@@ -15,7 +15,7 @@ import { citationDraft, citationFields, citationKinds, citationStyles, citationT
 import { hasOwnershipAccess } from './policy.js'
 import { recordingPath } from './media.js'
 import { SiteCategoriesProvider } from './site-categories-context.jsx'
-import { BlogDetailFields, SeriesPicker } from './blog-fields.jsx'
+import { SeriesPicker } from './blog-fields.jsx'
 import { blogDraftsPath, blogExcerpt, blogShelves } from './blog.js'
 import { shelfIcon, shelfTitle } from './discover.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
@@ -1998,7 +1998,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
           data-draft-saved={t('blog.draftSaved')} data-drafts-label={t('blog.myDrafts')} data-audio-needed={t('blog.audioNeeded')} data-video-needed={t('blog.videoNeeded')} hidden disabled aria-label={t('blog.longPost')}>
           <fieldset className="composer-blog-fields" data-blog-fields hidden disabled>
             <input type="hidden" name="publishAs" />
-            <SeriesPicker portals={blogComposer?.portals} series={blogComposer?.series} />
+            <SeriesPicker series={blogComposer?.series} />
             <CoverImagePicker icon="image" aspect="16/9" mode="blog" />
             <div className="composer-blog-text">
               <TextInputField label={t('blog.titleLabel')} name="title" required maxLength={150} />
@@ -2013,9 +2013,6 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
               <summary>{t('composer.moreOptions')}</summary>
               <div className="composer-more-fields">
                 <TextAreaField label={t('blog.summaryLabel')} name="summary" rows={2} maxLength={280} help={t('blog.summaryHelp')} />
-                <div className="composer-blog-options">
-                  <BlogDetailFields portals={blogComposer?.portals} />
-                </div>
                 <ForumTagsField />
                 <div className="composer-blog-media" data-for="blog" hidden>
                   <Action type="button" icon="microphone" data-long-record="audio">{t('editor.addAudio')}</Action>

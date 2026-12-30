@@ -72,7 +72,7 @@ test('Long posts: drafts stay private to the author until published', async t =>
   assert.equal((await getBlogPost(db, draft.id, bob.id)).title, 'Notes on tides, revised')
 })
 
-test('Long posts: only the author edits or deletes, and portals need a manager', async t => {
+test('Long posts: only the author edits or deletes, and members post as themselves', async t => {
   const { db, member } = await setup(t)
   const ann = await member('ann')
   const bob = await member('bob')
@@ -82,9 +82,13 @@ test('Long posts: only the author edits or deletes, and portals need a manager',
   await assert.rejects(deleteBlogPost(db, bob, id), error => error.status === 403)
 
   const { rows: [portal] } = await db.query(`INSERT INTO iveki.portals (owner_id, slug, name, description) VALUES ($1, 'tides', 'Tides', 'About tides') RETURNING id`, [ann.id])
-  await assert.rejects(saveBlogPost(db, bob, { input: { title: 'As portal', richBody: doc('Body'), intent: 'publish', portalId: portal.id }, siteOrigin: origin }),
-    error => error.status === 403)
+  // Members only post as themselves, whatever a form sends.
   const asPortal = await saveBlogPost(db, ann, { input: { title: 'As portal', richBody: doc('Body'), intent: 'publish', portalId: portal.id }, siteOrigin: origin })
+  assert.match(asPortal.path, /^\/u\/ann\//)
+  assert.equal((await getBlogPost(db, asPortal.id)).portal_id, null)
+  // A post from when portals could publish stays the portal's when it is edited.
+  await db.query('UPDATE iveki.blog_posts SET portal_id = $2, scope_id = $2 WHERE content_id = $1', [asPortal.id, portal.id])
+  await saveBlogPost(db, ann, { id: asPortal.id, input: { title: 'As portal', richBody: doc('Edited'), intent: 'publish' }, siteOrigin: origin })
   assert.equal((await getBlogPost(db, asPortal.id)).portal_slug, 'tides')
   assert.equal((await listBlogPosts(db, { portalId: portal.id })).items.length, 1)
   // A portal's post is not listed as the author's personal blog.

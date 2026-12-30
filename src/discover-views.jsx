@@ -5,8 +5,7 @@ import { discoverHref, discoverTypes, sectionOrder } from './discover.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { mediaKinds } from './media-mix.js'
-import { useSiteCategories } from './site-categories-context.jsx'
-import { Action, Count, DirectoryToolbar, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs } from './ui.jsx'
+import { Action, Count, DirectoryToolbar, PageHeading, Panel, Pill, SearchForm, Tabs } from './ui.jsx'
 import { ContentOwner } from './views.jsx'
 
 // How each type is arranged, as in the owner's mockup: videos four across, blog posts as rows, and audio in a row that scrolls sideways
@@ -40,9 +39,9 @@ function Empty({ icon, children }) {
   return <Panel className="notebook-empty-state"><Icon name={icon} size={28} /><p className="muted">{children}</p></Panel>
 }
 
-function BlogFilters({ q, category, made, tag, tags }) {
+function BlogFilters({ q, made, tag, tags }) {
   const { t } = useI18n()
-  const href = changes => discoverHref({ type: 'blogs', q, category, made, tag, ...changes })
+  const href = changes => discoverHref({ type: 'blogs', q, made, tag, ...changes })
   return <>
     <nav className="blog-tag-filter" aria-label={t('media.madeOf')}>
       <ul className="forum-topic-tags">
@@ -64,36 +63,26 @@ function BlogFilters({ q, category, made, tag, tags }) {
 }
 
 // One page for everything there is to read, listen to and watch. All shows a section per type; a type shows its full list.
-export function DiscoverPage({ type = null, q = '', category = '', made = null, tag = null, tags = [], counts, sections, artists = [], nextHref = null }) {
+export function DiscoverPage({ type = null, q = '', made = null, tag = null, tags = [], counts, sections, artists = [], nextHref = null }) {
   const { t } = useI18n()
   const current = discoverTypes.find(entry => entry.key === type)
-  const categories = useSiteCategories()
-  const filtered = Boolean(q || category || made || tag)
-  const kept = { type, made, tag }
+  const filtered = Boolean(q || made || tag)
   const ordered = [...sections].sort((a, b) => sectionOrder.indexOf(a.type) - sectionOrder.indexOf(b.type))
   return <div className="container ui-page-frame discover-page">
     <PageHeading title={t('discover.title')} actions={<SearchForm action="/discover" id="discover-search" defaultValue={q}
-      placeholder={t('discover.searchPlaceholder')} hiddenFields={hidden({ ...kept, category })} />} />
-    <DirectoryToolbar showLayoutToggle={false}
-      controls={<form method="get" action="/discover" className="discover-category">
-      {hidden({ ...kept, q })}
-      <SelectField label={<span className="visually-hidden">{t('rabbit.categoryLabel')}</span>} name="category" defaultValue={category} data-auto-submit>
-        <option value="">{t('discover.allCategories')}</option>
-        {categories.map(({ slug, name }) => <option key={slug} value={slug}>{name}</option>)}
-      </SelectField>
-      <noscript><Action type="submit" size="small">{t('common.apply')}</Action></noscript>
-    </form>}>
+      placeholder={t('discover.searchPlaceholder')} hiddenFields={hidden({ type, made, tag })} />} />
+    <DirectoryToolbar showLayoutToggle={false}>
       <Tabs panel data-discover-types="" aria-label={t('discover.types')}>
-        <a href={discoverHref({ q, category })} aria-current={type ? undefined : 'page'}><Icon name="grid" size={15} /> {t('discover.all')}</a>
-        {discoverTypes.map(entry => <a key={entry.key} href={discoverHref({ type: entry.key, q, category })} aria-current={type === entry.key ? 'page' : undefined}>
+        <a href={discoverHref({ q })} aria-current={type ? undefined : 'page'}><Icon name="grid" size={15} /> {t('discover.all')}</a>
+        {discoverTypes.map(entry => <a key={entry.key} href={discoverHref({ type: entry.key, q })} aria-current={type === entry.key ? 'page' : undefined}>
           <Icon name={entry.icon} size={15} /> {t('discover.' + entry.key)}<Count value={counts[entry.key]} /></a>)}
       </Tabs>
     </DirectoryToolbar>
-    {type === 'blogs' && <BlogFilters q={q} category={category} made={made} tag={tag} tags={tags} />}
+    {type === 'blogs' && <BlogFilters q={q} made={made} tag={tag} tags={tags} />}
     {ordered.map(section => <section key={section.type} className="discover-section" aria-labelledby={`discover-${section.type}`}>
       <div className={type ? 'visually-hidden' : 'discover-section-heading'}>
         <h2 id={`discover-${section.type}`}>{t('discover.' + section.type)}</h2>
-        {!type && <a href={discoverHref({ type: section.type, q, category })}>{t('discover.seeAll')} <span aria-hidden="true">→</span></a>}
+        {!type && <a href={discoverHref({ type: section.type, q })}>{t('discover.seeAll')} <span aria-hidden="true">→</span></a>}
       </div>
       {cards[section.type](section.items, Boolean(type))}
     </section>)}

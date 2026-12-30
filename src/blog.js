@@ -1,6 +1,5 @@
 import { recordBlogMediaMix } from './media-mix.js'
 import { readPostMedia, savePostMedia } from './post-media.js'
-import { categoryIdBySlug, checkSiteCategory } from './site-categories.js'
 import { fail, inputText } from './accounts.js'
 import { longPostNames, payCivicWork } from './economy.js'
 import { transaction } from './db.js'
@@ -29,7 +28,7 @@ const columns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.ed
   COALESCE(mix.mix, '{}') AS media_mix, b.portal_id, b.title, b.summary, b.body, b.rich_body, b.cover_image_id, b.tags, b.slug, b.scope_id, b.published_at, b.updated_at,
   portal.name AS portal_name, portal.slug AS portal_slug, portal.image_id AS portal_image_id, portal.accent AS portal_accent,
   portal.owner_id AS portal_owner_id,
-  b.shelf, b.category_id, category.name AS category_name, category.slug AS category_slug,
+  b.shelf,
   series.id AS series_id, series.title AS series_title, series.slug AS series_slug, series.cover_image_id AS series_cover_id,
   series.narrator, series.release_type, COALESCE(watched.views, 0)::int AS views,
   u.username, p.display_name, p.default_avatar, m.object_id AS avatar_id`
@@ -41,7 +40,6 @@ const relations = `iveki.blog_posts b
   LEFT JOIN iveki.profile_media m ON m.account_id = c.author_id AND m.slot = 'avatar'
   LEFT JOIN iveki.portals portal ON portal.id = b.portal_id
   LEFT JOIN iveki.content_media_mix mix ON mix.content_id = b.content_id
-  LEFT JOIN iveki.wiki_categories category ON category.id = b.category_id
   LEFT JOIN iveki.series_posts sp ON sp.content_id = b.content_id
   LEFT JOIN iveki.series series ON series.id = sp.series_id
   LEFT JOIN iveki.content_view_counts watched ON watched.content_id = b.content_id`
@@ -74,7 +72,7 @@ export async function shelfCounts(db, { authorId = null, portalId = null }) {
 
 const searchPattern = q => String(q ?? '').trim() ? `%${String(q).trim().slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : ''
 
-export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20, tag = null, mix = null, q = '', shelf = null, category = null, seriesId = null } = {}) {
+export async function listBlogPosts(db, { authorId = null, portalId = null, drafts = false, viewerId = null, before = null, limit = 20, tag = null, mix = null, q = '', shelf = null, seriesId = null } = {}) {
   // Drafts belong to the viewer alone. Everything else is published content.
   const { rows } = await db.query(`SELECT ${columns} FROM ${relations}
     WHERE ${drafts ? "c.publication = 'draft' AND c.author_id = $1 AND c.deleted_at IS NULL" : `${publicContent('c')} AND $1::uuid IS NULL`}
@@ -85,10 +83,9 @@ export async function listBlogPosts(db, { authorId = null, portalId = null, draf
       AND ($6::text IS NULL OR $6 = ANY(COALESCE(mix.mix, '{}')))
       AND ($7 = '' OR b.title ILIKE $7 OR b.summary ILIKE $7)
       AND ($8::text IS NULL OR b.shelf = $8)
-      AND ($9::text IS NULL OR b.category_id = ${categoryIdBySlug('$9')})
-      AND ($10::uuid IS NULL OR sp.series_id = $10)
+      AND ($9::uuid IS NULL OR sp.series_id = $9)
     ORDER BY ${seriesId ? "CASE WHEN b.shelf = 'podcast' THEN -sp.position ELSE sp.position END" : 'COALESCE(b.published_at, b.updated_at) DESC'}, c.id DESC LIMIT ${Number(limit) + 1}`,
-  [drafts ? viewerId : null, authorId, portalId, before, tag, mix, searchPattern(q), shelf, category, seriesId])
+  [drafts ? viewerId : null, authorId, portalId, before, tag, mix, searchPattern(q), shelf, seriesId])
   return { items: rows.slice(0, limit).map(decorate), more: rows.length > limit }
 }
 
@@ -96,9 +93,8 @@ export async function listBlogPosts(db, { authorId = null, portalId = null, draf
 // or a book with its first part, and `latest_at` (the newest part) decides the order.
 const audioEntry = 'COALESCE(sp.series_id, b.content_id)'
 const audioMatches = `${publicContent('c')} AND b.shelf = $1
-  AND ($2 = '' OR b.title ILIKE $2 OR b.summary ILIKE $2 OR series.title ILIKE $2)
-  AND ($3::text IS NULL OR b.category_id = ${categoryIdBySlug('$3')})`
-export async function listAudio(db, { shelf, q = '', category = null, before = null, limit = 20 }) {
+  AND ($2 = '' OR b.title ILIKE $2 OR b.summary ILIKE $2 OR series.title ILIKE $2)`
+export async function listAudio(db, { shelf, q = '', before = null, limit = 20 }) {
   const { rows } = await db.query(`SELECT * FROM (
       SELECT DISTINCT ON (${audioEntry}) ${columns}, max(b.published_at) OVER (PARTITION BY ${audioEntry}) AS latest_at,
         (SELECT count(*)::int FROM iveki.series_posts part JOIN iveki.content pc ON pc.id = part.content_id
@@ -110,24 +106,24 @@ export async function listAudio(db, { shelf, q = '', category = null, before = n
       FROM ${relations} WHERE ${audioMatches}
       ORDER BY ${audioEntry}, CASE WHEN b.shelf = 'podcast' THEN -sp.position ELSE sp.position END
     ) entry
-    WHERE $4::timestamptz IS NULL OR latest_at < $4 ORDER BY latest_at DESC, id DESC LIMIT ${Number(limit) + 1}`,
-  [shelf, searchPattern(q), category, before])
+    WHERE $3::timestamptz IS NULL OR latest_at < $3 ORDER BY latest_at DESC, id DESC LIMIT ${Number(limit) + 1}`,
+  [shelf, searchPattern(q), before])
   return { items: rows.slice(0, limit).map(decorate), more: rows.length > limit }
 }
 
-// The people and portals behind the music, newest release first, each with the category of that release.
-export async function listArtists(db, { q = '', category = null, limit = 12 } = {}) {
+// The people and portals behind the music, newest release first.
+export async function listArtists(db, { q = '', limit = 12 } = {}) {
   const { rows } = await db.query(`SELECT * FROM (SELECT DISTINCT ON (b.scope_id) ${columns} FROM ${relations} WHERE ${audioMatches}
-      ORDER BY b.scope_id, b.published_at DESC) artist ORDER BY published_at DESC, id LIMIT ${Number(limit)}`, ['music', searchPattern(q), category])
+      ORDER BY b.scope_id, b.published_at DESC) artist ORDER BY published_at DESC, id LIMIT ${Number(limit)}`, ['music', searchPattern(q)])
   return rows.map(decorate)
 }
 
 // How much a browse tab holds: blog posts one by one, audio by show, album or book.
-export async function countShelf(db, { shelf, q = '', category = null }) {
+export async function countShelf(db, { shelf, q = '' }) {
   const { rows: [{ total }] } = await db.query(`SELECT count(DISTINCT ${shelf === 'blog' ? 'b.content_id' : audioEntry})::int AS total
     FROM iveki.blog_posts b JOIN iveki.content c ON c.id = b.content_id
     LEFT JOIN iveki.series_posts sp ON sp.content_id = b.content_id LEFT JOIN iveki.series series ON series.id = sp.series_id
-    WHERE ${audioMatches}`, [shelf, searchPattern(q), category])
+    WHERE ${audioMatches}`, [shelf, searchPattern(q)])
   return total
 }
 
@@ -148,15 +144,12 @@ export async function listSeries(db, scopeId, { manages = false, shelf = null } 
   return rows
 }
 
-// What the composer and the edit page offer: the portals a member can post as, and the podcasts, albums and audiobooks to post in.
-// A saved post stays with its owner, so its edit page offers only that owner's.
+// The podcasts, albums and audiobooks the composer and the edit page offer to post in: the member's own. Posts from when portals could
+// publish stay with their portal, so their edit page offers that portal's.
 export async function blogComposerOptions(db, actor, { scopeId = null } = {}) {
-  const portals = scopeId ? [] : await blogPortalsFor(db, actor)
-  const { rows } = await db.query(`SELECT s.id, s.title, s.shelf, portal.id AS portal_id, portal.name AS portal_name
-    FROM iveki.series s LEFT JOIN iveki.portals portal ON portal.id = s.scope_id
-    WHERE s.scope_id = ANY($1::uuid[]) ORDER BY lower(s.title) LIMIT 500`,
-  [scopeId ? [scopeId] : [actor.id, ...portals.map(portal => portal.id)]])
-  return { portals, series: rows }
+  const { rows } = await db.query('SELECT id, title, shelf FROM iveki.series WHERE scope_id = $1 ORDER BY lower(title) LIMIT 500',
+    [scopeId ?? actor.id])
+  return { series: rows }
 }
 
 // The tags used on an owner's published posts, most used first.
@@ -231,12 +224,10 @@ function readInput(input) {
   const shelf = input.publishAs === undefined ? null : blogShelves.includes(input.publishAs) ? input.publishAs : 'blog'
   const series = input.seriesId === undefined ? null : inputText(input.seriesId).toLowerCase()
   if (series && !uuidPattern.test(series)) throw fail(400, 'Choose from your list again.', 'seriesId')
-  const category = input.category === undefined ? null : inputText(input.category)
-  if (category && !uuidPattern.test(category)) throw fail(400, 'Choose a category.', 'category')
-  return { shelf, series, category, title, summary, tags: forumTags(input), coverImageId: cover ? cover.toLowerCase() : null, writing }
+  return { shelf, series, title, summary, tags: forumTags(input), coverImageId: cover ? cover.toLowerCase() : null, writing }
 }
 
-// A podcast, album or audiobook belongs to a member or to a portal, and only that member or the portal's managers can change it.
+// A new podcast, album or audiobook belongs to the member who makes it. One a portal already has can be changed by its managers.
 async function authorizeSeries(client, actor, scopeId) {
   if (scopeId === actor.id) return authorizeWrite(client, actor, 'blog.create', {})
   const { rows: [portal] } = await client.query('SELECT owner_id FROM iveki.portals WHERE id = $1', [scopeId])
@@ -275,11 +266,8 @@ export async function saveSeries(db, actor, input) {
     if (!audioShelves.includes(shelf)) throw fail(400, 'Choose a podcast, album or audiobook.')
     const narrator = shelf === 'audiobook' ? givenNarrator : ''
     const releaseType = shelf === 'music' && releaseTypes.includes(input.releaseType) ? input.releaseType : series?.release_type ?? 'album'
-    const scopeId = series?.scope_id ?? (inputText(input.portalId).toLowerCase() || actor.id)
-    if (!series) {
-      if (!uuidPattern.test(scopeId)) throw fail(400, 'Choose a portal you manage.', 'portalId')
-      await authorizeSeries(client, actor, scopeId)
-    }
+    const scopeId = series?.scope_id ?? actor.id
+    if (!series) await authorizeSeries(client, actor, scopeId)
     if (cover && cover !== series?.cover_image_id) {
       const { rowCount } = await client.query('SELECT 1 FROM iveki.forum_images WHERE id = $1 AND uploader_id = $2', [cover, actor.id])
       if (!rowCount) throw fail(400, 'Choose the picture again.', 'coverImageId')
@@ -296,7 +284,7 @@ export async function saveSeries(db, actor, input) {
       ;({ rows: [series] } = await client.query(`INSERT INTO iveki.series AS s (scope_id, shelf, title, slug, description, cover_image_id, narrator, release_type)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${seriesColumns}`, [scopeId, shelf, title, slug, description, cover, narrator, releaseType]))
     }
-    return { id: series.id, title, shelf, portalId: scopeId === actor.id ? '' : scopeId, path: await seriesPath(client, series) }
+    return { id: series.id, title, shelf, path: await seriesPath(client, series) }
   })
 }
 
@@ -343,11 +331,11 @@ async function fileInSeries(client, postId, scopeId, shelf, seriesId) {
     SELECT $1, $2, COALESCE(max(position), 0) + 1 FROM iveki.series_posts WHERE series_id = $2`, [postId, wanted])
 }
 
-// Saves a draft or publishes. A published post stays published when it is edited.
+// Saves a draft or publishes. A published post stays published when it is edited. Members only ever post as themselves; posts from when
+// portals could publish keep their portal.
 export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) {
   const wanted = input.intent === 'publish' ? 'publish' : 'draft'
   const { title, summary, tags, coverImageId, writing, ...filing } = readInput(input)
-  let portalId = inputText(input.portalId)
   return transaction(db, async client => {
     let postId = id
     let published = false
@@ -368,28 +356,14 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
     // An audio or video file can stand on its own; a blog post needs words.
     if (publishing && !writing.body && shelf === 'blog') throw fail(400, 'Write something before publishing.', 'body')
 
-    // An episode is posted by whoever its podcast belongs to, so picking a portal's podcast posts as that portal.
-    if (!id && filing.series && audioShelves.includes(shelf) && !portalId) {
-      const { rows: [owner] } = await client.query('SELECT scope_id FROM iveki.series WHERE id = $1', [filing.series])
-      if (owner && owner.scope_id !== actor.id) portalId = owner.scope_id
-    }
-    let portal = null
-    if (!id && portalId) {
-      if (!uuidPattern.test(portalId)) throw fail(400, 'Choose a portal you manage.', 'portalId')
-      const { rows: [found] } = await client.query('SELECT id, owner_id FROM iveki.portals WHERE id = $1', [portalId.toLowerCase()])
-      if (!found || !(await can(client, actor, 'portal.update', { accountId: found.owner_id }))) {
-        throw fail(403, 'Only people who manage a portal can post as it.', 'portalId')
-      }
-      portal = found
-    }
     if (!id) {
       const { rows: [content] } = await client.query(`INSERT INTO iveki.content (kind, author_id, owner_id, publication, participation_points)
         VALUES ('blog', $1, $1, $2, $3) RETURNING id`, [actor.id, publishing ? 'published' : 'draft', publishing ? blogPostPoints : 0])
       if (publishing) await payCivicWork(client, { accountId: actor.id, contributionId: content.id, mode: 'blog_post', points: blogPostPoints, memo: `${longPostNames[shelf]}: ${title || 'Untitled'}` })
       postId = content.id
       await client.query(`INSERT INTO iveki.blog_posts (content_id, portal_id, scope_id, slug, title, summary, body, rich_body, cover_image_id, published_at, tags)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10)`,
-      [postId, portal?.id ?? null, portal?.id ?? actor.id, publishing ? await uniqueSlug(client, portal?.id ?? actor.id, title) : null,
+        VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, NULL, $8, $9)`,
+      [postId, actor.id, publishing ? await uniqueSlug(client, actor.id, title) : null,
         title || 'Untitled draft', summary, writing.body, writing.document && JSON.stringify(writing.document), publishing ? new Date() : null, tags])
     } else {
       await client.query(`UPDATE iveki.blog_posts SET title = $2, summary = $3, body = $4, rich_body = $5, updated_at = now(), tags = $7,
@@ -415,10 +389,7 @@ export async function saveBlogPost(db, actor, { id = null, input, siteOrigin }) 
       const { rowCount } = await client.query('SELECT 1 FROM iveki.media_recordings WHERE id = $1 AND mime LIKE $2', [media.recording_id, file + '/%'])
       if (!rowCount) throw fail(400, `Add the ${file} file before publishing.`, 'recordingId')
     }
-    const category = filing.category === null ? null : await checkSiteCategory(client, filing.category)
-    const { rows: [{ scope_id: scopeId }] } = await client.query(`UPDATE iveki.blog_posts
-      SET shelf = $2, category_id = CASE WHEN $3 THEN $4::uuid ELSE category_id END WHERE content_id = $1 RETURNING scope_id`,
-    [postId, shelf, filing.category !== null, category])
+    const { rows: [{ scope_id: scopeId }] } = await client.query('UPDATE iveki.blog_posts SET shelf = $2 WHERE content_id = $1 RETURNING scope_id', [postId, shelf])
     if (filing.series !== null || !audioShelves.includes(shelf)) await fileInSeries(client, postId, scopeId, shelf, filing.series)
     if (publishing && audioShelves.includes(shelf)) {
       const { rows: [held] } = await client.query('SELECT s.shelf FROM iveki.series_posts sp JOIN iveki.series s ON s.id = sp.series_id WHERE sp.content_id = $1', [postId])
@@ -448,11 +419,4 @@ export async function deleteBlogPost(db, actor, id) {
     await authorizeWrite(client, actor, 'blog.delete', { accountId: current.owner_id })
     await client.query("UPDATE iveki.content SET deleted_at = now(), publication = 'withdrawn' WHERE id = $1", [id])
   })
-}
-
-export async function blogPortalsFor(db, actor) {
-  if (!actor) return []
-  const { rows } = await db.query(`SELECT id, slug, name FROM iveki.portals WHERE $2 OR owner_id = $1 ORDER BY name LIMIT 200`,
-    [actor.id, Boolean(actor.isSiteAdmin)])
-  return rows
 }
