@@ -19,6 +19,10 @@ for (const form of document.querySelectorAll('[data-composer-simple]')) {
     setQuote(row.hidden)
     body.focus()
   })
+  // Choosing a picture, audio or video before writing anything means they changed their mind about the quote.
+  for (const tool of form.querySelectorAll('.media-tools :is([data-add-image], [data-record-open])')) {
+    tool.addEventListener('click', () => { if (!body.value.trim() && !attribution.value.trim()) setQuote(false) })
+  }
   form.addEventListener('reset', () => queueMicrotask(() => setQuote(false)))
 
   for (const field of [body, attribution]) field.addEventListener('keydown', event => {

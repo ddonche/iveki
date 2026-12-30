@@ -58,7 +58,7 @@
 /* The added recording sits above the Post button, next to what it belongs to. */
 [data-long-mode] .media-composer > [data-media-recorder] { order: -1; }
 /* The wizard shows one screen at a time, and the added file on the screen that asks for it. On the others it says only how the upload is going. */
-[data-wizard-part][hidden], [data-long-mode] .media-composer > :not(.composer-toolbar, [data-media-recorder]),
+[data-wizard-part][hidden], [data-long-mode] .composer-attribution, [data-long-mode] .media-composer > :not(.composer-toolbar, [data-media-recorder]),
 [data-long-mode]:not([data-wizard-file]) [data-media-recorder], [data-wizard-file="aside"] [data-record-draft],
 [data-wizard-file="aside"] [data-record-inline]:has([data-record-status]:empty) { display: none; }
 /* A podcast, album or audiobook's own page: its cover beside its description, then its parts in order. */
