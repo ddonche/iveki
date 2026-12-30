@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { defaultAvatarFor, defaultAvatarPath, defaultAvatars } from './avatars.js'
 import { usernameHelp } from './accounts.js'
 import { articlePatterns, discussionAnchor, discussionPath, discussionReplyPath, externalUrl, feedPath, focusedReplyPath, forumCategoryPath, forumPath, forumTopicListPath, plainWikiExcerpt, portalActivityPath, portalCategorySettingsPath, portalMenuSettingsPath, portalPath, portalPatternSettingsPath, portalImportSettingsPath, portalReference, portalSeedSettingsPath, portalSettingsPath, portalTriviaPath, portalWikiSettingsPath, postPath, profilePath, usernamePattern, uuidPattern, videoProviderNames, wikiArticlePath, wikiContributePath, wikiDraftsPath, wikiForksPath, wikiPath, wikiSharesPath } from './links.js'
-import { designations, forumDesignations, postDesignations } from './designations.js'
+import { quoteCard, quoteLimits, designations, forumDesignations, postDesignations } from './designations.js'
+import { designs as quoteDesigns } from '../public/quote-designs.js'
 import { formatMarks } from './economy.js'
 import { ProfileNotebooksWidget, SaveToNotebookDialog } from './notebook-views.jsx'
 import { ContentFlagStrip, FlagContentDialog } from './flag-views.jsx'
@@ -470,6 +471,7 @@ export function page(res, title, actor, content, status = 200) {
         <script type="module" src="/assets/help.js" />
         <script src="/assets/feature-guide.js" defer />
         {actor && <script src="/assets/composer-simple.js" defer />}
+        <script type="module" src="/assets/quotes.js" />
         <script type="module" src="/assets/rabbit-extend.js" />
         <script type="module" src="/assets/post-expansion.js" />
         {actor && <script type="module" src="/assets/reply-reading.js" />}
@@ -1232,6 +1234,28 @@ function DiscussionOptions({ item, kind, panelId, parentLink, deleted, standalon
   </details>
 }
 
+// A quote as a picture card. The words stay in the page for reading aloud, searching and browsers without scripts; public/quotes.js draws them.
+function QuoteCardBody({ item, card }) {
+  const { t } = useI18n()
+  const { siteOrigin } = useContext(InlineActions)
+  const source = item.quote_source
+  return <div className="quote-post" data-quote-post-card>
+    <figure className="quote-art" data-quote-art data-by={item.quote_attribution} data-design={card.design} data-seed={card.seed}>
+      <canvas width={1} height={1} aria-hidden="true" />
+      <blockquote>{item.body}</blockquote>
+      {item.quote_attribution && <figcaption>— {item.quote_attribution}</figcaption>}
+    </figure>
+    <div className="quote-post-foot">
+      <span className="muted">{source && <>{t('quote.sourceLabel')} {externalUrl(source)
+        ? <ContentLink href={source}>{linkLabel(source)}</ContentLink> : source}</>}</span>
+      <Action type="button" size="small" icon="image" data-quote-save>{t('quote.save')}</Action>
+    </div>
+    <PublishedMedia item={item} preview={visibleDiscussionPreview(item, siteOrigin)} />
+  </div>
+}
+
+const linkLabel = href => { const { host, pathname } = new URL(href); return host.replace(/^www\./, '') + (pathname === '/' ? '' : pathname) }
+
 function QuotePreview({ original }) {
   const { t } = useI18n()
   if (!original) return <p className="quote-preview quote-unavailable">{t('discussion.originalUnavailable')}</p>
@@ -1521,7 +1545,7 @@ export function Post({ item, kind = 'post', standalone = false, portalContext = 
     flagNotice={<ContentFlagStrip item={item} actor={actor} flagStates={flagStates} />}
     body={<>
       {trivia ? <><TriviaBody question={trivia} actor={actor} canPlay={canPlayTrivia} canCrop={canCropTrivia} />
-        {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : item.designation === 'quote' && !topic ? (
+        {triviaBar && <TriviaDiscussion question={{ ...trivia, discussion: href }} actor={actor} />}</> : !topic && quoteCard(item) ? <QuoteCardBody item={item} card={quoteCard(item)} /> : item.designation === 'quote' && !topic ? (
         <figure className="quote-post-figure">
           <div className="quote-post-content">
             <blockquote className="quote-post-body">
@@ -2031,6 +2055,55 @@ function WizardFields() {
   </fieldset>
 }
 
+// The quote maker's fields: the words, who said them, where they are from and the design, beside the card they make. The quote form and
+// the edit page use it.
+function QuoteMaker({ item, draft, children }) {
+  const { t } = useI18n()
+  return <div className="quote-maker" data-quote-maker>
+    <div className="quote-maker-columns">
+      <div className="ui-form-stack">
+        <TextAreaField label={t('badge.quote')} name="body" rows={4} maxLength={quoteLimits.body} required defaultValue={draft?.body ?? item?.body}
+          data-no-links={t('quote.noLinks')} help={<span data-quote-count />} />
+        <TextInputField label={t('quote.by')} name="quoteAttribution" maxLength={quoteLimits.attribution} defaultValue={draft?.quoteAttribution ?? item?.quote_attribution} />
+        <TextInputField label={t('quote.source')} name="quoteSource" maxLength={quoteLimits.source} placeholder={t('quote.sourceHint')}
+          defaultValue={draft?.quoteSource ?? item?.quote_source} />
+        <input type="hidden" name="quoteDesign" defaultValue={draft?.quoteDesign ?? (item?.quote_design || quoteDesigns[0].id)} />
+        <input type="hidden" name="quoteSeed" defaultValue={draft?.quoteSeed ?? item?.quote_seed ?? 7} />
+        <div className="quote-picker-head"><strong>{t('quote.design')}</strong><Action type="button" size="small" data-quote-shuffle>{t('quote.shuffle')}</Action></div>
+        <div className="quote-picker" role="group" aria-label={t('quote.design')}>
+          {quoteDesigns.map(({ id }) => <Action key={id} type="button" tone="link" className="quote-choice" data-quote-design={id} aria-pressed="false">
+            <canvas width={1} height={1} aria-hidden="true" data-sample={t('quote.sample')} /><span>{t('quote.design.' + id)}</span>
+          </Action>)}
+        </div>
+      </div>
+      <div className="ui-form-stack quote-maker-preview">
+        <canvas width={1} height={1} role="img" aria-label={t('wizard.preview')} data-quote-preview />
+        <Action type="button" icon="image" data-quote-maker-save>{t('quote.save')}</Action>
+      </div>
+    </div>
+    {children}
+  </div>
+}
+
+function QuoteForm({ actor, mode }) {
+  const { t } = useI18n()
+  return <Panel as="form" className="ui-panel-inset composer" action="/posts" method="post" data-quote-form hidden>
+    {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={mode} />}
+    <input type="hidden" name="designation" value="quote" />
+    <div className="composer-top">
+      {actor && <Avatar user={actor} />}
+      <div className="composer-fields">
+        <h2 className="ui-panel-heading">{t('composer.writeQuote')}</h2>
+        <QuoteMaker />
+        <div className="composer-toolbar">
+          <Action type="button" tone="link" data-quote-close>{t('composer.simple')}</Action>
+          <Action type="submit" tone="primary" data-quote-post>{t('composer.post')}</Action>
+        </div>
+      </div>
+    </div>
+  </Panel>
+}
+
 // The composer. On Home and profiles it is only the text box, the tool icons and the Advanced link, and Enter posts. The owner asked for
 // this default; do not add to it. Advanced opens the wizard in the same place. A notebook's composer keeps its list of types.
 export function Composer({ actor, mode, filter, action = '/posts', extraFields = null }) {
@@ -2045,7 +2118,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
     ...(headerCreation?.trivia ? [{ value: 'trivia', icon: 'question', placeholder: t('composer.placeholder.trivia') }] : []),
     ...(headerCreation?.rabbit ? [{ value: 'rabbit', icon: 'rabbit', placeholder: t('composer.placeholder.rabbit') }] : []),
   ]
-  return <Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer data-composer-simple={simple ? '' : undefined}>
+  return <><Panel as="form" className="ui-panel-inset composer" action={action} method="post" data-post-composer data-composer-simple={simple ? '' : undefined}>
     {(mode === 'discover' || mode === 'profile') && <input type="hidden" name="source" value={initialMode === 'question' ? filter : mode} />}
     {simple && <input type="hidden" name="designation" value={initialMode} />}
     {extraFields}
@@ -2067,11 +2140,11 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
         </div>}
         <label className="visually-hidden" htmlFor="body" data-composer-body-label>{t('header.writePost')}</label>
         <MentionInput rows={2} id="body" name="body" placeholder={t(initialMode === 'question' ? 'composer.placeholder.question' : 'composer.placeholder')} required maxLength={postBodyLimit} />
-        <div className="composer-attribution" data-quote-attribution-row hidden>
+        {!simple && <div className="composer-attribution" data-quote-attribution-row hidden>
           <span className="composer-attribution-dash" aria-hidden="true">—</span>
           <input type="text" name="quoteAttribution" maxLength={160} disabled
             placeholder={t('composer.quoteAttribution')} aria-label="Quote attribution" />
-        </div>
+        </div>}
         {simple && <WizardFields />}
         {!simple && headerCreation?.trivia && <fieldset className="composer-trivia-fields" data-trivia-fields hidden disabled aria-label="Trivia details">
           <input type="hidden" name="submissionKey" defaultValue={randomUUID()} />
@@ -2097,6 +2170,7 @@ export function Composer({ actor, mode, filter, action = '/posts', extraFields =
       </div>
     </div>
   </Panel>
+  {simple && <QuoteForm actor={actor} mode={mode} />}</>
 }
 
 export function SourcesButton({ compact = false }) {
@@ -2166,8 +2240,7 @@ export function MediaComposer({ mode, item, draft, compactTools, submit, quotes 
   const tools = <div className="media-tools" role="group" aria-label="Editor tools" hidden={Boolean(submit)}>
     <MediaTool icon="image" label={t('composer.addImages')} compact={compactTools} data-add-image />
     {!isNotebook && <RecordingTools />}
-    {quotes && <MediaTool icon="blockquote" label={t('composer.writeQuote')} compact aria-pressed="false" data-quote-toggle
-      data-placeholder={t('composer.placeholder.quote')} />}
+    {quotes && <MediaTool icon="blockquote" label={t('composer.writeQuote')} compact data-quote-toggle />}
     {!isNotebook && <SourcesButton compact={compactTools} />}
     <EmojiButton className="reply-action" />
     {!submit && previewToggle}
@@ -2966,6 +3039,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
   const editing = operation === 'edit'
   const topic = kind === 'topic' || Boolean(item.parent_article_id)
   const rich = forum || kind === 'reply'
+  // A quote with a card is edited in the quote maker.
+  const quoteMaker = kind === 'post' && !topic && !trivia && quoteCard(item)
   const path = kind === 'reply' ? discussionReplyPath(discussionUrl, item) : discussionUrl
   const cancel = kind === 'reply' ? `${discussionUrl}#reply-${item.number}` : path
   const heading = kind === 'rabbit' ? t(editing ? 'contentAction.editFact' : 'contentAction.deleteFact') : editing
@@ -2991,8 +3066,8 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
             recordingId={draft?.recordingId ?? draft?.audioRecording ?? item.postMedia?.recording_id}
             recordingKind={draft?.recordingKind ?? item.postMedia?.recording_kind} compact={kind === 'reply'} /> :
             <>
-              <Field label={kind === 'post' ? t('composer.mode.post') : t('composer.reply')} name="body" multiline required maxLength={5000}
-                defaultValue={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} />
+              {quoteMaker ? <QuoteMaker item={item} draft={draft} /> : <Field label={kind === 'post' ? t('composer.mode.post') : t('composer.reply')} name="body" multiline required maxLength={5000}
+                defaultValue={draft?.body ?? (item.postMedia?.captionless ? '' : item.body)} />}
               <MediaComposer mode={`edit-${kind}`} item={item} draft={draft} />
             </>}
           {topic && <ForumTagsField value={draft?.tags ?? item.tags?.join(', ')} />}
@@ -3002,7 +3077,7 @@ export function ContentActionPage({ item, discussionUrl, kind, operation, forum,
               defaultValue={draft?.designation ?? item.designation ?? ''}
               data-edit-designation={!topic ? '' : undefined} />
           </label>}
-          {!trivia && !topic && kind === 'post' && <div className="composer-attribution" data-quote-attribution-row
+          {!trivia && !topic && kind === 'post' && !quoteMaker && <div className="composer-attribution" data-quote-attribution-row
             hidden={(draft?.designation ?? item.designation) !== 'quote'}>
             <span className="composer-attribution-dash" aria-hidden="true">—</span>
             <input type="text" name="quoteAttribution" maxLength={160}

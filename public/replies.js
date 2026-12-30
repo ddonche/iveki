@@ -863,7 +863,9 @@ if (contentDialog) {
         const questionBadge = '[data-designation="question"]'
         const wasQuestion = Boolean(source.querySelector(questionBadge))
         const updated = await fetchSection(source.dataset.postUrl, '[data-post-url]')
-        source.querySelector('.post-card-content').replaceWith(updated.querySelector('.post-card-content'))
+        for (const part of ['.feed-card-title-row', '.feed-card-meta-row', '.feed-card-body']) {
+          source.querySelector(part).replaceWith(updated.querySelector(part))
+        }
         const thread = source.closest('.post-with-replies').querySelector('[data-replies-url]')
         if (thread && !thread.hidden && wasQuestion !== Boolean(source.querySelector(questionBadge))) {
           await refreshThread(thread, thread.querySelector('.reply-sort select, input[name="order"]')?.value)

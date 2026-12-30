@@ -1,3 +1,4 @@
+import { readQuoteCard } from './designations.js'
 import { fail } from './accounts.js'
 import { transaction } from './db.js'
 import { topicInput } from './forums.js'
@@ -98,10 +99,11 @@ export async function changeContent(db, actor, { postId, rootKind = 'post', repl
     } else {
       const { rows: [prev] } = await client.query('SELECT citations FROM iveki.posts WHERE content_id = $1', [id])
       const post = writing = postInput(input, media, prev?.citations)
+      const quote = post.quote ?? readQuoteCard({})
       editedCitations = post.citations
-      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, quote_attribution = $4, citations = $5 WHERE content_id = $1
-        AND (body, designation, quote_attribution, citations) IS DISTINCT FROM ($2, $3, $4, $5) RETURNING content_id`,
-      [id, post.body, post.designation, post.quoteAttribution, JSON.stringify(post.citations)])
+      result = await client.query(`UPDATE iveki.posts SET body = $2, designation = $3, quote_attribution = $4, citations = $5, quote_source = $6, quote_design = $7, quote_seed = $8 WHERE content_id = $1
+        AND (body, designation, quote_attribution, citations, quote_source, quote_design, quote_seed) IS DISTINCT FROM ($2, $3, $4, $5, $6, $7, $8) RETURNING content_id`,
+      [id, post.body, post.designation, post.quoteAttribution, JSON.stringify(post.citations), quote.source, quote.design, quote.seed])
     }
     const mediaChanged = media && await savePostMedia(client, actor.id, id, media, content.postMedia)
     if (!result.rowCount && !mediaChanged) return

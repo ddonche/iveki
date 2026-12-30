@@ -8,7 +8,7 @@ import { facebookEmbedText, readActivityCursor, uuidPattern } from './links.js'
 import { authorizeWrite, publicContent, readableReply } from './policy.js'
 import { captureProfileLinks } from './profile-links.js'
 import { notify } from './notifications.js'
-import { readDesignation, readQuoteAttribution } from './designations.js'
+import { readDesignation, readQuoteAttribution, readQuoteCard } from './designations.js'
 import { withoutExternalReply } from './replies.js'
 import { withoutVisibleAnswer } from './answers.js'
 import { withoutLockedDuplicate } from './duplicates.js'
@@ -25,7 +25,7 @@ import { evaluateSourcedContributionRep } from './reputation.js'
 import { queueTringLinks } from './tring.js'
 
 const postColumns = `c.id, c.author_id AS account_id, c.owner_id, c.created_at, c.edited_at,
-  p.body, p.designation, p.quote_attribution, p.title, p.slug, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
+  p.body, p.designation, p.quote_attribution, p.quote_source, p.quote_design, p.quote_seed, p.title, p.slug, p.rich_body, p.citations, p.tags, c.parent_article_id, u.username, a.display_name, a.default_avatar, m.object_id AS avatar_id,
   q.post_id IS NOT NULL AS is_quote, q.original_id AS quoted_post_id`
 const postRelations = `iveki.content c JOIN iveki.posts p ON p.content_id = c.id
   JOIN iveki.profiles a ON a.account_id = c.author_id
@@ -605,12 +605,13 @@ export function postInput(input, media, previousCitations) {
     if (recordings.length) throw fail(400, 'Only a blog post can have players inside its writing. Choose Blog post, or take them out.', 'body')
     return { body, document, imageIds, linkText, designation: readDesignation(input.designation), quoteAttribution: '', citations: readPlainCitations(input.citations, previousCitations) }
   }
-  const body = facebookEmbedText(inputText(input.body))
+  const body = facebookEmbedText(inputText(input.body)).replaceAll('\r\n', '\n')
   if ((!body && !media?.images.length && !media?.recording_id) || body.length > 5000) throw fail(400, 'Enter a post of up to 5,000 characters or attach media.')
   const designation = readDesignation(input.designation)
   const quoteAttribution = designation === 'quote' ? readQuoteAttribution(input.quoteAttribution) : ''
+  const quote = readQuoteCard(designation === 'quote' ? input : {}, body)
   const citations = readPlainCitations(input.citations, previousCitations)
-  return { body: body || (media?.recording_id ? 'Media recording' : 'Image attachment'), designation, quoteAttribution, citations }
+  return { body: body || (media?.recording_id ? 'Media recording' : 'Image attachment'), designation, quoteAttribution, quote, citations }
 }
 
 export function wikiTopicInput(input, media, options = {}) {
@@ -620,15 +621,15 @@ export function wikiTopicInput(input, media, options = {}) {
 
 export async function publishPost(db, actor, input, siteOrigin, { quoteId } = {}) {
   const media = readPostMedia(input)
-  const { body, designation, quoteAttribution = '', document, citations, imageIds, linkText = body } = postInput(input, media)
+  const { body, designation, quoteAttribution = '', quote = readQuoteCard({}), document, citations, imageIds, linkText = body } = postInput(input, media)
   return transaction(db, async client => {
     await authorizeWrite(client, actor, 'post.create')
     if (quoteId) await lockPublicPost(client, quoteId)
     const { rows: [content] } = await client.query(`
       INSERT INTO iveki.content (kind, author_id, owner_id, participation_points)
       VALUES ('post', $1, $1, 1) RETURNING id`, [actor.id])
-    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, rich_body, citations) VALUES ($1, $2, $3, $4, $5, $6)',
-      [content.id, designation, quoteAttribution, body, document ? JSON.stringify(document) : null, JSON.stringify(citations)])
+    await client.query('INSERT INTO iveki.posts (content_id, designation, quote_attribution, body, rich_body, citations, quote_source, quote_design, quote_seed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [content.id, designation, quoteAttribution, body, document ? JSON.stringify(document) : null, JSON.stringify(citations), quote.source, quote.design, quote.seed])
     await savePostMedia(client, actor.id, content.id, media)
     if (imageIds?.length) await attachForumImages(client, actor.id, content.id,
       [...new Set([...imageIds, ...media.images.map(image => image.id)])])

@@ -104,6 +104,7 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .button:hover { text-decoration: none; filter: brightness(.97); }
 
 .composer { margin-bottom: .875rem; display: grid; gap: .6rem; padding: .9rem; }
+.composer[hidden] { display: none; }
 .composer-top { display: flex; align-items: flex-start; gap: .7rem; }
 .composer-top > .avatar { width: 40px; height: 40px; border-radius: 7px; }
 .composer-fields { flex: 1; min-width: 0; display: grid; gap: .45rem; }
@@ -149,6 +150,25 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
   font-weight: 600;
   padding: .2rem .6rem;
 }
+@font-face { font-family: Gelasio; src: url("/assets/fonts/gelasio-latin-700-normal.woff2") format("woff2"); font-weight: 700; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Gelasio; src: url("/assets/fonts/gelasio-latin-ext-700-normal.woff2") format("woff2"); font-weight: 700; unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Gelasio; src: url("/assets/fonts/gelasio-vietnamese-700-normal.woff2") format("woff2"); font-weight: 700; unicode-range: U+1EA0-1EF9, U+20AB; }
+.quote-post { display: grid; gap: .5rem; margin-top: .5rem; }
+.quote-art { position: relative; margin: 0; }
+.quote-art > canvas, .quote-maker canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+.quote-art > canvas, .quote-maker-preview > canvas { border-radius: var(--ui-panel-radius); }
+@media not (scripting: none) { .quote-art > :not(canvas) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (scripting: none) { .quote-art > canvas { display: none; } }
+.quote-post-foot { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.quote-post-foot > span { min-width: 0; overflow-wrap: anywhere; }
+.quote-post-foot > button { flex: none; }
+.quote-maker { container-type: inline-size; min-width: 0; }
+.quote-maker-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; }
+.quote-maker .quote-maker-preview > button { justify-self: end; }
+.quote-picker-head { display: flex; align-items: center; justify-content: space-between; }
+.quote-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem .5rem; }
+.quote-maker[data-quote-off] :is(.quote-maker-preview, .quote-picker, .quote-picker-head, .field:has([name^="quote"])) { display: none; }
+@container (max-width: 480px) { .quote-maker-columns { grid-template-columns: minmax(0, 1fr); } }
 .quote-post-figure {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1551,7 +1571,7 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
   .reply-gutter { grid-template-columns: 24px 25px; }
   .reply-gutter > .avatar { width: 25px; height: 25px; }
   .reply-author { overflow-wrap: anywhere; }
-  body:has(.reply-form:focus-within, .composer[data-advanced-open]:focus-within, .content-options[open]) > .ui-page-jump { display: none; }
+  body:has(.reply-form:focus-within, .composer[data-advanced-open]:focus-within, .quote-maker:focus-within, .content-options[open]) > .ui-page-jump { display: none; }
   .composer-type select, .composer-toolbar :is(.button.primary, .reply-action),
   .reply-form .ui-editor-actions :is(.button, .reply-action), .reply-sort select, .reply-sort .button { min-height: 40px; }
   .reply-action, .engagement-button, .ui-copy-reference { min-height: 34px; }

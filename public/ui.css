@@ -5788,3 +5788,9 @@ a.ui-quest-reader-title:hover { color: var(--blue); text-decoration: underline; 
   }
 }
 
+
+/* One design in the quote maker: its card with its name below. */
+.quote-picker .button.quote-choice { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; width: 100%; gap: .25rem; min-height: 0; color: var(--muted); font-size: .7rem; text-align: center; }
+.quote-choice > canvas { border-radius: var(--ui-control-radius); }
+.quote-picker .button.quote-choice[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
+.quote-choice[aria-pressed="true"] > canvas { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
