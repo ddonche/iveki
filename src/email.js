@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { discussionPath, discussionReplyPath, profilePath } from './links.js'
+import { blogPath, discussionPath, discussionReplyPath, focusedReplyPath, profilePath } from './links.js'
 
 const defaultFrom = 'Iveki <noreply@iveki.com>'
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -86,7 +86,7 @@ function renderEmailShell({ origin, heading, preheader, bodyHtml, ctaLabel, ctaU
 </html>`
 }
 
-export async function sendEmail({ to, subject, html, text, headers = null, env = activeConfig?.env }) {
+export async function sendEmail({ to, subject, html, text, headers = null, idempotencyKey = null, env = activeConfig?.env }) {
   const apiKey = env?.RESEND_API_KEY?.trim()
   if (!apiKey) return { sent: false, skipped: true }
   const recipient = normalizeEmail(to)
@@ -101,13 +101,14 @@ export async function sendEmail({ to, subject, html, text, headers = null, env =
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
-    throw new Error(`Resend API error (${response.status}): ${detail.slice(0, 200)}`)
+    throw Object.assign(new Error(`Resend API error (${response.status}): ${detail.slice(0, 200)}`), { status: response.status })
   }
   const data = await response.json().catch(() => ({}))
   return { sent: true, id: data?.id ?? null }
@@ -205,7 +206,7 @@ async function ensureUnsubscribeToken(db, accountId, existing) {
 
 function shortExcerpt(raw, limit = 220) {
   if (typeof raw !== 'string') return ''
-  const cleaned = raw.replace(/\s+/g, ' ').trim()
+  const cleaned = raw.replace(/\[\[(?:[^\]|]*\|)?([^\]|]+)\]\]/g, '$1').replace(/\s+/g, ' ').trim()
   if (!cleaned) return ''
   const chars = Array.from(cleaned)
   return chars.length > limit ? `${chars.slice(0, limit).join('').trimEnd()}…` : cleaned
@@ -235,7 +236,8 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
             ap.display_name AS actor_name, au.username AS actor_username,
             r.discussion_id, r.parent_id, r.number AS reply_number,
             root.kind AS root_kind, t.slug AS topic_slug, rpost.slug AS post_slug, root.author_id AS post_account_id, rootu.username AS post_username,
-            c.body AS content_body,
+            COALESCE(r.body, rpost.body, t.body, fact.body, long.body) AS content_body, long.shelf,
+            lesson.slug AS lesson_slug, course.slug AS course_slug,
             t.title AS topic_title,
             cat.slug AS category_slug,
             portal.slug AS portal_slug
@@ -245,10 +247,13 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
      JOIN iveki.profiles ap ON ap.account_id = n.actor_id
      LEFT JOIN iveki.usernames au ON au.account_id = n.actor_id AND au.is_current
      LEFT JOIN iveki.replies r ON r.content_id = COALESCE(n.reply_id, n.mention_id)
-     LEFT JOIN iveki.content c ON c.id = COALESCE(n.reply_id, n.mention_id)
      LEFT JOIN iveki.content root ON root.id = COALESCE(r.discussion_id, n.mention_id)
      LEFT JOIN iveki.forum_topics t ON t.content_id = COALESCE(r.discussion_id, n.mention_id)
      LEFT JOIN iveki.posts rpost ON rpost.content_id = COALESCE(r.discussion_id, n.mention_id)
+     LEFT JOIN iveki.rabbit_facts fact ON fact.content_id = COALESCE(r.discussion_id, n.mention_id)
+     LEFT JOIN iveki.blog_posts long ON long.content_id = COALESCE(r.discussion_id, n.mention_id)
+     LEFT JOIN iveki.course_lessons lesson ON lesson.content_id = COALESCE(r.discussion_id, n.mention_id)
+     LEFT JOIN iveki.courses course ON course.id = lesson.course_id
      LEFT JOIN iveki.usernames rootu ON rootu.account_id = root.author_id AND rootu.is_current
      LEFT JOIN iveki.forum_categories cat ON cat.id = t.category_id
      LEFT JOIN iveki.portals portal ON portal.id = cat.portal_id
@@ -273,6 +278,12 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
   let relativePath
   if (kind === 'invite_activated') {
     relativePath = '/invitations'
+  } else if (row.shelf) {
+    const base = blogPath({ id: row.discussion_id ?? targetId, shelf: row.shelf })
+    relativePath = row.discussion_id ? discussionReplyPath(base, row.reply_number ?? targetId) : base
+  } else if (row.course_slug) {
+    const base = `/courses/${encodeURIComponent(row.course_slug)}/lessons/${encodeURIComponent(row.lesson_slug)}`
+    relativePath = row.discussion_id ? focusedReplyPath(base, row.reply_number ?? targetId) : base
   } else if (targetId) {
     const base = discussionPath({
       id: row.discussion_id ?? targetId,
@@ -340,7 +351,7 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
     footerHtml: `You’re receiving this because email notifications are enabled on your Iveki account. <a href="${escapeHtml(settingsUrl)}" style="color:#666b78;">Email preferences</a> · <a href="${escapeHtml(unsubscribeUrl)}" style="color:#666b78;">Turn off email notifications</a>.`,
   })
 
-  await sendEmail({
+  const message = {
     to: row.email,
     subject,
     html,
@@ -349,18 +360,40 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
       'List-Unsubscribe': `<${unsubscribeUrl}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
+    idempotencyKey: `notification-${row.id}`,
     env,
-  })
+  }
+  // The key keeps a second try from sending the same email twice.
+  for (let attempt = 0; ; attempt++) {
+    try { return await sendEmail(message) } catch (error) {
+      if (attempt === 2 || (error.status && error.status !== 429 && error.status < 500)) throw error
+      await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt))
+    }
+  }
 }
 
-export function queueNotificationEmail({ recipientId, actorId, replyId = null, mentionId = null, invitationId = null, invitationEvent = null }) {
+// Notification emails wait here until the transaction that caused them is saved; one that is undone sends none.
+const waiting = new WeakMap()
+let sending = Promise.resolve()
+
+export function queueNotificationEmail(client, notification) {
   if (!activeConfig?.db || !isEmailConfigured(activeConfig.env)) return
-  const timer = setTimeout(() => {
-    void deliverNotificationEmail({ recipientId, actorId, replyId, mentionId, invitationId, invitationEvent }).catch(error => {
+  waiting.set(client, [...waiting.get(client) ?? [], notification])
+}
+
+export function clearNotificationEmails(client) {
+  waiting.delete(client)
+}
+
+// One at a time, because the email service refuses a burst.
+export function flushNotificationEmails(client) {
+  const queue = waiting.get(client) ?? []
+  waiting.delete(client)
+  for (const notification of queue) {
+    sending = sending.then(() => deliverNotificationEmail(notification)).catch(error => {
       console.error('Notification email failed:', error?.message ?? error)
     })
-  }, 150)
-  timer.unref?.()
+  }
 }
 
 export async function sendEmailVerificationEmail({ to, displayName = '', token, origin = activeConfig?.origin, env = activeConfig?.env }) {

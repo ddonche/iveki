@@ -5,7 +5,7 @@ export async function notify(client, { recipientId, actorId, replyId = null }) {
   if (!recipientId || recipientId === actorId) return
   const { rowCount } = await client.query(`INSERT INTO iveki.notifications (recipient_id, actor_id, reply_id)
     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [recipientId, actorId, replyId])
-  if (rowCount > 0) queueNotificationEmail({ recipientId, actorId, replyId })
+  if (rowCount > 0) queueNotificationEmail(client, { recipientId, actorId, replyId })
 }
 
 export async function notifyInvitation(client, { recipientId, actorId, invitationId, event }) {
@@ -15,7 +15,7 @@ export async function notifyInvitation(client, { recipientId, actorId, invitatio
      VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
     [recipientId, actorId, invitationId, event],
   )
-  if (rowCount > 0) queueNotificationEmail({ recipientId, actorId, invitationId, invitationEvent: event })
+  if (rowCount > 0) queueNotificationEmail(client, { recipientId, actorId, invitationId, invitationEvent: event })
 }
 
 export async function notifyFlag(client, { recipientId, actorId, flagId = null, contentId, event }) {
@@ -35,7 +35,7 @@ export async function notifyMentions(client, contentId, actorId) {
     ON CONFLICT DO NOTHING
     RETURNING recipient_id`, [contentId, actorId])
   for (const row of rows) {
-    queueNotificationEmail({ recipientId: row.recipient_id, actorId, mentionId: contentId })
+    queueNotificationEmail(client, { recipientId: row.recipient_id, actorId, mentionId: contentId })
   }
 }
 

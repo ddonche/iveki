@@ -1,4 +1,5 @@
 import { Pool } from 'pg'
+import { clearNotificationEmails, flushNotificationEmails } from './email.js'
 import { clearTringQueue, flushTringQueue } from './tring.js'
 
 export function createDatabase(databaseUrl) {
@@ -17,9 +18,11 @@ export async function transaction(database, work) {
     const result = await work(client)
     await client.query('COMMIT')
     flushTringQueue(client)
+    flushNotificationEmails(client)
     return result
   } catch (error) {
     clearTringQueue(client)
+    clearNotificationEmails(client)
     await client.query('ROLLBACK')
     throw error
   } finally {

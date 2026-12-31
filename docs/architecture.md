@@ -88,7 +88,7 @@ Social posts and replies support up to four PNG, JPEG, WebP, or GIF images with 
 
 Forum topic and portal activity cards show published images and YouTube previews. Social posts, forum topics, quotes, and bookmarks use the same expandable text preview wherever they appear as cards. The preview keeps media outside the text limit and leaves the card's discussion link available.
 
-Members with the applicable privileges can edit or delete their own posts and replies. Editing keeps the permanent content address. Deleting a post removes its discussion from public views. In-app notifications record new follows, replies, and mentions in the same transaction. The inbox and unread badge apply current discussion visibility. Opening a notification marks it read. Members can mark all as read, delete individual notifications, or clear their read notifications.
+Members with the applicable privileges can edit or delete their own posts and replies. Editing keeps the permanent content address. Deleting a post removes its discussion from public views. In-app notifications record new follows, replies, and mentions in the same transaction. The inbox and unread badge apply current discussion visibility. Opening a notification marks it read. Members can mark all as read, delete individual notifications, or clear their read notifications. Replies, mentions, follows and invitations are also emailed, following the member's email settings. The emails wait for the transaction to be saved (`flushNotificationEmails` in `src/db.js`) and go out one at a time.
 
 Posts and replies have public like counts and private bookmarks. A member’s Saved page lists their bookmarks newest first and applies the same visibility rules as the original post or reply.
 

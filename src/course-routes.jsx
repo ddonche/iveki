@@ -34,7 +34,6 @@ import {
   CourseOverviewPage,
   CoursesDirectoryPage,
 } from './course-views.jsx'
-import { uuidPattern } from './links.js'
 import { can } from './policy.js'
 import {
   arrangeReplies,
@@ -57,16 +56,17 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
     if (!lesson.content_id) return null
     const path = courseLessonPath(course.slug, lesson.slug)
     const order = replyOrder(req.query.order)
-    const focus = typeof req.query.reply === 'string' && uuidPattern.test(req.query.reply) ? req.query.reply.toLowerCase() : null
-    const expanded = req.query.expand === 'all' ? 'all'
-      : typeof req.query.expand === 'string' && uuidPattern.test(req.query.expand) ? req.query.expand.toLowerCase() : null
-
     const [structure, canReply] = await Promise.all([
       getReplyStructure(db, lesson.content_id, actor?.id ?? null),
       can(db, actor, 'discussion.reply'),
     ])
-    const unreadCount = actor ? structure.filter(r => !r.deleted_at && r.unread).length : 0
-    if (actor && unreadCount > 0) await markRepliesRead(db, actor.id, lesson.content_id)
+    // A reply is named by its number in the discussion; an id from an older link works too.
+    const replyIdOf = key => typeof key === 'string' && structure.find(reply => /^\d+$/.test(key) ? reply.number === Number(key) : reply.id === key.toLowerCase())?.id || null
+    const focus = replyIdOf(req.query.reply)
+    const expanded = req.query.expand === 'all' ? 'all' : replyIdOf(req.query.expand)
+    const unread = actor ? structure.filter(r => !r.deleted_at && r.unread).map(r => r.id) : []
+    const unreadCount = unread.length
+    if (unread.length) await markRepliesRead(db, lesson.content_id, actor.id, unread.slice(0, 100))
 
     const arranged = arrangeReplies(structure, order, focus, actor?.id ?? null)
     const windows = replyWindow(arranged.branches, focus, expanded)
