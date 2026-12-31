@@ -406,6 +406,7 @@
   "settings.emailNotifyReplies": "投稿・トピック・コメントへの返信",
   "settings.emailNotifyMentions": "投稿・トピック・返信での@メンション",
   "settings.emailNotifyFollows": "新しいフォロワー",
+  "settings.emailNotifyInvitations": "招待した人の参加と最初の投稿",
   "settings.saveEmailPreferences": "メール設定を保存",
   "settings.emailSaved": "メール通知設定を保存しました。",
   "settings.account": "アカウント",

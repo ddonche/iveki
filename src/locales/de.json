@@ -406,6 +406,7 @@
   "settings.emailNotifyReplies": "Antworten auf deine Beiträge, Forenthemen und Kommentare",
   "settings.emailNotifyMentions": "@Erwähnungen in Beiträgen, Themen und Antworten",
   "settings.emailNotifyFollows": "Neue Follower",
+  "settings.emailNotifyInvitations": "Von dir Eingeladene treten bei oder leisten ihren ersten Beitrag",
   "settings.saveEmailPreferences": "E-Mail-Einstellungen speichern",
   "settings.emailSaved": "E-Mail-Einstellungen gespeichert.",
   "settings.account": "Konto",

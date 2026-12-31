@@ -406,6 +406,7 @@
   "settings.emailNotifyReplies": "Svar på dina inlägg, forumtrådar och kommentarer",
   "settings.emailNotifyMentions": "@Omnämnanden i inlägg, trådar och svar",
   "settings.emailNotifyFollows": "Nya följare",
+  "settings.emailNotifyInvitations": "Personer du bjudit in går med eller gör sitt första bidrag",
   "settings.saveEmailPreferences": "Spara e-postinställningar",
   "settings.emailSaved": "E-postinställningarna har sparats.",
   "settings.account": "Konto",

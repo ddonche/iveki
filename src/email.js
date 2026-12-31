@@ -228,7 +228,7 @@ async function deliverNotificationEmail({ recipientId, actorId, replyId = null, 
       ? 'a.email_notify_replies'
       : kind === 'follow'
         ? 'a.email_notify_follows'
-        : 'true'
+        : 'a.email_notify_invitations'
 
   const { rows: [row] } = await db.query(
     `SELECT n.id, a.email, a.email_notifications_enabled, ${prefExpr} AS kind_enabled, a.email_unsubscribe_token,

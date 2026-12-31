@@ -97,12 +97,25 @@ test('Replies, mentions and follows are emailed with their text and a link that 
   await send(bob, '/rabbit-holes/new', { title: 'Tea facts', body: 'Tea is a leaf, says @ann.', noSource: 'on', submissionKey: crypto.randomUUID() })
   await email(/Tea is a leaf, says @ann/, 'a mention in a fact, after the email service was busy')
 
-  // Follows are off until someone turns them on.
-  await send(bob, '/u/ann/follow', {})
-  await send(bob, '/u/ann/unfollow', {})
-  await db.query('UPDATE iveki.accounts SET email_notify_follows = true WHERE id = $1', [ann.id])
+  // A new member starts with every choice on.
+  const checked = async () => [...(await (await realFetch(new URL('/settings', origin), { headers: { cookie: ann.cookie } })).text())
+    .matchAll(/<input type="checkbox" name="(email\w+)"[^>]*checked=""/g)].map(match => match[1])
+  assert.deepEqual(await checked(), ['emailNotificationsEnabled', 'emailNotifyReplies', 'emailNotifyMentions', 'emailNotifyFollows', 'emailNotifyInvitations'])
   await send(bob, '/u/ann/follow', {})
   assert.equal((await email(/started following you/, 'follow')).subject, 'bob followed you on Iveki')
+  await send(bob, '/u/ann/unfollow', {})
+
+  const { rows: [{ referral_code: code }] } = await db.query('SELECT referral_code FROM iveki.accounts WHERE id = $1', [ann.id])
+  const invite = username => register(db, { username, displayName: username, password: 'local test passphrase', inviteCode: code })
+  await invite('dora')
+  assert.equal((await email(/joined Iveki using your invitation/, 'invitation')).subject, 'dora joined Iveki using your invitation')
+
+  // Each kind can be turned off on its own.
+  await send(ann, '/settings/email', { email: 'ann@example.com', emailNotificationsEnabled: 'yes', emailNotifyReplies: 'yes' })
+  assert.deepEqual(await checked(), ['emailNotificationsEnabled', 'emailNotifyReplies'])
+  await send(bob, '/u/ann/follow', {})
+  await send(bob, '/posts', { body: 'Hello again @ann.' })
+  await invite('erik')
 
   // Nothing is sent for something that was never saved, or to someone who turned emails off.
   const carl = await member('carl')

@@ -425,7 +425,7 @@ export async function directoryProfiles(db, accountIds) {
 export async function accountSettings(db, actor) {
   const { rows: [record] } = await db.query(`
     SELECT a.locale, a.email, a.email_notifications_enabled, a.email_notify_replies,
-      a.email_notify_mentions, a.email_notify_follows,
+      a.email_notify_mentions, a.email_notify_follows, a.email_notify_invitations,
       EXISTS (SELECT 1 FROM iveki.passwords WHERE account_id = $1) AS has_password,
       ARRAY(SELECT DISTINCT issuer FROM iveki.identities WHERE account_id = $1) AS identity_issuers,
       ${profileTotals('$1')}
@@ -449,15 +449,17 @@ export async function updateEmailPreferences(db, actor, input = {}) {
   const replies = input.emailNotifyReplies === 'yes' || input.emailNotifyReplies === 'on'
   const mentions = input.emailNotifyMentions === 'yes' || input.emailNotifyMentions === 'on'
   const follows = input.emailNotifyFollows === 'yes' || input.emailNotifyFollows === 'on'
+  const invitations = input.emailNotifyInvitations === 'yes' || input.emailNotifyInvitations === 'on'
   await db.query(
     `UPDATE iveki.accounts
      SET email = $2,
          email_notifications_enabled = $3,
          email_notify_replies = $4,
          email_notify_mentions = $5,
-         email_notify_follows = $6
+         email_notify_follows = $6,
+         email_notify_invitations = $7
      WHERE id = $1`,
-    [actor.id, email || null, enabled, replies, mentions, follows],
+    [actor.id, email || null, enabled, replies, mentions, follows, invitations],
   )
 }
 

@@ -406,6 +406,7 @@
   "settings.emailNotifyReplies": "Respuestas a tus publicaciones, temas del foro y comentarios",
   "settings.emailNotifyMentions": "@Menciones en publicaciones, temas y respuestas",
   "settings.emailNotifyFollows": "Nuevos seguidores",
+  "settings.emailNotifyInvitations": "Las personas que invitaste se unen o hacen su primera contribución",
   "settings.saveEmailPreferences": "Guardar preferencias de correo",
   "settings.emailSaved": "Preferencias de correo guardadas.",
   "settings.account": "Cuenta",

@@ -4818,6 +4818,11 @@ export function Settings({ profile, settings, canEdit, canChangePassword, accoun
               defaultChecked={emailChecked('emailNotifyFollows', settings.email_notify_follows ?? false)} />
             {t('settings.emailNotifyFollows')}
           </label>
+          <label className="growth-check">
+            <input type="checkbox" name="emailNotifyInvitations" value="yes"
+              defaultChecked={emailChecked('emailNotifyInvitations', settings.email_notify_invitations ?? true)} />
+            {t('settings.emailNotifyInvitations')}
+          </label>
         </div>
         <EditorActions><Action type="submit" tone="primary">{t('settings.saveEmailPreferences')}</Action></EditorActions>
       </form>
