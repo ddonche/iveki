@@ -1,17 +1,22 @@
 // Mockup: a tiny ad for one of the makers' own products at the bottom of the sidebar, and links in the footer. Never in the feed or under content.
-// The ad is built like Home's Active goal card: a heading that says who it is from, then a portal row (logo, name, what it is), then a link that says where it goes. New: nothing.
+// Top row: who it is from on the left, the link on the right, as in Home's Active goal card. Under it, a portal row whose text is a full sentence.
+// New: one rule, so the row uses the whole width and its text can wrap (.product-ad in the mockup's build).
 import React from 'react'
 import { Action, Panel } from '../../src/ui.jsx'
 
 export const products = [
-  { id: 'vekke', name: 'Vekke', href: 'https://vekke.net', line: 'Online strategy board game', link: 'Play at vekke.net' },
-  { id: 'holster', name: 'Holster', href: 'https://holster.sheriffcloud.com', line: 'App for notes and passwords', link: 'Try it at holster.sheriffcloud.com' },
-  { id: 'sheriff', name: 'Sheriff Cloud', href: 'https://sheriffcloud.com', line: 'Build a website and we host it', link: 'Start one at sheriffcloud.com' },
+  { id: 'vekke', name: 'Vekke', href: 'https://vekke.net', link: 'Play Vekke',
+    line: 'An online strategy board game. Play in 5 to 10 minutes.' },
+  { id: 'holster', name: 'Holster', href: 'https://holster.sheriffcloud.com', link: 'Try Holster',
+    line: 'An app for your notes, files, lists and passwords.' },
+  { id: 'sheriff', name: 'Sheriff Cloud', href: 'https://sheriffcloud.com', link: 'Make a site',
+    line: 'Make a website in your browser. We host it for you.' },
 ]
 
 export function SideAd({ product, picture }) {
-  return <Panel className="ui-panel-inset feed-progress" data-ad="side" data-product={product.id}>
-    <div className="ui-panel-heading-row"><h2 className="ui-panel-heading">Also made by Iveki</h2></div>
+  return <Panel className="ui-panel-inset feed-progress product-ad" data-ad="side" data-product={product.id}>
+    <div className="ui-panel-heading-row"><h2 className="ui-panel-heading">Also made by Iveki</h2>
+      <a className="ui-panel-heading-link" href={product.href}>{product.link} →</a></div>
     <ul className="home-portal-list"><li className="home-portal-row">
       <a className="home-portal-link" href={product.href}>
         <span className="portal-mark" aria-hidden="true"><img src={picture} alt="" /></span>
@@ -19,7 +24,6 @@ export function SideAd({ product, picture }) {
         <span className="home-portal-description">{product.line}</span>
       </a>
     </li></ul>
-    <div className="feed-progress-achievement-links"><a href={product.href}>{product.link} →</a></div>
   </Panel>
 }
 
