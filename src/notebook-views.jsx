@@ -12,7 +12,7 @@ import { MemberLink,
 import { FeatureGuide } from './feature-guide.jsx'
 import {
   Avatar, Composer, DiscussionBody, Field, ForumTopicCard,
-  Post, PortalColorField, WikiPublicationCard,
+  Post, PortalColorField, ProductAd, WikiPublicationCard,
 } from './views.jsx'
 
 const count = new Intl.NumberFormat('en-US')
@@ -453,6 +453,7 @@ export function NotebookDetailPage({
             </details>
           )}
         </Panel>
+        <ProductAd />
       </aside>
 
       <section className="notebook-main">

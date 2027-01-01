@@ -107,3 +107,9 @@ if (headerNav) {
     syncNavArrows()
   }
 }
+
+// Counts a click on one of our own products. The link itself goes straight to the product.
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('[data-product-ad-link]')
+  if (link) navigator.sendBeacon(`/ads/${link.dataset.productAdLink}/click`)
+})

@@ -2,7 +2,7 @@ import React, { useContext } from 'react'
 import { MemberLink, PortalLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, DirectoryToolbar, EntityCard, Notice, PageColumns, PageHeading, Panel, Pill, SearchForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
-import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
+import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, ProductAd, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { forumImagePath } from './forum-document.js'
 import { customPortalAccent, portalAccents } from './portals.js'
@@ -439,6 +439,7 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
         <CourseMixBar mix={mix} />
       </Panel>
     )}
+    <ProductAd />
   </div>
 
   return <div className="container profile-page course-page">

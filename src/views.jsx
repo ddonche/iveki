@@ -21,6 +21,7 @@ import { blogDraftsPath, blogExcerpt, blogShelves, episodeLabel } from './blog.j
 import { shelfIcon, shelfTitle } from './discover.js'
 import { GoogleBrandIcon, Icon, SheriffBrandIcon, SubjectGlyph } from './icons.jsx'
 import { RabbitBadge, RabbitFeedExplorer } from './rabbit-card.jsx'
+import { adCookie, adLimits } from './product-ads.js'
 import { rabbitLimits, rabbitNewPath } from './rabbit-holes.js'
 import { TriviaAuthorCredit, TriviaBadge, TriviaBody, TriviaDiscussion, TriviaFields, TriviaPortalSource, TriviaProfileStats } from './trivia-views.jsx'
 import { AchievementsWorkspace, ProfileBadgeSummary } from './growth-views.jsx'
@@ -351,7 +352,28 @@ function PortalMembership({ portal, following, canFollow, returnTo, size }) {
   </form>
 }
 
-function SiteFooter() {
+// One of our own products. It goes last in a page's side column, never in a feed or under content. Nothing shows when every ad is off.
+export function ProductAd() {
+  const { t } = useI18n()
+  const { productAd: ad } = useContext(InlineActions)
+  if (!ad) return null
+  const link = { href: ad.url, target: '_blank', rel: 'noopener', 'data-product-ad-link': ad.id }
+  return <Panel as="section" className="ui-panel-inset product-ad" aria-labelledby="product-ad-title" data-product-ad={ad.id}>
+    <div className="ui-panel-heading-row">
+      <h2 className="ui-panel-heading" id="product-ad-title">{t('ads.heading')}</h2>
+      <a className="ui-panel-heading-link" {...link}>{ad.link_label} →</a>
+    </div>
+    <div className="home-portal-row">
+      <a className="home-portal-link" {...link}>
+        <span className="portal-mark" aria-hidden="true"><img src={ad.picture} alt="" /></span>
+        <span className="home-portal-name">{ad.name}</span>
+        <span className="home-portal-description">{ad.sentence}</span>
+      </a>
+    </div>
+  </Panel>
+}
+
+function SiteFooter({ products = [] }) {
   const { t } = useI18n()
   // Links that have no page yet render as muted placeholders (listed in docs/architecture.md, "Planned media & UI work").
   const columns = [
@@ -371,13 +393,14 @@ function SiteFooter() {
     { id: 'legal', title: t('footer.legal'), links: [
       { label: t('footer.terms'), href: '/terms' }, { label: t('footer.privacy'), href: '/privacy' }, { label: t('footer.cookies') }, { label: t('footer.help') },
     ] },
-  ]
+    products.length > 0 && { id: 'products', title: t('footer.moreFromUs'), links: products.map(ad => ({ label: ad.name, href: ad.url, adId: ad.id })) },
+  ].filter(Boolean)
   return <footer className="site-footer">
     <div className="container site-footer-inner">
       {columns.map(column => <nav key={column.id} aria-labelledby={`footer-${column.id}`}>
         <h2 id={`footer-${column.id}`} className="ui-panel-heading">{column.title}</h2>
         {column.links.map(link => link.href
-          ? <a key={link.label} href={link.href}>{link.label}</a>
+          ? <a key={link.adId ?? link.label} href={link.href} {...link.adId && { target: '_blank', rel: 'noopener', 'data-product-ad-link': link.adId }}>{link.label}</a>
           : <span key={link.label} className="site-footer-pending" title={t('footer.soon')}>{link.label}</span>)}
       </nav>)}
       <p>{t('footer.copyright', { year: new Date().getUTCFullYear() })}</p>
@@ -437,7 +460,7 @@ export function page(res, title, actor, content, status = 200) {
             modQueue={res.locals.moderationQueueCount} creation={res.locals.headerCreation} />
         </div>
         <main id="main"><InlineActions.Provider value={{ ...res.locals, currentPath: path, returnTo: res.req?.originalUrl }}>{content}</InlineActions.Provider></main>
-        <SiteFooter />
+        <SiteFooter products={res.locals.productAds} />
         <PageJumpControls />
         <script src="/assets/page-jump.js" defer />
         <script src="/assets/responsive.js" defer />
@@ -484,6 +507,10 @@ export function page(res, title, actor, content, status = 200) {
       </body>
     </html>
   </SiteCategoriesProvider></I18nProvider>)
+  // Remember the ad this page showed, so the next page shows the one after it.
+  if (markup.includes('data-product-ad="')) {
+    res.cookie(adCookie, res.locals.productAd.id, { httpOnly: true, secure: res.locals.siteOrigin.startsWith('https:'), sameSite: 'lax', path: '/' })
+  }
   return res.status(status).type('html').send(`<!doctype html>${markup}`)
 }
 
@@ -2440,12 +2467,12 @@ export function Home({ actor, feed, mode, canPost, filter, sort = 'hot', title, 
   return <div className="container feed-layout">
     <PageColumns rail={<MobileDisclosure label={t('home.exploreIveki')}>
       <HomeSidebar {...{ actor, portalCounts, sidebarPortals }} />
-    </MobileDisclosure>} aside={actor ? <HomeProgress actor={actor} progress={progress} />
+    </MobileDisclosure>} aside={<>{actor ? <HomeProgress actor={actor} progress={progress} />
       : <Panel className="ui-panel-inset join-card">
       <h2>{t('home.joinTitle')}</h2>
       <p>{t('home.joinBody')}</p>
       <Action tone="primary" href="/register">{t('home.createAccount')}</Action>
-    </Panel>}>
+    </Panel>}<ProductAd /></>}>
       <section aria-labelledby="feed-title" className="feed">
         <h1 className="visually-hidden" id="feed-title">{title}</h1>
         <Panel className="home-feed-filters">
@@ -2768,6 +2795,7 @@ export function Profile({ actor, profile, items, direction, canFollow, follows, 
     <ProfileBadgeSummary badgeSummary={badgeSummary} profileHref={path} panel />
     <TriviaProfileStats stats={playerTrivia} />
     <ProfileNotebooksWidget notebooks={notebooks} profile={profile} actor={actor} own={own} returnTo={returnTo} />
+    <ProductAd />
   </>
   return <>
     {canManageImages && <ProfileImageEditors profile={profile} returnUrl={direction ? `${path}/${direction}` : path} />}
@@ -3769,6 +3797,7 @@ export function PortalPage({ portal, activity, filter, filters, memberCount, mem
   const aside = (hasQuests || hasMembers) ? <>
     {hasQuests && <PortalQuestsPanel portal={portal} portalQuests={portalQuests} />}
     {hasMembers && <PortalMemberPreview portal={portal} members={members} count={memberCount} />}
+    <ProductAd />
   </> : null
   return <div className="container portal-layout portal-page">
     <PageColumns rail={rail} aside={aside}>
@@ -3839,8 +3868,8 @@ function ForumShell({ portal, category, categories, sections, canManage, article
   </MobileDisclosure>
   const rail = portal ? <div className="profile-rail">
     <PortalCard portal={portal} section={article ? 'wiki' : 'forum'} />
-  </div> : subNav
-  const aside = portal ? subNav : undefined
+  </div> : <>{subNav}<ProductAd /></>
+  const aside = portal ? <>{subNav}<ProductAd /></> : undefined
   return <div className={portal ? 'container forum-page portal-page' : 'container forum-page'} data-forum-index={!thread && !category ? '' : undefined}>
     <PageColumns rail={rail} aside={aside}>
       <ForumBreadcrumb {...{ portal, category, article, thread }} />
@@ -4591,7 +4620,7 @@ export function PrivacyPolicyPage() {
         <li><strong>Account &amp; Profile Details:</strong> When you create an account, we store your username, display name, optional bio and website link, profile avatar/banner images, and your email address (when provided directly or via Google / Sheriff Cloud sign-in).</li>
         <li><strong>Authentication Credentials:</strong> If you sign up with a password, we never store your password in plaintext — it is hashed with a unique per-user salt using <code>scrypt</code>. If you sign in with Google or Sheriff Cloud, we store your provider account identifier and verified email address to link your account.</li>
         <li><strong>Content You Publish:</strong> Posts, replies, forum topics, wiki articles and revision history, notebooks, courses, trivia questions, flags, and moderation discussions you submit on Iveki are stored so we can display and operate the platform.</li>
-        <li><strong>Essential Technical Data:</strong> We use strictly necessary cookies (including an <code>HttpOnly</code> session cookie and temporary OAuth state cookies) to keep you signed in securely, plus local browser preferences for theme and directory layout. Basic request logs (such as IP address and timestamps) may be retained temporarily for security, rate-limiting, and abuse prevention.</li>
+        <li><strong>Essential Technical Data:</strong> We use strictly necessary cookies (including an <code>HttpOnly</code> session cookie and temporary OAuth state cookies) to keep you signed in securely, a cookie that remembers which of our own product cards you saw last so the next one can show, plus local browser preferences for theme and directory layout. Basic request logs (such as IP address and timestamps) may be retained temporarily for security, rate-limiting, and abuse prevention.</li>
       </ul>
 
       <h2>2. How We Use Information</h2>
@@ -4706,7 +4735,7 @@ export function TermsOfServicePage() {
   </article>
 }
 
-export function Settings({ profile, settings, canEdit, canChangePassword, accountUrl, draft, error, emailDraft = null, emailError = null, savedNotice = null }) {
+export function Settings({ profile, settings, canEdit, canChangePassword, accountUrl, draft, error, emailDraft = null, emailError = null, ads = null, adDraft = null, adError = null, savedNotice = null }) {
   const { t, locale } = useI18n()
   const value = (field, fallback) => typeof draft?.[field] === 'string' ? draft[field] : fallback
   const emailValue = typeof emailDraft?.email === 'string' ? emailDraft.email : (settings.email ?? '')
@@ -4719,7 +4748,9 @@ export function Settings({ profile, settings, canEdit, canChangePassword, accoun
     ? t('settings.emailSaved')
     : savedNotice === 'language'
       ? t('settings.languageSaved')
-      : savedNotice
+      : savedNotice === 'ads'
+        ? t('ads.saved')
+        : savedNotice
   return <div className="container settings">
     <PageHeading title={t('settings.title')} actions={accountUrl && <Action href={accountUrl} target="_blank" rel="noopener noreferrer">
         {t('settings.manageInSheriff')}
@@ -4852,7 +4883,52 @@ export function Settings({ profile, settings, canEdit, canChangePassword, accoun
         <Action tone="primary">{t('settings.changePassword')}</Action>
       </form>
     </Panel>}
+    {ads && <AdSettings ads={ads} draft={adDraft} error={adError} />}
   </div>
+}
+
+function AdForm({ ad = null, draft, error }) {
+  const { t } = useI18n()
+  const value = (field, saved) => typeof draft?.[field] === 'string' ? draft[field] : saved ?? ''
+  const invalid = field => error?.field === field || undefined
+  return <form className="ui-form-stack" method="post" action="/settings/ads">
+    {ad && <input type="hidden" name="adId" value={ad.id} />}
+    {error && <p className="form-error" role="alert">{error.message}</p>}
+    <CoverImagePicker imageId={value('coverImageId', ad?.image_id)} currentSrc={ad?.picture} icon="image" aspect="1/1" mode="blog" removable={false}
+      label={t('ads.logo')} help={t('ads.logoHelp')} />
+    <TextInputField label={t('common.name')} name="name" defaultValue={value('name', ad?.name)} required maxLength={adLimits.name} aria-invalid={invalid('name')} />
+    <TextInputField label={t('ads.sentence')} name="sentence" defaultValue={value('sentence', ad?.sentence)} required maxLength={adLimits.sentence}
+      aria-invalid={invalid('sentence')} help={t('ads.sentenceHelp', { count: adLimits.sentence })} />
+    <TextInputField label={t('ads.linkWords')} name="linkLabel" defaultValue={value('linkLabel', ad?.link_label)} required maxLength={adLimits.linkLabel}
+      aria-invalid={invalid('linkLabel')} help={t('ads.linkWordsHelp', { count: adLimits.linkLabel })} />
+    <TextInputField label={t('ads.address')} name="url" type="url" placeholder="https://" defaultValue={value('url', ad?.url)} required maxLength={adLimits.url} aria-invalid={invalid('url')} />
+    <label className="growth-check">
+      <input type="checkbox" name="enabled" value="yes" defaultChecked={draft ? draft.enabled === 'yes' : ad?.enabled ?? true} />
+      {t('ads.show')}
+    </label>
+    <EditorActions>
+      <Action type="submit" tone="primary">{ad ? t('common.saveChanges') : t('ads.add')}</Action>
+      {ad && <Action type="submit" name="action" value="delete" formNoValidate>{t('common.delete')}</Action>}
+    </EditorActions>
+  </form>
+}
+
+// Only the site administrator is given this list.
+function AdSettings({ ads, draft, error }) {
+  const { t } = useI18n()
+  const failed = id => error && (draft.adId ?? '') === id
+  return <Panel className="form-card" id="ads">
+    <h2>{t('ads.title')}</h2>
+    <p className="muted">{t('ads.intro')}</p>
+    {ads.map(ad => <details key={ad.id} className="avatar-selector" open={failed(ad.id) || undefined}>
+      <summary>{ad.name} · {ad.enabled ? t('ads.on') : t('ads.off')} · {t('ads.clicks', { count: ad.clicks.toLocaleString('en-US') })}</summary>
+      <AdForm ad={ad} draft={failed(ad.id) ? draft : null} error={failed(ad.id) ? error : null} />
+    </details>)}
+    <details className="avatar-selector" open={failed('') || undefined}>
+      <summary>{t('ads.addNew')}</summary>
+      <AdForm draft={failed('') ? draft : null} error={failed('') ? error : null} />
+    </details>
+  </Panel>
 }
 
 export function EmailUnsubscribedPage({ ok }) {

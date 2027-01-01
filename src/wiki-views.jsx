@@ -7,7 +7,7 @@ import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { createTranslator } from './i18n.js'
 import { articleSourceLimit } from './wiki-source.js'
 import { MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ContentCard, CopyReference, EditorActions, HelpTooltip, MobileDisclosure, NavLink, PageColumns, LogPane, PageHeading, Panel, Pill, PreviewCard, QuickReplyForm, SelectField, Tabs, TextAreaField, TextInputField } from './ui.jsx'
-import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
+import { AnnotationBacklinks, Avatar, AvatarStack, CitationControls, CitationReferences, ContentLink, DiscussionActions, DiscussionBody, EnlargeableImage, Field, ForumEditor, ForumTagsField, InlineActions, RichDocument, PortalCard, PortalMark, PortalSettingsShell, ProductAd, ReferenceText, RepliesPanel, WikiPublicationCard } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
 import { readInfoboxFields } from './wiki.js'
 import { formatMarks } from './economy.js'
@@ -814,14 +814,14 @@ export function ArticleDirectory({
             <WikiSidebarMenuPanel sidebarMenu={leftMenu} canEdit={canEditCategories} />
           </MobileDisclosure>}
         </div>}
-        aside={<MobileDisclosure label={t('wiki.navigation')}>
+        aside={<><MobileDisclosure label={t('wiki.navigation')}>
           {rightMenu && <WikiSidebarMenuPanel sidebarMenu={rightMenu} canEdit={canEditCategories} />}
           <PortalWikiNavigation {...{
             portal, base, path, canEditCategories, editCategory, active, local, query,
             maintenanceCounts, wantedInCategory, portalCategories, portalCategoryCounts,
             catSort, portalView, topBuilders: showcase?.topBuilders ?? [],
           }} />
-        </MobileDisclosure>}>
+        </MobileDisclosure><ProductAd /></>}>
         {active && <Breadcrumbs items={crumbs} />}
         <PageHeading title={heading} description={active?.description} {...headingStats}
           actions={(draftsLink || writeArticle) && <div className="wiki-actions">
@@ -871,6 +871,7 @@ export function ArticleDirectory({
       <PortalWikiRailList title={portalWikis?.mine?.length ? t('wiki.morePortalWikis') : t('wiki.activePortalWikis')}
         id="wiki-active-portals-title" portals={portalWikis?.mine?.length ? otherPortals : portalWikis?.active} />
       <RecentWikiEditsRail edits={recentEdits} />
+      <ProductAd />
     </div>
 
     return <div className="wiki-home">
@@ -3302,6 +3303,7 @@ export function ArticlePage({ forkPreview = null, item, actor, canEdit, canClass
           {canManageAccess && !archived && <ArticleAccessRail item={item} />}
           <ArticleSubjectRail item={item} subject={subject} canCurate={canCurateSubjects} archived={archived} />
           {backlinks && <ArticleBacklinks path={path} backlinks={backlinks} />}
+          <ProductAd />
         </aside>
         <Panel as="div" className="ui-panel-inset wiki-document">
           <div className="wiki-mobile-toolbar">

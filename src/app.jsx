@@ -9,6 +9,7 @@ import { accountSettings, authenticate, changePassword, changeProfile, closeSess
   createEmailVerificationToken, createPasswordResetToken, directoryProfiles, fail, findAccountProfile, findProfile,
   hasPasswordAccounts, inputText, inspectPasswordResetToken, openSession, register, sessionAccount, suggestStarterUsername,
   unsubscribeEmailByToken, updateAccountLocale, updateEmailPreferences, verifyEmailToken } from './accounts.js'
+import { activeProductAds, adCookie, countAdClick, deleteProductAd, listProductAds, nextProductAd, saveProductAd } from './product-ads.js'
 import { answerMarkStates, changeAnswerMark } from './answers.js'
 import { clearQuestionDuplicate, confirmQuestionDuplicate, disputeQuestionDuplicate, loadQuestionDuplicates, markQuestionDuplicate } from './duplicates.js'
 import { loadIssueResolutions, setIssueResolution } from './issues.js'
@@ -225,6 +226,8 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     res.locals.siteOrigin = origin.origin
     if (!res.locals.actor) res.locals.authProviders = authProviders
     res.locals.siteCategories = await siteCategoriesCached(db)
+    res.locals.productAds = await activeProductAds(db)
+    res.locals.productAd = nextProductAd(res.locals.productAds, cookie(req, adCookie))
     if (res.locals.actor && req.method === 'GET' && !req.path.endsWith('/replies') && !(req.path.endsWith('/flags') && req.query.partial === '1') && !/^\/(forum-images|audio-recordings|video-recordings)\//.test(req.path) && !req.path.startsWith('/link-preview/') &&
       !req.path.startsWith('/profiles/preview/') && req.path !== '/mentions/suggestions' && req.path !== '/notifications/recent' && req.path !== '/portals/sidebar') {
       const [unread, post, portal, trivia, rabbit, flagOptions, modQueueCount] = await Promise.all([
@@ -2021,18 +2024,19 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     return res.redirect(303, '/notifications')
   })
 
-  async function showSettings(res, { draft, error, emailDraft, emailError, savedNotice } = {}) {
+  async function showSettings(res, { draft, error, emailDraft, emailError, adDraft, adError, savedNotice } = {}) {
     const actor = res.locals.actor
     const resource = { accountId: actor.id }
-    const [profile, settings, canEdit, canChangePassword] = await Promise.all([
+    const [profile, settings, canEdit, canChangePassword, ads] = await Promise.all([
       findAccountProfile(db, actor.id), accountSettings(db, actor),
       can(db, actor, 'profile.update', resource), can(db, actor, 'account.update', resource),
+      actor.isSiteAdmin ? listProductAds(db) : null,
     ])
     const accountUrl = settings.identity_issuers.includes(sheriffIssuer) ? sheriffAccountUrl : undefined
     return page(res, 'Settings', actor, <Settings profile={profile} settings={settings}
       canEdit={canEdit} canChangePassword={canChangePassword} accountUrl={accountUrl}
-      draft={draft} error={error} emailDraft={emailDraft} emailError={emailError} savedNotice={savedNotice} />,
-      (error ?? emailError)?.status ?? 200)
+      draft={draft} error={error} emailDraft={emailDraft} emailError={emailError} ads={ads} adDraft={adDraft} adError={adError} savedNotice={savedNotice} />,
+      (error ?? emailError ?? adError)?.status ?? 200)
   }
 
   app.post('/locale', async (req, res) => {
@@ -2071,6 +2075,21 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
       if (emailError.field) return showSettings(res, { emailDraft, emailError })
       throw emailError
     }
+  })
+  app.post('/settings/ads', siteAdmin, async (req, res) => {
+    const adDraft = req.body ?? {}
+    try {
+      if (adDraft.action === 'delete') await deleteProductAd(db, res.locals.actor, adDraft.adId)
+      else await saveProductAd(db, res.locals.actor, adDraft)
+      return res.redirect(303, '/settings?saved=ads#ads')
+    } catch (adError) {
+      if (adError.field) return showSettings(res, { adDraft, adError })
+      throw adError
+    }
+  })
+  app.post('/ads/:id/click', async (req, res) => {
+    await countAdClick(db, req.params.id)
+    return res.sendStatus(204)
   })
   app.get('/settings/profile', member, (_req, res) => res.redirect(302, '/settings'))
   app.get('/settings/profile/username-suggestion', member, async (req, res) => {

@@ -5,7 +5,7 @@ import { useI18n } from './i18n-context.jsx'
 import { forumImagePath } from './forum-document.js'
 import { forumTopicListPath, portalPath, portalReference, profilePath, socialVideo } from './links.js'
 import { MemberLink, Action, Badge, Breadcrumbs, ContentCard, EditorActions, HelpTooltip, Notice, NavLink, PageColumns, PageHeading, Panel, QuickReplyForm, SelectField, StatGrid, Tabs } from './ui.jsx'
-import { Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
+import { Avatar, ContentActions, DiscussionActions, DiscussionAuthor, DiscussionSources, EnlargeableImage, InlineActions, RepliesPanel, Field, ForumTagsField, InlineFollow, PortalCard, PortalSource, PostLinkPreview, ProductAd, SourcesButton, SourcesDrawer, TopicTags, YouTubePreview } from './views.jsx'
 import { discussionCitations } from './wiki-citations.js'
 import { formatMarks } from './economy.js'
 import { rankedRules } from './trivia-ranked.js'
@@ -602,6 +602,7 @@ export function TriviaPlayPage({ actor, canCreate, options, stats, history, filt
       <TriviaRankedCard overview={overview} actor={actor} />
       <TriviaLeaderboard board={leaderboard} playing={playing} />
       {actor && !rankedMode && <TriviaProfileStats stats={stats} heading={t('trivia.yourTrivia')} showPlayLink={false} showAccuracyChart />}
+      <ProductAd />
     </>}>
       {rankedMode ? (actor ? <TriviaRankedRound {...ranked} actor={actor} /> : <TriviaRankedIntro />)
         : <TriviaPlayRound {...round} {...{ actor, filters, stats }} portals={options.portals} />}

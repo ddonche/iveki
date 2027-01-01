@@ -488,9 +488,9 @@ export function DirectoryToolbar({ children, controls = null, showLayoutToggle =
 }
 
 // A cover picture with crop and replace controls. public/notebooks.js runs it on any page that renders it.
-export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '', boxProps = {}, help = null, aspect = '5/2', mode = 'notebook' }) {
+export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '', boxProps = {}, help = null, aspect = '5/2', mode = 'notebook', label = null, currentSrc = '', removable = true }) {
   const { t } = useI18n()
-  const src = imageId ? forumImagePath(imageId) : ''
+  const src = imageId ? forumImagePath(imageId) : currentSrc
   return <div className="notebook-cover-picker" data-notebook-cover-field="" data-cover-aspect={aspect} data-cover-mode={mode}>
     <input type="hidden" name="coverImageId" defaultValue={imageId} data-notebook-cover-input="" />
     <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-notebook-cover-file="" />
@@ -501,15 +501,15 @@ export function CoverImagePicker({ imageId = '', icon = 'notebook', boxClass = '
       </span>
     </div>
     <div className="notebook-cover-controls">
-      <strong>{t('notebooks.coverImageLabel')}</strong>
+      <strong>{label ?? t('notebooks.coverImageLabel')}</strong>
       <p className="muted">{help ?? t('notebooks.coverImageHelp')}</p>
       <div className="notebook-cover-buttons">
         <Action type="button" size="small" icon="image" data-notebook-cover-pick="">
-          {src ? t('wiki.replaceImage') : t('notebooks.chooseCoverImage')}
+          {src ? t('wiki.replaceImage') : label ? t('ads.chooseLogo') : t('notebooks.chooseCoverImage')}
         </Action>
-        <Action type="button" size="small" data-notebook-cover-remove="" hidden={!src}>
+        {removable && <Action type="button" size="small" data-notebook-cover-remove="" hidden={!src}>
           {t('trivia.removeImage')}
-        </Action>
+        </Action>}
       </div>
       <p className="field-message" role="status" data-notebook-cover-status="" />
     </div>

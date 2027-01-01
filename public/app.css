@@ -44,6 +44,7 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .site-footer-inner > p { grid-column: 1 / -1; }
 .site-footer-pending { opacity: .55; cursor: default; }
 .site-footer nav { display: grid; justify-items: start; align-content: start; gap: .4rem; }
+@media (min-width: 701px) { .site-footer-inner:has(> nav:nth-of-type(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .site-footer-inner { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .site-footer .ui-panel-heading, .site-footer a { color: inherit; }
 .site-footer a:focus-visible { outline-color: currentColor; }
@@ -85,6 +86,15 @@ body:has(> .site-footer) { display: flex; flex-direction: column; min-height: 10
 .home-portal-members { display: flex; align-items: center; gap: .2rem; min-height: 26px; font-variant-numeric: tabular-nums; }
 .home-portal-members .ui-icon { flex: none; }
 .home-portal-browser .home-portal-more { width: 100%; margin-block-start: .65rem; }
+.product-ad .home-portal-row { --portal-mark-size: 52px; grid-template-columns: minmax(0, 1fr); padding-block: 0; }
+.product-ad .home-portal-link { grid-template-rows: auto auto; }
+.product-ad .home-portal-description { white-space: normal; }
+.product-ad .ui-panel-heading-row { gap: .25rem; }
+.product-ad .ui-panel-heading-link { flex: none; }
+/* Where these columns stack, they come before the content, and an ad never does. */
+@media (max-width: 700px) { .ui-column-rail > .product-ad { display: none; } }
+@media (max-width: 860px) { .notebook-rail > .product-ad { display: none; } }
+@media (max-width: 900px) { .bank-rail > .product-ad { display: none; } }
 .home-portal-empty, .home-portal-status { color: var(--muted); font-size: .8rem; }
 .home-portal-empty { padding-block: .55rem; }
 .question-filters { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .875rem; }

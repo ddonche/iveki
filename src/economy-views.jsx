@@ -2,6 +2,7 @@ import React from 'react'
 import { portalPath, profilePath, wikiContributePath } from './links.js'
 import { useI18n } from './i18n-context.jsx'
 import { MemberLink, Action, Badge, Breadcrumbs, Panel, Pill, Tabs } from './ui.jsx'
+import { ProductAd } from './views.jsx'
 import { CURRENCY_CODE, CURRENCY_NAME, formatMarks, formatMarksInput } from './economy.js'
 
 const count = new Intl.NumberFormat('en-US')
@@ -206,6 +207,7 @@ export function BankPage({
               </a>
             </div>
           </Panel>
+          <ProductAd />
         </aside>
 
         <Panel as="section" className="bank-statement" aria-labelledby="bank-statement-title">
