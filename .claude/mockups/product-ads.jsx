@@ -1,25 +1,23 @@
-// Mockup: ads for the makers' own products, in the sidebar, one at a time, and links in the footer. Never in the feed or under content. The words are each product's own.
-// The card is a Panel. New: only its picture.
+// Mockup: a tiny ad for one of the makers' own products at the bottom of the sidebar, and links in the footer. Never in the feed or under content.
+// The ad is a Panel holding one of Home's portal rows (home-portal-list), as it is. New: nothing.
 import React from 'react'
 import { Action, Panel } from '../../src/ui.jsx'
 
-export const label = 'From the makers of Iveki'
 export const products = [
-  { id: 'vekke', name: 'Vekke', href: 'https://vekke.net', title: 'Vekke: a modern abstract strategy game', button: 'Play Vekke',
-    line: 'Two players, five to ten minutes a game. Built around routes, sieges and positional control.' },
-  { id: 'holster', name: 'Holster', href: 'https://holster.sheriffcloud.com', title: 'Holster: your operational memory', button: 'Try Holster',
-    line: 'Notes, files, lists, passwords, keys, snippets and links, in one place instead of scattered across five apps.' },
-  { id: 'sheriff', name: 'Sheriff Cloud', href: 'https://sheriffcloud.com', title: 'Sheriff Cloud: make the site, publish the site, move on with your life', button: 'Create your site',
-    line: 'Fast, hosted websites with a clean browser editor. Docs, blogs, wikis and simple sites.' },
+  { id: 'vekke', name: 'Vekke', href: 'https://vekke.net', line: 'Abstract strategy game' },
+  { id: 'holster', name: 'Holster', href: 'https://holster.sheriffcloud.com', line: 'Notes, files and passwords' },
+  { id: 'sheriff', name: 'Sheriff Cloud', href: 'https://sheriffcloud.com', line: 'Fast, hosted websites' },
 ]
 
 export function SideAd({ product, picture }) {
-  return <Panel className="ui-panel-inset product-ad" data-ad="side" data-product={product.id}>
-    <h2 className="ui-panel-heading">{label}</h2>
-    <a className="product-ad-picture" href={product.href}><img src={picture} alt={product.name} /></a>
-    <strong>{product.title}</strong>
-    <p className="muted">{product.line}</p>
-    <Action href={product.href}>{product.button}</Action>
+  return <Panel className="ui-panel-inset" data-ad="side" data-product={product.id} aria-label="From the makers of Iveki">
+    <ul className="home-portal-list"><li className="home-portal-row">
+      <a className="home-portal-link" href={product.href}>
+        <span className="portal-mark" aria-hidden="true"><img src={picture} alt="" /></span>
+        <span className="home-portal-name">{product.name}</span>
+        <span className="home-portal-description">{product.line}</span>
+      </a>
+    </li></ul>
   </Panel>
 }
 
