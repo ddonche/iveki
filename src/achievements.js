@@ -11,21 +11,24 @@ export const tierMeta = [
 
 const tierById = new Map(tierMeta.map(item => [item.id, item]))
 
+// The years with a founding badge, the newest last. Each has its own color in src/growth-views.jsx and its name in src/locales.
+export const foundingYears = [2026, 2027]
+
 export const achievementDefinitions = [
   // One-off badges placed in the 3 rarity tiers (Gold / Silver / Bronze)
-  {
-    slug: 'founding-member-2026',
+  ...foundingYears.map(year => ({
+    slug: `founding-member-${year}`,
     kind: 'badge',
     tier: 'gold',
     category: 'Beta',
-    name: 'Founding Member — 2026',
-    shortName: 'Founding Member — 2026',
+    name: `Founding Member — ${year}`,
+    shortName: `Founding Member — ${year}`,
     description: 'Permanent recognition for participating during Iveki’s founding beta. No special authority or privileges attached.',
     icon: 'star',
     tiers: [1],
     trackable: false,
     triggers: [],
-  },
+  })),
   // Community & Invitations (Bronze / Silver / Gold)
   {
     slug: 'community-builder',
@@ -174,10 +177,7 @@ export const achievementDefinitions = [
 
 export const achievementBySlug = new Map(achievementDefinitions.map(def => [def.slug, def]))
 
-export function foundingBadgeSlug(year = 2026) {
-  const known = `founding-member-${year}`
-  return achievementBySlug.has(known) ? known : 'founding-member-2026'
-}
+export const foundingBadgeSlug = year => `founding-member-${foundingYears.includes(year) ? year : foundingYears.at(-1)}`
 
 export function resolveAchievementTier(def, rawProgress) {
   const tiers = def.tiers ?? [1]

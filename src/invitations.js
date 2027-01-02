@@ -4,7 +4,7 @@ import { transaction } from './db.js'
 import { payCivicWork } from './economy.js'
 import { isValidEmail, normalizeEmail } from './email.js'
 import { authorizeWrite, publicContent } from './policy.js'
-import { awardBadge, foundingBadgeSlug, syncAccountAchievements } from './achievements.js'
+import { awardBadge, foundingBadgeSlug, foundingYears, syncAccountAchievements } from './achievements.js'
 import { notifyInvitation } from './notifications.js'
 
 const inviteAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -45,7 +45,7 @@ export async function getGrowthPolicy(db) {
     registration_mode: 'open',
     default_invite_allowance: 5,
     founding_beta_enabled: true,
-    founding_beta_year: 2026,
+    founding_beta_year: foundingYears.at(-1),
     invite_signup_points: 5,
     invite_reward_points: 25,
     replenish_on_activation: true,
@@ -478,9 +478,9 @@ export function updateGrowthPolicy(db, actor, input = {}) {
       throw fail(400, 'Enter a points reward between 0 and 1,000.', 'inviteRewardPoints')
     }
     const foundingBetaEnabled = input.foundingBetaEnabled === 'yes' || input.foundingBetaEnabled === 'on'
-    const year = Number.parseInt(inputText(input.foundingBetaYear), 10) || 2026
-    if (year < 2024 || year > 2100) {
-      throw fail(400, 'Enter a valid founding beta year.', 'foundingBetaYear')
+    const year = Number.parseInt(inputText(input.foundingBetaYear), 10)
+    if (!foundingYears.includes(year)) {
+      throw fail(400, `Choose a year that has a founding badge: ${foundingYears.join(', ')}.`, 'foundingBetaYear')
     }
 
     await client.query(

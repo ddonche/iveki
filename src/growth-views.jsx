@@ -1,5 +1,6 @@
 import React from 'react'
 import { formatMarks } from './economy.js'
+import { foundingYears } from './achievements.js'
 import { useI18n } from './i18n-context.jsx'
 import { Icon } from './icons.jsx'
 import { profilePath } from './links.js'
@@ -34,6 +35,19 @@ const crestPalettes = {
     faceTop: '#33241c',
     faceBottom: '#211711',
     ink: '#f0b684',
+  },
+}
+
+// Founding badges get a new color each year.
+const foundingPalettes = {
+  2026: crestPalettes.gold,
+  2027: {
+    rimStart: '#a9e8bb',
+    rimMid: '#2f9e5a',
+    rimEnd: '#7fd69a',
+    faceTop: '#1d3026',
+    faceBottom: '#131d17',
+    ink: '#a5e8b9',
   },
 }
 
@@ -92,9 +106,9 @@ function CrestGlyph({ icon, fill }) {
 
 export function BadgeCrest({ badge, size = 'lg', idPrefix = 'b' }) {
   const tier = badge?.tier || 'gold'
-  const palette = crestPalettes[tier] ?? crestPalettes.gold
   const isFounding = Boolean(badge?.slug?.startsWith('founding-member-'))
   const foundingYear = isFounding ? badge.slug.slice('founding-member-'.length) || '2026' : ''
+  const palette = foundingPalettes[foundingYear] ?? crestPalettes[tier] ?? crestPalettes.gold
   const uid = `${idPrefix}-${badge?.slug || tier}`
 
   return <svg className={`badge-crest badge-crest-${size}`} viewBox="0 0 96 108" aria-hidden="true">
@@ -554,7 +568,7 @@ export function GrowthAdminPage({ data, notice = null, error = null }) {
           <Field label={t('growth.pointsPerInvite')} name="inviteRewardPoints" type="number"
             min={0} max={1000} required defaultValue={String(policy.invite_reward_points)} />
           <Field label={t('growth.foundingYear')} name="foundingBetaYear" type="number"
-            min={2024} max={2100} required defaultValue={String(policy.founding_beta_year)} />
+            min={foundingYears[0]} max={foundingYears.at(-1)} required defaultValue={String(policy.founding_beta_year)} />
         </div>
         <div className="growth-policy-checks">
           <label className="growth-check">
