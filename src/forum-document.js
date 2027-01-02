@@ -1,4 +1,5 @@
 import { choosePreview, externalUrl, facebookEmbedText, previewForText, splitReferences, uuidPattern, wikiReadPath } from './links.js'
+import { codeLimits, codeRuns, codeUses } from './code-languages.js'
 
 export const forumImagePath = id => '/forum-images/' + id
 export const citationLocatorLimit = 120
@@ -36,7 +37,7 @@ const tableCellLimit = 30
 const plainMarks = new Set(['bold', 'italic', 'underline', 'code', 'strike', 'superscript', 'subscript', 'small'])
 
 const discussionLimits = { text: 5000, json: 24000, nodes: 1500, images: 6, citations: true }
-const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citations: false }
+const courseLimits = { text: 50000, json: 300000, nodes: 5000, images: 24, citations: false, runnableCode: true }
 const guideLimits = { text: 6000, json: 40000, nodes: 600, images: 0, citations: false }
 const previewLimits = { text: 1200, json: 12000, nodes: 300, images: 0, citations: false }
 const articleLimits = { text: 100000, json: 600000, nodes: 8000, images: 24, citations: true, wikiImages: true, tables: true }
@@ -64,6 +65,7 @@ export function parseForumDocument(value, limits = discussionLimits) {
   let count = 0
   const images = new Set()
   const recordings = new Map()
+  const exercises = new Set()
   function read(node, allowed, depth, code = false, tables = 0) {
     if (!node || !allowed.includes(node.type) || depth > 24 || ++count > limits.nodes) throw new Error('Invalid document')
     const { type } = node
@@ -130,6 +132,7 @@ export function parseForumDocument(value, limits = discussionLimits) {
     }
     if (type === 'codeBlock' && /^[a-z0-9_+-]{1,30}$/i.test(node.attrs?.language ?? '')) {
       result.attrs = { language: node.attrs.language }
+      if (limits.runnableCode) Object.assign(result.attrs, readCodeUse(node.attrs, exercises))
     }
     return result
   }
@@ -137,6 +140,16 @@ export function parseForumDocument(value, limits = discussionLimits) {
     const document = read(JSON.parse(value), ['doc'], 0)
     return images.size <= limits.images ? { document, imageIds: [...images], recordings: [...recordings].map(([id, kind]) => ({ id, kind })) } : null
   } catch { return null }
+}
+
+function readCodeUse({ language, use, id, check, prints, hint, required }, exercises) {
+  if (!codeRuns(language) || !codeUses.includes(use)) return {}
+  if (use !== 'exercise') return { use }
+  // A copied exercise gets an identity of its own, so solving one does not solve the other.
+  const own = typeof id === 'string' && uuidPattern.test(id) && !exercises.has(id.toLowerCase()) ? id.toLowerCase() : crypto.randomUUID()
+  exercises.add(own)
+  const text = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : ''
+  return { use, id: own, check: text(check, codeLimits.check), prints: text(prints, codeLimits.prints), hint: text(hint, codeLimits.hint).trim(), required: required !== false }
 }
 
 export function readFootnoteText(value) {

@@ -1,5 +1,6 @@
 import { fail, inputText } from './accounts.js'
 import { transaction } from './db.js'
+import { lessonExercises, printedText, unsolvedExercises } from './code-languages.js'
 import { discussionLinkPreview, forumDocumentText } from './forum-document.js'
 import { forumTags, forumWriting } from './forum-writing.js'
 import { contentLanguages } from './i18n.js'
@@ -582,6 +583,11 @@ function seedRichDoc(source) {
     flushList()
   }
   return { type: 'doc', content: content.length ? content : [{ type: 'paragraph', content: [] }] }
+}
+
+// An exercise nobody could pass would lock its lesson.
+function requireExerciseResults(document) {
+  if (lessonExercises(document).some(({ prints }) => !printedText(prints))) throw fail(400, 'Fill in what each exercise should print.', 'body')
 }
 
 async function verifyUploadedImages(client, actorId, imageIds, existingDoc = null) {
@@ -1240,6 +1246,7 @@ export async function loadCourseLesson(db, actor, courseSlug, lessonSlugOrId) {
     feedbackMode: lesson.quiz_feedback_mode || 'always',
     shuffle: Boolean(lesson.quiz_shuffle_questions),
   } : null
+  const solvedExercises = lessonExercises(lesson.rich_body).length ? await solvedExerciseIds(db, actor, lesson.id) : []
 
   return {
     ...workspace,
@@ -1247,6 +1254,7 @@ export async function loadCourseLesson(db, actor, courseSlug, lessonSlugOrId) {
     lessonIndex,
     questions,
     quizState,
+    solvedExercises,
     prevLesson,
     nextLesson,
   }
@@ -1600,6 +1608,7 @@ export function createCourseLesson(db, actor, courseId, input = {}) {
     const written = (input.richBody !== undefined || input.body !== undefined)
       ? forumWriting(input, 'course', { allowEmpty: true })
       : { body: '', document: null, imageIds: [] }
+    requireExerciseResults(written.document)
     if (written.imageIds.length) await verifyUploadedImages(client, actor.id, written.imageIds)
     const body = written.body.slice(0, 50000)
     const richBody = written.document ? JSON.stringify(written.document) : null
@@ -1677,6 +1686,7 @@ export function updateCourseLesson(db, actor, courseId, lessonId, input = {}) {
     let richDocObj = existing.rich_body
     if (input.richBody !== undefined || input.body !== undefined) {
       const written = forumWriting(input, 'course', { allowEmpty: true })
+      requireExerciseResults(written.document)
       await verifyUploadedImages(client, actor.id, written.imageIds, existing.rich_body)
       body = written.body.slice(0, 50000)
       richDocObj = written.document
@@ -1991,24 +2001,57 @@ async function markLessonCompleted(client, actorId, courseId, lessonId, { score 
   }
 }
 
+async function solvedExerciseIds(db, actor, lessonId) {
+  if (!actor?.id) return []
+  const { rows } = await db.query('SELECT exercise_id FROM iveki.course_exercise_solutions WHERE lesson_id = $1 AND account_id = $2', [lessonId, actor.id])
+  return rows.map(row => row.exercise_id)
+}
+
+async function requireExercisesSolved(client, actor, lesson) {
+  if (!lessonExercises(lesson.rich_body).length) return
+  if (unsolvedExercises(lesson.rich_body, await solvedExerciseIds(client, actor, lesson.id)).length) throw fail(400, 'Solve the exercises in this lesson first.')
+}
+
+async function openLesson(client, actor, courseSlug, lessonSlugOrId) {
+  const { rows: [lesson] } = await client.query(
+    `SELECT l.*, c.slug AS course_slug, c.status AS course_status, c.owner_id AS course_owner_id
+     FROM iveki.course_lessons l
+     JOIN iveki.courses c ON c.id = l.course_id
+     WHERE lower(c.slug) = lower($1) AND (lower(l.slug) = lower($2) OR l.id::text = $2)
+     LIMIT 1`,
+    [courseSlug, lessonSlugOrId],
+  )
+  if (!lesson) throw fail(404, 'Lesson not found.')
+  if (lesson.unlock_reputation !== null && !actor.isSiteAdmin) {
+    const rep = await actorReputation(client, actor.id)
+    if (rep < lesson.unlock_reputation) {
+      throw fail(403, `This lesson unlocks at ${lesson.unlock_reputation} reputation.`)
+    }
+  }
+  return lesson
+}
+
+// The browser runs the student's code and sends what it printed. The expected result never leaves the server.
+export function checkCourseExercise(db, actor, courseSlug, lessonSlugOrId, { exercise, result } = {}) {
+  if (!actor?.id) throw fail(401, 'Sign in to check your answer.')
+  return transaction(db, async client => {
+    const lesson = await openLesson(client, actor, courseSlug, lessonSlugOrId)
+    const found = lessonExercises(lesson.rich_body).find(({ id }) => id === exercise)
+    if (!found) throw fail(404, 'This exercise has changed. Reload the page.')
+    if (!printedText(found.prints) || printedText(result) !== printedText(found.prints)) return { correct: false }
+    await client.query(
+      `INSERT INTO iveki.course_exercise_solutions (lesson_id, account_id, exercise_id)
+       VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+      [lesson.id, actor.id, found.id],
+    )
+    return { correct: true, remaining: unsolvedExercises(lesson.rich_body, await solvedExerciseIds(client, actor, lesson.id)).length }
+  })
+}
+
 export function completeCourseLesson(db, actor, courseSlug, lessonSlugOrId) {
   if (!actor?.id) throw fail(401, 'Sign in to track lesson progress.')
   return transaction(db, async client => {
-    const { rows: [lesson] } = await client.query(
-      `SELECT l.*, c.slug AS course_slug, c.status AS course_status, c.owner_id AS course_owner_id
-       FROM iveki.course_lessons l
-       JOIN iveki.courses c ON c.id = l.course_id
-       WHERE lower(c.slug) = lower($1) AND (lower(l.slug) = lower($2) OR l.id::text = $2)
-       LIMIT 1`,
-      [courseSlug, lessonSlugOrId],
-    )
-    if (!lesson) throw fail(404, 'Lesson not found.')
-    if (lesson.unlock_reputation !== null && !actor.isSiteAdmin) {
-      const rep = await actorReputation(client, actor.id)
-      if (rep < lesson.unlock_reputation) {
-        throw fail(403, `This lesson unlocks at ${lesson.unlock_reputation} reputation.`)
-      }
-    }
+    const lesson = await openLesson(client, actor, courseSlug, lessonSlugOrId)
     const { rows: [qCount] } = await client.query(
       'SELECT count(*)::int AS total FROM iveki.course_quiz_questions WHERE lesson_id = $1',
       [lesson.id],
@@ -2016,6 +2059,7 @@ export function completeCourseLesson(db, actor, courseSlug, lessonSlugOrId) {
     if ((qCount?.total ?? 0) > 0) {
       throw fail(400, 'Pass the lesson quiz to complete this lesson.')
     }
+    await requireExercisesSolved(client, actor, lesson)
     await markLessonCompleted(client, actor.id, lesson.course_id, lesson.id)
     const { rows: ordered } = await client.query(
       `SELECT l.id, l.slug
@@ -2112,6 +2156,7 @@ export function submitCourseLessonQuiz(db, actor, courseSlug, lessonSlugOrId, su
       [lesson.id],
     )
     if (!questions.length) throw fail(400, 'This lesson does not have a quiz.')
+    await requireExercisesSolved(client, actor, lesson)
 
     const bypassLimits = Boolean(actor.isSiteAdmin || (lesson.course_owner_id && lesson.course_owner_id === actor.id))
     const attemptState = await loadQuizAttemptState(client, actor, lesson, { bypassLimits })

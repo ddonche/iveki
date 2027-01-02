@@ -154,7 +154,7 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
     referrerPolicy: { policy: 'same-origin' },
     strictTransportSecurity: secure ? undefined : false,
     contentSecurityPolicy: { directives: {
-      imgSrc: ["'self'", 'blob:', 'https://i.ytimg.com'], frameSrc: ['https://www.youtube.com', 'https://www.facebook.com',
+      imgSrc: ["'self'", 'blob:', 'https://i.ytimg.com'], frameSrc: [() => `${origin.origin}/assets/code/`, 'https://www.youtube.com', 'https://www.facebook.com',
         'https://www.instagram.com', 'https://www.tiktok.com', 'https://platform.twitter.com'],
       scriptSrc: ["'self'"], styleSrc: ["'self'"], mediaSrc: ["'self'", 'blob:', ...videoOrigin],
       connectSrc: ["'self'", ...videoOrigin],
@@ -166,6 +166,16 @@ export function createApp({ db, store, env, origin, frontendDirectory, oidcFetch
   app.get('/assets/sheriff-import.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./assets/sheriff-import.js', import.meta.url))))
   const videoUploads = videos && { maxBytes: maxVideoBytes }
   app.use((_req, res, next) => { res.locals.videoUploads = videoUploads; next() })
+  // Lesson code runs here. The page is sealed off: it has no access to the member's account, and can reach nothing but this folder.
+  app.use('/assets/code', (_req, res, next) => {
+    const folder = `${origin.origin}/assets/code/`
+    res.set({
+      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src ${folder} blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src ${folder}; frame-ancestors ${origin.origin}`,
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'Access-Control-Allow-Origin': '*',
+    })
+    next()
+  })
   // The video player is only fetched when someone presses play.
   app.use('/assets', express.static(fileURLToPath(new URL('./assets/', import.meta.url)), { index: false }))
   app.use('/assets', express.static(frontendDirectory ?? fileURLToPath(new URL('../public/', import.meta.url)), { fallthrough: false, index: false }))

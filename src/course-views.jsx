@@ -4,6 +4,8 @@ import { Icon } from './icons.jsx'
 import { useI18n } from './i18n-context.jsx'
 import { Avatar, DiscussionBody, ForumEditor, InlineActions, PortalColorField, PortalMark, ProductAd, RepliesPanel, ReplyThread, TopicTags } from './views.jsx'
 import { ContentFlagStrip } from './flag-views.jsx'
+import { LessonCode, LessonCodeScript } from './code-views.jsx'
+import { hasRunnableCode, unsolvedExercises } from './code-languages.js'
 import { forumImagePath } from './forum-document.js'
 import { customPortalAccent, portalAccents } from './portals.js'
 import { portalPath, profilePath, socialPlayerUrl, youtubeVideo } from './links.js'
@@ -665,7 +667,8 @@ export function CourseOverviewPage({ actor, workspace, related = [], tab = 'syll
 export function CourseLessonPage({ actor, data, discussion = null, lessonItem = null, quizResult = null, submittedAnswers = {}, error = null, notice = null }) {
   const { t } = useI18n()
   const { flagStates } = useContext(InlineActions)
-  const { course, modules, lesson, lessonIndex, questions, quizState, prevLesson, nextLesson, canManage, reputation, completedCount, totalLessons, progressPercent } = data
+  const { course, modules, lesson, lessonIndex, questions, quizState, prevLesson, nextLesson, canManage, reputation, completedCount, totalLessons, progressPercent, solvedExercises } = data
+  const exercisesLeft = unsolvedExercises(lesson.rich_body, solvedExercises).length > 0
   const href = coursePath(course.slug)
   const lessonHref = courseLessonPath(course.slug, lesson.slug)
   const embedSrc = lesson.video_url ? lessonVideoEmbedSrc(lesson.video_url) : null
@@ -777,10 +780,11 @@ export function CourseLessonPage({ actor, data, discussion = null, lessonItem = 
 
           {(lesson.rich_body || (lesson.body && lesson.body.trim()) || lesson.postMedia?.recording_id) && (
             <Panel className="ui-panel-inset course-reading-panel">
-              <DiscussionBody
+              <LessonCode.Provider value={{ solved: solvedExercises, signedIn: Boolean(actor) }}><DiscussionBody
                 item={lessonItem ?? { body: lesson.body, rich_body: lesson.rich_body, bodyParts: [{ text: lesson.body || '' }], postMedia: lesson.postMedia }}
                 previewLinks
-              />
+              /></LessonCode.Provider>
+              {hasRunnableCode(lesson.rich_body) && <LessonCodeScript checkPath={`${lessonHref}/quiz`} />}
             </Panel>
           )}
 
@@ -890,7 +894,8 @@ export function CourseLessonPage({ actor, data, discussion = null, lessonItem = 
             {!lesson.repLocked && !hasQuiz && actor && !lesson.completed ? (
               <form method="post" action={`${lessonHref}/complete`}>
                 <input type="hidden" name="advance" value={nextLesson ? '1' : '0'} />
-                <Action type="submit" size="small" tone="primary">
+                {exercisesLeft && <p className="field-message" data-code-finish-note>{t('code.finishFirst')}</p>}
+                <Action type="submit" size="small" tone="primary" disabled={exercisesLeft} data-code-finish>
                   {nextLesson ? t('courses.completeAndNext') : t('courses.markComplete')}
                 </Action>
               </form>
@@ -1235,6 +1240,7 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                       <ForumEditor
                         id={`lesson-body-${activeLesson.id}`}
                         label={t('courses.lessonBody')}
+                        runnableCode
                         mode="course"
                         body={activeLesson.body}
                         document={activeLesson.rich_body}
@@ -1249,6 +1255,7 @@ export function CourseEditorPage({ workspace, selection = { type: 'details', id:
                   <ForumEditor
                     id={`lesson-body-${activeLesson.id}`}
                     label={t('courses.lessonBody')}
+                    runnableCode
                     mode="course"
                     body={activeLesson.body}
                     document={activeLesson.rich_body}

@@ -1132,6 +1132,11 @@ a.profile-card-stat[aria-current="page"] { background: var(--ui-surface-hover); 
 .forum-rich-body blockquote, .forum-editor blockquote { padding-inline-start: .8rem; border-inline-start: 3px solid var(--line); color: var(--muted); }
 .forum-rich-body hr, .forum-editor .tiptap hr { margin-block: 1.5rem; border: 0; border-top: 1px solid var(--line); }
 .forum-editor .tiptap hr.ProseMirror-selectednode { border-top-color: var(--ui-accent); outline: 2px solid var(--ui-accent-soft); outline-offset: 4px; }
+.run-code { margin-block: .75rem; }
+.run-code textarea, .run-code .feed-card-quick-reply input, .run-code-settings textarea { font-family: var(--font-mono, monospace); }
+.run-code .ui-log { white-space: pre-wrap; }
+.run-code-settings { margin-block: .5rem 1rem; white-space: normal; }
+.run-code [hidden], .run-code-settings[hidden], .run-code-settings [hidden] { display: none; }
 .forum-rich-body pre, .forum-editor pre { padding: .65rem; background: var(--background); border-radius: 4px; overflow-x: auto; white-space: pre; font-size: .88em; }
 .forum-rich-body img, .forum-editor .tiptap img { display: block; max-width: 100%; max-height: 460px; width: auto; height: auto; border-radius: 4px; }
 .forum-rich-body [data-enlarge-image] { display: block; width: fit-content; max-width: 100%; }

@@ -6,7 +6,9 @@ import Placeholder from '@tiptap/extension-placeholder'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { common, createLowlight } from 'lowlight'
 import { discussionLinkPreview, documentLimits, forumDocumentText, forumLink, forumTag, imageAltLimit, parseForumDocument } from './forum-document.js'
+import { lessonExercises, printedText } from './code-languages.js'
 import { facebookEmbedText } from './links.js'
+import { codeBlockSettings } from './code-block-settings.js'
 import { createCitationEditor } from './wiki-citation-editor.js'
 import { createEditorRecordings } from './editor-recordings.js'
 import { createWikiImageEditor, WikiImage } from './wiki-image-editor.js'
@@ -202,6 +204,7 @@ function mountEditor(wrapper) {
   const imageButton = wrapper.querySelector('[data-editor-command=image]')
   const imageEditButton = toolbar.querySelector('[data-editor-command=editImage]')
   const replyTools = wrapper.querySelector('[data-reply-media-tools]')
+  const codeSettings = wrapper.querySelector('[data-code-settings]')
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   const citations = createCitationEditor(wrapper, options)
@@ -229,7 +232,7 @@ function mountEditor(wrapper) {
       } }),
       limits.wikiImages ? WikiImage.configure({ openEditor: openImageEditor }) : Image,
       Placeholder.configure({ placeholder: fallback.placeholder }),
-      CodeBlockLowlight.configure({ lowlight }),
+      (codeSettings ? codeBlockSettings(CodeBlockLowlight, codeSettings) : CodeBlockLowlight).configure({ lowlight }),
       ...(limits.tables ? [Table.configure({ resizable: false }), TableRow, TableHeader, TableCell] : []),
       ...(citations?.extensions ?? []),
       ...(recordings ? [recordings.extension] : []),
@@ -378,6 +381,7 @@ function mountEditor(wrapper) {
     }
     else if (!rich) message = `Use up to ${limits.images} images and the formatting in the toolbar.`
     else if (forumDocumentText(rich.document).trim().length > limits.text) message = `Use up to ${limits.text.toLocaleString('en-US')} characters.`
+    else if (codeSettings && lessonExercises(rich.document).some(({ prints }) => !printedText(prints))) message = codeSettings.dataset.needsPrints
     if (!message) return
     event.preventDefault()
     event.stopImmediatePropagation()

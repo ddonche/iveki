@@ -31,6 +31,7 @@ import { I18nProvider, useI18n } from './i18n-context.jsx'
 import { triviaCreatePath, triviaLimits } from './trivia.js'
 import { PortalLink, MemberLink, Action, Badge, Count, Breadcrumbs, CardTitleLink, ChoiceList, ContentCard, CoverImagePicker, FeedCardBody, CopyReference, DirectoryToolbar, EditorActions, EntityCard, EntityStatGrid, FeedCard, MobileDisclosure, NavLink, PageColumns, PageHeading, PageJumpControls, Panel, PasswordField, Pill, PreviewCard, QuickReplyForm, ReferenceClipboard, SearchForm, SelectField, StatGrid, Tabs, TextAreaField, TextInputField } from './ui.jsx'
 import { FeatureGuide } from './feature-guide.jsx'
+import { CodeBlock, CodeBlockSettings } from './code-views.jsx'
 
 const month = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
@@ -649,7 +650,7 @@ function ForumNode({ node, parts, links, inlineImages, recordings, headingId, an
     const recording = inlineImages && recordings?.get(node.attrs.id)
     return recording ? <PublishedRecording recording={recording} /> : null
   }
-  if (node.type === 'codeBlock') return <pre><code>{node.content.map(child => child.text).join('')}</code></pre>
+  if (node.type === 'codeBlock') return <CodeBlock node={node} />
   const children = () => node.content.map((child, index) => <ForumNode key={index} node={child} parts={parts} links={links} inlineImages={inlineImages}
     recordings={recordings} annotationMarker={annotationMarker} />)
   if (node.type === 'table') return <div className="rich-table"><table><tbody>{children()}</tbody></table></div>
@@ -1932,7 +1933,7 @@ function ForumTool({ command, label, compact }) {
     disabled={command === 'editImage' || undefined}><Icon name={forumToolIcons[command] ?? command} /></button>
 }
 
-export function ForumEditor({ field = 'body', hideLabel, optional, recording = true, recordings, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
+export function ForumEditor({ field = 'body', hideLabel, optional, runnableCode, recording = true, recordings, id, label, mode, body, document, richDraft, invalid, describedBy, compact, placeholder, citationControls, citations, citationsDraft, recordingId, recordingKind, previewLinks = true, children }) {
   const { t } = useI18n()
   const limits = documentLimits(mode)
   const initial = richDraft === undefined ? document : parseForumDocument(richDraft, limits)?.document
@@ -1977,6 +1978,7 @@ export function ForumEditor({ field = 'body', hideLabel, optional, recording = t
       </div>
       <div data-forum-editor-mount />
       {limits.recordings && <InlineRecordingTemplate recordings={recordings} />}
+      {runnableCode && <CodeBlockSettings />}
       <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-forum-image hidden />
       <p data-forum-editor-status className="forum-editor-status" role="status" />
     </div>

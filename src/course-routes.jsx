@@ -2,6 +2,7 @@ import React from 'react'
 import express from 'express'
 import {
   addCourseQuizQuestion,
+  checkCourseExercise,
   completeCourseLesson,
   courseLessonPath,
   coursePath,
@@ -474,6 +475,11 @@ export function registerCourseRoutes(app, { db, member, origin, prepareInlineAct
     const actor = res.locals.actor
     const existing = await loadCourseLesson(db, actor, req.params.slug, req.params.lessonSlug)
     if (!existing) return page(res, 'Not found', actor, <ErrorPage message="That lesson could not be found." />, 404)
+    // An exercise in the lesson's text is checked on its own, while the page stays open.
+    if (req.body?.exercise !== undefined) {
+      try { return res.json(await checkCourseExercise(db, actor, req.params.slug, req.params.lessonSlug, req.body)) }
+      catch (error) { return res.status(error.status ?? 500).json({ error: error.status ? error.message : 'Your answer could not be checked. Try again.' }) }
+    }
     const submittedAnswers = {}
     for (const q of existing.questions) {
       if (req.body?.[`q_${q.id}`] !== undefined) submittedAnswers[q.id] = req.body[`q_${q.id}`]
